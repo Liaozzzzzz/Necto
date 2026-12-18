@@ -32,6 +32,8 @@ Usage:
   necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
+  necto [--config path] [--keyfile path] key rotate
+  necto [--config path] [--keyfile path] revoke <device_id_hex> [--yes]
   necto --version
 
 Only the local NAS operator can manage admin-console accounts. Passwords are
@@ -73,16 +75,22 @@ func run(args []string) int {
 		fmt.Fprint(os.Stderr, usageText)
 		return 0
 	}
-	if rest[0] != "admin" && rest[0] != "pair" {
+	if rest[0] != "admin" && rest[0] != "pair" && rest[0] != "key" && rest[0] != "revoke" {
 		fmt.Fprintf(os.Stderr, "necto: command %q is not implemented in this milestone\n", rest[0])
 		fmt.Fprintln(os.Stderr, "Try `necto help`.")
 		return 1
 	}
 	explicit := os.Getenv("NECTO_CONFIG") != "" || flagWasSet(global, "config")
-	if rest[0] == "pair" {
+	switch rest[0] {
+	case "pair":
 		return runPair(*configPath, explicit, *keyfile, rest[1:])
+	case "key":
+		return runKey(*configPath, explicit, *keyfile, rest[1:])
+	case "revoke":
+		return runRevoke(*configPath, explicit, *keyfile, rest[1:])
+	default:
+		return runAdmin(*configPath, explicit, rest[1:])
 	}
-	return runAdmin(*configPath, explicit, rest[1:])
 }
 
 func runAdmin(configPath string, explicit bool, args []string) int {

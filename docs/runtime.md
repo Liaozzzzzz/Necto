@@ -257,8 +257,8 @@ dir = ""                      # 默认 <root>/logs
 | `necto paused on\|off` | `pause.set` | |
 | `necto history [--query <q>] [--limit N]` | `clip.history` | 搜索的是本机历史 |
 | `necto config get/set <key> [value]` | 读/写 toml | 写走文件 |
-| `necto key rotate` | `rotate` | |
-| `necto revoke <device>` | `devices.remove` | 二次确认（`--yes` 跳过） |
+| `necto key rotate` | 已实现：已配对设备经 `core/service.Rotate` 安装 epoch+1 key、给剩余成员发 KeyGrant 并向 hub 公告 KeyRotate；等待 DevList 同步后才允许 | 直接打开本地 store/keystore，不经 IPC |
+| `necto revoke <device_id_hex>` | 已实现：拒绝未知/不活跃成员，确认后 `Rotate` 排除目标、发送 Revoke 并撤销本地 peer；hub 撤销成员表/驱逐连接 | `--yes` 跳过确认；`<device>` 当前只接受 32 位 hex device_id |
 | `necto doctor` | `status` + 自检（端口、锁、磁盘、日志尾部错误） | 排错用 |
 | `necto admin add <username>` | 新建 admin web 管理员账号（提示输入口令两遍） | 仅 NAS 本机；**不接命令行口令**（避免 shell 历史） |
 | `necto admin passwd <username>` | 改口令，并吊销该账号全部登录会话 | 忘记口令只能在本机重置 |

@@ -19,6 +19,9 @@ var (
 	// ErrUnknownMember means a requested revocation target is not an active
 	// member in the local peer table.
 	ErrUnknownMember = errors.New("service: unknown active member")
+	// ErrMembersNotSynced means no full DevList has been applied since the
+	// current connection was established, so a rotation could omit a member.
+	ErrMembersNotSynced = errors.New("service: member list is not synchronized yet")
 )
 
 // RotateOptions controls one epoch rotation. When RevokedDeviceID is non-empty
@@ -41,9 +44,13 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 	s.mu.Lock()
 	client := s.client
 	previous := s.epoch
+	synced := s.membersSynced
 	s.mu.Unlock()
 	if client == nil {
 		return previous, ErrNotConnected
+	}
+	if !synced {
+		return previous, ErrMembersNotSynced
 	}
 	peers, err := s.store.ListPeers(ctx, false)
 	if err != nil {

@@ -136,13 +136,14 @@ type Service struct {
 	retryMin time.Duration
 	retryMax time.Duration
 
-	mu        sync.Mutex
-	client    *wss.Client
-	connected bool
-	epoch     uint32
-	lastErr   string
-	closed    bool
-	pair      *pairState
+	mu            sync.Mutex
+	client        *wss.Client
+	connected     bool
+	epoch         uint32
+	lastErr       string
+	closed        bool
+	membersSynced bool
+	pair          *pairState
 
 	flushMu sync.Mutex
 }
@@ -224,6 +225,15 @@ func (s *Service) Status() Status {
 
 // DeviceID returns a copy of this device's protocol DeviceId.
 func (s *Service) DeviceID() []byte { return append([]byte(nil), s.identity.DeviceID...) }
+
+// MembersSynced reports whether a full DevList has been applied since the
+// current connection was established. Rotation refuses to run without it so it
+// cannot omit a member from the new epoch's KeyGrants.
+func (s *Service) MembersSynced() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.membersSynced
+}
 
 // PublishText stores a local clipboard capture and a durable outbox envelope.
 // If the hub is reachable the envelope is sent immediately; otherwise it stays
@@ -413,6 +423,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 	}
 	s.client = client
 	s.connected = true
+	s.membersSynced = false
 	// A KeyGrant may already have advanced this device beyond the epoch the
 	// hub still reports; never downgrade to AuthOk.KeyEpoch.
 	if res.KeyEpoch > s.epoch {
@@ -649,6 +660,9 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			}
 		}
 	}
+	s.mu.Lock()
+	s.membersSynced = true
+	s.mu.Unlock()
 	return nil
 }
 
