@@ -20,6 +20,8 @@ Current slice (2026-12-18):
   client four-message state machine;
 - identity (`src/identity.ts`) — independent Ed25519 seed and X25519 key,
   DeviceId derivation, signatures and ECDH;
+- session (`src/session.ts`) — directional SEALED/BLOB_CHUNK seal/open and needs_pairing policy;
+- wss client (`src/wss_client.ts`) — browser/Node WebSocket transport, four-message WSS handshake, control/envelope/chunk send and receive;
 - envelope (`src/envelope.ts`) — canonical Header AAD, signed BodyWrapper,
   XChaCha20-Poly1305 body seal/open and sender identity checks;
 - clipboard (`src/clipboard.ts`) — ClipPut/PayloadRef codec, inline content-id
@@ -31,5 +33,5 @@ a first-time handshake driven through the client state machine,
 and envelope-01, and ClipPut cbor-01). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
-Still pending: server handshake state, other clipboard messages, manifest/transfer
+Still pending: server handshake state, pairing flow, KeyGrant decode, manifest/transfer
 message codecs, browser WSS client + IndexedDB identity, and admin-web send.

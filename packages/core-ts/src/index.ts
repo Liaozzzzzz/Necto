@@ -8,3 +8,5 @@ export * from "./identity";
 export * from "./handshake_messages";
 export * from "./envelope";
 export * from "./clipboard";
+export * from "./session";
+export * from "./wss_client";
