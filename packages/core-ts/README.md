@@ -21,12 +21,15 @@ Current slice (2026-12-18):
 - identity (`src/identity.ts`) — independent Ed25519 seed and X25519 key,
   DeviceId derivation, signatures and ECDH;
 - envelope (`src/envelope.ts`) — canonical Header AAD, signed BodyWrapper,
-  XChaCha20-Poly1305 body seal/open and sender identity checks.
+  XChaCha20-Poly1305 body seal/open and sender identity checks;
+- clipboard (`src/clipboard.ts`) — ClipPut/PayloadRef codec, inline content-id
+  validation and envelope-open helper.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,
-a first-time handshake driven through the client state machine, and envelope-01). Cryptographic dependencies are limited to
+a first-time handshake driven through the client state machine,
+and envelope-01, and ClipPut cbor-01). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
-Still pending: server handshake state, clipboard/manifest/transfer
+Still pending: server handshake state, other clipboard messages, manifest/transfer
 message codecs, browser WSS client + IndexedDB identity, and admin-web send.

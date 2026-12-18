@@ -7,3 +7,4 @@ export * from "./handshake";
 export * from "./identity";
 export * from "./handshake_messages";
 export * from "./envelope";
+export * from "./clipboard";

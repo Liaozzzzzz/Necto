@@ -1,0 +1,165 @@
+import { asBytes, asMap, decodeCbor, encodeCbor, getBool, getBytes, getInt, getUint, type CborMap, type CborValue } from "./cbor";
+import { contentId } from "./ids";
+import { openEnvelope, type Envelope } from "./envelope";
+
+export const CLIP_PUT_SCHEMA = 1;
+export const INLINE_THRESHOLD = 256 << 10;
+export const MAX_PREVIEW_RUNES = 200;
+
+export const ClipKind = {
+  Text: 0,
+  ImagePNG: 3,
+  FileList: 4,
+} as const;
+
+export class ClipboardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ClipboardError";
+  }
+}
+
+export interface PayloadRef {
+  inline?: Uint8Array;
+  blobId?: Uint8Array;
+  len: number | bigint;
+  mime?: string;
+}
+
+function getOptionalBytes(map: CborMap, key: number): Uint8Array | undefined {
+  const value = map.get(key);
+  if (value === undefined || value === null) return undefined;
+  if (!(value instanceof Uint8Array)) throw new ClipboardError(`clipboard: field ${key} is not bytes`);
+  return value;
+}
+
+function getOptionalText(map: CborMap, key: number): string | undefined {
+  const value = map.get(key);
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new ClipboardError(`clipboard: field ${key} is not text`);
+  return value;
+}
+
+function getBigUint(map: CborMap, key: number): number | bigint {
+  const v = map.get(key);
+  if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) return v;
+  if (typeof v === "bigint" && v >= 0n) return v;
+  throw new ClipboardError(`clipboard: field ${key} is not an unsigned integer`);
+}
+
+function validatePayload(p: PayloadRef): void {
+  const hasInline = p.inline !== undefined;
+  const hasBlob = p.blobId !== undefined;
+  if (hasInline === hasBlob) throw new ClipboardError("clipboard: payload must have exactly one of inline or blob_id");
+  const len = BigInt(p.len);
+  if (hasInline) {
+    if (len !== BigInt(p.inline!.length)) throw new ClipboardError("clipboard: payload.len does not match inline length");
+    if (len > BigInt(INLINE_THRESHOLD)) throw new ClipboardError("clipboard: inline payload exceeds 256 KiB");
+  } else if (p.blobId!.length !== 32) {
+    throw new ClipboardError("clipboard: blob_id must be 32 bytes");
+  }
+}
+
+function payloadToMap(p: PayloadRef): CborMap {
+  validatePayload(p);
+  return new Map<number, CborValue>([
+    [1, p.inline ?? null], [2, p.blobId ?? null], [3, p.len], [4, p.mime ?? null],
+  ]);
+}
+
+function decodePayloadRefMap(map: CborMap): PayloadRef {
+  const p: PayloadRef = {
+    inline: getOptionalBytes(map, 1), blobId: getOptionalBytes(map, 2),
+    len: getBigUint(map, 3), mime: getOptionalText(map, 4),
+  };
+  validatePayload(p);
+  return p;
+}
+
+export interface ClipPut {
+  eventId: Uint8Array;
+  origin: Uint8Array;
+  seq: number | bigint;
+  createdAtMs: number;
+  contentId: Uint8Array;
+  kind: number;
+  payload: PayloadRef;
+  sensitive: boolean;
+  degradedFrom?: number;
+  preview?: string;
+  mime?: string;
+  blob?: PayloadRef;
+  pinned: boolean;
+  ttlMs: number | bigint;
+  ts: number;
+  schema: number;
+}
+
+export function validateClipPut(c: ClipPut): void {
+  if (c.eventId.length !== 16) throw new ClipboardError("clipboard: event_id must be 16 bytes");
+  if (c.origin.length !== 16) throw new ClipboardError("clipboard: origin must be 16 bytes");
+  if (c.contentId.length !== 32) throw new ClipboardError("clipboard: content_id must be 32 bytes");
+  validatePayload(c.payload);
+  if (c.blob) {
+    if (c.kind !== ClipKind.FileList) throw new ClipboardError("clipboard: blob is only valid for kind=file-list");
+    validatePayload(c.blob);
+  }
+  if (c.schema !== CLIP_PUT_SCHEMA) throw new ClipboardError("clipboard: unsupported ClipPut schema");
+  if (c.ts !== c.createdAtMs) throw new ClipboardError("clipboard: ts must equal created_at_ms");
+  if (c.preview !== undefined && [...c.preview].length > MAX_PREVIEW_RUNES) {
+    throw new ClipboardError("clipboard: preview exceeds 200 characters");
+  }
+  if (c.payload.inline !== undefined) {
+    const expected = contentId(c.kind, c.payload.inline);
+    if (!equalBytes(expected, c.contentId)) throw new ClipboardError("clipboard: content_id does not match inline payload");
+  }
+}
+
+export function encodeClipPut(c: ClipPut): Uint8Array {
+  validateClipPut(c);
+  const map: CborMap = new Map<number, CborValue>([
+    [1, c.eventId], [2, c.origin], [3, c.seq], [4, c.createdAtMs], [5, c.contentId],
+    [6, c.kind], [7, payloadToMap(c.payload)], [8, c.sensitive], [9, c.degradedFrom ?? null],
+    [10, c.preview ?? null], [11, c.mime ?? null], [12, c.blob ? payloadToMap(c.blob) : null],
+    [13, c.pinned], [14, c.ttlMs], [15, c.ts], [16, c.schema],
+  ]);
+  return encodeCbor(map);
+}
+
+export function decodeClipPut(data: Uint8Array): ClipPut {
+  const map = asMap(decodeCbor(data));
+  const rawPayload = map.get(7);
+  if (!(rawPayload instanceof Map)) throw new ClipboardError("clipboard: payload must be a map");
+  const payload = decodePayloadRefMap(rawPayload as CborMap);
+  let blob: PayloadRef | undefined;
+  if (map.get(12) !== undefined && map.get(12) !== null) {
+    const rawBlob = map.get(12);
+    if (!(rawBlob instanceof Map)) throw new ClipboardError("clipboard: blob must be a map or null");
+    blob = decodePayloadRefMap(rawBlob as CborMap);
+  }
+  const c: ClipPut = {
+    eventId: getBytes(map, 1), origin: getBytes(map, 2), seq: getBigUint(map, 3),
+    createdAtMs: getInt(map, 4), contentId: getBytes(map, 5), kind: getUint(map, 6),
+    payload, sensitive: getBool(map, 8), degradedFrom: map.get(9) === null || map.get(9) === undefined ? undefined : getUint(map, 9),
+    preview: getOptionalText(map, 10), mime: getOptionalText(map, 11), blob,
+    pinned: getBool(map, 13), ttlMs: getBigUint(map, 14), ts: getInt(map, 15), schema: getUint(map, 16),
+  };
+  validateClipPut(c);
+  return c;
+}
+
+/** Open an Envelope carrying body_type ClipPut, verify its signature and decode the body. */
+export function openClipPut(env: Envelope, knotKey: Uint8Array, senderPub: Uint8Array): ClipPut {
+  if (env.bodyType !== 0x0010) throw new ClipboardError("clipboard: envelope body_type is not ClipPut");
+  const opened = openEnvelope(env, knotKey, senderPub);
+  return decodeClipPut(opened.msgBytes);
+}
+
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+export { asBytes, asMap };
