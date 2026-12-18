@@ -15,3 +15,4 @@ export * from "./pairing";
 export * from "./pairwrap";
 export * from "./pairing_state";
 export * from "./keygrant";
+export * from "./pairing_session";

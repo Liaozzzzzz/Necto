@@ -35,7 +35,8 @@ Current slice (2026-12-18):
 - pairing state (`src/pairing_state.ts`) — one-time Invitation with TTL/token hash,
   PairingClient and PairingServer state machines returning PairingResult;
 - key grant (`src/keygrant.ts`) — KeyGrant/KeyAck codec, grant_id, X25519
-  wrapping and key_material open.
+  wrapping and key_material open;
+- pairing session (`src/pairing_session.ts`) — PairHello/PairAccept/PairConfirm over a WSS transport, SAS callback, hub/join result assembly.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,

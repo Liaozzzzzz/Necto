@@ -1,0 +1,147 @@
+import { asMap, decodeCbor, encodeCbor, getText, getUint } from "./cbor";
+import { WssClient, type WssClientConfig } from "./wss_client";
+import { MessageTypes, SealedKind, decodeControl, type SealedMessage } from "./message";
+import { PairingClient, PairingInviterMismatchError, type PairingResult } from "./pairing_state";
+import { PairingError, pairingSAS } from "./pairing";
+import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from "./pairing_uri";
+import type { DeviceIdentity, RandomBytes } from "./identity";
+
+/** Subset of WssClient needed by the pairing client flow (also usable in tests). */
+export interface PairingTransport {
+  readonly needsPairing: boolean;
+  sendControl(type: number, msg: Map<number, any>): void;
+  receiveMessage(): Promise<SealedMessage>;
+  close(): void;
+}
+
+export interface JoinPairingOptions {
+  nowMs?: number;
+  timeoutMs?: number;
+  confirmSAS?: (sas: string) => boolean | Promise<boolean>;
+  capabilities?: number | bigint;
+  random?: RandomBytes;
+  handshakeTimeoutMs?: number;
+  hubUrl?: string;
+}
+
+export interface PairingHubInfo {
+  url: string;
+  deviceId: Uint8Array;
+  ed25519Public: Uint8Array;
+  capabilities: number | bigint;
+  sessionId: Uint8Array;
+  keyEpoch: number;
+}
+
+export interface PairingJoinResult {
+  uri: PairingURI;
+  inviterDeviceId: Uint8Array;
+  knotId: Uint8Array;
+  keyEpoch: number;
+  keys: { epoch: number; key: Uint8Array }[];
+  issuedAtMs: number;
+  transcript: Uint8Array;
+  sas: string;
+  hub: PairingHubInfo;
+}
+
+function controlBody(msg: Map<number, any>): Uint8Array {
+  return encodeCbor(msg);
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return p;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new PairingError(message)), ms);
+    p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
+/**
+ * Drive PairHello -> PairAccept -> PairConfirm on an already-connected,
+ * needs_pairing WSS transport. The SAS callback runs after confirm_T and
+ * before confirm_C, matching Go service.Join.
+ */
+export async function performPairingOverTransport(
+  transport: PairingTransport,
+  uri: PairingURI,
+  identity: DeviceIdentity,
+  options: JoinPairingOptions = {},
+): Promise<PairingResult> {
+  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  if (!transport.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
+  const pclient = new PairingClient({
+    identity, knotId: uri.knotId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token, random: options.random,
+  });
+  const helloBody = pclient.hello();
+  transport.sendControl(MessageTypes.PairHello, asMap(decodeCbor(helloBody)));
+  const timeout = options.timeoutMs ?? 30_000;
+  for (;;) {
+    const message = await withTimeout(transport.receiveMessage(), timeout, "pairing: timed out waiting for PairAccept");
+    if (message.kind !== SealedKind.Control) continue;
+    const c = decodeControl(message.payload);
+    if (c.type === MessageTypes.Error) {
+      const code = typeof c.msg.get(1) === "number" ? getUint(c.msg, 1) : 0;
+      let reason = "";
+      try { reason = getText(c.msg, 2); } catch { /* optional */ }
+      throw new PairingError(`pairing: hub rejected pairing (0x${code.toString(16)}): ${reason}`);
+    }
+    if (c.type !== MessageTypes.PairAccept) continue;
+    let accepted;
+    try {
+      accepted = pclient.handleAccept(controlBody(c.msg));
+    } catch (err) {
+      if (err instanceof PairingInviterMismatchError) continue;
+      throw err;
+    }
+    const sas = pairingSAS(accepted.result.transcript);
+    if (options.confirmSAS) {
+      const ok = await options.confirmSAS(sas);
+      if (!ok) throw new PairingError("pairing: aborted by SAS confirmation");
+    }
+    transport.sendControl(MessageTypes.PairConfirm, asMap(decodeCbor(accepted.confirm)));
+    return accepted.result;
+  }
+}
+
+/**
+ * Open an unpaired WSS connection for a necto://pair URI, complete Pair* and
+ * return the established keys plus the hub identity the caller should persist.
+ * The connection is closed at the end; callers reconnect as a normal member.
+ */
+export async function joinPairingViaWss(
+  uriText: string,
+  identity: DeviceIdentity,
+  options: JoinPairingOptions = {},
+): Promise<PairingJoinResult> {
+  const uri = parsePairingURI(uriText);
+  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  const hubUrl = options.hubUrl ?? (uri.host !== undefined
+    ? `ws://${uri.host}/ws/v1`
+    : `ws://127.0.0.1:${webPortOrDefault(uri)}/ws/v1`);
+  const config: WssClientConfig = {
+    identity,
+    peerLookup: () => undefined,
+    allowUnpaired: true,
+    capabilities: options.capabilities ?? 0,
+    random: options.random,
+    handshakeTimeoutMs: options.handshakeTimeoutMs,
+  };
+  const client = await WssClient.connect(hubUrl, config);
+  try {
+    if (!client.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
+    const hub: PairingHubInfo = {
+      url: hubUrl, deviceId: client.result.peerDeviceId.slice(),
+      ed25519Public: client.result.peerEd25519Public.slice(), capabilities: client.result.capabilities,
+      sessionId: client.result.sessionId.slice(), keyEpoch: client.result.keyEpoch,
+    };
+    const result = await performPairingOverTransport(client, uri, identity, options);
+    return {
+      uri, inviterDeviceId: result.peerDeviceId.slice(), knotId: result.knotId.slice(),
+      keyEpoch: result.keyEpoch, keys: result.keys, issuedAtMs: result.issuedAtMs,
+      transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
+    };
+  } finally {
+    client.close();
+  }
+}

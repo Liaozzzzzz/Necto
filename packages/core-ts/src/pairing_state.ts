@@ -23,6 +23,14 @@ export class PairingStateError extends Error {
   }
 }
 
+/** A relayed PairAccept belongs to another inviter, so this candidate ignores it. */
+export class PairingInviterMismatchError extends PairingError {
+  constructor(message = "pairing: PairAccept is not from the invited device") {
+    super(message);
+    this.name = "PairingInviterMismatchError";
+  }
+}
+
 export interface PairingResult {
   knotId: Uint8Array;
   peerDeviceId: Uint8Array;
@@ -255,7 +263,7 @@ export class PairingClient {
     if (this.state !== "waitAccept") throw new PairingStateError("pairing: unexpected state");
     const accept = decodePairAccept(data);
     const tID = deviceId(accept.idPub);
-    if (!equalBytes(tID, this.config.inviterDeviceId)) throw new PairingError("pairing: PairAccept is not from the invited device");
+    if (!equalBytes(tID, this.config.inviterDeviceId)) throw new PairingInviterMismatchError();
     if (equalBytes(tID, this.config.identity.deviceId)) throw new PairingError("pairing: PairAccept identity is self");
     const transcript = pairingTranscript({
       knotId: this.config.knotId, cDeviceId: this.helloValue.deviceId, cIdPub: this.helloValue.idPub,
