@@ -82,7 +82,11 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
   }
   return {
     title: "剪贴板在听。",
-    note: "每次复制都会安静地留在这台电脑上。到期或超出上限后，未置顶的记录会被自动整理。",
+    note: status.paired
+      ? status.online
+        ? "每次复制都会留在本机，并加密同步给 knot 中已配对的设备。到期或超出上限后，未置顶的记录会被自动整理。"
+        : "每次复制仍会留在本机；已配对，但当前正在等待 hub 连接。到期或超出上限后，未置顶的记录会被自动整理。"
+      : "每次复制都会安静地留在这台电脑上。到期或超出上限后，未置顶的记录会被自动整理。",
     label: "本机 · 正在监听",
     dot: "bg-moss",
   };
@@ -109,7 +113,11 @@ export function OverviewPage({
             把今天，<em className="not-italic text-vermilion">系在一起。</em>
           </>
         }
-        description="Necto 在本机记住每一次复制。跨端同步引擎尚未接入，所以这份历史只属于这台电脑。"
+        description={
+          status.paired
+            ? "Necto 在本机记住每一次复制；已配对的内容会端到端加密同步到同一个 knot 的其他设备。"
+            : "Necto 在本机记住每一次复制。当前尚未配对，所以这份历史只属于这台电脑。"
+        }
       />
 
       <section className="knot-lines relative overflow-hidden rounded-[26px] bg-pine-900 px-8 py-8 text-paper shadow-card">

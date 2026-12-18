@@ -1,57 +1,324 @@
-import { formatDateTime, platformLabel, shortDeviceId } from "../lib/format";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { desktop, errorText } from "../lib/bridge";
+import { formatDateTime, formatRelativeTime, shortDeviceId } from "../lib/format";
 import { cn } from "../lib/cn";
-import type { DesktopStatus } from "../lib/types";
-import { eyebrow, panel } from "../lib/ui";
-import { Icon } from "../components/Icon";
+import type {
+  DesktopDevice,
+  DesktopInvitation,
+  DesktopPairingPending,
+  DesktopStatus,
+  ToastTone,
+} from "../lib/types";
+import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
+import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 
 interface DevicesPageProps {
   status: DesktopStatus;
+  onRefreshStatus: () => void | Promise<void>;
 }
 
-function upcomingRow(title: string, description: string) {
+interface Notice {
+  text: string;
+  tone: ToastTone;
+}
+
+const platformNames: Record<number, string> = {
+  0: "Windows",
+  1: "macOS",
+  2: "Linux",
+  3: "Android",
+  4: "NAS",
+  5: "Web",
+};
+
+function devicePlatform(platform: number): string {
+  return platformNames[platform] ?? "未知设备";
+}
+
+function deviceIcon(device: DesktopDevice): IconName {
+  if (device.local) return "monitor";
+  switch (device.platform) {
+    case 0:
+    case 1:
+    case 2:
+      return "monitor";
+    case 4:
+      return "database";
+    default:
+      return "devices";
+  }
+}
+
+function NoticeBar({ notice }: { notice: Notice | null }) {
+  if (!notice) return null;
+  const tone =
+    notice.tone === "danger"
+      ? "border-danger/15 bg-danger-soft text-danger"
+      : notice.tone === "success"
+        ? "border-moss/20 bg-moss-soft text-moss"
+        : "border-line bg-paper text-muted";
   return (
-    <li className="flex items-start gap-3 border-b border-line/60 py-3.5 last:border-b-0">
-      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-line-strong bg-paper text-faint">
-        <Icon name="clock" size={11} />
+    <div role="status" className={cn("mt-5 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-[12px]", tone)}>
+      <Icon name={notice.tone === "danger" ? "alert" : "check"} size={15} className="mt-0.5 shrink-0" />
+      <span className="break-words leading-relaxed">{notice.text}</span>
+    </div>
+  );
+}
+
+function DeviceRow({ device }: { device: DesktopDevice }) {
+  return (
+    <li className="flex items-center gap-3 rounded-2xl border border-line/70 bg-paper/65 px-4 py-3.5">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-paper-deep text-pine-700">
+        <Icon name={deviceIcon(device)} size={18} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[12.5px] font-medium text-ink-soft">{title}</p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-faint">{description}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-[13px] font-semibold text-ink-soft">{device.name || "未命名设备"}</p>
+          {device.local && (
+            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">本机</span>
+          )}
+        </div>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-faint">
+          <span title={device.device_id}>{shortDeviceId(device.device_id)}</span>
+          <span>·</span>
+          <span>{devicePlatform(device.platform)}</span>
+          {!device.local && device.last_seen_ms > 0 && (
+            <>
+              <span>·</span>
+              <span>最近在线 {formatRelativeTime(device.last_seen_ms)}</span>
+            </>
+          )}
+        </p>
       </div>
-      <span className="mt-0.5 shrink-0 rounded-full border border-line bg-paper px-2 py-0.5 text-[10px] text-muted">
-        未接入
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold",
+          device.online ? "bg-moss-soft text-moss" : "bg-paper-deep text-muted",
+        )}
+      >
+        <span className={cn("size-1.5 rounded-full", device.online ? "bg-moss" : "bg-faint")} />
+        {device.online ? "在线" : "离线"}
       </span>
     </li>
   );
 }
 
-export function DevicesPage({ status }: DevicesPageProps) {
+export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
+  const [devices, setDevices] = useState<DesktopDevice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uri, setUri] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [invite, setInvite] = useState<DesktopInvitation | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [pending, setPending] = useState<DesktopPairingPending[]>([]);
+  const [sendBusy, setSendBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const baselineCount = useRef(0);
+  const sendFilesRef = useRef<(paths: string[]) => void>(() => undefined);
+
+  const loadDevices = useCallback(async () => {
+    try {
+      const next = await desktop.getDevices();
+      setDevices(next);
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDevices();
+  }, [loadDevices, status.paired, status.online]);
+
+  useEffect(() => {
+    const offDevices = desktop.onDevicesChanged(() => {
+      void loadDevices();
+      void onRefreshStatus();
+    });
+    const offTransfer = desktop.onTransferChanged(() => {
+      void loadDevices();
+    });
+    return () => {
+      offDevices();
+      offTransfer();
+    };
+  }, [loadDevices, onRefreshStatus]);
+
+  useEffect(() => {
+    const offDrop = desktop.onFileDrop((paths) => {
+      sendFilesRef.current(paths);
+    });
+    return offDrop;
+  }, []);
+
+  useEffect(() => {
+    if (!invite) return;
+    setNow(Date.now());
+    const ticker = window.setInterval(() => setNow(Date.now()), 1000);
+    const poller = window.setInterval(() => {
+      void (async () => {
+        try {
+          const [nextDevices, nextPending] = await Promise.all([
+            desktop.getDevices(),
+            desktop.pendingPairings(),
+          ]);
+          setDevices(nextDevices);
+          setPending(nextPending);
+          if (nextDevices.length > baselineCount.current) {
+            setInvite(null);
+            setPending([]);
+            setNotice({ text: "新设备已加入并完成配对，现在可以给它发送剪贴板和文件。", tone: "success" });
+            await onRefreshStatus();
+          }
+        } catch {
+          // Keep the invitation visible; transient polling errors are not fatal.
+        }
+      })();
+    }, 1500);
+    return () => {
+      window.clearInterval(ticker);
+      window.clearInterval(poller);
+    };
+  }, [invite, onRefreshStatus]);
+
+  async function handleJoin() {
+    const candidate = uri.trim();
+    if (!candidate || joining) return;
+    setJoining(true);
+    setNotice(null);
+    try {
+      const result = await desktop.joinHub(candidate);
+      setUri("");
+      setNotice({
+        text: `配对成功。已连接到 ${result.hub_url}，SAS ${result.sas}，epoch ${result.epoch}。同步引擎正在启动。`,
+        tone: "success",
+      });
+      await onRefreshStatus();
+      await loadDevices();
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setJoining(false);
+    }
+  }
+
+  async function handleInvite() {
+    if (inviteBusy) return;
+    setInviteBusy(true);
+    setNotice(null);
+    try {
+      const next = await desktop.createPairingInvitation();
+      baselineCount.current = devices.length;
+      setPending([]);
+      setInvite(next);
+      setNow(Date.now());
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  async function copyInvite() {
+    if (!invite) return;
+    try {
+      await navigator.clipboard.writeText(invite.uri);
+      setNotice({ text: "配对码已复制。请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。", tone: "success" });
+    } catch {
+      setNotice({ text: "无法访问剪贴板，请手动选中配对码后复制。", tone: "info" });
+    }
+  }
+
+  async function sendFiles(paths: string[]) {
+    if (sendBusy || paths.length === 0) return;
+    if (!status.paired) {
+      setNotice({ text: "请先完成配对，再通过拖放或选择文件发送。", tone: "info" });
+      return;
+    }
+    setSendBusy(true);
+    setNotice(null);
+    try {
+      const results = await desktop.sendFiles(paths);
+      setNotice({
+        text: results.length > 0
+          ? `已发送 ${results.length} 个文件：${results.map((item) => item.name).join("、")}。接收设备会按需拉取加密分块。`
+          : "没有选择可发送的文件。",
+        tone: results.length > 0 ? "success" : "info",
+      });
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setSendBusy(false);
+    }
+  }
+  sendFilesRef.current = (paths) => void sendFiles(paths);
+
+  async function chooseFiles() {
+    if (sendBusy) return;
+    if (!status.paired) {
+      setNotice({ text: "请先完成配对，再选择文件发送。", tone: "info" });
+      return;
+    }
+    setSendBusy(true);
+    setNotice(null);
+    try {
+      const results = await desktop.chooseFilesToSend();
+      if (results.length > 0) {
+        setNotice({
+          text: `已发送 ${results.length} 个文件：${results.map((item) => item.name).join("、")}。`,
+          tone: "success",
+        });
+      }
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setSendBusy(false);
+    }
+  }
+
+  const remaining = invite ? Math.max(0, invite.expires_at_ms - now) : 0;
+  const remainingMinutes = Math.floor(remaining / 60000);
+  const remainingSeconds = Math.floor((remaining % 60000) / 1000);
+  const local = devices.find((device) => device.local);
+  const onlinePeers = devices.filter((device) => !device.local && device.online).length;
+
   return (
     <div className="animate-fade-up">
       <PageHeader
         eyebrow="DEVICES · 设备"
         title={
-          <>
-            这一根绳上，<em className="not-italic text-vermilion">暂时只有你。</em>
-          </>
+          status.paired ? (
+            <>这根绳上，<em className="not-italic text-vermilion">不止你一个。</em></>
+          ) : (
+            <>把下一根线，<em className="not-italic text-vermilion">接到这里。</em></>
+          )
         }
-        description="这里会显示已配对和在线设备。设备协议、SAS 配对与传输引擎尚未接入，因此当前没有可显示的远端设备。"
+        description={
+          status.paired
+            ? "在这里管理已加入的设备和配对邀请，也可以把文件拖进发送区投递给全部在线设备。"
+            : "这台设备还没有加入 knot。从一台已配对的设备生成配对码，在下面粘贴即可完成 SAS/二维码配对。"
+        }
       />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section className={cn(panel, "relative overflow-hidden p-6")}>
           <div className="absolute -right-10 -top-12 size-48 rounded-full bg-pine-100/70 blur-2xl" />
           <div className="relative flex items-start justify-between gap-4">
             <div>
               <p className={eyebrow}>THIS DEVICE · 当前设备</p>
               <h2 className="mt-1.5 font-display text-[27px] font-semibold tracking-[-0.03em] text-ink">
-                {status.device_name}
+                {status.device_name || "这台设备"}
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-moss-soft px-3 py-1 text-[10.5px] font-semibold text-moss">
-              <span className="size-1.5 rounded-full bg-moss" />
-              本机运行中
+            <span className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-semibold",
+              status.online ? "bg-moss-soft text-moss" : "bg-paper-deep text-muted",
+            )}>
+              <span className={cn("size-1.5 rounded-full", status.online ? "bg-moss" : "bg-faint")} />
+              {status.online ? "已连接" : status.paired ? "离线" : "未配对"}
             </span>
           </div>
 
@@ -60,9 +327,7 @@ export function DevicesPage({ status }: DevicesPageProps) {
               <Icon name="monitor" size={22} />
             </span>
             <div className="min-w-0">
-              <p className="text-[12px] font-semibold text-ink-soft">
-                {platformLabel(status.platform)} · 桌面端
-              </p>
+              <p className="text-[12px] font-semibold text-ink-soft">{devicePlatform(local?.platform ?? 0)} · 桌面端</p>
               <p className="mt-1 break-all font-mono text-[10.5px] text-faint" title={status.device_id}>
                 设备 ID {shortDeviceId(status.device_id)}
               </p>
@@ -73,13 +338,13 @@ export function DevicesPage({ status }: DevicesPageProps) {
             <div>
               <dt className="text-[10.5px] text-faint">配对状态</dt>
               <dd className="mt-1 inline-flex items-center gap-1.5 font-medium text-ink-soft">
-                <Icon name="shield" size={13} className="text-gold" />
-                未配对
+                <Icon name="shield" size={13} className={status.paired ? "text-moss" : "text-gold"} />
+                {status.paired ? "已配对" : "未配对"}
               </dd>
             </div>
             <div>
-              <dt className="text-[10.5px] text-faint">在线状态</dt>
-              <dd className="mt-1 font-medium text-ink-soft">仅本机</dd>
+              <dt className="text-[10.5px] text-faint">在线设备</dt>
+              <dd className="mt-1 font-medium text-ink-soft">{status.online ? `${onlinePeers + 1} 台` : "仅本机"}</dd>
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">本机历史</dt>
@@ -96,67 +361,181 @@ export function DevicesPage({ status }: DevicesPageProps) {
 
         <section className={cn(panel, "p-6")}>
           <p className={eyebrow}>LINK · 连接</p>
-          <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">连接尚未建立</h2>
-          <div className="mt-5 space-y-3">
-            <div className="flex items-center justify-between rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <span className="text-muted">Hub 地址</span>
-              <span className="max-w-[220px] truncate font-mono text-[11px] text-ink-soft" title={status.hub_url || undefined}>
+          <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+            {status.paired ? status.online ? "已系在同一个 knot 上" : "正在寻找 hub…" : "从另一台设备加入"}
+          </h2>
+          <dl className="mt-5 space-y-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
+              <dt className="text-muted">Hub 地址</dt>
+              <dd className="max-w-[240px] truncate font-mono text-[11px] text-ink-soft" title={status.hub_url || undefined}>
                 {status.hub_url || (status.hub_enabled ? "未配置" : "已禁用")}
-              </span>
+              </dd>
             </div>
-            <div className="flex items-center justify-between rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <span className="text-muted">传输状态</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-faint">
-                <span className="size-1.5 rounded-full bg-faint" />
-                未接入
-              </span>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
+              <dt className="text-muted">传输状态</dt>
+              <dd className={cn("inline-flex items-center gap-1.5 font-medium", status.online ? "text-moss" : "text-faint")}>
+                <span className={cn("size-1.5 rounded-full", status.online ? "bg-moss" : "bg-faint")} />
+                {status.online ? "同步中" : status.paired ? "离线重连中" : "未接入"}
+              </dd>
             </div>
-            <div className="flex items-center justify-between rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <span className="text-muted">远端设备</span>
-              <span className="font-medium text-ink-soft">0 台</span>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
+              <dt className="text-muted">远端设备</dt>
+              <dd className="font-medium text-ink-soft">{devices.filter((device) => !device.local).length} 台</dd>
             </div>
-          </div>
-          <p className="mt-4 text-[11px] leading-relaxed text-faint">
-            当前不会显示虚构设备或假在线状态。已有的剪贴板历史仍完整保存在本机。
-          </p>
+          </dl>
+          {status.sync_note && <p className="mt-4 text-[11px] leading-relaxed text-faint">{status.sync_note}</p>}
         </section>
       </div>
+
+      {!status.paired && (
+        <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
+          <p className={eyebrow}>PAIR · 加入现有 knot</p>
+          <h2 id="pair-join-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+            粘贴可信设备给出的配对码
+          </h2>
+          <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
+            在已经受信任的设备上打开“设备 → 配对新设备”，复制以 <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[10.5px]">necto://pair</code> 开头的配对码，粘贴到这里。配对码有效期 5 分钟，只能使用一次。
+          </p>
+          <div className="mt-4 flex flex-col gap-3">
+            <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
+            <textarea
+              id="pair-uri"
+              value={uri}
+              onChange={(event) => setUri(event.target.value)}
+              placeholder="necto://pair?v=1&knot=..."
+              className={cn(inputClass, "min-h-[108px] resize-y font-mono text-[11px] leading-[1.7]")}
+              disabled={joining}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className={buttonPrimary} onClick={() => void handleJoin()} disabled={joining || !uri.trim()}>
+                <Icon name={joining ? "spinner" : "shield"} size={16} className={joining ? "animate-spin" : ""} />
+                {joining ? "正在配对…" : "配对并连接"}
+              </button>
+              <span className="text-[11px] text-muted">配对成功后会自动开始同步，不需要重启。</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {status.paired && (
+        <section className={cn(panel, "mt-5 overflow-hidden p-6")} aria-labelledby="pair-invite-title">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-[620px]">
+              <p className={eyebrow}>PAIR · 配对新设备</p>
+              <h2 id="pair-invite-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+                给新设备发一把一次性钥匙
+              </h2>
+              <p className="mt-2 text-[12px] leading-relaxed text-muted">
+                生成后把配对码交给新设备。配对码只在本机内存中保留 5 分钟，不在日志或磁盘留下明文 token。
+              </p>
+            </div>
+            <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={!status.online || inviteBusy}>
+              <Icon name={inviteBusy ? "spinner" : "spark"} size={15} className={inviteBusy ? "animate-spin" : ""} />
+              {invite ? "重新生成" : "生成配对码"}
+            </button>
+          </div>
+
+          {invite && (
+            <div className="mt-5 rounded-2xl border border-line/80 bg-paper p-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <label htmlFor="pair-invite-uri" className="text-[11px] font-semibold text-ink-soft">一次性配对码</label>
+                <span className={cn("text-[10.5px] font-medium", remaining > 0 ? "text-muted" : "text-danger")}>
+                  {remaining > 0 ? `${remainingMinutes}:${remainingSeconds.toString().padStart(2, "0")} 后失效` : "已失效，请重新生成"}
+                </span>
+              </div>
+              <textarea
+                id="pair-invite-uri"
+                readOnly
+                value={invite.uri}
+                className={cn(inputClass, "min-h-[96px] resize-y font-mono text-[10.5px] leading-[1.7]")}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button type="button" className={buttonPrimary} onClick={() => void copyInvite()} disabled={remaining <= 0}>
+                  <Icon name="copy" size={15} /> 复制配对码
+                </button>
+                <span className="text-[11px] text-muted">在新设备上粘贴并确认；两台设备会显示相同的 6 位 SAS。</span>
+              </div>
+              <div className="mt-3 rounded-xl bg-paper-deep/70 px-3.5 py-3 text-[11px] leading-relaxed text-muted" role="status">
+                {pending.length > 0
+                  ? pending.map((item) => (
+                    <p key={item.device_id}>
+                      新设备 <span className="font-mono">{shortDeviceId(item.device_id)}</span> 正在配对，SAS：
+                      <strong className="mx-1 font-mono text-[14px] tracking-[0.15em] text-vermilion">{item.sas}</strong>
+                      请在它那边核对这 6 位数字。
+                    </p>
+                  ))
+                  : "等待新设备使用配对码连接…"}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className={cn(panel, "mt-5 overflow-hidden")}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
           <div>
-            <p className={eyebrow}>PEERS · 其他设备</p>
+            <p className={eyebrow}>PEERS · 设备列表</p>
             <h2 className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-              还没有其他设备
+              {devices.length > 0 ? `${devices.length} 台设备` : loading ? "正在读取…" : "还没有设备"}
             </h2>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
             <Icon name="shield" size={12} />
-            同步引擎尚未接入
+            {status.paired ? "端到端加密" : "加入后可同步"}
           </span>
         </div>
-        <div className="grid gap-6 px-6 py-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
-            <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted">
-              <Icon name="devices" size={25} />
-            </span>
-            <p className="mt-4 font-display text-[20px] font-semibold tracking-[-0.02em] text-ink">
-              等下一次版本，把线接上。
-            </p>
-            <p className="mt-1.5 max-w-[300px] text-[11.5px] leading-relaxed text-muted">
-              配对、密钥轮换、设备发现和文件投递都会在这里出现。现在这里只保留一个诚实的位置。
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] font-semibold tracking-wide text-ink-soft">还缺哪些拼图</p>
-            <ul className="mt-2">
-              {upcomingRow("设备身份与 SAS 配对", "生成设备密钥、二维码与 6 位校验码，建立互信。")}
-              {upcomingRow("发现与加密传输", "mDNS、QUIC 连接池，以及到 NAS 的存储转发通道。")}
-              {upcomingRow("同步引擎与文件投递", "ClipPut 的加密发送、确认与跨设备历史合并。")}
+        <div className="px-5 py-5">
+          {devices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
+              <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="devices" size={25} /></span>
+              <p className="mt-4 font-display text-[20px] font-semibold text-ink">还没读到设备</p>
+              <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">刷新页面后再试；配对新设备后这里会出现它的名称、平台和在线状态。</p>
+            </div>
+          ) : (
+            <ul className="grid gap-2.5 md:grid-cols-2">
+              {devices.map((device) => <DeviceRow key={device.device_id} device={device} />)}
             </ul>
-          </div>
+          )}
         </div>
       </section>
+
+      <section className={cn(panel, "mt-5 p-6")} aria-labelledby="transfer-send-title">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className={eyebrow}>DROP · 文件投递</p>
+            <h2 id="transfer-send-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+              把文件拖进来，或者点这里选
+            </h2>
+            <p className="mt-2 max-w-[640px] text-[12px] leading-relaxed text-muted">
+              文件会先在设备上分块并端到端加密，再经 hub 的 CAS 等待接收端拉取。接收设备会把文件落在其下载目录里，重名时自动追加序号，不会覆盖原文件。
+            </p>
+          </div>
+          <button type="button" className={buttonPrimary} onClick={() => void chooseFiles()} disabled={!status.paired || sendBusy}>
+            <Icon name={sendBusy ? "spinner" : "arrowRight"} size={16} className={sendBusy ? "animate-spin" : ""} />
+            {sendBusy ? "正在发送…" : "选择文件"}
+          </button>
+        </div>
+        <div
+          className={cn(
+            "mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-9 text-center transition",
+            status.paired ? "border-pine-700/35 bg-pine-100/25" : "border-line-strong bg-paper/50 opacity-60",
+          )}
+          style={{ "--wails-drop-target": "drop" } as CSSProperties}
+        >
+          <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="arrowRight" size={22} /></span>
+          <p className="mt-3 text-[13px] font-semibold text-ink-soft">
+            {status.paired ? "把文件拖到这个区域" : "配对后才能发送文件"}
+          </p>
+          <p className="mt-1 max-w-[380px] text-[11px] leading-relaxed text-muted">
+            {status.paired ? "支持一次拖入多个文件；也可以点击右上角“选择文件”。" : "先在下方完成配对，同步引擎才会接收 FileOffer。"}
+          </p>
+        </div>
+      </section>
+
+      <NoticeBar notice={notice} />
     </div>
   );
 }

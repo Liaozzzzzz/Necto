@@ -1,8 +1,13 @@
 import type {
   CaptureResult,
   ClearResult,
+  DesktopDevice,
+  DesktopInvitation,
+  DesktopPairingPending,
+  DesktopPairingView,
   DesktopSettings,
   DesktopStatus,
+  DesktopTransferResult,
   HistoryDetail,
   HistoryEvent,
   HistoryQuery,
@@ -24,10 +29,18 @@ export interface WailsDesktopBindings {
   PauseFor(minutes: number): Promise<DesktopStatus>;
   GetSettings(): Promise<DesktopSettings>;
   UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
+  GetDevices(): Promise<DesktopDevice[]>;
+  JoinHub(uri: string): Promise<DesktopPairingView>;
+  CreatePairingInvitation(): Promise<DesktopInvitation>;
+  PendingPairings(): Promise<DesktopPairingPending[]>;
+  SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
+  ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
 }
 
 interface WailsRuntime {
   EventsOn(eventName: string, callback: (...args: unknown[]) => void): Unsubscribe;
+  OnFileDrop?(callback: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
+  OnFileDropOff?(): void;
 }
 
 declare global {
@@ -121,10 +134,40 @@ export const desktop = {
   updateSettings(input: SettingsUpdate): Promise<DesktopSettings> {
     return bindings().UpdateSettings(input);
   },
+  getDevices(): Promise<DesktopDevice[]> {
+    return bindings().GetDevices();
+  },
+  joinHub(uri: string): Promise<DesktopPairingView> {
+    return bindings().JoinHub(uri);
+  },
+  createPairingInvitation(): Promise<DesktopInvitation> {
+    return bindings().CreatePairingInvitation();
+  },
+  pendingPairings(): Promise<DesktopPairingPending[]> {
+    return bindings().PendingPairings();
+  },
+  sendFiles(paths: string[]): Promise<DesktopTransferResult[]> {
+    return bindings().SendFiles(paths);
+  },
+  chooseFilesToSend(): Promise<DesktopTransferResult[]> {
+    return bindings().ChooseFilesToSend();
+  },
   onStatusChanged(callback: () => void): Unsubscribe {
     return subscribe("status:changed", callback);
   },
   onHistoryChanged(callback: () => void): Unsubscribe {
     return subscribe("history:changed", callback);
+  },
+  onDevicesChanged(callback: () => void): Unsubscribe {
+    return subscribe("devices:changed", callback);
+  },
+  onTransferChanged(callback: () => void): Unsubscribe {
+    return subscribe("transfer:changed", callback);
+  },
+  onFileDrop(callback: (paths: string[]) => void): Unsubscribe {
+    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    if (!runtime?.OnFileDrop) return () => undefined;
+    runtime.OnFileDrop((_x, _y, paths) => callback(paths), true);
+    return () => runtime.OnFileDropOff?.();
   },
 };

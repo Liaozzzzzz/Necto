@@ -46,6 +46,45 @@ type appHooks struct {
 	refreshTray func()
 }
 
+// desktopPairingView is the safe joining result exposed to the WebView. It
+// deliberately contains no private key material.
+type desktopPairingView struct {
+	DeviceID string `json:"device_id"`
+	HubURL   string `json:"hub_url"`
+	SAS      string `json:"sas"`
+	Epoch    uint32 `json:"epoch"`
+}
+
+// desktopDevice is one row in the device list. The local device is always
+// included; remote rows come from the local peer table maintained by DevList.
+type desktopDevice struct {
+	DeviceID   string `json:"device_id"`
+	Name       string `json:"name"`
+	Platform   uint8  `json:"platform"`
+	Online     bool   `json:"online"`
+	Local      bool   `json:"local"`
+	JoinedAtMs int64  `json:"joined_at_ms"`
+	LastSeenMs int64  `json:"last_seen_ms"`
+}
+
+type desktopTransferResult struct {
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	TransferID string `json:"transfer_id"`
+}
+
+// desktopInvitation is the one-time URI shown by the desktop UI. The token in
+// the URI is intentionally only returned once and is never logged.
+type desktopInvitation struct {
+	URI         string `json:"uri"`
+	ExpiresAtMs int64  `json:"expires_at_ms"`
+}
+
+type desktopPairingPending struct {
+	DeviceID string `json:"device_id"`
+	SAS      string `json:"sas"`
+}
+
 // DesktopApp is the Wails-bound facade over the local desktop runtime. It does
 // not claim cross-device sync: SyncAvailable stays false until core.Service and
 // the transport exist.
@@ -112,12 +151,15 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		now:        time.Now,
 		cfg:        cfg,
 	}
-	if err := a.initSync(ctx); err != nil {
+	// The protocol DeviceId must be the one derived from the Ed25519 identity.
+	// Generating a random local id here would make a later pairing command
+	// fail with ErrDeviceIDMismatch. Load/create the identity first and bind
+	// that derived id before the sync service or pairing code runs.
+	if err := a.ensureLocalIdentity(ctx); err != nil {
 		_ = st.Close()
 		return nil, err
 	}
-	if _, err := st.EnsureDeviceID(ctx); err != nil {
-		a.stopSync()
+	if err := a.initSync(ctx); err != nil {
 		_ = st.Close()
 		return nil, err
 	}

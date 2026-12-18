@@ -209,7 +209,7 @@ func run(args []string) int {
 			},
 		},
 		DragAndDrop: &options.DragAndDrop{
-			EnableFileDrop:     false,
+			EnableFileDrop:     true,
 			DisableWebViewDrop: true,
 		},
 		Windows: &windows.Options{

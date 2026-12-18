@@ -122,9 +122,12 @@ type Options struct {
 	// OnEvent is invoked after a newly accepted remote event is stored (and
 	// applied, when ApplyText succeeded). It runs on the sync goroutine.
 	OnEvent func(localstore.Event)
-	Now     func() time.Time
-	Rand    io.Reader
-	Logger  *slog.Logger
+	// OnPeersChanged runs after a DevList changes the peer availability view
+	// or when the hub connection goes up/down. It must not block.
+	OnPeersChanged func()
+	Now            func() time.Time
+	Rand           io.Reader
+	Logger         *slog.Logger
 	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
 	RetryMin time.Duration
 	RetryMax time.Duration
@@ -132,19 +135,20 @@ type Options struct {
 
 // Service is one device's persistent sync runtime.
 type Service struct {
-	store    *localstore.Store
-	identity *identity.Identity
-	keys     KeyRing
-	keyStore *keystore.Store
-	hub      HubConfig
-	apply    func(context.Context, string) error
-	onEvent  func(localstore.Event)
-	now      func() time.Time
-	random   io.Reader
-	logger   *slog.Logger
-	guard    *clipsync.DurableGuard
-	retryMin time.Duration
-	retryMax time.Duration
+	store          *localstore.Store
+	identity       *identity.Identity
+	keys           KeyRing
+	keyStore       *keystore.Store
+	hub            HubConfig
+	apply          func(context.Context, string) error
+	onEvent        func(localstore.Event)
+	onPeersChanged func()
+	now            func() time.Time
+	random         io.Reader
+	logger         *slog.Logger
+	guard          *clipsync.DurableGuard
+	retryMin       time.Duration
+	retryMax       time.Duration
 
 	mu            sync.Mutex
 	client        *wss.Client
@@ -153,6 +157,7 @@ type Service struct {
 	lastErr       string
 	closed        bool
 	membersSynced bool
+	onlinePeers   map[string]bool
 	pair          *pairState
 
 	chunks          transfer.ChunkStore
@@ -229,9 +234,11 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
-		now: now, random: random, logger: logger, guard: guard,
+		onPeersChanged: opts.OnPeersChanged,
+		now:            now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
-		pair: newPairState(),
+		onlinePeers: make(map[string]bool),
+		pair:        newPairState(),
 	}, nil
 }
 
@@ -252,6 +259,18 @@ func (s *Service) MembersSynced() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.membersSynced
+}
+
+// OnlineDevices returns the last DevList availability for remote members.
+// Unknown members default to offline. The local device is not included.
+func (s *Service) OnlineDevices() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.onlinePeers))
+	for id, online := range s.onlinePeers {
+		out[id] = online
+	}
+	return out
 }
 
 // PublishText stores a local clipboard capture and a durable outbox envelope.
@@ -450,6 +469,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 	}
 	s.lastErr = ""
 	s.mu.Unlock()
+	s.notifyPeersChanged()
 	stopWatch := make(chan struct{})
 	go func() {
 		select {
@@ -464,8 +484,10 @@ func (s *Service) runOnce(ctx context.Context) error {
 		if s.client == client {
 			s.client = nil
 			s.connected = false
+			clear(s.onlinePeers)
 		}
 		s.mu.Unlock()
+		s.notifyPeersChanged()
 		_ = client.Close()
 	}()
 	if err := s.flushOutbox(ctx); err != nil {
@@ -620,6 +642,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 	includeOffline, _ := codec.GetBool(c.Msg, 2)
 	nowMs := s.now().UnixMilli()
 	listed := make(map[string]struct{}, len(arr))
+	onlineValues := make(map[string]bool, len(arr))
 	for _, raw := range arr {
 		m, err := codec.AsMap(raw)
 		if err != nil {
@@ -633,6 +656,8 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			continue
 		}
 		listed[string(id)] = struct{}{}
+		online, _ := codec.GetBool(m, 3)
+		onlineValues[string(id)] = online
 		var idPub, xPub []byte
 		if v, ok := m[9]; ok && v != nil {
 			idPub, _ = codec.AsBytes(v)
@@ -684,8 +709,23 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 	}
 	s.mu.Lock()
 	s.membersSynced = true
+	for id := range s.onlinePeers {
+		if _, ok := listed[id]; !ok {
+			delete(s.onlinePeers, id)
+		}
+	}
+	for id, online := range onlineValues {
+		s.onlinePeers[id] = online
+	}
 	s.mu.Unlock()
+	s.notifyPeersChanged()
 	return nil
+}
+
+func (s *Service) notifyPeersChanged() {
+	if s.onPeersChanged != nil {
+		s.onPeersChanged()
+	}
 }
 
 // handleEnvelope verifies and stores one remote ClipPut. It always settles the

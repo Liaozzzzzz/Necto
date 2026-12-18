@@ -587,7 +587,7 @@ export default function App() {
         />
       );
     } else if (page === "devices") {
-      content = <DevicesPage status={status} />;
+      content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} />;
     } else {
       content = <SettingsPage settings={settings} trayAvailable={status.tray_available} onSave={saveSettings} />;
     }

@@ -85,6 +85,39 @@ export interface SettingsUpdate {
   autostart_enabled: boolean;
 }
 
+export interface DesktopDevice {
+  device_id: string;
+  name: string;
+  platform: number;
+  online: boolean;
+  local: boolean;
+  joined_at_ms: number;
+  last_seen_ms: number;
+}
+
+export interface DesktopPairingView {
+  device_id: string;
+  hub_url: string;
+  sas: string;
+  epoch: number;
+}
+
+export interface DesktopInvitation {
+  uri: string;
+  expires_at_ms: number;
+}
+
+export interface DesktopPairingPending {
+  device_id: string;
+  sas: string;
+}
+
+export interface DesktopTransferResult {
+  path: string;
+  name: string;
+  transfer_id: string;
+}
+
 export type PageKey = "overview" | "history" | "devices" | "settings";
 
 export type ToastTone = "success" | "info" | "danger";

@@ -31,7 +31,13 @@ function watchState(status: DesktopStatus | null): { label: string; dot: string;
   if (status.last_error) {
     return { label: "监听异常", dot: "bg-vermilion", text: "请到总览查看错误详情" };
   }
-  return { label: "正在监听", dot: "bg-moss", text: "仅保存到这台设备" };
+  return {
+    label: "正在监听",
+    dot: "bg-moss",
+    text: status.paired
+      ? status.online ? "加密同步到已配对设备" : "已配对，等待 hub 连接"
+      : "仅保存到这台设备",
+  };
 }
 
 export function Sidebar({ page, onNavigate, status }: SidebarProps) {
@@ -95,12 +101,16 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-paper/43">{state.text}</p>
           <div className="mt-3.5 flex items-center justify-between border-t border-paper/10 pt-3 text-[10px] text-paper/33">
-            <span>本地模式</span>
+            <span>{status?.paired ? status.online ? "已连接" : "离线" : "本地模式"}</span>
             <span className="font-mono">v{status?.version ?? "…"}</span>
           </div>
         </div>
         <p className="mt-3 px-1 text-[10px] leading-relaxed text-paper/25">
-          当前版本的同步引擎尚未接入，本机历史不会离开这台设备。
+          {status?.paired
+            ? status.online
+              ? "已连接 hub，新的剪贴板与文件会端到端加密同步。"
+              : "已配对但暂时离线，恢复连接后 outbox 会自动补发。"
+            : "尚未配对，本机历史不会离开这台设备。"}
         </p>
       </div>
     </aside>

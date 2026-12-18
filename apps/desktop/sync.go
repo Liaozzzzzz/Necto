@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -31,6 +32,29 @@ type desktopSync struct {
 	closed  bool
 	cancel  context.CancelFunc
 	done    chan struct{}
+}
+
+// ensureLocalIdentity creates or loads the stable desktop identity and binds
+// its derived DeviceId into the local store. It runs before optional hub sync
+// initialization so a first-time user can pair from the UI without a random
+// legacy id blocking BindDeviceID.
+func (a *DesktopApp) ensureLocalIdentity(ctx context.Context) error {
+	root := a.cfg.Storage.Root
+	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
+	if err != nil {
+		return fmt.Errorf("open desktop keystore: %w", err)
+	}
+	defer ks.Close()
+	id, _, err := ks.LoadOrCreateIdentity(ctx, rand.Reader)
+	if err != nil {
+		return fmt.Errorf("load desktop identity: %w", err)
+	}
+	defer id.Wipe()
+	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
+		return fmt.Errorf("bind desktop device id: %w", err)
+	}
+	return nil
 }
 
 // initSync wires the sync engine only when the local store has a persisted hub
@@ -110,6 +134,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		ApplyText: a.applyRemoteText,
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
+		},
+		OnPeersChanged: func() {
+			a.notifyStatus()
+			a.emit(eventDevicesChanged, nil)
 		},
 		RetryMin: time.Second, RetryMax: 30 * time.Second,
 	})
