@@ -4,7 +4,7 @@
 
 自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
 
-**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）；共享 Go 核心已实现规范 CBOR、ID 派生、加密原语、帧与会话层加密、握手与首次接入、QR 配对状态机、加密 `keys.db`、轮换/撤销核心逻辑并有 golden vectors。设备侧 WSS 文本同步、持久 outbox、QR/SAS 配对 core 与 CLI 已实现，桌面端有 hub binding 时会启动同步；首设备引导、KeyGrant 自动分发、文件传输、admin/mobile 发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
+**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）；共享 Go 核心已实现规范 CBOR、ID 派生、加密原语、帧与会话层加密、握手与首次接入、QR 配对状态机、加密 `keys.db`、轮换/撤销核心逻辑并有 golden vectors。设备侧 WSS 文本同步、持久 outbox、QR/SAS 配对 core 与 CLI 已实现，桌面端有 hub binding 时会启动同步；`necto pair bootstrap` 可引导空 hub 的第一台设备；KeyGrant 自动分发、文件传输、admin/mobile 发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
 
 ## 文档入口
 
@@ -67,7 +67,7 @@ necto/
 
 **明确尚未实现**（没有用假数据或绕过路径冒充）：
 
-- `core-ts`、OS 平台 keystore 适配器、KeyGrant 投递与存储、NAS `ChunkFetch`/CAS 队列/GC、QUIC 还未接入。`/ws/v1` 已有 WSS 握手与信封队列，`core/service` + CLI 已能完成已有可信设备邀请新设备的 QR/SAS 配对并同步文本；但**首设备引导**（空 hub 还没有可信成员时如何建立第一条信任）仍缺，桌面端仅在已有 hub binding 时启动同步，因此从全新安装开始仍无法完成端到端。核心层已有首次接入与 QR 配对状态机、keystore 与轮换/撤销的状态/计划，以及文件 drop 的本地分块/校验/续传管线（`core/transfer` + `core/cas`）。桌面端无 binding 时仍只有本机历史，**不会同步到其他设备**。
+- `core-ts`、OS 平台 keystore 适配器、KeyGrant 投递与存储、NAS `ChunkFetch`/CAS 队列/GC、QUIC 还未接入。`/ws/v1` 已有 WSS 握手与信封队列，`core/service` + CLI 已能完成 QR/SAS 配对与文本同步；空 hub 可用 `necto pair bootstrap`（临时成员/临时 knot_key，首台设备加入后立即从 NAS 删除）建立第一条信任，之后由可信设备 `necto pair invite`。桌面端仅在已有 hub binding 时启动同步，且尚无桌面配对 UI；无 binding 时仍只有本机历史，**不会同步到其他设备**。核心层已有首次接入与 QR 配对状态机、keystore 与轮换/撤销的状态/计划，以及文件 drop 的本地分块/校验/续传管线（`core/transfer` + `core/cas`）。
 - 管理台的「发送」页展示权限边界和锁定状态，**没有发送 API 或可绕过的表单**；登录只解锁只读面板。
 - `GET /api/devices` / `/api/queue` 已可用真实数据，只是在设备协议接入前通常为空；`necto` 的设备/IPC 命令尚未实现。
 

@@ -119,6 +119,24 @@ func TestMemberLifecycleAndLookup(t *testing.T) {
 	}
 }
 
+func TestDeleteMemberRemovesRow(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	m := testMember(0x45, memberID(0x01), "Temporary")
+	if err := st.CreateMember(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteMember(ctx, m.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetMember(ctx, m.DeviceID); !errors.Is(err, ErrNotMember) {
+		t.Fatalf("GetMember after delete = %v, want ErrNotMember", err)
+	}
+	if err := st.DeleteMember(ctx, m.DeviceID); !errors.Is(err, ErrNotMember) {
+		t.Fatalf("second DeleteMember = %v, want ErrNotMember", err)
+	}
+}
+
 func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

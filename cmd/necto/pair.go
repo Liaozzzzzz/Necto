@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,14 +16,18 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/service"
+	"github.com/liaozzzzzz/necto/core/store"
 )
 
 func pairUsage() {
 	fmt.Fprint(os.Stderr, `Usage:
+  necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
 `)
@@ -34,6 +39,8 @@ func runPair(configPath string, explicit bool, keyfile string, args []string) in
 		return 2
 	}
 	switch args[0] {
+	case "bootstrap":
+		return runPairBootstrap(configPath, explicit, keyfile, args[1:])
 	case "invite":
 		return runPairInvite(configPath, explicit, keyfile, args[1:])
 	case "join":
@@ -187,11 +194,22 @@ func runPairJoin(configPath string, explicit bool, keyfile string, args []string
 	hubURL := fs.String("hub", "", "override WSS URL (use wss:// in production)")
 	useSAS := fs.Bool("sas", false, "prompt to compare the six-digit SAS before confirming")
 	timeout := fs.Duration("timeout", 30*time.Second, "pairing timeout")
+	uri := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		uri = args[0]
+		args = args[1:]
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "necto pair join: exactly one necto://pair URI is required")
+	if uri == "" {
+		if fs.NArg() != 1 {
+			fmt.Fprintln(os.Stderr, "necto pair join: exactly one necto://pair URI is required")
+			return 2
+		}
+		uri = fs.Arg(0)
+	} else if fs.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "necto pair join: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
 	cfg, _, err := config.Load(configPath, explicit)
@@ -231,7 +249,7 @@ func runPairJoin(configPath string, explicit bool, keyfile string, args []string
 		return 1
 	}
 	opts := service.JoinOptions{
-		Store: st, KeyStore: ks, Identity: id, URI: fs.Arg(0),
+		Store: st, KeyStore: ks, Identity: id, URI: uri,
 		HubURL: *hubURL, Timeout: *timeout,
 	}
 	if *useSAS {
@@ -329,6 +347,260 @@ func waitPairConnected(ctx context.Context, svc *service.Service, timeout time.D
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// hubWSSURL finds the local web endpoint when hub.url is not already a
+// WebSocket URL. It mirrors nectod's web.bind and is used by bootstrap where
+// the CLI and daemon run on the same host.
+func hubWSSURL(cfg config.Config) (string, error) {
+	if strings.HasPrefix(cfg.Hub.URL, "ws://") || strings.HasPrefix(cfg.Hub.URL, "wss://") {
+		return cfg.Hub.URL, nil
+	}
+	if !cfg.Web.Enabled {
+		return "", errors.New("web.enabled is false; enable [web] or pass --hub ws(s)://host:port/ws/v1")
+	}
+	host, port, err := net.SplitHostPort(cfg.Web.Bind)
+	if err != nil {
+		return "", fmt.Errorf("web.bind must be host:port: %w", err)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "ws://" + net.JoinHostPort(host, port) + "/ws/v1", nil
+}
+
+func runPairBootstrap(configPath string, explicit bool, keyfile string, args []string) int {
+	fs := flag.NewFlagSet("necto pair bootstrap", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	hubOverride := fs.String("hub", "", "override WSS URL for the local hub")
+	showSAS := fs.Bool("sas", false, "show the six-digit SAS when a candidate connects")
+	ttl := fs.Duration("ttl", 5*time.Minute, "invitation lifetime (max 5m)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "necto pair bootstrap: unexpected argument %q\n", fs.Arg(0))
+		return 2
+	}
+	cfg, _, err := config.Load(configPath, explicit)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	hubURL := *hubOverride
+	if hubURL == "" {
+		hubURL, err = hubWSSURL(cfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "necto:", err)
+			return 1
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, filepath.Join(cfg.Storage.Root, "hub.db"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer st.Close()
+	ks, err := keystore.Open(ctx, filepath.Join(cfg.Storage.Root, "keys.db"),
+		keystore.KeyfileProvider{Path: pairKeyfile(cfg, keyfile)})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	rt, err := hub.Open(ctx, hub.Options{Store: st, KeyStore: ks})
+	if err != nil {
+		_ = ks.Close()
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer rt.Close()
+	// The hub server identity cannot authenticate to itself (handshake rejects
+	// same-device peers), so bootstrap uses a fresh temporary member identity
+	// that never touches keys.db. The NAS never keeps a knot_key after this
+	// command: it is deleted together with the temporary member on exit.
+	bootstrapID, err := identity.Generate(rand.Reader)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer bootstrapID.Wipe()
+	nowMs := time.Now().UnixMilli()
+	members, err := st.ListMembers(ctx, true)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	for _, m := range members {
+		if m.Name == "Hub bootstrap" {
+			// A stale bootstrap member from a killed earlier attempt is safe to
+			// remove only when there are no real members (checked below).
+			if err := st.DeleteMember(ctx, m.DeviceID); err != nil && !errors.Is(err, store.ErrNotMember) {
+				fmt.Fprintln(os.Stderr, "necto:", err)
+				return 1
+			}
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "necto: hub already has a trusted member; run `necto pair invite` on a trusted device instead")
+		return 1
+	}
+	// No real member exists. Any pre-existing knot key for this hub is an
+	// incomplete bootstrap secret, so discard it before generating a new one.
+	oldEntries, err := ks.LoadKnotKeys(ctx, rt.KnotID())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	var oldMax uint32
+	for _, e := range oldEntries {
+		if e.Epoch > oldMax {
+			oldMax = e.Epoch
+		}
+	}
+	if oldMax < ^uint32(0) {
+		if _, err := ks.DeleteKnotKeysBelow(ctx, rt.KnotID(), oldMax+1); err != nil {
+			fmt.Fprintln(os.Stderr, "necto:", err)
+			return 1
+		}
+	}
+	key, err := keygrant.NewKnotKey(rand.Reader)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	if err := ks.StoreKnotKeys(ctx, rt.KnotID(), []keygrant.KeyEntry{{Epoch: rt.Epoch(), Key: key}}); err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	keys := service.MapKeyRing{rt.Epoch(): key}
+	maxEpoch := rt.Epoch()
+	if err := st.CreateMember(ctx, store.Member{
+		DeviceID: append([]byte(nil), bootstrapID.DeviceID...), KnotID: rt.KnotID(),
+		Name: "Hub bootstrap", Platform: 4,
+		IDPub: append([]byte(nil), bootstrapID.Ed25519Public...),
+		XPub:  append([]byte(nil), bootstrapID.X25519Public...), JoinedAtMs: nowMs,
+	}); err != nil {
+		_ = ks.Close()
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	cleanupBootstrap := func() {
+		if maxEpoch < ^uint32(0) {
+			if _, err := ks.DeleteKnotKeysBelow(ctx, rt.KnotID(), maxEpoch+1); err != nil {
+				fmt.Fprintln(os.Stderr, "necto: warning: remove bootstrap knot key:", err)
+			}
+		}
+		if err := st.DeleteMember(ctx, bootstrapID.DeviceID); err != nil && !errors.Is(err, store.ErrNotMember) {
+			fmt.Fprintln(os.Stderr, "necto: warning: remove bootstrap member:", err)
+		}
+	}
+	defer cleanupBootstrap()
+	tmpDir, err := os.MkdirTemp(cfg.Storage.Root, ".bootstrap-*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer os.RemoveAll(tmpDir)
+	tmpStore, err := localstore.Open(ctx, filepath.Join(tmpDir, "necto.db"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer tmpStore.Close()
+	svc, err := service.New(ctx, service.Options{
+		Store: tmpStore, Identity: bootstrapID, Keys: keys,
+		Hub: service.HubConfig{
+			URL: hubURL, DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,
+			KnotID: rt.KnotID(), Epoch: rt.Epoch(),
+		},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	defer svc.Close()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- svc.Run(runCtx) }()
+	if err := waitPairConnected(ctx, svc, 15*time.Second); err != nil {
+		cancel()
+		<-runDone
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	view, err := svc.CreateInvitation(ctx, service.InvitationOptions{TTL: *ttl})
+	if err != nil {
+		cancel()
+		<-runDone
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
+	fmt.Println(view.URI)
+	fmt.Fprintf(os.Stderr, "Bootstrap URI printed above. It expires at %s. Keep it private.\n",
+		time.UnixMilli(view.ExpiresAtMs).Format(time.RFC3339))
+	shas := make(map[string]struct{})
+	deadline := time.UnixMilli(view.ExpiresAtMs).Add(20 * time.Second)
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			cancel()
+			<-runDone
+			fmt.Fprintln(os.Stderr, "necto pair bootstrap: cancelled")
+			return 1
+		case <-ticker.C:
+			if time.Now().After(deadline) {
+				cancel()
+				<-runDone
+				fmt.Fprintln(os.Stderr, "necto pair bootstrap: invitation expired or no device completed pairing")
+				return 1
+			}
+			peers, err := tmpStore.ListPeers(ctx, false)
+			if err != nil || len(peers) == 0 {
+				if *showSAS {
+					for _, pending := range svc.PendingPairings() {
+						key := string(pending.DeviceID)
+						if _, ok := shas[key]; ok {
+							continue
+						}
+						shas[key] = struct{}{}
+						fmt.Fprintf(os.Stderr, "SAS for %x: %s\n", pending.DeviceID, pending.SAS)
+					}
+				}
+				continue
+			}
+			// Wait until the hub processed our MemberAdmit and the first real
+			// member can authenticate. Only then remove the temporary anchor.
+			admitted := false
+			for _, p := range peers {
+				m, err := st.GetMember(ctx, p.DeviceID)
+				if err == nil && m.Active() {
+					admitted = true
+					fmt.Fprintf(os.Stderr, "Paired first device %x (%s) and admitted it to the hub.\n", p.DeviceID, p.Name)
+					break
+				}
+			}
+			if !admitted {
+				if *showSAS {
+					for _, pending := range svc.PendingPairings() {
+						key := string(pending.DeviceID)
+						if _, ok := shas[key]; ok {
+							continue
+						}
+						shas[key] = struct{}{}
+						fmt.Fprintf(os.Stderr, "SAS for %x: %s\n", pending.DeviceID, pending.SAS)
+					}
+				}
+				continue
+			}
+			cancel()
+			<-runDone
+			return 0
 		}
 	}
 }

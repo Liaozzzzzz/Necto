@@ -137,6 +137,24 @@ func (s *Store) CreateMember(ctx context.Context, m Member) error {
 	return nil
 }
 
+// DeleteMember removes a member row outright. It exists for the temporary
+// bootstrap trust anchor used to admit the first real device; ordinary
+// revocation must use RevokeMember so the audit/tombstone row is retained.
+func (s *Store) DeleteMember(ctx context.Context, deviceID []byte) error {
+	if len(deviceID) != ids.DeviceIDSize {
+		return fmt.Errorf("%w: device_id is %d bytes", ErrInvalidMember, len(deviceID))
+	}
+	res, err := s.db.ExecContext(ctx, "DELETE FROM members WHERE device_id = ?", deviceID)
+	if err != nil {
+		return fmt.Errorf("store: delete member: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotMember
+	}
+	return nil
+}
+
 // GetMember returns an active, revoked or otherwise present member by id.
 func (s *Store) GetMember(ctx context.Context, deviceID []byte) (Member, error) {
 	if len(deviceID) != ids.DeviceIDSize {

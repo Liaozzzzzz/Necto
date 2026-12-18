@@ -472,8 +472,13 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		Name: "Inviter", Platform: 0, IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
 		XPub: append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
 	}
-	if err := opts.Store.UpsertPeer(ctx, inviter); err != nil {
-		return out, fmt.Errorf("service: persist inviter peer: %w", err)
+	// The bootstrap flow uses the hub's own identity as a temporary inviter.
+	// That identity is not a knot member and must not be persisted as a peer;
+	// after bootstrap it is removed from the hub's member table too.
+	if !bytesEqual(hubRes.PeerDeviceID, inviter.DeviceID) {
+		if err := opts.Store.UpsertPeer(ctx, inviter); err != nil {
+			return out, fmt.Errorf("service: persist inviter peer: %w", err)
+		}
 	}
 	return JoinResult{
 		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,

@@ -246,6 +246,7 @@ dir = ""                      # 默认 <root>/logs
 |---|---|---|
 | `necto status` | `status` → 表格式输出：已配对?、在线设备、队列、暂停、hub | 退出码：0 正常、1 未连接、2 未配对 |
 | `necto devices` / `necto ls` | `devices.list` + `transfer.list` 摘要 | design 里 `ls`="列出在线设备与待取项" |
+| `necto pair bootstrap` | 空 hub 的首次引导：临时把本机 CLI 作为 bootstrap 成员，生成一次性 knot_key 并打印 QR URI；第一台设备通过 join 加入后，删除临时成员和 NAS keys.db 里的 knot_key | 仅当 hub 没有真实成员；需 `web.enabled=true` 或 `--hub`；SAS 用 `--sas`；不保留 NAS 的 knot_key |
 | `necto pair invite` | 在已配对设备上生成一次性 `necto://pair` URI 并等待新设备完成（QR 默认；`--sas` 额外打印 6 位 SAS 供比对） | 直接打开本地 `necto.db`/`keys.db` 与 `core/service`，**当前不走 IPC**；`--host`/`--web-port`/`--ttl` 覆盖 URI/有效期 |
 | `necto pair join <uri>` | 在未配对设备上以 QR 为输入：AllowUnpaired WSS 握手 → PairHello/Accept/Confirm → 写入 keys.db、HubBinding、inviter peer | `--hub` 覆盖 WSS URL；`--sas` 要求输入确认才算成功；`--timeout` 控制配对超时 |
 | `necto clip` | `clip.current`（打印文本） | `--kind` 选项 |

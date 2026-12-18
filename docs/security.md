@@ -124,6 +124,8 @@ peer 公钥，邀请 token 一次性、最长 5 分钟，未完成配对前会�
 
 **永远不允许 "新设备自己扫码就连上"**：配对总是由**已信任的一方**发起（生成二维码 / 打印 SAS）。见 design.md §9.4 最后一行。
 
+**首次运行引导（P0 补充）**：空 hub 还没有任何可信设备可发起邀请。NAS 本机运行 `necto pair bootstrap` 会创建一个名为 `Hub bootstrap` 的临时成员、临时 knot_key 和一次性邀请；候选设备用标准 PairHello/Accept/Confirm 流程加入后，CLI 等 NAS 成员表出现新成员，随即删除临时成员，并从 **NAS 的 keys.db** 删除该临时 knot_key。正常配对后常驻 NAS 仍不持有 knot_key。若 bootstrap 中断，再次运行会清掉遗留的 `Hub bootstrap` 行与旧临时 key（仅在没有真实成员时）。这个命令只应在 NAS 本机、空 hub 上运行。
+
 ### 4.2 QR 内容（`necto://pair?...`）
 
 ```

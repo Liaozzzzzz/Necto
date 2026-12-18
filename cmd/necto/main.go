@@ -29,6 +29,7 @@ Usage:
   necto [--config path] admin disable <username>
   necto [--config path] admin enable <username>
   necto [--config path] admin list [--json]
+  necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
   necto --version
