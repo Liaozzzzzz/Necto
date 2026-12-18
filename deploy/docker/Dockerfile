@@ -2,13 +2,15 @@
 
 FROM node:22-bookworm-slim AS admin-build
 WORKDIR /src
-COPY package.json package-lock.json ./
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable && corepack prepare pnpm@11.10.0 --activate
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/admin/package.json apps/admin/package.json
 COPY packages/web-shared/package.json packages/web-shared/package.json
-RUN npm ci --ignore-scripts --no-audit --no-fund
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY apps/admin apps/admin
 COPY packages/web-shared packages/web-shared
-RUN npm run build:admin
+RUN pnpm build:admin
 
 FROM golang:1.23.5-alpine AS server-build
 WORKDIR /src

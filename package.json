@@ -1,13 +1,13 @@
 {
   "name": "necto",
   "private": true,
-  "workspaces": [
-    "apps/admin",
-    "packages/web-shared"
-  ],
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build:admin": "npm --workspace @necto/admin run build",
-    "test:admin": "npm --workspace @necto/admin run test",
-    "dev:admin": "npm --workspace @necto/admin run dev"
+    "build:admin": "pnpm --filter @necto/admin build",
+    "test:admin": "pnpm --filter @necto/admin test",
+    "dev:admin": "pnpm --filter @necto/admin dev"
   }
 }

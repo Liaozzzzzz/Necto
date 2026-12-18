@@ -14,6 +14,7 @@ coverage.out
 
 # --- Node / Vite / React Native JS ---
 node_modules/
+.pnpm-store/
 dist/
 !apps/admin/dist/
 apps/admin/dist/*
@@ -21,6 +22,7 @@ apps/admin/dist/*
 .vite/
 *.tsbuildinfo
 npm-debug.log*
+pnpm-debug.log*
 yarn-error.log*
 .expo/
 

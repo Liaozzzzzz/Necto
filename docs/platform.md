@@ -353,7 +353,7 @@ packages/core-ts/
 
 ### 4.5 Web 管理页（Vite + React + TS）
 
-- 源码在 `apps/admin`（**Vite + React + TypeScript**）；`npm run build` 产出 `dist/`。`apps/admin/embed.go` 用 `//go:embed dist` 导出 `embed.FS`，`cmd/nectod` import 它把管理页打进二进制（**生产不需要 Node**）。开发时 `go run ./cmd/nectod --web-dir apps/admin/dist` 或 Vite dev server + proxy 到 `:8080`。
+- 源码在 `apps/admin`（**Vite + React + TypeScript + Tailwind CSS**）；根目录执行 `pnpm build:admin` 产出 `dist/`。`apps/admin/embed.go` 用 `//go:embed dist` 导出 `embed.FS`，`cmd/nectod` import 它把管理页打进二进制（**生产不需要 Node**）。开发时 `go run ./cmd/nectod --web-dir apps/admin/dist` 或 `pnpm dev:admin` 后配合 `:8080` 的 `nectod`。
 - Go 侧只用标准库 `net/http`：静态文件（SPA fallback 到 `index.html`）+ JSON API + 一个 WebSocket 端点（Go WebSocket 库，如 `github.com/coder/websocket`）。**不**引入 Node 服务、不 SSR。
 - 路由（P0）：
 

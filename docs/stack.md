@@ -22,11 +22,11 @@
 | 桌面 WebView | **WebView2**（Win）/ **WKWebView**（macOS） | — | Wails 负责嵌入 |
 | 桌面前端 | **React + TypeScript + Vite** | 两个桌面平台 | 与 NAS 管理页同一套前端工具链 |
 | 移动 UI | **React Native**（TypeScript，RN CLI，不用 Expo） | **Android（先做）**；iOS（壳） | |
-| TS 协议核心 | **`core-ts`（TypeScript）** | 移动 + **admin web** | 独立 npm 包：帧、握手、Envelope、ClipPut/Ack、ChunkFetch、队列、敏感判定 |
+| TS 协议核心 | **`core-ts`（TypeScript）** | 移动 + **admin web** | 独立 pnpm workspace 包：帧、握手、Envelope、ClipPut/Ack、ChunkFetch、队列、敏感判定 |
 | 移动传输 | **QUIC**（经 `quicbridge`：c-shared + JNI 封 `quic-go`）；**WSS 回退** | Android | 与桌面同一 `binding_method=0x01` + TLS exporter；`lan`/`direct`/`relay` 三态 + mDNS（`NsdManager`） |
 | 移动原生模块 | **Kotlin**（Android）/ **Swift**（iOS 占位） | — | 系统集成：剪贴板、分享、磁贴、前台服务、Keystore + **QUIC 桥 JNI**；**不含 necto 协议** |
 | NAS 服务 | **Go** `nectod` | Linux（amd64 / arm64） | 常驻：rendezvous / relay / store + 内嵌 Web（`/ws/v1` 为移动端 WSS 回退） |
-| NAS 管理页 | **Vite + React + TypeScript** | — | `npm run build` → `dist/` → `go:embed` → `net/http` 静态服务（默认）；**可选单独 Docker 静态镜像（ADR-0024）**。**读面板 + 发送（ADR-0021）** |
+| NAS 管理页 | **Vite + React + TypeScript + Tailwind CSS** | — | `pnpm build:admin` → `dist/` → `go:embed` → `net/http` 静态服务（默认）；**可选单独 Docker 静态镜像（ADR-0024）**。**读面板 + 发送（ADR-0021）** |
 | CLI | **Go** `necto` | 桌面 / NAS | 走本地 IPC（JSON-RPC 2.0） |
 | 本地数据库 | **SQLite**：Go 用 `modernc.org/sqlite`；移动用 RN SQLite 库 | — | schema 见 [storage.md](./storage.md) |
 | 序列化 | **CBOR**（Go：`fxamacker/cbor/v2`；TS：`cbor-x` 或同类）| — | 见 ADR-0005 |
@@ -89,7 +89,7 @@ necto/
 │   ├── mobile/                    # React Native：android/ + ios/（壳）+ src/
 │   └── admin/                     # NAS 管理页（Vite + React + TS）：读面板 + 发送（ADR-0021）
 ├── packages/
-│   ├── core-ts/                   # TS 协议核心（移动端 + admin web 复用；npm workspace 包）
+│   ├── core-ts/                   # TS 协议核心（移动端 + admin web 复用；pnpm workspace 包）
 │   └── web-shared/                # admin / desktop 共享 TS 类型 + tokens
 ├── deploy/docker/                 # Dockerfile（nectod）/ Dockerfile.admin / admin.nginx.conf / compose
 └── tests/{e2e,vectors}/
@@ -101,8 +101,8 @@ necto/
 - 一个 Go module；`cmd/*` 只放 `main` + 参数解析，逻辑在 `core/`。
 - **平台差异集中在 `core/platform/`**：接口 + 带 build tag 的实现同包。`core/` 的其它包不 import 平台专属包（`x/sys/windows`、cgo、AppKit）。
 - **桌面是 `apps/desktop` 一整块**：Wails 的 `main.go` / `wails.json` / `frontend/` 都在里面，不再拆在 `cmd/` 和 `web/` 两处。
-- **NAS 管理页是 `apps/admin`**：纯 Vite+React SPA。`apps/admin/embed.go` 用 `//go:embed dist` 导出 `embed.FS`，`cmd/nectod` import 它（Go 的 embed 不能 `../` 跨目录）；`go build` 前先 `npm run build`。除了只读面板还有**发送页**（剪贴板输入 + 文件下发，ADR-0021）。
-- **`packages/core-ts`** 是 TS 协议核心（npm workspace 包），`apps/mobile` 与 `apps/admin` 都引用它（admin 用它经 WSS 发消息）；**`packages/web-shared`** 只被 `apps/admin` / `apps/desktop/frontend` 使用。移动端不引 DOM 组件。
+- **NAS 管理页是 `apps/admin`**：纯 Vite+React SPA。`apps/admin/embed.go` 用 `//go:embed dist` 导出 `embed.FS`，`cmd/nectod` import 它（Go 的 embed 不能 `../` 跨目录）；`go build` 前先 `pnpm build:admin`。除了只读面板还有**发送页**（剪贴板输入 + 文件下发，ADR-0021）。
+- **`packages/core-ts`** 是 TS 协议核心（pnpm workspace 包），`apps/mobile` 与 `apps/admin` 都引用它（admin 用它经 WSS 发消息）；**`packages/web-shared`** 只被 `apps/admin` / `apps/desktop/frontend` 使用。移动端不引 DOM 组件。
 - **没有 `bindings/mobile` / gomobile / AAR / XCFramework**。Android 用 `go build -buildmode=c-shared` 产出 `libquicbridge.so`（每个 ABI 一份，不入库）。
 - **不预建占位文件**：目录按上面规划保留，但只在真要写文件时才新建 `.go` / `.ts` / `.md`；没有 `.gitkeep`，也没有一层一个 README（文档统一在 `docs/`）。
 - 构建产物不进 git（`dist/`、`node_modules/`、`*.so`、`*.db`、`*.log`）。
@@ -177,18 +177,18 @@ necto/
 | Docker 镜像 | `docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile .` | — |
 | CLI | `go build ./cmd/necto` | linux / darwin / windows |
 | 桌面 | `wails build -platform windows/amd64`、`wails build -platform darwin/universal` | Windows、macOS |
-| 桌面前端 | `npm --prefix apps/desktop/frontend ci && npm --prefix apps/desktop/frontend run build` | — |
-| NAS 管理页 | `npm --prefix apps/admin ci && npm --prefix apps/admin run build` → `dist/`；`//go:embed` 进 `nectod` | — |
+| 桌面前端 | `pnpm --filter ./apps/desktop/frontend build` | — |
+| NAS 管理页 | `pnpm build:admin` → `dist/`；`//go:embed` 进 `nectod` | — |
 | Admin 静态镜像（可选） | `docker buildx build -f deploy/docker/Dockerfile.admin .` → `necto-admin:<version>`（node build → nginx 只发静态 dist，ADR-0024） | — |
-| TS 核心 | `npm --prefix packages/core-ts ci && npm --prefix packages/core-ts test` + `tsc --noEmit` | — |
+| TS 核心 | `pnpm --filter ./packages/core-ts test` + `tsc --noEmit` | — |
 | Android QUIC 桥 | `GOOS=android go build -buildmode=c-shared -o libquicbridge.so ./cmd/quicbridge`（arm64-v8a / armeabi-v7a / x86_64 / x86，NDK） | Android |
-| APK | `cd apps/mobile && npm ci && npx react-native run-android` / `./gradlew assembleRelease` | Android |
+| APK | `cd apps/mobile && pnpm install --frozen-lockfile && pnpm exec react-native run-android` / `./gradlew assembleRelease` | Android |
 | iOS 壳 | `cd apps/mobile/ios && pod install`，Xcode 打开可编译（无业务） | iOS |
 
 - Wails 用 `wails.json` 指定 `frontend:install` / `frontend:build`；产物是单个 `.exe` / `.app`。
 - NAS 管理页经 `apps/admin/embed.go` 的 `//go:embed dist` 嵌进 `nectod`（单二进制）；开发时 `--web-dir` 指到 `dist`。
 - **可选单独 Docker**（ADR-0024）：admin 静态镜像用同一 release tag；`nectod` 设 `[web] admin = "off"`，只出 API + `/ws/v1`；推荐同 origin 反代按路径分流（`/`→admin，`/api/*`、`/ws/v1`→nectod）。
-- `core-ts` 发布在 npm workspace 内，不是发布到公共 npm 的包。
+- `core-ts` 发布在 pnpm workspace 内，不是发布到公共 npm registry 的包。
 - **构建里没有 gomobile / AAR / XCFramework**；有的是 `c-shared` 的 `libquicbridge.so`（每个 ABI 一份）。
 
 ---
@@ -236,7 +236,7 @@ necto/
 ## 9. 验收里的栈相关项
 
 - `go test ./...` 全绿；`-race` 只在可跑 race 的包（core）。
-- `npm --prefix packages/core-ts test` 全绿；golden vectors Go ↔ TS 逐字节一致（`T34`）。
+- `pnpm --filter ./packages/core-ts test` 全绿；golden vectors Go ↔ TS 逐字节一致（`T34`）。
 - `core-ts` ↔ 真实 `nectod` 走通 `/ws/v1`（`T33`）。
 - Android QUIC 桥：`libquicbridge.so` 4 ABI 能构建；真机（模拟器）能拨通桌面 / NAS 的 QUIC，能经 `lan` 直连与 `relay`。
 - 移动端 mDNS：Android `NsdManager` 注册/浏览 `_necto._udp`，桌面能发现并直连移动端。

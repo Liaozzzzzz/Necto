@@ -11,7 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@necto/web-shared": "0.1.0-dev",
+    "@necto/web-shared": "workspace:*",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

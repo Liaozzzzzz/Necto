@@ -653,7 +653,7 @@ necto/
 │   ├── mobile/                       # React Native：android/ + ios/（壳）+ src/
 │   └── admin/                        # NAS 管理页（Vite+React+TS）：读面板 + 发送（ADR-0021）；embed.go 的 //go:embed dist
 ├── packages/
-│   ├── core-ts/                      # 移动端 TS 核心（npm workspace）
+│   ├── core-ts/                      # 移动端 TS 核心（pnpm workspace）
 │   └── web-shared/                   # admin / desktop 共享 TS 类型 + tokens
 ├── deploy/docker/
 └── tests/{e2e,vectors}/              # 双进程回环 + golden vectors

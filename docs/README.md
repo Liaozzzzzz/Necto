@@ -68,7 +68,7 @@
 | **applied_fingerprints** | 本端写入剪贴板后登记的指纹，系统事件回来时据此吞掉。 |
 | **ChunkFetch** | B 从 NAS 的 CAS 拉块的消息（eager 投递下 A 不在线也能取）。 |
 | **necto-core** | 共享 Go 模块：协议、握手、加密、分块、同步引擎、存储。**桌面/NAS 直接 import**；移动端不复用它。 |
-| **core-ts** | TypeScript 协议核心（npm workspace 包）：移动端（RN 的 JS 线程）与 **admin web 发送**共用。与 Go core 各自实现 `necto/1`，靠 golden vectors 保持一致。**不用 gomobile**。 |
+| **core-ts** | TypeScript 协议核心（pnpm workspace 包）：移动端（RN 的 JS 线程）与 **admin web 发送**共用。与 Go core 各自实现 `necto/1`，靠 golden vectors 保持一致。**不用 gomobile**。 |
 | **quicbridge** | 薄 QUIC 原生桥：Go 的 c-shared（`quic-go` 的 dial/listen/stream/exporter）+ Kotlin JNI。移动端 QUIC 主传输靠它，桥不含 necto 协议。 |
 | **WSS 绑定** | `wss://<nas>:<web-port>/ws/v1`，一条 WS 二进制消息 = 一个 necto 帧；握手 `binding_method=0x02` + ephemeral X25519。移动端的 UDP 回退用；**admin web 发送始终用它**。 |
 | **web 成员** | `platform=5` 的 knot 成员：admin web 用已信任设备的 SAS 配对解锁后，浏览器生成身份并拿到 `knot_key`。可发送 `ClipPut` / `FileOffer`。管理员账号登录不等于它。 |

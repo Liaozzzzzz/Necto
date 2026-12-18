@@ -168,7 +168,7 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 - **golden vectors 双实现**：`tests/vectors/` 同一批输入，Go 与 `core-ts` 输出**逐字节相同**（`T34-ts-go-vectors`）。
 - **WSS 互操作**：起一个真实 `nectod`（临时目录、测试端口的 `web.bind`），用 `core-ts` 的 WebSocket 客户端连 `ws://127.0.0.1:<port>/ws/v1` 走完整握手 + 一条 `ClipPut`（`T33-wss-binding`）。
 - 拒绝用例：WSS 缺 `eph_pub` → `ERR_BAD_HS`；QUIC 多带 `eph_pub` → `ERR_BAD_HS`；一条 WS 消息里塞两帧 → 错；文本 WS 消息 → 拒。
-- **密码学白名单**：`core-ts` 只能用 `@noble/*` 等 ADR-0019 的库；CI 用依赖清单检查（`npm ls`）卡住。
+- **密码学白名单**：`core-ts` 只能用 `@noble/*` 等 ADR-0019 的库；CI 用依赖清单检查（`pnpm list -r --depth 0`）卡住。
 - **QUIC 桥（`cmd/quicbridge` + `QuicBridge.kt`）**：
   - Node/Go 侧单测桥的 C ABI 薄层（`quicbridge` 自身：dial/listen/stream/exporter 往返）；JNI 的 Kotlin 方法用 JUnit 打桩。
   - **真机/模拟器**（`T35-mobile-quic`）：`core-ts` 经桥拨 NAS 的 QUIC，验证 `binding_method=0x01` + exporter 与桌面一致（不是 WSS 的 0x02）。
@@ -189,7 +189,7 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 - 端到端（`T39` / `T40`）：起真实 `nectod`，浏览器（Playwright / 手动）用账号密码登录 → Bearer token → SAS 解锁 → 发送；断言桌面 / 手机收到、`origin = web 成员`、NAS 的 `envelopes.body` 是密文。
 - 权限（`T38` / `T41`）：无 Bearer token 不能读 `/api/*`；**只有登录（未解锁）不能发送**（没有 `knot_key`、也构造不出合法签名）；解锁后按成员；`device.remove` 后失效。
 - 解锁安全：`knot_key` 只在内存；IndexedDB 里只有身份私钥 + `KeyGrant` 密文（不放 `knot_key` 明文）；刷新 / 重启自动解封；CSP 检查（无 inline/第三方脚本）；可选口令门。
-- CI 里 admin 的 build 与 Vitest 一起跑：`npm --prefix apps/admin ci && npm --prefix apps/admin test && npm --prefix apps/admin run build`。
+- CI 里 admin 的 build 与 Vitest 一起跑：`pnpm install --frozen-lockfile && pnpm test:admin && pnpm build:admin`。
 - 单独部署（`T45` / ADR-0024）：`necto-admin` 静态镜像 + 同源反代的路由（`/`、`/api/*`、`/ws/v1`）；`[web] admin = "off"` 时 `nectod` 不返回页面但 API 正常；不同 origin 时 `allowed_origins` 的 CORS 与 WS `Origin` 校验；两端版本不一致时 UI 提示。
 
 ---
@@ -251,9 +251,9 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 | Linux（ubuntu-latest） | `go test ./...`（core 单测 + 性质/fuzz 种子 + golden + integ/FakeTransport）+ `go test -race ./core/...` + `go vet` + `golangci-lint` + `gofmt -l` |
 | Windows（windows-latest） | 同 + `clipboard` 的 Win 后端（FakeClipboard 抽象之上）+ 命名管道 + Wails 桌面 `wails build` + WebView2 打包检查 |
 | macOS（macos-latest） | 同 + 轮询逻辑单测（mock pasteboard）+ `wails build`（WKWebView） |
-| Linux + `core-ts`（Node） | `npm --prefix packages/core-ts ci && npm --prefix packages/core-ts test`（Vitest 单测 + golden 双实现 + WSS 互操作）；`tsc --noEmit` |
-| Linux + Android | `GOOS=android go build -buildmode=c-shared ./cmd/quicbridge`（4 ABI，NDK）→ `cd apps/mobile && npm ci && ./gradlew assembleDebug`；Kotlin JUnit + Jest |
-| Linux + Web | `npm --prefix apps/admin ci && npm run build`；`npm --prefix apps/desktop/frontend ci && npm run build`；embedded 资源进 `nectod` 后 `healthz` 200 |
+| Linux + `core-ts`（Node） | `pnpm --filter ./packages/core-ts test`（Vitest 单测 + golden 双实现 + WSS 互操作）；`tsc --noEmit` |
+| Linux + Android | `GOOS=android go build -buildmode=c-shared ./cmd/quicbridge`（4 ABI，NDK）→ `cd apps/mobile && pnpm install --frozen-lockfile && ./gradlew assembleDebug`；Kotlin JUnit + Jest |
+| Linux + Web | `pnpm build:admin`；`pnpm --filter ./apps/desktop/frontend build`；embedded 资源进 `nectod` 后 `healthz` 200 |
 | Docker（linux/amd64） | 镜像构建 + `GET /healthz` + `/` 返回 React 页面 |
 
 - 真机验收（§6）不进 CI，走每个 milestone 的手工 checklist。

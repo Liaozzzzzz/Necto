@@ -43,7 +43,7 @@ necto/
 │   ├── mobile/                     # React Native：android/ + ios/（壳）+ src/
 │   └── admin/                      # NAS 管理页（Vite + React + TS）：读面板 + 发送
 ├── packages/
-│   ├── core-ts/                    # 移动端 TS 核心（npm workspace 包）
+│   ├── core-ts/                    # 移动端 TS 核心（pnpm workspace 包）
 │   └── web-shared/                 # admin/desktop 共享 TS 类型 + tokens
 ├── deploy/docker/
 └── tests/{e2e,vectors}/            # 双进程回环 + golden vectors
@@ -70,11 +70,11 @@ necto/
 
 ## 开发
 
-前置：Go 1.23+、Node 22+。首次构建与运行：
+前置：Go 1.23+、Node 22+、pnpm 11（可用 `corepack enable` 启用 `packageManager` 指定的版本）。首次构建与运行：
 
 ```sh
-npm ci
-npm run build:admin
+pnpm install --frozen-lockfile
+pnpm build:admin
 go build -o bin/nectod ./cmd/nectod
 go build -o bin/necto ./cmd/necto
 
@@ -83,7 +83,7 @@ cp deploy/necto.example.toml necto.toml       # 修改 [storage] root 为可写�
 ./bin/nectod --config necto.toml              # 打开 http://127.0.0.1:8080
 ```
 
-Windows 下命令相同，二进制为 `nectod.exe` / `necto.exe`。`web.enabled` 默认是 `false`；样例配置与 Docker 镜像中已开启。开发时也可以运行 `go run ./cmd/nectod --config necto.toml --web-dir apps/admin/dist`，或 `npm run dev:admin` 后配合 `:8080` 的 `nectod`。
+Windows 下命令相同，二进制为 `nectod.exe` / `necto.exe`。`web.enabled` 默认是 `false`；样例配置与 Docker 镜像中已开启。开发时也可以运行 `go run ./cmd/nectod --config necto.toml --web-dir apps/admin/dist`，或 `pnpm dev:admin` 后配合 `:8080` 的 `nectod`。
 
 Docker：
 
@@ -96,7 +96,7 @@ docker compose -f deploy/docker/compose.yaml exec nectod necto admin add admin
 
 ```sh
 go test ./...
-npm run test:admin
+pnpm test:admin
 ```
 
 > 本机沙箱若禁止 Node 子进程，Vite/Vitest 会报 `spawn EPERM`；在正常终端或放宽该次构建的执行权限后再运行。不要在受信任环境之外关闭沙箱。
