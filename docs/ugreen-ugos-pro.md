@@ -130,6 +130,7 @@ sudo chown -R 1000:1000 /volume1/docker/necto/data
 | 页面打不开 | 检查 Compose 端口、UGOS 防火墙、`curl http://127.0.0.1:8080/healthz`，`docker logs necto-nectod`。 |
 | `docker exec` 找不到 sh/ls | 镜像基于 scratch，属正常；直接执行 `/necto --config /etc/necto/necto.toml ...`。 |
 | Docker 应用的「终端」报 `failed to create terminal ... /bin/bash ... Invalid terminal command!` | 该按钮固定调用 `/bin/bash`，而本镜像没有 shell。不要用它；改用 SSH 到 NAS 后执行 `sudo docker exec -it necto-nectod /necto ...`。容器本身可正常运行，用 `docker ps` / `/healthz` 验证。 |
+| 设置密码后登录提示“账号密码错误” | 先确认登录的是同一个容器（`sudo docker ps`），用 `sudo docker exec necto-nectod /necto --config /etc/necto/necto.toml admin list` 看账户是否存在、是否 `disabled`。`admin add` **不会修改**已存在账户的口令，重置要用 `admin passwd admin`；用户名按创建时原样输入。可再用 `curl -H 'Content-Type: application/json' -d '{"username":"admin","password":"..."}' http://127.0.0.1:8080/api/auth/login` 直接验证：200 说明服务端已接受（清浏览器自动填充/用隐私窗口），401 说明仍是账号或口令不匹配。 |
 | 配对成功但设备显示 WSS 回退 | 放行 UDP 4433，检查是否有其他进程占用；配对 URI 里必须带正确的 `q`（bootstrap `--hub` 的主机名/IP 是 LAN 地址时才会生成正确地址）。 |
 | 8080 被占用 | 改宿主机端口并在 `pair bootstrap --hub` 中使用同样的端口；容器内配置保持 8080。 |
 
