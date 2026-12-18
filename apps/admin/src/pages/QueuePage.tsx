@@ -5,16 +5,31 @@ import { PageHeader, PanelHeading, EmptyState, StatusBadge } from "../components
 import { panel } from "../components/uiStyles";
 import { Icon } from "../components/Icon";
 
-function queueTone(item: QueueItem): "success" | "neutral" | "warning" {
-  if (item.state === 0) return "success";
-  if (item.state === 1) return "warning";
-  return "neutral";
+type QueueTone = "success" | "neutral" | "warning";
+
+interface QueuePresentation {
+  label: string;
+  tone: QueueTone;
+  /** Recipients that have received and persisted the envelope (delivered + acked). */
+  received: number;
 }
 
-function queueState(item: QueueItem): string {
-  if (item.state === 0) return "活跃";
-  if (item.state === 1) return "已过期";
-  return "全部确认";
+// The envelope row's own state only tracks expiry/all-acked. An envelope whose
+// recipients all sent DeliveredAck is still state=0 until TTL, so the visible
+// status has to be derived from the per-recipient delivery counts as well.
+function presentQueueItem(item: QueueItem): QueuePresentation {
+  const received = Math.min(item.recipient_count, item.delivered + item.acked);
+  if (item.state === 1) return { label: "已过期", tone: "warning", received };
+  if (item.state === 2) return { label: "全部确认", tone: "success", received };
+  if (item.recipient_count === 0) return { label: "无收件成员", tone: "neutral", received: 0 };
+  const handled = received + item.rejected;
+  if (handled < item.recipient_count) {
+    if (handled === 0) return { label: "等待投递", tone: "neutral", received };
+    return { label: "投递中", tone: "neutral", received };
+  }
+  if (item.rejected > 0) return { label: "部分拒收", tone: "warning", received };
+  if (item.acked === item.recipient_count) return { label: "全部确认", tone: "success", received };
+  return { label: "全部送达", tone: "success", received };
 }
 
 const tableHead =
@@ -64,7 +79,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
         />
         <div className="mb-3.5 flex items-center gap-2 rounded-[10px] border border-[#d7e0dd] bg-[#eef4f2] px-3 py-2.5 text-[11px] leading-[1.5] text-pine-700">
           <Icon name="lock" size={16} className="shrink-0" />
-          <span>这一页只见信封元数据：发件人、类型、状态、密文长度与时间。</span>
+          <span>这一页只见信封元数据：发件人、类型、状态、密文长度与时间。收件进度以设备回传的“已送达”（DeliveredAck）为准；应用层“已确认”（ClipAck）尚未接入，当前保持为 0。</span>
         </div>
         {queue.length === 0 ? (
           <EmptyState
@@ -90,7 +105,8 @@ export function QueuePage({ data }: { data: DashboardData }) {
               <tbody className="[&>tr:last-child>td]:border-b-0">
                 {queue.map((item) => {
                   const counted = item.recipient_count > 0;
-                  const progress = counted ? (item.acked / item.recipient_count) * 100 : 0;
+                  const presentation = presentQueueItem(item);
+                  const progress = counted ? (presentation.received / item.recipient_count) * 100 : 0;
                   return (
                     <tr key={item.envelope_id} className="transition-colors hover:bg-paper/55">
                       <td className={tableCell}>
@@ -118,18 +134,23 @@ export function QueuePage({ data }: { data: DashboardData }) {
                       </td>
                       <td className={tableCell}>
                         <div className="flex min-w-[115px] flex-col gap-[5px] text-[10px] text-muted">
-                          <span>{item.acked} / {item.recipient_count} 已确认</span>
+                          <span>{presentation.received} / {item.recipient_count} 已送达</span>
                           <progress
                             className="h-1 [--progress-fill:var(--color-moss)]"
                             max={counted ? item.recipient_count : 1}
-                            value={counted ? item.acked : 0}
-                            aria-label={`收件确认进度 ${Math.round(progress)}%`}
+                            value={counted ? presentation.received : 0}
+                            aria-label={`收件送达进度 ${Math.round(progress)}%`}
                           />
                           {!counted && <small className="text-[9px] text-faint">无收件成员</small>}
+                          {item.rejected > 0 && (
+                            <small className="text-[9px] text-vermilion-dark">
+                              {item.rejected} 个拒收
+                            </small>
+                          )}
                         </div>
                       </td>
                       <td className={tableCell}>
-                        <StatusBadge tone={queueTone(item)}>{queueState(item)}</StatusBadge>
+                        <StatusBadge tone={presentation.tone}>{presentation.label}</StatusBadge>
                       </td>
                       <td className={tableCell}>{formatDateTime(item.received_at_ms)}</td>
                       <td className={tableCell}>

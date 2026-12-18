@@ -421,7 +421,9 @@ LIMIT ?3;
 > 只返回 `r.state=0 AND e.state=0` 且未过期的行，按 `(sent_at_ms, envelope_id)` 排序并限制批量；
 > `AckDelivered` 把对应 recipient 行置为 `state=1`（已有 `delivered_at_ms` 保留），每批最多 64 个 msg_id；
 > `ExpireEnvelopes` 标记过期信封并删除其 recipient 行。NAS 不验签/不解内容。应用层 `ClipAck` 的 ack 关联、
-> 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。
+> 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。因此管理台队列页的“收件进度”按
+> `delivered + acked`（设备已通过 `DeliveredAck` 确认收到并持久化）展示，全部收件人送达后显示
+> “全部送达”；信封行 `envelopes.state` 仍只在过期或全部 acked 时变化，不能单独作为页面状态。
 
 ### 4.3 关于"文件名明文"的口径修正
 
