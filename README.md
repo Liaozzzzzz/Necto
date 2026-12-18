@@ -20,7 +20,7 @@
 | 剪贴板 / 文件投递 | [docs/clipboard.md](docs/clipboard.md) · [docs/transfer.md](docs/transfer.md) |
 | 四端集成 | [docs/platform.md](docs/platform.md) |
 | 运行时 / 配置 / IPC / CLI | [docs/runtime.md](docs/runtime.md) |
-| 验收 / 测试 / CI | [docs/testing.md](docs/testing.md) |
+| 验收 / 测试 / CI | [docs/testing.md](docs/testing.md) · [P0 真机验收计划](docs/acceptance-p0.md) |
 
 ## 技术栈（v0.5 一句话）
 

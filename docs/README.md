@@ -16,6 +16,7 @@
 | [core.md](./core.md) | **共享 Go 核心现状**：codec / ids / crypto / frame / handshake 基础层与 golden vectors；尚未实现的包 | §1 已实现 / §2 下一步 |
 | [runtime.md](./runtime.md) | `nectod` 启动顺序、`necto.toml` 全键表、IPC（JSON-RPC）、CLI | §1 启动 / §2 配置 / §3 IPC / §4 CLI |
 | [testing.md](./testing.md) | P0 验收拆成用例（T01–T34）、golden vectors、CI 矩阵、手工清单 | §1 验收映射 / §4 向量 / §6 手工清单 |
+| [acceptance-p0.md](./acceptance-p0.md) | P0 真机验收：交付包、环境、逐项步骤、证据与判定 | §3 安装 / §4 配对 / §5 A1–A4 |
 
 ## 阅读路径
 
