@@ -618,3 +618,47 @@ func (s *tamperStore) Get(id []byte) ([]byte, error) {
 }
 
 var _ ChunkStore = (*cas.Store)(nil)
+
+func TestRestorePreparedDropKeepsSenderSeedUsable(t *testing.T) {
+	senderStore, _ := newDropStore(t)
+	prepared, err := PrepareDrop(context.Background(), bytes.NewReader(dropData(700<<10)), dropOptions(), senderStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offerBytes, err := prepared.Offer.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedOffer, err := DecodeFileOffer(offerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := RestorePreparedDrop(storedOffer, prepared.ManifestBytes, prepared.BlobID, senderStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiverStore, _ := newDropStore(t)
+	accept, err := NewReceiver(ReceiverOptions{
+		KnotKey: dropOptions().KnotKey, Store: receiverStore, Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := accept.HandleOffer(restored.Offer)
+	if err != nil || !a.Accept {
+		t.Fatalf("restored offer rejected: %+v %v", a, err)
+	}
+	frames := allDropFrames(t, restored, a)
+	if len(frames) != len(prepared.Manifest.Chunks) {
+		t.Fatalf("restored frames = %d, want %d", len(frames), len(prepared.Manifest.Chunks))
+	}
+	manifestOffer, err := restored.ManifestOffer()
+	if err != nil || manifestOffer.Manifest == nil || manifestOffer.Chunks != nil {
+		t.Fatalf("restored ManifestOffer = %+v, %v", manifestOffer, err)
+	}
+	badManifest := append([]byte(nil), prepared.ManifestBytes...)
+	badManifest[len(badManifest)-1] ^= 1
+	if _, err := RestorePreparedDrop(storedOffer, badManifest, prepared.BlobID, senderStore); err == nil {
+		t.Fatal("restored tampered manifest was accepted")
+	}
+}

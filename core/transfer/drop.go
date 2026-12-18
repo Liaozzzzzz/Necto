@@ -81,6 +81,56 @@ type PreparedDrop struct {
 	store         ChunkStore
 }
 
+// RestorePreparedDrop rebuilds a sender seed from durable metadata after a
+// restart. The encrypted chunks must still exist in store; no plaintext or
+// knot key is needed. The manifest bytes are the same bytes whose BLAKE3 is
+// FileOffer.manifest_digest.
+func RestorePreparedDrop(offer FileOffer, manifestBytes, blobID []byte, store ChunkStore) (PreparedDrop, error) {
+	var out PreparedDrop
+	if store == nil {
+		return out, fmt.Errorf("%w: nil chunk store", ErrBadTransfer)
+	}
+	if err := offer.Validate(); err != nil {
+		return out, err
+	}
+	if len(manifestBytes) == 0 {
+		return out, fmt.Errorf("%w: missing manifest bytes", ErrBadTransfer)
+	}
+	if len(blobID) != 32 {
+		return out, fmt.Errorf("%w: blob_id is %d bytes, want 32", ErrBadTransfer, len(blobID))
+	}
+	if offer.Mode != ModeDrop {
+		return out, fmt.Errorf("%w: restored mode %s is not a drop", ErrBadTransfer, offer.Mode)
+	}
+	if offer.Compress != manifest.CompressNone {
+		return out, fmt.Errorf("%w: restored compressed manifests are unsupported", ErrBadTransfer)
+	}
+	m, err := manifest.Decode(manifestBytes)
+	if err != nil {
+		return out, err
+	}
+	if !bytes.Equal(ids.ManifestID(manifestBytes), offer.ManifestDigest) {
+		return out, fmt.Errorf("%w: restored manifest_digest does not match manifest bytes", ErrBadTransfer)
+	}
+	if m.Name != offer.Name || m.Size != offer.Size ||
+		uint64(len(m.Chunks)) != uint64(offer.ChunkCount) || m.Compress != offer.Compress {
+		return out, fmt.Errorf("%w: restored manifest metadata does not match FileOffer", ErrBadTransfer)
+	}
+	if offer.Manifest != nil && !bytes.Equal(offer.Manifest, manifestBytes) {
+		return out, fmt.Errorf("%w: restored inline manifest differs from stored manifest", ErrBadTransfer)
+	}
+	if offer.Chunks != nil && !sameChunkRefs(offer.Chunks, m.Chunks) {
+		return out, fmt.Errorf("%w: restored inline chunks differ from manifest", ErrBadTransfer)
+	}
+	return PreparedDrop{
+		Offer:         cloneOffer(offer),
+		Manifest:      cloneManifest(m),
+		ManifestBytes: append([]byte(nil), manifestBytes...),
+		BlobID:        append([]byte(nil), blobID...),
+		store:         store,
+	}, nil
+}
+
 // ManifestOffer builds the small follow-up FileOffer that carries only the
 // manifest. It is the response to FileAccept{NeedManifest:true}.
 func (p PreparedDrop) ManifestOffer() (FileOffer, error) {

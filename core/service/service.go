@@ -496,6 +496,9 @@ func (s *Service) runOnce(ctx context.Context) error {
 	if err := s.flushPendingAdmits(ctx, client); err != nil {
 		s.logger.Debug("flush pending MemberAdmit after connect failed", "error", err)
 	}
+	if err := s.resumeTransfers(ctx); err != nil {
+		s.logger.Debug("resume transfers after connect failed", "error", err)
+	}
 	client.SetChunkHandler(func(payload []byte) error {
 		return s.handleChunkFrame(ctx, payload)
 	})

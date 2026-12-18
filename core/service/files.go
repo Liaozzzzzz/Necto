@@ -12,12 +12,14 @@ import (
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/transfer"
 )
 
 type outgoingFile struct {
 	prepared transfer.PreparedDrop
+	record   localstore.Transfer
 	// accepted is informational only for eager drops: chunks are uploaded to
 	// the hub before the offer, so FileAccept does not trigger chunk streaming.
 	accepted bool
@@ -27,6 +29,7 @@ type incomingFile struct {
 	receiver   *transfer.Receiver
 	sender     []byte
 	transferID []byte
+	record     localstore.Transfer
 }
 
 func (s *Service) filesEnabled() bool {
@@ -75,20 +78,31 @@ func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 		}
 	}
 	keyID := hex.EncodeToString(prepared.Offer.TransferID)
-	s.filesMu.Lock()
-	if s.outgoingFiles == nil {
-		s.outgoingFiles = make(map[string]*outgoingFile)
-	}
-	s.outgoingFiles[keyID] = &outgoingFile{prepared: prepared}
-	s.filesMu.Unlock()
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {
 		return nil, err
 	}
+	nowMs := s.now().UnixMilli()
+	record := localstore.Transfer{
+		TransferID: append([]byte(nil), prepared.Offer.TransferID...), Direction: localstore.TransferOut,
+		State: localstore.TransferActive, Name: prepared.Offer.Name, Size: prepared.Offer.Size,
+		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
+		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
+		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
+		CreatedAtMs: nowMs, UpdatedAtMs: nowMs,
+	}
+	s.filesMu.Lock()
+	if s.outgoingFiles == nil {
+		s.outgoingFiles = make(map[string]*outgoingFile)
+	}
+	s.outgoingFiles[keyID] = &outgoingFile{prepared: prepared, record: record}
+	s.filesMu.Unlock()
+	if err := s.store.SaveTransfer(ctx, record); err != nil {
+		s.dropOutgoing(keyID)
+		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
+	}
 	if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileOffer, offerBody, "file"); err != nil {
-		s.filesMu.Lock()
-		delete(s.outgoingFiles, keyID)
-		s.filesMu.Unlock()
+		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
 		return nil, err
 	}
 	return append([]byte(nil), prepared.Offer.TransferID...), nil
@@ -158,14 +172,14 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 			s.logger.Debug("ignoring malformed FileDone", "error", err)
 			return nil
 		}
-		return s.handleFileDone(env, done)
+		return s.handleFileDone(ctx, env, done)
 	case protocol.MsgFileCancel:
 		cancel, err := transfer.DecodeFileCancel(body.MsgBytes)
 		if err != nil {
 			s.logger.Debug("ignoring malformed FileCancel", "error", err)
 			return nil
 		}
-		return s.handleFileCancel(env, cancel)
+		return s.handleFileCancel(ctx, env, cancel)
 	default:
 		return nil
 	}
@@ -204,6 +218,13 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		state = &incomingFile{
 			receiver: r, sender: append([]byte(nil), env.Sender...),
 			transferID: append([]byte(nil), offer.TransferID...),
+			record: localstore.Transfer{
+				TransferID: append([]byte(nil), offer.TransferID...), Direction: localstore.TransferIn,
+				State: localstore.TransferActive, Name: offer.Name, Size: offer.Size,
+				Mime: offer.Mime, ManifestDigest: append([]byte(nil), offer.ManifestDigest...),
+				Sender: append([]byte(nil), env.Sender...), LocalPath: "",
+				CreatedAtMs: s.now().UnixMilli(), UpdatedAtMs: s.now().UnixMilli(),
+			},
 		}
 		if s.incomingFiles == nil {
 			s.incomingFiles = make(map[string]*incomingFile)
@@ -215,6 +236,26 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	if err != nil {
 		s.logger.Debug("FileOffer rejected by receiver", "error", err)
 		return s.cancelIncoming(ctx, state, env.Sender, offer.TransferID, transfer.CancelRejected)
+	}
+	offerBytes, err := offer.Encode()
+	if err != nil {
+		return err
+	}
+	state.record.Offer = offerBytes
+	state.record.Name = offer.Name
+	state.record.Size = offer.Size
+	state.record.Mime = offer.Mime
+	state.record.ManifestDigest = append([]byte(nil), offer.ManifestDigest...)
+	state.record.UpdatedAtMs = s.now().UnixMilli()
+	if m, ok := state.receiver.Manifest(); ok {
+		manifestBytes, err := m.Encode()
+		if err != nil {
+			return err
+		}
+		state.record.Manifest = manifestBytes
+	}
+	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+		return fmt.Errorf("service: persist incoming transfer: %w", err)
 	}
 	body, err := accept.Encode()
 	if err != nil {
@@ -310,7 +351,11 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		return nil
 	}
 	if !accept.Accept {
-		s.dropOutgoing(keyID)
+		reason := "receiver rejected file offer"
+		if accept.Reason != nil && *accept.Reason != "" {
+			reason += ": " + *accept.Reason
+		}
+		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, fmt.Errorf("%s", reason))
 		s.logger.Debug("file offer rejected", "transfer_id", keyID)
 		return nil
 	}
@@ -328,23 +373,40 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 	return nil
 }
 
-func (s *Service) handleFileDone(env envelope.Envelope, done transfer.FileDone) error {
+func (s *Service) handleFileDone(ctx context.Context, env envelope.Envelope, done transfer.FileDone) error {
 	if bytesEqual(done.TransferID, nil) {
 		return nil
 	}
-	s.dropOutgoing(hex.EncodeToString(done.TransferID))
+	state := localstore.TransferDone
+	var cause error
 	if !done.OK {
+		state = localstore.TransferFailed
+		reason := "receiver reported failure"
+		if done.Reason != nil && *done.Reason != "" {
+			reason += ": " + *done.Reason
+		}
+		cause = fmt.Errorf("%s", reason)
 		s.logger.Warn("file transfer finished with ok=false", "transfer_id", fmt.Sprintf("%x", done.TransferID))
 	}
+	s.finishOutgoingTransfer(ctx, hex.EncodeToString(done.TransferID), state, done.BlobID, nil, cause)
 	return nil
 }
 
-func (s *Service) handleFileCancel(env envelope.Envelope, cancel transfer.FileCancel) error {
+func (s *Service) handleFileCancel(ctx context.Context, env envelope.Envelope, cancel transfer.FileCancel) error {
 	keyID := hex.EncodeToString(cancel.TransferID)
-	s.dropOutgoing(keyID)
+	s.finishOutgoingTransfer(ctx, keyID, localstore.TransferCancelled, nil, nil,
+		fmt.Errorf("file transfer cancelled: %s", cancel.Reason))
 	s.filesMu.Lock()
 	if st := s.incomingFiles[keyID]; st != nil && bytesEqual(st.sender, env.Sender) {
 		delete(s.incomingFiles, keyID)
+		s.filesMu.Unlock()
+		st.record.State = localstore.TransferCancelled
+		st.record.Error = "cancelled: " + cancel.Reason.String()
+		st.record.UpdatedAtMs = s.now().UnixMilli()
+		if err := s.store.SaveTransfer(ctx, st.record); err != nil {
+			return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
+		}
+		return nil
 	}
 	s.filesMu.Unlock()
 	return nil
@@ -385,6 +447,15 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 		return s.cancelIncoming(ctx, state, state.sender, state.transferID, transfer.CancelReasonFor(err))
 	}
 	s.logger.Info("file drop stored", "path", path, "bytes", done.Size)
+	state.record.State = localstore.TransferDone
+	state.record.LocalPath = path
+	state.record.BlobID = append([]byte(nil), done.BlobID...)
+	state.record.BytesDone = int64(done.Size)
+	state.record.Error = ""
+	state.record.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+		return fmt.Errorf("service: persist completed incoming transfer: %w", err)
+	}
 	body, err := done.Encode()
 	if err != nil {
 		return nil
@@ -403,6 +474,12 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 		return nil
 	}
 	keyID := hex.EncodeToString(transferID)
+	state.record.State = localstore.TransferCancelled
+	state.record.Error = reason.String()
+	state.record.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+		return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
+	}
 	s.dropIncoming(keyID, state)
 	if err := s.sendFileEnvelope(ctx, sender, protocol.MsgFileCancel, body, "file"); err != nil {
 		return err
@@ -422,4 +499,153 @@ func (s *Service) dropOutgoing(keyID string) {
 	s.filesMu.Lock()
 	delete(s.outgoingFiles, keyID)
 	s.filesMu.Unlock()
+}
+
+// resumeTransfers restores durable active transfers after start/reconnect.
+// Outgoing rows rebuild their sender seed from the retained CAS chunks and
+// Incoming rows rebuild a Receiver (which recomputes Have from the CAS), then
+// ask the hub only for chunks that are still missing. This runs after every
+// authenticated connection so a dropped WSS connection is resumable too.
+func (s *Service) resumeTransfers(ctx context.Context) error {
+	rows, err := s.store.ListTransfers(ctx, true, 1000)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		keyID := hex.EncodeToString(row.TransferID)
+		switch row.Direction {
+		case localstore.TransferOut:
+			s.filesMu.Lock()
+			_, exists := s.outgoingFiles[keyID]
+			s.filesMu.Unlock()
+			if exists {
+				continue
+			}
+			offer, err := transfer.DecodeFileOffer(row.Offer)
+			if err != nil {
+				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored offer: %w", err))
+				continue
+			}
+			prepared, err := transfer.RestorePreparedDrop(offer, row.Manifest, row.BlobID, s.chunks)
+			if err != nil {
+				s.failStoredTransfer(ctx, row, fmt.Errorf("restore sender seed: %w", err))
+				continue
+			}
+			s.filesMu.Lock()
+			s.outgoingFiles[keyID] = &outgoingFile{prepared: prepared, record: row}
+			s.filesMu.Unlock()
+		case localstore.TransferIn:
+			s.filesMu.Lock()
+			_, exists := s.incomingFiles[keyID]
+			s.filesMu.Unlock()
+			if exists {
+				continue
+			}
+			offer, err := transfer.DecodeFileOffer(row.Offer)
+			if err != nil {
+				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored offer: %w", err))
+				continue
+			}
+			manifestBytes := row.Manifest
+			if len(manifestBytes) == 0 {
+				manifestBytes = offer.Manifest
+			}
+			if len(manifestBytes) == 0 {
+				// A large first offer may be waiting for its manifest follow-up.
+				continue
+			}
+			m, err := manifest.Decode(manifestBytes)
+			if err != nil {
+				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored manifest: %w", err))
+				continue
+			}
+			key, err := s.keys.KnotKey(m.Epoch)
+			if err != nil {
+				// A late KeyGrant can arrive later; keep the row for the next
+				// connection instead of destroying a valid pending transfer.
+				s.logger.Debug("incoming transfer key not available yet", "epoch", m.Epoch, "error", err)
+				continue
+			}
+			epoch := m.Epoch
+			receiver, err := transfer.NewReceiver(transfer.ReceiverOptions{
+				KnotKey: key, Store: s.chunks, ExpectedEpoch: &epoch, Concurrency: 4,
+			})
+			corecrypto.Wipe(key)
+			if err != nil {
+				s.failStoredTransfer(ctx, row, err)
+				continue
+			}
+			accept, err := receiver.HandleOffer(offer)
+			if err != nil || !accept.Accept {
+				if err == nil {
+					err = fmt.Errorf("stored offer is no longer accepted")
+				}
+				s.failStoredTransfer(ctx, row, err)
+				continue
+			}
+			state := &incomingFile{
+				receiver: receiver, sender: append([]byte(nil), row.Sender...),
+				transferID: append([]byte(nil), row.TransferID...), record: row,
+			}
+			s.filesMu.Lock()
+			s.incomingFiles[keyID] = state
+			s.filesMu.Unlock()
+		}
+	}
+
+	// Request missing chunks for every in-memory receiver, including ones that
+	// survived a temporary disconnect without a process restart.
+	s.filesMu.Lock()
+	states := make([]*incomingFile, 0, len(s.incomingFiles))
+	for _, state := range s.incomingFiles {
+		states = append(states, state)
+	}
+	s.filesMu.Unlock()
+	for _, state := range states {
+		if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
+			s.logger.Debug("resume file chunk fetch failed", "error", err)
+			continue
+		}
+		if err := s.finalizeIfComplete(ctx, hex.EncodeToString(state.transferID), state); err != nil {
+			s.logger.Warn("resume file finalize failed", "error", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) failStoredTransfer(ctx context.Context, row localstore.Transfer, cause error) {
+	row.State = localstore.TransferFailed
+	row.Error = cause.Error()
+	row.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.store.SaveTransfer(ctx, row); err != nil {
+		s.logger.Warn("persist failed transfer state failed", "error", err)
+	}
+	s.logger.Warn("discard resumable transfer", "transfer_id", fmt.Sprintf("%x", row.TransferID), "error", cause)
+}
+
+// finishOutgoingTransfer updates the durable sender row and drops the
+// in-memory seed. It is used for completion, rejection and send failures.
+func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, state localstore.TransferState, blobID []byte, localPath *string, cause error) {
+	s.filesMu.Lock()
+	out := s.outgoingFiles[keyID]
+	if out == nil {
+		s.filesMu.Unlock()
+		return
+	}
+	delete(s.outgoingFiles, keyID)
+	s.filesMu.Unlock()
+	out.record.State = state
+	out.record.UpdatedAtMs = s.now().UnixMilli()
+	if len(blobID) > 0 {
+		out.record.BlobID = append([]byte(nil), blobID...)
+	}
+	if localPath != nil {
+		out.record.LocalPath = *localPath
+	}
+	if cause != nil {
+		out.record.Error = cause.Error()
+	}
+	if err := s.store.SaveTransfer(ctx, out.record); err != nil {
+		s.logger.Warn("persist outgoing transfer state failed", "error", err)
+	}
 }
