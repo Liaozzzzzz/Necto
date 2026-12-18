@@ -25,6 +25,7 @@
 | `core/session` | 按客户端/服务端角色持有 c2s/s2c 与方向标签；`Seal` / `Open` 把 `frame.Message` 封成一个 SEALED 帧；`SealControl` / `OpenControl`；`CheckPairingPolicy` 在 `needs_pairing` 会话只放行 Pair*/DevList Control；Close 清空密钥。 |
 | `core/sync` | 剪贴板发送/接收管道：`PreviewText`、`NewTextClipPut`（inline 文本 ClipPut，content_id 基于原文）、`SealClipPut`（校验 header body_type 与 sender==origin）与 `OpenClipPut`（解信封、解 ClipPut、校验 origin==envelope.sender）；`DurableGuard` 把内存 `LoopGuard` 与 localstore 持久化表组合起来。 |
 | `core/localstore` | 迁移 v0002：`applied_fingerprints` / `seen_messages` 的 upsert、未过期查询与按时间清理（已由 `sync.DurableGuard` 使用）。迁移 v0003：`peers` 本地成员表与 `UpsertPeer` / `GetPeer` / `ListPeers` / `RevokePeer`（公钥/knot 冲突与已撤销成员不可被静默复活）。`BindDeviceID` 把本地 `device_id` 绑定为派生 DeviceId，已有不同值时拒绝覆盖。 |
+| `core/store` | hub.db 的管理员账号/会话与只读面板查询之外，新增成员 API（`CreateMember` / `GetMember` / `ListMembers` / `LookupActiveMemberKey` / `TouchMember` / `RevokeMember`）与 NAS 存储转发 API（`EnqueueEnvelope` 广播/显式收件人解析、`(sender,msg_id)` 幂等、TTL 过期、`ListQueuedEnvelopes` 按 `sent_at_ms,envelope_id` 取件、`AckDelivered` 批量确认、`ExpireEnvelopes` 清理收件人行）。信封完整 CBOR 原样落库，NAS 不验签/不解密。 |
 | `core/protocol` | 消息类型号、错误码、能力位、平台号、剪贴板 kind、256 KiB inline 阈值等常量。 |
 | `tests/vectors` | 内容 ID、SAS、握手 transcript/会话密钥、首次接入握手（`id_pub`）、SEALED 帧、ClipPut、Envelope、pairing transcript、配对 QR URI、64 KiB chunk、KeyRotate/Revoke 的 JSON/文本/二进制 golden vectors 及回放测试。 |
 

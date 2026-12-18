@@ -55,7 +55,7 @@ necto/
 
 已实现并测试：
 
-- **NAS 数据层**：`hub.db` 的 v1 迁移（成员、信封队列、块、审计、管理员、会话），WAL + `synchronous=FULL`，以及查询/分页层。
+- **NAS 数据层**：`hub.db` 的 v1 迁移（成员、信封队列、块、审计、管理员、会话），WAL + `synchronous=FULL`，以及查询/分页层。`core/store` 已有成员创建/查询/活跃公钥查找/在线时间/撤销接口，以及事务化的信封入队（广播展开、显式收件人校验、`(sender,msg_id)` 幂等、TTL）、队列取件、`DeliveredAck` 与过期清理接口。
 - **管理员账号与会话**：Argon2id 口令哈希、无默认账号、随机 Bearer token（服务端只存 SHA-256）、30 分钟滑动 / 12 小时绝对过期、登录失败退避；改密或禁用账号立即吊销全部会话。
 - **NAS HTTP 面**：`/healthz`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`/api/status`、`/api/devices`、`/api/queue`、`/api/audit`；JSON 无 cookie、严格 CSP、无凭据 CORS 白名单。
 - **Admin Web**：React + TypeScript + Vite + **Tailwind CSS v4**（`@tailwindcss/vite`、`@theme` 设计 token）；中文登录页 + 总览、设备、队列、存储、审计页面；响应式布局；登录 token 只放 `sessionStorage`。

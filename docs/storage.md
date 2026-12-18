@@ -408,6 +408,14 @@ LIMIT ?3;
 - 这条 SQL 要建联合索引；如果 `EXPLAIN QUERY PLAN` 不是 `SEARCH` 就加索引，别靠"数据小"。
 - **一个设备首次连接的顺序**：先推 `DevList` + 未 ack 的 `KeyGrant`，再推 `queued` 信封；这样它能先拿到密钥再解内容。
 
+> **实现现状（2026-12-18）**：`core/store` 已提供上述队列语义的事务化 Go API：`EnqueueEnvelope` 解析空
+> `recipients` 为同 knot 的全部活跃成员（排除 sender），校验显式收件人（未知/已撤销/跨 knot/重复/自己均拒），按
+> `(sender,msg_id)` 幂等；`ttl_ms=0` 时使用调用方默认 TTL，永久项才使用 `NULL` expiry。`ListQueuedEnvelopes`
+> 只返回 `r.state=0 AND e.state=0` 且未过期的行，按 `(sent_at_ms, envelope_id)` 排序并限制批量；
+> `AckDelivered` 把对应 recipient 行置为 `state=1`（已有 `delivered_at_ms` 保留），每批最多 64 个 msg_id；
+> `ExpireEnvelopes` 标记过期信封并删除其 recipient 行。NAS 不验签/不解内容。应用层 `ClipAck` 的 ack 关联、
+> 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。
+
 ### 4.3 关于"文件名明文"的口径修正
 
 design §8.4 说 NAS 存内容地址 + 引用计数；本文明确：**文件名不是明文存 NAS**。`drops.name` 是密文（用 `k_meta[epoch]` 加密）。
