@@ -362,6 +362,8 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 - **消息载体**：PairHello / PairAccept / PairConfirm 走 `SEALED kind=2` 的 Control（type 分别为 `0x0005` / `0x0006` / `0x0007`）。T 必须把 PairHello 绑定到握手已认证的 C 身份（`C.id_pub` 等于握手的 peer 公钥）；绑定失败或 epoch/knot 不一致都中止配对，不写成员表。
 - **没有有效握手会话就不能配对**：未配对握手（上一条 `needs_pairing` 路径）只建立会话密钥；它不授予 `knot_key`。`knot_key` 只由 `wrap_C` 解封后再落入内存。
 
+- **经 NAS WSS 中继的实现（P0 补充）**：未配对会话发来的 `PairHello` / `PairConfirm` 由 NAS 转发给所有在线可信成员，可信成员发来的 `PairAccept` 转发给所有未配对会话；客户端按邀请里的 `inv` device_id 过滤（只有对应 inviter 的 PairAccept 能通过）。inviter 验证 `PairConfirm` 后向 NAS 发 `MemberAdmit`（字段见 §7.11），NAS 核对 `device_id == DeviceId(id_pub)` 后写入成员表；失败时回 `Error`。中继期间 NAS 能看到 `join_token`、配对双方的公钥与 `wrap_C` 密文；因此该路径把 NAS 在**配对这一刻**视为可信介绍人，不能像直连/QUIC 配对那样防被入侵的 NAS 抢先消费 token。安全要求高的部署应在可信设备间直连（QUIC）配对，或把 NAS 视为信任边界。
+
 ---
 
 ## 5. 信封（内容层）
@@ -467,6 +469,7 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | `0x0051` | `KeyRotate` | 任意 | P1 | 发起轮换公告 |
 | `0x0052` | `Revoke` | 任意 | P1 | 撤销某设备 + 发放新 epoch |
 | `0x0053` | `KeyAck` | 任意 | P0 | 收到 `KeyGrant` 的确认 |
+| `0x0054` | `MemberAdmit` | T→NAS | P0 | 配对确认后，由可信成员请求 NAS 把新设备写入成员表；仅 NAS 本地处理 |
 | `0x0060` | `ClipPin` | 任意 | P2 | 置顶（snippet） |
 | `0x0061` | `ClipDelete` | 任意 | P2 | 删除某事件 |
 | `0x0070` | `ManifestExchange` | 任意 | P2 | 同步模式清单 |
@@ -660,6 +663,7 @@ ContentId = BLAKE3(
 | `0x0031` | `Ping` | `{1: nonce bstr8, 2: sent_at_ms i64}` |
 | `0x0032` | `Pong` | `{1: nonce bstr8, 2: sent_at_ms i64}`（回显） |
 | `0x0053` | `KeyAck` | `{1: epoch u32, 2: grant_id bstr(16)}`（派生值见 §7.9） |
+| `0x0054` | `MemberAdmit` | `{1: device_id bstr(16), 2: id_pub bstr(32), 3: x_pub bstr(32), 4: name tstr, 5: platform u8, 6: capabilities u64, 7: joined_at_ms i64}`：可信成员在 `PairConfirm` 验证成功后发给 NAS；NAS 只接受已认证可信成员的这条消息，核对 `DeviceId(id_pub)==device_id` 后创建成员，不转发给设备。 |
 | `0x0051` | `KeyRotate` | `{1: knot_id, 2: epoch u32, 3: previous_epoch u32, 4: issued_at_ms i64, 5: reason u8}` |
 | `0x0052` | `Revoke` | `{1: knot_id, 2: device_id, 3: epoch u32, 4: previous_epoch u32, 5: issued_at_ms i64, 6: reason u8}` |
 | — | `DeliveredAck` | `{1: recipient_device bstr16, 2: msg_ids array<MsgId>}`：设备确认**收到并已持久化**；NAS 把对应 `envelope_recipients.state` 置 1。批量 ≤ 64 |

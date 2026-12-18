@@ -4,6 +4,7 @@
 package wss
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -90,9 +91,10 @@ type Server struct {
 	defaultTTLMs     uint64
 	upgrader         websocket.Upgrader
 
-	mu     sync.Mutex
-	conns  int
-	online map[string]map[*wsConn]struct{}
+	mu      sync.Mutex
+	conns   int
+	online  map[string]map[*wsConn]struct{}
+	pending map[string]map[*wsConn]struct{}
 }
 
 // New validates cfg and returns a WebSocket endpoint handler.
@@ -149,7 +151,7 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{
 		cfg: cfg, logger: logger, allowedOrigins: allowed, now: now, random: random,
 		handshakeTimeout: hh, queueBatch: batch, defaultTTLMs: ttl,
-		online: make(map[string]map[*wsConn]struct{}),
+		online: make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
 	}
 	s.cfg.Capabilities = capabilities
 	s.upgrader = websocket.Upgrader{
@@ -307,6 +309,11 @@ func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
 		if err := wc.pushQueued(ctx, peerID); err != nil {
 			return fmt.Errorf("push queued envelopes: %w", err)
 		}
+	} else {
+		// needs_pairing sessions are only allowed to carry Pair* Controls. They
+		// are tracked so the hub can relay the other half of the pairing flow.
+		s.addPending(peerID, wc)
+		defer s.removePending(peerID, wc)
 	}
 	for {
 		f, err := wc.readFrame()
@@ -453,9 +460,43 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 		case protocol.MsgPong:
 			// Heartbeat reply; no state change.
-		case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgDevList:
-			// Pairing dispatch is wired with the pairing increment. For now
-			// remain silent instead of pretending the pairing was completed.
+		case protocol.MsgPairHello, protocol.MsgPairConfirm:
+			// A needs_pairing candidate initiates or finishes PairHello/Confirm.
+			// Forward the original Pair control to every online trusted member;
+			// only the inviter whose one-time token matches will respond.
+			if !res.NeedsPairing {
+				if err := wc.sendError(ctx, protocol.ErrBadFrame, "PairHello/PairConfirm is only valid on a needs_pairing session"); err != nil {
+					return false, err
+				}
+				return true, nil
+			}
+			s.broadcastControl(ctx, s.snapshotOnline(), c)
+			return true, nil
+		case protocol.MsgPairAccept:
+			// A trusted inviter answers the candidate. PairAccept has no
+			// explicit target, so relay it to all needs_pairing sessions; a
+			// client ignores accepts whose inviter does not match its QR.
+			if res.NeedsPairing {
+				if err := wc.sendError(ctx, protocol.ErrBadFrame, "PairAccept is only valid from a trusted member"); err != nil {
+					return false, err
+				}
+				return true, nil
+			}
+			s.broadcastControl(ctx, s.snapshotPending(), c)
+			return true, nil
+		case protocol.MsgMemberAdmit:
+			if res.NeedsPairing {
+				return false, session.ErrPairingRequired
+			}
+			if err := s.admitMember(ctx, c, peerID); err != nil {
+				s.logger.Warn("member admit rejected", "error", err)
+				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "MemberAdmit rejected"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			return true, nil
+		case protocol.MsgDevList:
 			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "pairing is not available on this hub yet"); err != nil {
 				return false, err
 			}
@@ -644,6 +685,139 @@ func (s *Server) removeOnline(deviceID []byte, c *wsConn) {
 	if len(set) == 0 {
 		delete(s.online, key)
 	}
+}
+
+func (s *Server) addPending(deviceID []byte, c *wsConn) {
+	key := string(deviceID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.pending[key]
+	if set == nil {
+		set = make(map[*wsConn]struct{})
+		s.pending[key] = set
+	}
+	set[c] = struct{}{}
+}
+
+func (s *Server) removePending(deviceID []byte, c *wsConn) {
+	key := string(deviceID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.pending[key]
+	if set == nil {
+		return
+	}
+	delete(set, c)
+	if len(set) == 0 {
+		delete(s.pending, key)
+	}
+}
+
+func (s *Server) snapshotOnline() []*wsConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*wsConn
+	for _, set := range s.online {
+		for c := range set {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (s *Server) snapshotPending() []*wsConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*wsConn
+	for _, set := range s.pending {
+		for c := range set {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (s *Server) broadcastControl(ctx context.Context, targets []*wsConn, c frame.Control) {
+	for _, target := range targets {
+		if err := target.sendControl(ctx, c.Type, c.Msg); err != nil {
+			// Wake the target's reader; its handler removes the connection from
+			// the online/pending map and the sender can retry later.
+			_ = target.c.Close()
+		}
+	}
+}
+
+// admitMember handles a NAS-local MemberAdmit Control from an already trusted
+// member. The hub derives no trust from the frame sender itself: that sender
+// was authenticated by the normal handshake against the hub member table.
+func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte) error {
+	deviceID, err := codec.GetBytes(c.Msg, 1)
+	if err != nil {
+		return fmt.Errorf("device_id: %w", err)
+	}
+	idPub, err := codec.GetBytes(c.Msg, 2)
+	if err != nil {
+		return fmt.Errorf("id_pub: %w", err)
+	}
+	xPub, err := codec.GetBytes(c.Msg, 3)
+	if err != nil {
+		return fmt.Errorf("x_pub: %w", err)
+	}
+	name, err := codec.GetText(c.Msg, 4)
+	if err != nil {
+		return fmt.Errorf("name: %w", err)
+	}
+	platform, err := codec.GetUint8(c.Msg, 5)
+	if err != nil {
+		return fmt.Errorf("platform: %w", err)
+	}
+	capabilities, err := codec.GetUint(c.Msg, 6)
+	if err != nil {
+		return fmt.Errorf("capabilities: %w", err)
+	}
+	joinedAt, err := codec.GetInt(c.Msg, 7)
+	if err != nil {
+		return fmt.Errorf("joined_at_ms: %w", err)
+	}
+	if len(deviceID) != ids.DeviceIDSize || len(idPub) != 32 || len(xPub) != 32 {
+		return fmt.Errorf("%w: malformed member keys", store.ErrInvalidMember)
+	}
+	if bytes.Equal(deviceID, s.cfg.Runtime.DeviceID()) {
+		return fmt.Errorf("%w: hub device cannot admit itself", store.ErrInvalidMember)
+	}
+	derived, err := ids.DeviceID(idPub)
+	if err != nil || !bytes.Equal(derived, deviceID) {
+		return fmt.Errorf("%w: member device_id does not derive from id_pub", store.ErrInvalidMember)
+	}
+	if name == "" {
+		name = "Paired device"
+	}
+	if joinedAt <= 0 {
+		joinedAt = s.now().UnixMilli()
+	}
+	member := store.Member{
+		DeviceID: append([]byte(nil), deviceID...), KnotID: s.cfg.Runtime.KnotID(),
+		Name: name, Platform: platform, IDPub: append([]byte(nil), idPub...),
+		XPub: append([]byte(nil), xPub...), Capabilities: capabilities, JoinedAtMs: joinedAt,
+	}
+	if err := s.cfg.Runtime.Store.CreateMember(ctx, member); err != nil {
+		if !errors.Is(err, store.ErrAlreadyExists) {
+			return err
+		}
+		existing, getErr := s.cfg.Runtime.Store.GetMember(ctx, deviceID)
+		if getErr != nil {
+			return getErr
+		}
+		if existing.State != 0 || !bytes.Equal(existing.IDPub, idPub) || !bytes.Equal(existing.XPub, xPub) {
+			return fmt.Errorf("%w: member already exists with different keys/state", store.ErrInvalidMember)
+		}
+		return nil
+	}
+	if err := s.cfg.Runtime.Store.AppendAudit(ctx, s.now().UnixMilli(), actor,
+		"member.admit", fmt.Sprintf("%x", deviceID), "ok", ""); err != nil {
+		s.logger.Warn("audit member admission failed", "error", err)
+	}
+	return nil
 }
 
 // pushEnvelopeToOnline performs best-effort immediate delivery to recipients

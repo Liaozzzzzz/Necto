@@ -50,6 +50,10 @@ const (
 	MsgKeyRotate MessageType = 0x0051
 	MsgRevoke    MessageType = 0x0052
 	MsgKeyAck    MessageType = 0x0053
+	// MsgMemberAdmit is a NAS-local Control message from an already trusted
+	// member asking the hub to admit a freshly paired device. It is never
+	// forwarded to other devices and is handled only on the NAS.
+	MsgMemberAdmit MessageType = 0x0054
 
 	MsgClipPin      MessageType = 0x0060
 	MsgClipDelete   MessageType = 0x0061
@@ -67,6 +71,7 @@ func (t MessageType) Known() bool {
 		MsgFileOffer, MsgFileAccept, MsgFileChunk, MsgFileDone, MsgFileCancel,
 		MsgDevList, MsgPing, MsgPong, MsgPresence, MsgDeliveredAck, MsgError,
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
+		MsgMemberAdmit,
 		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict:
 		return true
 	default:
@@ -136,6 +141,8 @@ func (t MessageType) String() string {
 		return "Revoke"
 	case MsgKeyAck:
 		return "KeyAck"
+	case MsgMemberAdmit:
+		return "MemberAdmit"
 	case MsgClipPin:
 		return "ClipPin"
 	case MsgClipDelete:

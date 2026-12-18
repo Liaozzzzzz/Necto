@@ -184,6 +184,26 @@ func (p *peerClient) readMessage(t *testing.T) frame.Message {
 	return m
 }
 
+func (p *peerClient) readControl(t *testing.T) frame.Control {
+	t.Helper()
+	m := p.readMessage(t)
+	if m.Kind != frame.SealedControl {
+		t.Fatalf("message kind = %s, want Control", m.Kind)
+	}
+	c, err := frame.DecodeControl(m.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (p *peerClient) sendControl(t *testing.T, typ protocol.MessageType, fields map[uint8]any) {
+	t.Helper()
+	p.sendMessage(t, frame.Message{
+		Kind: frame.SealedControl, Payload: mustTestControl(t, frame.Control{Type: typ, Msg: fields}),
+	})
+}
+
 // handshake performs the client side of the WSS four-message handshake on an
 // already-open WebSocket connection.
 func (f *wssFixture) handshake(conn *websocket.Conn, id *identity.Identity, allowUnpaired bool) (*peerClient, error) {
@@ -583,6 +603,89 @@ func TestWSSAllowPairingFalseRejectsUnknown(t *testing.T) {
 		t.Fatalf("unexpected rejection: %v", err)
 	}
 }
+
+func TestWSSPairRelayAndMemberAdmit(t *testing.T) {
+	f := newWSSFixture(t, func(c *Config) { c.AllowPairing = true })
+	trustedID := f.newIdentity()
+	candidateID := f.newIdentity()
+	f.addMember(t, trustedID, "Trusted Laptop")
+	trusted := f.connect(t, trustedID)
+
+	conn, _, err := f.dial(t, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := f.handshake(conn, candidateID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer candidate.close()
+	if !candidate.res.NeedsPairing {
+		t.Fatal("candidate was not marked needs_pairing")
+	}
+
+	helloFields := map[uint8]any{
+		1: bytes.Repeat([]byte{0x11}, 32), 2: candidateID.DeviceID,
+		3: []byte(candidateID.Ed25519Public), 4: candidateID.X25519Public,
+		5: bytes.Repeat([]byte{0x22}, 32),
+	}
+	candidate.sendControl(t, protocol.MsgPairHello, helloFields)
+	got := trusted.readControl(t)
+	if got.Type != protocol.MsgPairHello {
+		t.Fatalf("relayed control type = %s, want PairHello", got.Type)
+	}
+	gotDevice, err := codec.GetBytes(got.Msg, 2)
+	if err != nil || !bytes.Equal(gotDevice, candidateID.DeviceID) {
+		t.Fatalf("relayed PairHello device = %x, %v", gotDevice, err)
+	}
+
+	acceptFields := map[uint8]any{
+		1: []byte(trustedID.Ed25519Public), 2: trustedID.X25519Public,
+		3: bytes.Repeat([]byte{0x33}, 32), 4: bytes.Repeat([]byte{0x44}, 64),
+		5: []byte("wrapped key"),
+	}
+	trusted.sendControl(t, protocol.MsgPairAccept, acceptFields)
+	got = candidate.readControl(t)
+	if got.Type != protocol.MsgPairAccept {
+		t.Fatalf("relayed control type = %s, want PairAccept", got.Type)
+	}
+
+	candidate.sendControl(t, protocol.MsgPairConfirm, map[uint8]any{
+		1: bytes.Repeat([]byte{0x55}, 64), 2: true,
+	})
+	got = trusted.readControl(t)
+	if got.Type != protocol.MsgPairConfirm {
+		t.Fatalf("relayed control type = %s, want PairConfirm", got.Type)
+	}
+
+	// A trusted member asks the hub to admit the paired candidate. The hub
+	// verifies that the admitted id derives from the supplied Ed25519 key.
+	trusted.sendControl(t, protocol.MsgMemberAdmit, map[uint8]any{
+		1: candidateID.DeviceID, 2: []byte(candidateID.Ed25519Public), 3: candidateID.X25519Public,
+		4: "New Phone", 5: uint8(3), 6: wssCapabilities(), 7: int64(1700),
+	})
+	waitFor(t, func() bool {
+		m, err := f.st.GetMember(context.Background(), candidateID.DeviceID)
+		return err == nil && m.Active() && m.Name == "New Phone" && m.Platform == 3 && m.JoinedAtMs == 1700
+	}, "MemberAdmit to create the candidate member")
+
+	// MemberAdmit must not accept a device_id that does not derive from the
+	// supplied key. The trusted sender gets an Error but no member is created.
+	badID := bytes.Repeat([]byte{0x77}, 16)
+	trusted.sendControl(t, protocol.MsgMemberAdmit, map[uint8]any{
+		1: badID, 2: []byte(candidateID.Ed25519Public), 3: candidateID.X25519Public,
+		4: "Bad", 5: uint8(0), 6: uint64(0), 7: int64(1700),
+	})
+	errControl := trusted.readControl(t)
+	if errControl.Type != protocol.MsgError {
+		t.Fatalf("bad MemberAdmit response = %s, want Error", errControl.Type)
+	}
+	if _, err := f.st.GetMember(context.Background(), badID); !errors.Is(err, store.ErrNotMember) {
+		t.Fatalf("invalid MemberAdmit created a member: %v", err)
+	}
+}
+
+func wssCapabilities() uint64 { return DefaultCapabilities }
 
 func waitFor(t *testing.T, cond func() bool, what string) {
 	t.Helper()
