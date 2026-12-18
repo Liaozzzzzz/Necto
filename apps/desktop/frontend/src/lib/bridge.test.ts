@@ -1,0 +1,98 @@
+import { desktop, errorText, hasDesktopBridge } from "./bridge";
+import type { DesktopStatus, HistoryEvent } from "./types";
+
+const statusFixture = {
+  version: "0.1.0-dev",
+  device_id: "device",
+  device_name: "Desk",
+  platform: "windows",
+  paired: false,
+  online: false,
+  sync_available: false,
+  paused: false,
+  paused_until_ms: 0,
+  clipboard_enabled: true,
+  clipboard_watching: true,
+  clipboard_poll_ms: 750,
+  history_count: 0,
+  pinned_count: 0,
+  today_count: 0,
+  last_capture_ms: 0,
+  captures_this_run: 0,
+  sensitive_skipped: 0,
+  autostart_enabled: false,
+  autostart_supported: true,
+  tray_available: true,
+  config_path: "C:/necto/necto.toml",
+  data_dir: "C:/necto",
+  hub_url: "",
+  hub_enabled: true,
+  last_error: "",
+  sync_note: "local only",
+} satisfies DesktopStatus;
+
+function installBridge(overrides: Record<string, unknown> = {}) {
+  const GetStatus = vi.fn(async () => statusFixture);
+  const GetHistory = vi.fn(async (): Promise<HistoryEvent[]> => []);
+  const EventsOn = vi.fn(() => vi.fn());
+  Object.defineProperty(window, "go", {
+    configurable: true,
+    value: {
+      main: {
+        DesktopApp: {
+          GetStatus,
+          GetHistory,
+          ...overrides,
+        },
+      },
+    },
+  });
+  Object.defineProperty(window, "runtime", {
+    configurable: true,
+    value: { EventsOn },
+  });
+  return { GetStatus, GetHistory, EventsOn };
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(window, "go");
+  Reflect.deleteProperty(window, "runtime");
+});
+
+describe("Wails bridge", () => {
+  it("reports absence instead of inventing local data", async () => {
+    expect(hasDesktopBridge()).toBe(false);
+    expect(() => desktop.getStatus()).toThrow("未连接到桌面后端");
+    expect(desktop.onStatusChanged(() => undefined)).toEqual(expect.any(Function));
+  });
+
+  it("calls the generated Wails bindings and fills defaults", async () => {
+    const fake = installBridge();
+    expect(hasDesktopBridge()).toBe(true);
+    await expect(desktop.getStatus()).resolves.toEqual(statusFixture);
+    await desktop.getHistory({ query: "hello" });
+    expect(fake.GetHistory).toHaveBeenCalledWith({
+      query: "hello",
+      limit: 100,
+      before_ms: 0,
+      pinned_only: false,
+    });
+  });
+
+  it("subscribes through window.runtime and returns its unsubscriber", () => {
+    const fake = installBridge();
+    const off = vi.fn();
+    fake.EventsOn.mockReturnValue(off);
+    const unsubscribe = desktop.onHistoryChanged(() => undefined);
+    expect(fake.EventsOn).toHaveBeenCalledWith("history:changed", expect.any(Function));
+    unsubscribe();
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes Go and JS errors", () => {
+    expect(errorText("boom")).toBe("boom");
+    expect(errorText(new Error("bad"))).toBe("bad");
+    expect(errorText({ message: "wails error" })).toBe("wails error");
+    expect(errorText({ nope: true })).toBe("操作未完成，请稍后重试。");
+  });
+});

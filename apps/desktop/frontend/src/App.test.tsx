@@ -1,0 +1,167 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import App from "./App";
+import { makeDetail, makeEvent, makeSettings, makeStatus } from "./test/fixtures";
+import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "./lib/types";
+
+function installFakeWails() {
+  const first = makeEvent({
+    id: "019b3dc0-0000-7000-8000-000000000001",
+    preview: "hello world",
+    size_bytes: 11,
+    received_at_ms: 1_766_000_000_000,
+  });
+  const second = makeEvent({
+    id: "019b3dc0-0000-7000-8000-000000000002",
+    preview: "pinned note",
+    size_bytes: 11,
+    received_at_ms: 1_766_000_001_000,
+    pinned: true,
+    seq: 2,
+  });
+  let currentStatus: DesktopStatus = makeStatus();
+  let currentSettings = makeSettings();
+  let events: HistoryEvent[] = [second, first];
+  const texts = new Map([
+    [first.id, "hello world"],
+    [second.id, "pinned note"],
+  ]);
+
+  const GetHistory = vi.fn(async (query: HistoryQuery) => {
+    let list = [...events];
+    if (query.pinned_only) list = list.filter((event) => event.pinned);
+    if (query.query.trim()) {
+      const q = query.query.toLowerCase();
+      list = list.filter((event) => (texts.get(event.id) ?? "").toLowerCase().includes(q));
+    }
+    return list.slice(0, query.limit);
+  });
+  const GetStatus = vi.fn(async () => currentStatus);
+  const GetSettings = vi.fn(async () => currentSettings);
+  const GetEvent = vi.fn(async (id: string) => makeDetail({ ...events.find((event) => event.id === id)!, text: texts.get(id) ?? "" }));
+  const SetPaused = vi.fn(async (paused: boolean) => {
+    currentStatus = { ...currentStatus, paused, paused_until_ms: 0 };
+    return currentStatus;
+  });
+  const PauseFor = vi.fn(async (minutes: number) => {
+    currentStatus = { ...currentStatus, paused: true, paused_until_ms: Date.now() + minutes * 60_000 };
+    return currentStatus;
+  });
+  const ApplyEvent = vi.fn(async (id: string) => {
+    const updated = { ...events.find((event) => event.id === id)!, apply_state: 1, applied_at_ms: Date.now() };
+    events = events.map((event) => (event.id === id ? updated : event));
+    return updated;
+  });
+  const SetPinned = vi.fn(async (id: string, pinned: boolean) => {
+    const updated = { ...events.find((event) => event.id === id)!, pinned };
+    events = events.map((event) => (event.id === id ? updated : event));
+    return updated;
+  });
+  const DeleteEvent = vi.fn(async (id: string) => {
+    events = events.filter((event) => event.id !== id);
+    currentStatus = { ...currentStatus, history_count: events.length };
+    return true;
+  });
+  const UpdateSettings = vi.fn(async (input: SettingsUpdate) => {
+    currentSettings = { ...currentSettings, ...input };
+    currentStatus = { ...currentStatus, device_name: currentSettings.device_name };
+    return currentSettings;
+  });
+  const ClearHistory = vi.fn(async () => {
+    const before = events.length;
+    events = events.filter((event) => event.pinned);
+    currentStatus = { ...currentStatus, history_count: events.length };
+    return { removed: before - events.length };
+  });
+  const CaptureCurrentClipboard = vi.fn(async () => ({ captured: false, reason: "empty", event: null }));
+
+  const bindings = {
+    GetStatus,
+    GetSettings,
+    GetHistory,
+    GetEvent,
+    SetPaused,
+    PauseFor,
+    ApplyEvent,
+    SetPinned,
+    DeleteEvent,
+    UpdateSettings,
+    ClearHistory,
+    CaptureCurrentClipboard,
+  };
+  const EventsOn = vi.fn(() => vi.fn());
+  Object.defineProperty(window, "go", {
+    configurable: true,
+    value: { main: { DesktopApp: bindings } },
+  });
+  Object.defineProperty(window, "runtime", {
+    configurable: true,
+    value: { EventsOn },
+  });
+  return bindings;
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(window, "go");
+  Reflect.deleteProperty(window, "runtime");
+});
+
+describe("Necto desktop App", () => {
+  it("loads real local state, pauses monitoring and applies a history entry", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+
+    expect(await screen.findByText("剪贴板在听。")).toBeInTheDocument();
+    expect(await screen.findByText("hello world")).toBeInTheDocument();
+    expect(screen.getByText("书房电脑")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "暂停监听" })[0]);
+    await waitFor(() => expect(bindings.SetPaused).toHaveBeenCalledWith(true));
+    expect(await screen.findByText("先歇一会儿。")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "恢复监听" })[0]);
+    await waitFor(() => expect(bindings.SetPaused).toHaveBeenLastCalledWith(false));
+    expect(await screen.findByText("剪贴板在听。")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
+    expect(await screen.findByRole("heading", { name: /复制过的/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /hello world/ }));
+    expect(await screen.findByText("这一条内容")).toBeInTheDocument();
+    expect(await screen.findByText("hello world", { selector: "pre" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /放回剪贴板/ }));
+    await waitFor(() => expect(bindings.ApplyEvent).toHaveBeenCalledWith("019b3dc0-0000-7000-8000-000000000001"));
+    expect((await screen.findAllByText(/已放回系统剪贴板/)).length).toBeGreaterThan(0);
+  });
+
+  it("searches history and updates settings through the bound methods", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+    await screen.findByText("剪贴板在听。");
+
+    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
+    await user.type(screen.getByRole("searchbox", { name: "搜索剪贴板历史" }), "note");
+    await waitFor(() => {
+      expect(screen.getByText("pinned note")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /hello world/ })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "仅看置顶" }));
+    await waitFor(() => expect(screen.getByText("筛选出 1 条", { exact: false })).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /设置/ }));
+    expect(await screen.findByRole("heading", { name: /让 Necto/ })).toBeInTheDocument();
+    const name = screen.getByLabelText("设备名称");
+    await user.clear(name);
+    await user.type(name, "新的书房电脑");
+    await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+    await waitFor(() => expect(bindings.UpdateSettings).toHaveBeenCalledTimes(1));
+    expect(bindings.UpdateSettings).toHaveBeenCalledWith({
+      device_name: "新的书房电脑",
+      clipboard_enabled: true,
+      poll_interval_ms: 750,
+      autostart_enabled: false,
+    });
+  });
+});

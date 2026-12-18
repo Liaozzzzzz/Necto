@@ -12,6 +12,7 @@
 | [clipboard.md](./clipboard.md) | 剪贴板管道：捕获/判重/发布/应用，防回环，敏感内容，历史 | §1 管道 / §5 防回环 / §9 时序 |
 | [transfer.md](./transfer.md) | CDC 分块、块加密与去重、清单、drop 流程、断点续传、惰性粘贴 spike | §3 块加密 / §4 清单 / §5 时序 / §9.1 ChunkFetch |
 | [platform.md](./platform.md) | 四端集成：进程、权限、自启动、剪贴板 API、安装分发 | §1 Windows / §2 macOS / §3 Android / §4 NAS |
+| [desktop.md](./desktop.md) | **桌面端现状**：Wails 2 壳、本机剪贴板历史、托盘/设置、已实现范围与缺口 | §1 已实现 / §2 尚未实现 / §4 构建 |
 | [runtime.md](./runtime.md) | `nectod` 启动顺序、`necto.toml` 全键表、IPC（JSON-RPC）、CLI | §1 启动 / §2 配置 / §3 IPC / §4 CLI |
 | [testing.md](./testing.md) | P0 验收拆成用例（T01–T34）、golden vectors、CI 矩阵、手工清单 | §1 验收映射 / §4 向量 / §6 手工清单 |
 

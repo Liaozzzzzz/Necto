@@ -1,0 +1,22 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Necto",
+  "outputfilename": "necto-desktop",
+  "frontend:dir": "frontend",
+  "frontend:install": "pnpm install --frozen-lockfile",
+  "frontend:build": "pnpm run build",
+  "frontend:dev:watcher": "pnpm run dev",
+  "frontend:dev:serverUrl": "http://127.0.0.1:34115",
+  "wailsjsdir": "./frontend",
+  "author": {
+    "name": "Necto",
+    "email": ""
+  },
+  "info": {
+    "companyName": "Necto",
+    "productName": "Necto",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright (c) 2026 Necto",
+    "comments": "Necto desktop — local clipboard history and companion shell"
+  }
+}

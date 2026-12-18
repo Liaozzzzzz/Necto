@@ -1,0 +1,101 @@
+//go:build windows || darwin
+
+package main
+
+// DesktopStatus is the JSON shape consumed by the Wails frontend. It contains
+// only local facts: network pairing/transport are reported as unavailable
+// until the sync engine exists rather than being simulated.
+type DesktopStatus struct {
+	Version            string `json:"version"`
+	DeviceID           string `json:"device_id"`
+	DeviceName         string `json:"device_name"`
+	Platform           string `json:"platform"`
+	Paired             bool   `json:"paired"`
+	Online             bool   `json:"online"`
+	SyncAvailable      bool   `json:"sync_available"`
+	Paused             bool   `json:"paused"`
+	PausedUntilMs      int64  `json:"paused_until_ms"`
+	ClipboardEnabled   bool   `json:"clipboard_enabled"`
+	ClipboardWatching  bool   `json:"clipboard_watching"`
+	ClipboardPollMs    int    `json:"clipboard_poll_ms"`
+	HistoryCount       int64  `json:"history_count"`
+	PinnedCount        int64  `json:"pinned_count"`
+	TodayCount         int64  `json:"today_count"`
+	LastCaptureMs      int64  `json:"last_capture_ms"`
+	CapturesThisRun    int64  `json:"captures_this_run"`
+	SensitiveSkipped   int64  `json:"sensitive_skipped"`
+	AutostartEnabled   bool   `json:"autostart_enabled"`
+	AutostartSupported bool   `json:"autostart_supported"`
+	TrayAvailable      bool   `json:"tray_available"`
+	ConfigPath         string `json:"config_path"`
+	DataDir            string `json:"data_dir"`
+	HubURL             string `json:"hub_url"`
+	HubEnabled         bool   `json:"hub_enabled"`
+	LastError          string `json:"last_error"`
+	SyncNote           string `json:"sync_note"`
+}
+
+// HistoryEvent is the list-view form of a local clipboard capture.
+type HistoryEvent struct {
+	ID           string `json:"id"`
+	Kind         int    `json:"kind"`
+	Preview      string `json:"preview"`
+	SizeBytes    int64  `json:"size_bytes"`
+	CreatedAtMs  int64  `json:"created_at_ms"`
+	ReceivedAtMs int64  `json:"received_at_ms"`
+	Pinned       bool   `json:"pinned"`
+	ApplyState   int    `json:"apply_state"`
+	AppliedAtMs  int64  `json:"applied_at_ms"`
+	Origin       string `json:"origin"`
+	Seq          uint64 `json:"seq"`
+	Local        bool   `json:"local"`
+}
+
+// HistoryDetail is returned on demand so list queries never ship full text for
+// every clipboard capture to the WebView.
+type HistoryDetail struct {
+	HistoryEvent
+	Text string `json:"text"`
+}
+
+// HistoryQuery mirrors localstore.HistoryQuery without exposing storage types
+// to the generated Wails bindings.
+type HistoryQuery struct {
+	Query      string `json:"query"`
+	Limit      int    `json:"limit"`
+	BeforeMs   int64  `json:"before_ms"`
+	PinnedOnly bool   `json:"pinned_only"`
+}
+
+type ClearResult struct {
+	Removed int64 `json:"removed"`
+}
+
+// CaptureResult describes an explicit "read the clipboard now" action.
+type CaptureResult struct {
+	Captured bool          `json:"captured"`
+	Reason   string        `json:"reason"`
+	Event    *HistoryEvent `json:"event"`
+}
+
+// DesktopSettings is the editable subset of necto.toml plus OS autostart.
+type DesktopSettings struct {
+	DeviceName         string `json:"device_name"`
+	ClipboardEnabled   bool   `json:"clipboard_enabled"`
+	PollIntervalMs     int    `json:"poll_interval_ms"`
+	AutostartEnabled   bool   `json:"autostart_enabled"`
+	AutostartSupported bool   `json:"autostart_supported"`
+	ConfigPath         string `json:"config_path"`
+	DataDir            string `json:"data_dir"`
+	HubURL             string `json:"hub_url"`
+	HubEnabled         bool   `json:"hub_enabled"`
+	RetainDays         int    `json:"retain_days"`
+	RetainItems        int    `json:"retain_items"`
+}
+
+type SettingsUpdate struct {
+	DeviceName       string `json:"device_name"`
+	ClipboardEnabled bool   `json:"clipboard_enabled"`
+	PollIntervalMs   int    `json:"poll_interval_ms"`
+	AutostartEnabled bool   `json:"autostart_enabled"`
+}

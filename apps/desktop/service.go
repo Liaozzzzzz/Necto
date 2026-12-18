@@ -1,0 +1,598 @@
+//go:build windows || darwin
+
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/platform"
+	"github.com/liaozzzzzz/necto/core/version"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+const (
+	eventStatusChanged  = "status:changed"
+	eventHistoryChanged = "history:changed"
+)
+
+// Keep OS integration behind package vars so unit tests never touch the real
+// registry / autostart files.
+var (
+	autostartEnabledFn   = platform.AutostartEnabled
+	setAutostartFn       = platform.SetAutostart
+	autostartSupportedFn = platform.AutostartSupported
+	clipboardBackendFn   = platform.Clipboard
+)
+
+type appHooks struct {
+	show        func()
+	quit        func()
+	refreshTray func()
+}
+
+// DesktopApp is the Wails-bound facade over the local desktop runtime. It does
+// not claim cross-device sync: SyncAvailable stays false until core.Service and
+// the transport exist.
+type DesktopApp struct {
+	configPath string
+	store      *localstore.Store
+	clipboard  platform.ClipboardBackend
+	now        func() time.Time
+
+	mu                sync.RWMutex
+	cfg               config.Config
+	paused            bool
+	pausedUntilMs     int64
+	watching          bool
+	lastRevision      uint64
+	lastFingerprint   string
+	clipboardBaseline bool
+	captures          int64
+	sensitiveSkipped  int64
+	lastError         string
+	trayAvailable     bool
+	wailsCtx          context.Context
+	hooks             appHooks
+
+	watchMu   sync.Mutex
+	watchStop chan struct{}
+	watchDone chan struct{}
+
+	// clipMu serializes system-clipboard access. Without it, a local write and
+	// the watcher poll can interleave and capture our own application output.
+	clipMu sync.Mutex
+
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// NewDesktopApp loads the desktop config, opens necto.db and restores local
+// pause state. mustExist makes an explicit --config typo fail loudly.
+func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
+	cfg, warnings, err := config.LoadDesktop(configPath, mustExist)
+	if err != nil {
+		return nil, err
+	}
+	for _, warning := range warnings {
+		log.Printf("necto: config warning: %s", warning)
+	}
+	if err := os.MkdirAll(cfg.Storage.Root, 0o700); err != nil {
+		return nil, fmt.Errorf("create desktop data directory: %w", err)
+	}
+	_ = os.Chmod(cfg.Storage.Root, 0o700)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := localstore.Open(ctx, filepath.Join(cfg.Storage.Root, "necto.db"))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.EnsureDeviceID(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	a := &DesktopApp{
+		configPath: configPath,
+		store:      st,
+		clipboard:  clipboardBackendFn(),
+		now:        time.Now,
+		cfg:        cfg,
+	}
+	if err := a.loadPauseState(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *DesktopApp) loadPauseState(ctx context.Context) error {
+	pausedValue, _, err := a.store.GetMeta(ctx, "paused")
+	if err != nil {
+		return err
+	}
+	untilValue, _, err := a.store.GetMeta(ctx, "paused_until_ms")
+	if err != nil {
+		return err
+	}
+	until, _ := strconv.ParseInt(untilValue, 10, 64)
+	paused := pausedValue == "1"
+	if paused && until > 0 && a.now().UnixMilli() >= until {
+		paused, until = false, 0
+		if err := a.store.SetMeta(ctx, "paused", "0"); err != nil {
+			return err
+		}
+		if err := a.store.SetMeta(ctx, "paused_until_ms", "0"); err != nil {
+			return err
+		}
+	}
+	if !paused {
+		until = 0
+	}
+	a.mu.Lock()
+	a.paused = paused
+	a.pausedUntilMs = until
+	a.mu.Unlock()
+	return nil
+}
+
+// setHooks installs the main-thread window callbacks used by the tray and
+// lifecycle layer. It is called from main before wails.Run.
+func (a *DesktopApp) setHooks(h appHooks) {
+	a.mu.Lock()
+	a.hooks = h
+	a.mu.Unlock()
+}
+
+func (a *DesktopApp) setTrayAvailable(available bool) {
+	a.mu.Lock()
+	a.trayAvailable = available
+	a.mu.Unlock()
+}
+
+// onStartup is the Wails startup callback.
+func (a *DesktopApp) onStartup(ctx context.Context) {
+	a.mu.Lock()
+	a.wailsCtx = ctx
+	a.mu.Unlock()
+	a.startWatcher()
+}
+
+// onShutdown is the Wails shutdown callback.
+func (a *DesktopApp) onShutdown(context.Context) {
+	_ = a.close()
+}
+
+// close stops the watcher and closes necto.db once.
+func (a *DesktopApp) close() error {
+	a.closeOnce.Do(func() {
+		a.stopWatcher()
+		a.closeErr = a.store.Close()
+	})
+	return a.closeErr
+}
+
+func (a *DesktopApp) emit(name string, payload any) {
+	a.mu.RLock()
+	ctx := a.wailsCtx
+	a.mu.RUnlock()
+	if ctx != nil {
+		wailsruntime.EventsEmit(ctx, name, payload)
+	}
+}
+
+func (a *DesktopApp) refreshTray() {
+	a.mu.RLock()
+	refresh := a.hooks.refreshTray
+	a.mu.RUnlock()
+	if refresh != nil {
+		refresh()
+	}
+}
+
+func (a *DesktopApp) notifyStatus() {
+	a.emit(eventStatusChanged, nil)
+	a.refreshTray()
+}
+
+func (a *DesktopApp) notifyHistory() {
+	a.emit(eventHistoryChanged, nil)
+	a.notifyStatus()
+}
+
+func (a *DesktopApp) setLastError(err error) {
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	a.mu.Lock()
+	changed := a.lastError != message
+	a.lastError = message
+	a.mu.Unlock()
+	if changed {
+		a.emit(eventStatusChanged, nil)
+	}
+}
+
+func (a *DesktopApp) getLastError() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.lastError
+}
+
+// refreshPauseExpiry clears an elapsed timed pause. It returns true if local
+// state changed and was persisted.
+func (a *DesktopApp) refreshPauseExpiry() bool {
+	now := a.now().UnixMilli()
+	a.mu.Lock()
+	if !a.paused || a.pausedUntilMs == 0 || now < a.pausedUntilMs {
+		a.mu.Unlock()
+		return false
+	}
+	a.paused = false
+	a.pausedUntilMs = 0
+	// Treat the first poll after an automatic resume as a fresh baseline, so
+	// content copied while paused is never replayed as a new capture.
+	a.clipboardBaseline = false
+	a.mu.Unlock()
+	// Persisting is best effort: the effective state is already resumed, and
+	// the next successful write fixes the stored flag.
+	_ = a.persistPause(false, 0)
+	a.notifyStatus()
+	return true
+}
+
+func (a *DesktopApp) persistPause(paused bool, untilMs int64) error {
+	ctx := context.Background()
+	if paused {
+		if err := a.store.SetMeta(ctx, "paused", "1"); err != nil {
+			return err
+		}
+	} else if err := a.store.SetMeta(ctx, "paused", "0"); err != nil {
+		return err
+	}
+	return a.store.SetMeta(ctx, "paused_until_ms", strconv.FormatInt(untilMs, 10))
+}
+
+// GetStatus returns the dashboard snapshot. It never synthesizes peers or a
+// connection state: Paired/Online stay false and SyncAvailable false.
+func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
+	a.refreshPauseExpiry()
+	a.mu.RLock()
+	cfg := a.cfg
+	paused := a.paused
+	pausedUntil := a.pausedUntilMs
+	watching := a.watching
+	captures := a.captures
+	sensitive := a.sensitiveSkipped
+	lastError := a.lastError
+	trayAvailable := a.trayAvailable
+	a.mu.RUnlock()
+
+	ctx := context.Background()
+	deviceID, err := a.store.EnsureDeviceID(ctx)
+	if err != nil {
+		return DesktopStatus{}, err
+	}
+	now := a.now()
+	local := now.In(time.Local)
+	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, local.Location()).UnixMilli()
+	counts, err := a.store.Counts(ctx, dayStart)
+	if err != nil {
+		return DesktopStatus{}, err
+	}
+	autostart, err := autostartEnabledFn()
+	if err != nil && !autostartSupportedFn() {
+		autostart = false
+	}
+	return DesktopStatus{
+		Version:            version.Version,
+		DeviceID:           deviceID,
+		DeviceName:         cfg.Device.Name,
+		Platform:           runtime.GOOS,
+		Paired:             false,
+		Online:             false,
+		SyncAvailable:      false,
+		Paused:             paused,
+		PausedUntilMs:      pausedUntil,
+		ClipboardEnabled:   cfg.Clipboard.Enabled,
+		ClipboardWatching:  watching,
+		ClipboardPollMs:    cfg.Clipboard.PollIntervalMs,
+		HistoryCount:       counts.Total,
+		PinnedCount:        counts.Pinned,
+		TodayCount:         counts.Today,
+		LastCaptureMs:      counts.LastCapture,
+		CapturesThisRun:    captures,
+		SensitiveSkipped:   sensitive,
+		AutostartEnabled:   autostart,
+		AutostartSupported: autostartSupportedFn(),
+		TrayAvailable:      trayAvailable,
+		ConfigPath:         a.configPath,
+		DataDir:            cfg.Storage.Root,
+		HubURL:             cfg.Hub.URL,
+		HubEnabled:         cfg.Hub.Enabled,
+		LastError:          lastError,
+		SyncNote:           "跨端同步引擎尚未接入。当前仅在本机采集并保存剪贴板历史。",
+	}, nil
+}
+
+// GetHistory returns newest-first local clipboard history without full text.
+func (a *DesktopApp) GetHistory(query HistoryQuery) ([]HistoryEvent, error) {
+	events, err := a.store.List(context.Background(), localstore.HistoryQuery{
+		Query:      strings.TrimSpace(query.Query),
+		Limit:      query.Limit,
+		BeforeMs:   query.BeforeMs,
+		PinnedOnly: query.PinnedOnly,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryEvent, 0, len(events))
+	for _, ev := range events {
+		out = append(out, toHistoryEvent(ev))
+	}
+	return out, nil
+}
+
+func toHistoryEvent(ev localstore.Event) HistoryEvent {
+	return HistoryEvent{
+		ID:           ev.ID,
+		Kind:         ev.Kind,
+		Preview:      ev.Preview,
+		SizeBytes:    ev.SizeBytes,
+		CreatedAtMs:  ev.CreatedAtMs,
+		ReceivedAtMs: ev.ReceivedAtMs,
+		Pinned:       ev.Pinned,
+		ApplyState:   ev.ApplyState,
+		AppliedAtMs:  ev.AppliedAtMs,
+		Origin:       ev.Origin,
+		Seq:          ev.Seq,
+		Local:        true,
+	}
+}
+
+func toHistoryDetail(ev localstore.EventDetail) HistoryDetail {
+	return HistoryDetail{HistoryEvent: toHistoryEvent(ev.Event), Text: ev.Text}
+}
+
+// GetEvent returns one full clipboard payload on demand.
+func (a *DesktopApp) GetEvent(id string) (HistoryDetail, error) {
+	ev, err := a.store.GetEvent(context.Background(), id)
+	if err != nil {
+		return HistoryDetail{}, err
+	}
+	return toHistoryDetail(ev), nil
+}
+
+// SetPinned updates an event's pin flag.
+func (a *DesktopApp) SetPinned(id string, pinned bool) (HistoryEvent, error) {
+	ev, err := a.store.SetPinned(context.Background(), id, pinned)
+	if err != nil {
+		return HistoryEvent{}, err
+	}
+	a.notifyHistory()
+	return toHistoryEvent(ev), nil
+}
+
+// DeleteEvent removes one local clipboard event.
+func (a *DesktopApp) DeleteEvent(id string) (bool, error) {
+	if err := a.store.DeleteEvent(context.Background(), id); err != nil {
+		return false, err
+	}
+	a.notifyHistory()
+	return true, nil
+}
+
+// ClearHistory removes all unpinned local clipboard events.
+func (a *DesktopApp) ClearHistory() (ClearResult, error) {
+	removed, err := a.store.DeleteUnpinned(context.Background())
+	if err != nil {
+		return ClearResult{}, err
+	}
+	a.notifyHistory()
+	return ClearResult{Removed: removed}, nil
+}
+
+// ApplyEvent writes a history item back to the OS clipboard. The clipboard
+// operation and watcher state update are serialized so this application's own
+// write never loops back into history as a new capture.
+func (a *DesktopApp) ApplyEvent(id string) (HistoryEvent, error) {
+	detail, err := a.store.GetEvent(context.Background(), id)
+	if err != nil {
+		return HistoryEvent{}, err
+	}
+	a.clipMu.Lock()
+	err = a.clipboard.WriteText(detail.Text)
+	if err == nil {
+		a.recordClipboardWriteLocked(detail.Text)
+	}
+	a.clipMu.Unlock()
+	if err != nil {
+		a.setLastError(err)
+		return HistoryEvent{}, err
+	}
+	a.setLastError(nil)
+	nowMs := a.now().UnixMilli()
+	if err := a.store.MarkApplied(context.Background(), id, nowMs); err != nil {
+		return HistoryEvent{}, err
+	}
+	a.notifyHistory()
+	ev, err := a.store.GetEvent(context.Background(), id)
+	if err != nil {
+		return HistoryEvent{}, err
+	}
+	return toHistoryEvent(ev.Event), nil
+}
+
+// recordClipboardWriteLocked updates the watcher baseline to the revision this
+// process just produced. clipMu must be held.
+func (a *DesktopApp) recordClipboardWriteLocked(text string) {
+	fp := fingerprint(text)
+	a.mu.Lock()
+	a.lastFingerprint = fp
+	if revisioner, ok := a.clipboard.(platform.ClipboardRevisioner); ok {
+		if rev := revisioner.Revision(); rev != 0 {
+			a.lastRevision = rev
+		}
+	}
+	a.clipboardBaseline = true
+	a.mu.Unlock()
+}
+
+// SetPaused pauses/resumes local capture. Pausing does not clear history and
+// does not stop the app from remaining available in the tray.
+func (a *DesktopApp) SetPaused(paused bool) (DesktopStatus, error) {
+	a.clipMu.Lock()
+	a.mu.Lock()
+	oldPaused, oldUntil := a.paused, a.pausedUntilMs
+	a.paused = paused
+	a.pausedUntilMs = 0
+	if !paused {
+		a.clipboardBaseline = false
+	}
+	a.mu.Unlock()
+	if err := a.persistPause(paused, 0); err != nil {
+		a.mu.Lock()
+		a.paused, a.pausedUntilMs = oldPaused, oldUntil
+		a.mu.Unlock()
+		a.clipMu.Unlock()
+		return DesktopStatus{}, err
+	}
+	a.clipMu.Unlock()
+	a.notifyStatus()
+	return a.GetStatus()
+}
+
+// PauseFor pauses local capture for minutes and auto-resumes on expiry.
+func (a *DesktopApp) PauseFor(minutes int) (DesktopStatus, error) {
+	if minutes <= 0 || minutes > 7*24*60 {
+		return DesktopStatus{}, errors.New("pause duration must be between 1 minute and 7 days")
+	}
+	until := a.now().Add(time.Duration(minutes) * time.Minute).UnixMilli()
+	a.clipMu.Lock()
+	a.mu.Lock()
+	oldPaused, oldUntil := a.paused, a.pausedUntilMs
+	a.paused = true
+	a.pausedUntilMs = until
+	a.mu.Unlock()
+	if err := a.persistPause(true, until); err != nil {
+		a.mu.Lock()
+		a.paused, a.pausedUntilMs = oldPaused, oldUntil
+		a.mu.Unlock()
+		a.clipMu.Unlock()
+		return DesktopStatus{}, err
+	}
+	a.clipMu.Unlock()
+	a.notifyStatus()
+	return a.GetStatus()
+}
+
+// GetSettings returns the editable settings and their current OS status.
+func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
+	a.mu.RLock()
+	cfg := a.cfg
+	a.mu.RUnlock()
+	autostart, err := autostartEnabledFn()
+	if err != nil && !autostartSupportedFn() {
+		autostart = false
+	}
+	return DesktopSettings{
+		DeviceName:         cfg.Device.Name,
+		ClipboardEnabled:   cfg.Clipboard.Enabled,
+		PollIntervalMs:     cfg.Clipboard.PollIntervalMs,
+		AutostartEnabled:   autostart,
+		AutostartSupported: autostartSupportedFn(),
+		ConfigPath:         a.configPath,
+		DataDir:            cfg.Storage.Root,
+		HubURL:             cfg.Hub.URL,
+		HubEnabled:         cfg.Hub.Enabled,
+		RetainDays:         cfg.Retention.ClipMaxAgeDays,
+		RetainItems:        cfg.Retention.ClipMaxItems,
+	}, nil
+}
+
+// UpdateSettings validates and persists the editable subset of necto.toml,
+// then applies it live. Comments and unrelated keys in necto.toml are kept.
+func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, error) {
+	name := strings.TrimSpace(input.DeviceName)
+	if name == "" {
+		return DesktopSettings{}, errors.New("设备名称不能为空")
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		return DesktopSettings{}, errors.New("设备名称不能超过 120 个字符")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return DesktopSettings{}, errors.New("设备名称不能包含控制字符")
+		}
+	}
+	if input.PollIntervalMs < 300 || input.PollIntervalMs > 2000 {
+		return DesktopSettings{}, errors.New("剪贴板轮询间隔必须在 300 到 2000 毫秒之间")
+	}
+
+	a.mu.RLock()
+	oldCfg := a.cfg
+	a.mu.RUnlock()
+	previousAutostart, _ := autostartEnabledFn()
+	autostartChanged := false
+	if input.AutostartEnabled != previousAutostart {
+		if input.AutostartEnabled && !autostartSupportedFn() {
+			return DesktopSettings{}, errors.New("当前平台暂不支持开机自启动设置")
+		}
+		if err := setAutostartFn(input.AutostartEnabled); err != nil {
+			return DesktopSettings{}, err
+		}
+		autostartChanged = true
+	}
+	revertAutostart := func() {
+		if autostartChanged {
+			_ = setAutostartFn(previousAutostart)
+		}
+	}
+	err := config.UpdateFile(a.configPath,
+		config.Value{Section: "device", Key: "name", Value: config.QuoteTOML(name)},
+		config.Value{Section: "clipboard", Key: "enabled", Value: strconv.FormatBool(input.ClipboardEnabled)},
+		config.Value{Section: "clipboard", Key: "poll_interval_ms", Value: strconv.Itoa(input.PollIntervalMs)},
+	)
+	if err != nil {
+		revertAutostart()
+		return DesktopSettings{}, err
+	}
+	newCfg, warnings, err := config.LoadDesktop(a.configPath, true)
+	if err != nil {
+		revertAutostart()
+		return DesktopSettings{}, err
+	}
+	for _, warning := range warnings {
+		log.Printf("necto: config warning: %s", warning)
+	}
+
+	a.mu.Lock()
+	a.cfg = newCfg
+	a.mu.Unlock()
+	if oldCfg.Clipboard.Enabled != newCfg.Clipboard.Enabled ||
+		oldCfg.Clipboard.PollIntervalMs != newCfg.Clipboard.PollIntervalMs {
+		a.restartWatcher()
+	}
+	a.notifyStatus()
+	return a.GetSettings()
+}
+
+func fingerprint(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}

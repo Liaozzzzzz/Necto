@@ -1,0 +1,416 @@
+import { useState } from "react";
+import { cn } from "../lib/cn";
+import {
+  formatDateTime,
+  formatRelativeTime,
+  formatShortDate,
+  kindLabel,
+  shortDeviceId,
+} from "../lib/format";
+import type { HistoryDetail, HistoryEvent } from "../lib/types";
+import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Icon } from "../components/Icon";
+import { PageHeader } from "../components/PageHeader";
+
+interface HistoryPageProps {
+  history: HistoryEvent[];
+  selectedId: string | null;
+  detail: HistoryDetail | null;
+  detailLoading: boolean;
+  loading: boolean;
+  query: string;
+  pinnedOnly: boolean;
+  busy: string | null;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onQueryChange: (value: string) => void;
+  onPinnedOnlyChange: (value: boolean) => void;
+  onSelect: (id: string) => void;
+  onApply: (id: string) => void;
+  onTogglePin: (event: HistoryEvent) => void;
+  onDelete: (id: string) => void;
+  onClear: () => Promise<void>;
+  onCapture: () => void;
+  onLoadMore: () => void;
+}
+
+function ListSkeleton() {
+  return (
+    <div className="space-y-1 px-3 py-2">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="animate-pulse rounded-xl px-3 py-3">
+          <div className="h-3 w-[82%] rounded bg-paper-deep" />
+          <div className="mt-2 h-3 w-[54%] rounded bg-paper-deep" />
+          <div className="mt-3 h-2 w-[34%] rounded bg-paper-deep/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EmptyHistory({
+  searching,
+  pinnedOnly,
+  onCapture,
+}: {
+  searching: boolean;
+  pinnedOnly: boolean;
+  onCapture: () => void;
+}) {
+  let title = "历史还是空的。";
+  let description = "复制任何一段文字后，它会自动出现在这里；也可以手动读取当前剪贴板。";
+  if (searching) {
+    title = "没有找到匹配的内容。";
+    description = "换一个关键词试试。搜索只会在这台设备已保存的文本历史中进行。";
+  } else if (pinnedOnly) {
+    title = "还没有置顶条目。";
+    description = "在条目详情里点一下「置顶」，重要的内容就不会被自动清理。";
+  }
+  return (
+    <div className="flex flex-col items-center justify-center px-7 py-16 text-center">
+      <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted">
+        <Icon name={searching ? "search" : "history"} size={21} />
+      </span>
+      <p className="mt-4 font-display text-[22px] font-semibold tracking-[-0.02em] text-ink">{title}</p>
+      <p className="mt-2 max-w-[370px] text-[12px] leading-relaxed text-muted">{description}</p>
+      {!searching && !pinnedOnly && (
+        <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={onCapture}>
+          <Icon name="copy" size={14} />
+          读取当前剪贴板
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function HistoryPage({
+  history,
+  selectedId,
+  detail,
+  detailLoading,
+  loading,
+  query,
+  pinnedOnly,
+  busy,
+  hasMore,
+  loadingMore,
+  onQueryChange,
+  onPinnedOnlyChange,
+  onSelect,
+  onApply,
+  onTogglePin,
+  onDelete,
+  onClear,
+  onCapture,
+  onLoadMore,
+}: HistoryPageProps) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const searching = query.trim().length > 0;
+  const selectedEvent = history.find((item) => item.id === selectedId);
+
+  async function clearUnpinned() {
+    setClearing(true);
+    try {
+      await onClear();
+    } finally {
+      setClearing(false);
+      setConfirmClear(false);
+    }
+  }
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        eyebrow="HISTORY · 剪贴板"
+        title={
+          <>
+            复制过的，<em className="not-italic text-vermilion">都在这里。</em>
+          </>
+        }
+        description="只保存这台电脑上的文本剪贴板。搜索、放回或删除，都可以在这里完成。"
+        actions={
+          <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
+            <Icon
+              name={busy === "capture" ? "spinner" : "copy"}
+              size={15}
+              className={busy === "capture" ? "animate-spin" : ""}
+            />
+            读取当前剪贴板
+          </button>
+        }
+      />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <label className="relative min-w-[220px] flex-1 md:max-w-[420px]">
+          <span className="sr-only">搜索剪贴板历史</span>
+          <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="搜索历史中的文字…"
+            className={cn(inputClass, "pl-9")}
+            aria-label="搜索剪贴板历史"
+          />
+        </label>
+        <button
+          type="button"
+          aria-pressed={pinnedOnly}
+          onClick={() => onPinnedOnlyChange(!pinnedOnly)}
+          className={cn(
+            buttonSecondary,
+            pinnedOnly && "border-gold/50 bg-gold-soft text-ink hover:border-gold/60 hover:bg-gold-soft",
+          )}
+        >
+          <Icon name={pinnedOnly ? "pinFilled" : "pin"} size={14} className={pinnedOnly ? "text-gold" : ""} />
+          仅看置顶
+        </button>
+        <span className="ml-auto text-[11px] text-faint">
+          {searching || pinnedOnly ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
+        </span>
+        <button
+          type="button"
+          className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
+          disabled={history.length === 0 && !searching && !pinnedOnly}
+          onClick={() => setConfirmClear(true)}
+        >
+          <Icon name="trash" size={14} />
+          清空未置顶
+        </button>
+      </div>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <section className={cn(panel, "min-h-[480px] overflow-hidden")}>
+          <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
+            <div>
+              <p className={eyebrow}>CAPTURES · 本机记录</p>
+              <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+                {searching ? "筛选结果" : pinnedOnly ? "置顶条目" : "全部历史"}
+              </h2>
+            </div>
+            <span className="rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
+              仅本机
+            </span>
+          </div>
+
+          {loading && history.length === 0 ? (
+            <ListSkeleton />
+          ) : history.length === 0 ? (
+            <EmptyHistory searching={searching} pinnedOnly={pinnedOnly} onCapture={onCapture} />
+          ) : (
+            <>
+              <ul className="divide-y divide-line/60">
+                {history.map((event) => {
+                  const selected = selectedId === event.id;
+                  const pinBusy = busy === `pin:${event.id}`;
+                  return (
+                    <li
+                      key={event.id}
+                      className={cn(
+                        "group relative flex items-start gap-1 pl-1 pr-2 transition-colors",
+                        selected ? "bg-vermilion-soft/45" : "hover:bg-paper",
+                      )}
+                    >
+                      {selected && (
+                        <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full bg-vermilion" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelect(event.id)}
+                        className="min-w-0 flex-1 rounded-lg px-3 py-3.5 text-left focus-visible:bg-paper"
+                        aria-pressed={selected}
+                      >
+                        <span className="line-clamp-2 block text-[13px] leading-relaxed text-ink-soft">
+                          {event.preview || "（空白内容）"}
+                        </span>
+                        <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-faint">
+                          <span className="inline-flex items-center gap-1">
+                            <Icon name="clock" size={11} />
+                            {formatShortDate(event.received_at_ms)}
+                          </span>
+                          <span className="size-0.5 rounded-full bg-faint/70" />
+                          <span>{kindLabel(event.kind)}</span>
+                          <span className="size-0.5 rounded-full bg-faint/70" />
+                          <span>{event.size_bytes} 字节</span>
+                          {event.pinned && (
+                            <>
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex items-center gap-1 text-gold">
+                                <Icon name="pinFilled" size={10} /> 置顶
+                              </span>
+                            </>
+                          )}
+                          {event.apply_state === 1 && (
+                            <>
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex items-center gap-1 text-moss">
+                                <Icon name="check" size={10} /> 已放回
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5 pt-3 opacity-70 transition group-hover:opacity-100">
+                        <button
+                          type="button"
+                          aria-label={event.pinned ? "取消置顶" : "置顶"}
+                          title={event.pinned ? "取消置顶" : "置顶"}
+                          disabled={pinBusy}
+                          onClick={() => onTogglePin(event)}
+                          className={cn(
+                            "grid size-7 place-items-center rounded-lg transition hover:bg-paper-deep",
+                            event.pinned ? "text-gold" : "text-faint hover:text-ink-soft",
+                          )}
+                        >
+                          <Icon name={event.pinned ? "pinFilled" : "pin"} size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="删除这条记录"
+                          title="删除这条记录"
+                          disabled={busy === `delete:${event.id}`}
+                          onClick={() => onDelete(event.id)}
+                          className="grid size-7 place-items-center rounded-lg text-faint transition hover:bg-danger-soft hover:text-danger"
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMore && (
+                <div className="border-t border-line/60 px-5 py-4 text-center">
+                  <button type="button" className={buttonGhost} disabled={loadingMore} onClick={onLoadMore}>
+                    {loadingMore ? "正在加载…" : "加载更早的记录"}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        <aside className={cn(panel, "sticky top-2 overflow-hidden")}>
+          <div className="border-b border-line/70 px-5 py-4">
+            <p className={eyebrow}>DETAIL · 详情</p>
+            <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+              {detail ? "这一条内容" : "选一条记录"}
+            </h2>
+          </div>
+          {!selectedId ? (
+            <div className="flex flex-col items-center px-7 py-14 text-center">
+              <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted">
+                <Icon name="copy" size={21} />
+              </span>
+              <p className="mt-4 font-display text-[19px] font-semibold text-ink">内容会在这里展开</p>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+                在左侧点选任意条目，查看完整文字，并把它放回系统剪贴板。
+              </p>
+            </div>
+          ) : detailLoading && !detail ? (
+            <div className="space-y-3 p-5">
+              <div className="h-28 animate-pulse rounded-xl bg-paper-deep" />
+              <div className="h-3 w-2/3 animate-pulse rounded bg-paper-deep" />
+              <div className="h-3 w-1/2 animate-pulse rounded bg-paper-deep" />
+            </div>
+          ) : detail ? (
+            <div className="p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-pine-100 px-2.5 py-1 text-[10.5px] font-medium text-pine-700">
+                  <Icon name="history" size={11} />
+                  {kindLabel(detail.kind)}
+                </span>
+                {detail.pinned && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-gold-soft px-2.5 py-1 text-[10.5px] font-medium text-gold">
+                    <Icon name="pinFilled" size={11} /> 已置顶
+                  </span>
+                )}
+              </div>
+              <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line/70 bg-paper p-4 font-sans text-[12.5px] leading-[1.8] text-ink-soft">
+                {detail.text}
+              </pre>
+              <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-b border-line/70 pb-4 text-[11px]">
+                <div>
+                  <dt className="text-[10px] text-faint">捕获时间</dt>
+                  <dd className="mt-0.5 text-ink-soft">{formatDateTime(detail.received_at_ms)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-faint">大小</dt>
+                  <dd className="mt-0.5 text-ink-soft">{detail.size_bytes} 字节</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-faint">来源</dt>
+                  <dd className="mt-0.5 text-ink-soft">本机 · {shortDeviceId(detail.origin)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-faint">最近捕获</dt>
+                  <dd className="mt-0.5 text-ink-soft">{formatRelativeTime(detail.received_at_ms)}</dd>
+                </div>
+              </dl>
+              {detail.apply_state === 1 && detail.applied_at_ms > 0 && (
+                <p className="mt-3 flex items-center gap-1.5 text-[11px] text-moss">
+                  <Icon name="check" size={12} />
+                  {formatDateTime(detail.applied_at_ms)} 已放回系统剪贴板
+                </p>
+              )}
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={cn(buttonPrimary, "flex-1")}
+                  disabled={busy === `apply:${detail.id}`}
+                  onClick={() => onApply(detail.id)}
+                >
+                  <Icon
+                    name={busy === `apply:${detail.id}` ? "spinner" : "copy"}
+                    size={15}
+                    className={busy === `apply:${detail.id}` ? "animate-spin" : ""}
+                  />
+                  放回剪贴板
+                </button>
+                <button
+                  type="button"
+                  className={buttonSecondary}
+                  disabled={busy === `pin:${detail.id}`}
+                  onClick={() => onTogglePin(detail)}
+                >
+                  <Icon name={detail.pinned ? "pinFilled" : "pin"} size={14} className={detail.pinned ? "text-gold" : ""} />
+                  {detail.pinned ? "取消置顶" : "置顶"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="删除这条记录"
+                  title="删除这条记录"
+                  className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
+                  disabled={busy === `delete:${detail.id}`}
+                  onClick={() => onDelete(detail.id)}
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              </div>
+              <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
+                「放回」只会写入系统剪贴板，不会自动粘贴到其他应用，也不会发送到其他设备。
+              </p>
+            </div>
+          ) : (
+            <div className="px-6 py-10 text-center text-[12px] text-muted">
+              {selectedEvent ? "这条记录暂时无法读取。" : "这条记录已经不在历史中。"}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="清空未置顶的记录？"
+        description="所有没有置顶的本机剪贴板历史都会被删除，已置顶的条目会保留。此操作无法撤销。"
+        confirmLabel="清空未置顶"
+        danger
+        busy={clearing}
+        onConfirm={() => void clearUnpinned()}
+        onCancel={() => setConfirmClear(false)}
+      />
+    </div>
+  );
+}

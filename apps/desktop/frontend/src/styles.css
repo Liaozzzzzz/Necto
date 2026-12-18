@@ -1,0 +1,174 @@
+@import "tailwindcss";
+@import "@necto/web-shared/tokens.css";
+
+@theme {
+  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans SC", sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC",
+    "Songti SC", "SimSun", serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+  --color-paper: var(--n-paper);
+  --color-paper-raised: var(--n-paper-raised);
+  --color-paper-deep: var(--n-paper-deep);
+  --color-ink: var(--n-ink);
+  --color-ink-soft: var(--n-ink-soft);
+  --color-muted: var(--n-muted);
+  --color-faint: var(--n-faint);
+  --color-line: var(--n-line);
+  --color-line-strong: var(--n-line-strong);
+
+  --color-pine-950: var(--n-pine-950);
+  --color-pine-900: var(--n-pine-900);
+  --color-pine-800: var(--n-pine-800);
+  --color-pine-700: var(--n-pine-700);
+  --color-pine-100: var(--n-pine-100);
+
+  --color-vermilion: var(--n-vermilion);
+  --color-vermilion-dark: var(--n-vermilion-dark);
+  --color-vermilion-soft: var(--n-vermilion-soft);
+  --color-gold: var(--n-gold);
+  --color-gold-soft: var(--n-gold-soft);
+  --color-moss: var(--n-moss);
+  --color-moss-soft: var(--n-moss-soft);
+  --color-danger: var(--n-danger);
+  --color-danger-soft: var(--n-danger-soft);
+  --color-info: var(--n-info);
+  --color-info-soft: var(--n-info-soft);
+
+  --shadow-card: 0 1px 2px rgb(23 37 31 / 5%), 0 14px 36px rgb(23 37 31 / 5%);
+  --shadow-float: 0 24px 70px rgb(13 32 26 / 20%);
+
+  --animate-fade-up: fade-up 280ms ease both;
+  --animate-pulse-dot: pulse-dot 2.8s ease-in-out infinite;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    background: var(--color-paper);
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply m-0 min-w-80 overflow-hidden bg-paper font-sans text-[14px] leading-[1.6] text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body::before {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background-image:
+      radial-gradient(circle at 86% 6%, rgb(214 90 58 / 6%) 0, transparent 26%),
+      radial-gradient(circle at 92% 95%, rgb(40 83 68 / 7%) 0, transparent 31%),
+      radial-gradient(circle at 40% 45%, rgb(188 140 63 / 3%) 0, transparent 35%);
+    content: "";
+    pointer-events: none;
+  }
+
+  p,
+  h1,
+  h2,
+  h3,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: var(--color-vermilion);
+    color: #fffaf3;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(214 90 58 / 45%);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(105 118 111 / 30%) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgb(105 118 111 / 28%);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .drag-region {
+    --wails-draggable: drag;
+  }
+
+  .no-drag {
+    --wails-draggable: no-drag;
+  }
+
+  .knot-lines {
+    background-image:
+      radial-gradient(circle at 84% 18%, transparent 0 55px, rgb(244 240 231 / 8%) 56px 58px, transparent 59px),
+      radial-gradient(circle at 84% 18%, transparent 0 118px, rgb(244 240 231 / 5%) 119px 120px, transparent 121px),
+      linear-gradient(120deg, transparent 43%, rgb(244 240 231 / 4%) 43% 43.4%, transparent 43.4%);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(87 143 105 / 30%);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(87 143 105 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,254 @@
+export namespace main {
+	
+	export class HistoryEvent {
+	    id: string;
+	    kind: number;
+	    preview: string;
+	    size_bytes: number;
+	    created_at_ms: number;
+	    received_at_ms: number;
+	    pinned: boolean;
+	    apply_state: number;
+	    applied_at_ms: number;
+	    origin: string;
+	    seq: number;
+	    local: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.preview = source["preview"];
+	        this.size_bytes = source["size_bytes"];
+	        this.created_at_ms = source["created_at_ms"];
+	        this.received_at_ms = source["received_at_ms"];
+	        this.pinned = source["pinned"];
+	        this.apply_state = source["apply_state"];
+	        this.applied_at_ms = source["applied_at_ms"];
+	        this.origin = source["origin"];
+	        this.seq = source["seq"];
+	        this.local = source["local"];
+	    }
+	}
+	export class CaptureResult {
+	    captured: boolean;
+	    reason: string;
+	    event?: HistoryEvent;
+	
+	    static createFrom(source: any = {}) {
+	        return new CaptureResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.captured = source["captured"];
+	        this.reason = source["reason"];
+	        this.event = this.convertValues(source["event"], HistoryEvent);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ClearResult {
+	    removed: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClearResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.removed = source["removed"];
+	    }
+	}
+	export class DesktopSettings {
+	    device_name: string;
+	    clipboard_enabled: boolean;
+	    poll_interval_ms: number;
+	    autostart_enabled: boolean;
+	    autostart_supported: boolean;
+	    config_path: string;
+	    data_dir: string;
+	    hub_url: string;
+	    hub_enabled: boolean;
+	    retain_days: number;
+	    retain_items: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesktopSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device_name = source["device_name"];
+	        this.clipboard_enabled = source["clipboard_enabled"];
+	        this.poll_interval_ms = source["poll_interval_ms"];
+	        this.autostart_enabled = source["autostart_enabled"];
+	        this.autostart_supported = source["autostart_supported"];
+	        this.config_path = source["config_path"];
+	        this.data_dir = source["data_dir"];
+	        this.hub_url = source["hub_url"];
+	        this.hub_enabled = source["hub_enabled"];
+	        this.retain_days = source["retain_days"];
+	        this.retain_items = source["retain_items"];
+	    }
+	}
+	export class DesktopStatus {
+	    version: string;
+	    device_id: string;
+	    device_name: string;
+	    platform: string;
+	    paired: boolean;
+	    online: boolean;
+	    sync_available: boolean;
+	    paused: boolean;
+	    paused_until_ms: number;
+	    clipboard_enabled: boolean;
+	    clipboard_watching: boolean;
+	    clipboard_poll_ms: number;
+	    history_count: number;
+	    pinned_count: number;
+	    today_count: number;
+	    last_capture_ms: number;
+	    captures_this_run: number;
+	    sensitive_skipped: number;
+	    autostart_enabled: boolean;
+	    autostart_supported: boolean;
+	    tray_available: boolean;
+	    config_path: string;
+	    data_dir: string;
+	    hub_url: string;
+	    hub_enabled: boolean;
+	    last_error: string;
+	    sync_note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesktopStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.device_id = source["device_id"];
+	        this.device_name = source["device_name"];
+	        this.platform = source["platform"];
+	        this.paired = source["paired"];
+	        this.online = source["online"];
+	        this.sync_available = source["sync_available"];
+	        this.paused = source["paused"];
+	        this.paused_until_ms = source["paused_until_ms"];
+	        this.clipboard_enabled = source["clipboard_enabled"];
+	        this.clipboard_watching = source["clipboard_watching"];
+	        this.clipboard_poll_ms = source["clipboard_poll_ms"];
+	        this.history_count = source["history_count"];
+	        this.pinned_count = source["pinned_count"];
+	        this.today_count = source["today_count"];
+	        this.last_capture_ms = source["last_capture_ms"];
+	        this.captures_this_run = source["captures_this_run"];
+	        this.sensitive_skipped = source["sensitive_skipped"];
+	        this.autostart_enabled = source["autostart_enabled"];
+	        this.autostart_supported = source["autostart_supported"];
+	        this.tray_available = source["tray_available"];
+	        this.config_path = source["config_path"];
+	        this.data_dir = source["data_dir"];
+	        this.hub_url = source["hub_url"];
+	        this.hub_enabled = source["hub_enabled"];
+	        this.last_error = source["last_error"];
+	        this.sync_note = source["sync_note"];
+	    }
+	}
+	export class HistoryDetail {
+	    id: string;
+	    kind: number;
+	    preview: string;
+	    size_bytes: number;
+	    created_at_ms: number;
+	    received_at_ms: number;
+	    pinned: boolean;
+	    apply_state: number;
+	    applied_at_ms: number;
+	    origin: string;
+	    seq: number;
+	    local: boolean;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.preview = source["preview"];
+	        this.size_bytes = source["size_bytes"];
+	        this.created_at_ms = source["created_at_ms"];
+	        this.received_at_ms = source["received_at_ms"];
+	        this.pinned = source["pinned"];
+	        this.apply_state = source["apply_state"];
+	        this.applied_at_ms = source["applied_at_ms"];
+	        this.origin = source["origin"];
+	        this.seq = source["seq"];
+	        this.local = source["local"];
+	        this.text = source["text"];
+	    }
+	}
+	
+	export class HistoryQuery {
+	    query: string;
+	    limit: number;
+	    before_ms: number;
+	    pinned_only: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.query = source["query"];
+	        this.limit = source["limit"];
+	        this.before_ms = source["before_ms"];
+	        this.pinned_only = source["pinned_only"];
+	    }
+	}
+	export class SettingsUpdate {
+	    device_name: string;
+	    clipboard_enabled: boolean;
+	    poll_interval_ms: number;
+	    autostart_enabled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device_name = source["device_name"];
+	        this.clipboard_enabled = source["clipboard_enabled"];
+	        this.poll_interval_ms = source["poll_interval_ms"];
+	        this.autostart_enabled = source["autostart_enabled"];
+	    }
+	}
+
+}
+

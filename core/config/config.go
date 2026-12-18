@@ -120,6 +120,47 @@ func DefaultConfigPath() string {
 	return "/etc/necto/necto.toml"
 }
 
+// DesktopRoot returns the per-user data directory for the Wails desktop app.
+// The desktop is a per-user process, unlike the NAS daemon, so Linux uses the
+// XDG user data directory rather than /var/lib/necto.
+func DesktopRoot() string {
+	switch runtime.GOOS {
+	case "windows":
+		if p := os.Getenv("LOCALAPPDATA"); p != "" {
+			return filepath.Join(p, "necto")
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "AppData", "Local", "necto")
+		}
+		return `C:\ProgramData\necto`
+	case "darwin":
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "Library", "Application Support", "necto")
+		}
+	default:
+		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+			return filepath.Join(xdg, "necto")
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, ".local", "share", "necto")
+		}
+	}
+	return filepath.Join(os.TempDir(), "necto")
+}
+
+// DesktopConfigPath returns the desktop config location. NECTO_CONFIG overrides
+// the location; otherwise it lives in the desktop data root (NECTO_ROOT-aware).
+func DesktopConfigPath() string {
+	if p := os.Getenv("NECTO_CONFIG"); p != "" {
+		return p
+	}
+	root := DesktopRoot()
+	if p := os.Getenv("NECTO_ROOT"); p != "" {
+		root = p
+	}
+	return filepath.Join(root, "necto.toml")
+}
+
 // DefaultRoot returns the documented data directory for this platform.
 func DefaultRoot() string {
 	switch runtime.GOOS {
@@ -181,7 +222,18 @@ func Default() Config {
 // Load reads a TOML file, applies NECTO_* overrides, then validates. Unknown
 // keys are returned as warnings for the caller to log; decode errors fail.
 func Load(path string, mustExist bool) (Config, []string, error) {
+	return load(path, mustExist, Default())
+}
+
+// LoadDesktop is Load with desktop defaults: the data root is the per-user
+// desktop directory, not the NAS daemon's system data directory.
+func LoadDesktop(path string, mustExist bool) (Config, []string, error) {
 	cfg := Default()
+	cfg.Storage.Root = DesktopRoot()
+	return load(path, mustExist, cfg)
+}
+
+func load(path string, mustExist bool, cfg Config) (Config, []string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && !mustExist {

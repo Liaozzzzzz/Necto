@@ -4,7 +4,7 @@
 
 自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
 
-**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；设备传输、SAS 解锁和发送尚未接入。见下方[当前实现](#当前实现第一阶段)。
+**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）。跨设备同步、SAS 解锁和发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
 
 ## 文档入口
 
@@ -60,11 +60,12 @@ necto/
 - **NAS HTTP 面**：`/healthz`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`/api/status`、`/api/devices`、`/api/queue`、`/api/audit`；JSON 无 cookie、严格 CSP、无凭据 CORS 白名单。
 - **Admin Web**：React + TypeScript + Vite + **Tailwind CSS v4**（`@tailwindcss/vite`、`@theme` 设计 token）；中文登录页 + 总览、设备、队列、存储、审计页面；响应式布局；登录 token 只放 `sessionStorage`。
 - **`necto admin`**：`add` / `passwd` / `disable` / `enable` / `list`，从终端（或管道）读取口令，不接受命令行口令。
+- **Wails 桌面端（`apps/desktop`）**：Windows 2.11 生产构建可用；本机 SQLite 文本剪贴板历史（搜索、置顶、放回、删除、清理）、暂停/恢复与暂停 60 分钟、托盘与关窗驻留、单实例、开机自启、设置写回 `necto.toml`；详见 [docs/desktop.md](docs/desktop.md)。
 - **部署样例**：内嵌与独立目录两种静态资源形态、Dockerfile/compose、systemd unit。
 
 **明确尚未实现**（没有用假数据或绕过路径冒充）：
 
-- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、设备握手、SAS 配对、KeyGrant、QUIC、CAS GC 还未接入。
+- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、设备握手、SAS 配对、KeyGrant、QUIC、CAS GC 还未接入。桌面端目前只有本机历史，**不会同步到其他设备**。
 - 管理台的「发送」页展示权限边界和锁定状态，**没有发送 API 或可绕过的表单**；登录只解锁只读面板。
 - `GET /api/devices` / `/api/queue` 已可用真实数据，只是在设备协议接入前通常为空；`necto` 的设备/IPC 命令尚未实现。
 
@@ -75,6 +76,7 @@ necto/
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:admin
+pnpm build:desktop
 go build -o bin/nectod ./cmd/nectod
 go build -o bin/necto ./cmd/necto
 
@@ -84,6 +86,14 @@ cp deploy/necto.example.toml necto.toml       # 修改 [storage] root 为可写�
 ```
 
 Windows 下命令相同，二进制为 `nectod.exe` / `necto.exe`。`web.enabled` 默认是 `false`；样例配置与 Docker 镜像中已开启。开发时也可以运行 `go run ./cmd/nectod --config necto.toml --web-dir apps/admin/dist`，或 `pnpm dev:admin` 后配合 `:8080` 的 `nectod`。
+
+桌面端需要 Wails CLI v2.11 与 WebView2 Runtime：
+
+```sh
+cd apps/desktop
+wails dev            # 开发
+wails build          # 生产构建，产物在 apps/desktop/build/bin
+```
 
 Docker：
 
@@ -97,6 +107,7 @@ docker compose -f deploy/docker/compose.yaml exec nectod necto admin add admin
 ```sh
 go test ./...
 pnpm test:admin
+pnpm test:desktop
 ```
 
 > 本机沙箱若禁止 Node 子进程，Vite/Vitest 会报 `spawn EPERM`；在正常终端或放宽该次构建的执行权限后再运行。不要在受信任环境之外关闭沙箱。

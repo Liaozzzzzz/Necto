@@ -1,0 +1,130 @@
+import type {
+  CaptureResult,
+  ClearResult,
+  DesktopSettings,
+  DesktopStatus,
+  HistoryDetail,
+  HistoryEvent,
+  HistoryQuery,
+  SettingsUpdate,
+} from "./types";
+
+type Unsubscribe = () => void;
+
+export interface WailsDesktopBindings {
+  GetStatus(): Promise<DesktopStatus>;
+  GetHistory(query: HistoryQuery): Promise<HistoryEvent[]>;
+  GetEvent(id: string): Promise<HistoryDetail>;
+  SetPinned(id: string, pinned: boolean): Promise<HistoryEvent>;
+  DeleteEvent(id: string): Promise<boolean>;
+  ClearHistory(): Promise<ClearResult>;
+  ApplyEvent(id: string): Promise<HistoryEvent>;
+  CaptureCurrentClipboard(): Promise<CaptureResult>;
+  SetPaused(paused: boolean): Promise<DesktopStatus>;
+  PauseFor(minutes: number): Promise<DesktopStatus>;
+  GetSettings(): Promise<DesktopSettings>;
+  UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
+}
+
+interface WailsRuntime {
+  EventsOn(eventName: string, callback: (...args: unknown[]) => void): Unsubscribe;
+}
+
+declare global {
+  interface Window {
+    go?: {
+      main?: {
+        DesktopApp?: WailsDesktopBindings;
+      };
+    };
+    runtime?: WailsRuntime;
+  }
+}
+
+export class BridgeUnavailableError extends Error {
+  constructor() {
+    super("未连接到桌面后端。请通过 wails dev 或 necto-desktop 启动应用。");
+    this.name = "BridgeUnavailableError";
+  }
+}
+
+function bindings(): WailsDesktopBindings {
+  const app = typeof window === "undefined" ? undefined : window.go?.main?.DesktopApp;
+  if (!app) throw new BridgeUnavailableError();
+  return app;
+}
+
+export function hasDesktopBridge(): boolean {
+  return typeof window !== "undefined" && Boolean(window.go?.main?.DesktopApp);
+}
+
+export function errorText(reason: unknown): string {
+  if (reason instanceof Error) return reason.message;
+  if (typeof reason === "string" && reason.trim()) return reason;
+  if (reason && typeof reason === "object") {
+    const candidate = reason as { message?: unknown; error?: unknown };
+    if (typeof candidate.message === "string" && candidate.message.trim()) return candidate.message;
+    if (typeof candidate.error === "string" && candidate.error.trim()) return candidate.error;
+  }
+  return "操作未完成，请稍后重试。";
+}
+
+function subscribe(eventName: string, callback: () => void): Unsubscribe {
+  const runtime = typeof window === "undefined" ? undefined : window.runtime;
+  if (!runtime?.EventsOn) return () => undefined;
+  return runtime.EventsOn(eventName, callback);
+}
+
+/**
+ * Thin typed facade over the Wails-generated window.go / window.runtime objects.
+ * No mock data is used when Wails is absent: the UI shows an explanatory error.
+ */
+export const desktop = {
+  getStatus(): Promise<DesktopStatus> {
+    return bindings().GetStatus();
+  },
+  getHistory(query: Partial<HistoryQuery> = {}): Promise<HistoryEvent[]> {
+    return bindings().GetHistory({
+      query: query.query ?? "",
+      limit: query.limit ?? 100,
+      before_ms: query.before_ms ?? 0,
+      pinned_only: query.pinned_only ?? false,
+    });
+  },
+  getEvent(id: string): Promise<HistoryDetail> {
+    return bindings().GetEvent(id);
+  },
+  setPinned(id: string, pinned: boolean): Promise<HistoryEvent> {
+    return bindings().SetPinned(id, pinned);
+  },
+  deleteEvent(id: string): Promise<boolean> {
+    return bindings().DeleteEvent(id);
+  },
+  clearHistory(): Promise<ClearResult> {
+    return bindings().ClearHistory();
+  },
+  applyEvent(id: string): Promise<HistoryEvent> {
+    return bindings().ApplyEvent(id);
+  },
+  captureCurrent(): Promise<CaptureResult> {
+    return bindings().CaptureCurrentClipboard();
+  },
+  setPaused(paused: boolean): Promise<DesktopStatus> {
+    return bindings().SetPaused(paused);
+  },
+  pauseFor(minutes: number): Promise<DesktopStatus> {
+    return bindings().PauseFor(minutes);
+  },
+  getSettings(): Promise<DesktopSettings> {
+    return bindings().GetSettings();
+  },
+  updateSettings(input: SettingsUpdate): Promise<DesktopSettings> {
+    return bindings().UpdateSettings(input);
+  },
+  onStatusChanged(callback: () => void): Unsubscribe {
+    return subscribe("status:changed", callback);
+  },
+  onHistoryChanged(callback: () => void): Unsubscribe {
+    return subscribe("history:changed", callback);
+  },
+};

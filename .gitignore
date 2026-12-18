@@ -19,6 +19,9 @@ dist/
 !apps/admin/dist/
 apps/admin/dist/*
 !apps/admin/dist/.gitkeep
+!apps/desktop/frontend/dist/
+apps/desktop/frontend/dist/*
+!apps/desktop/frontend/dist/.gitkeep
 .vite/
 *.tsbuildinfo
 npm-debug.log*
@@ -38,6 +41,8 @@ apps/mobile/ios/DerivedData/
 
 # --- Wails generated ---
 cmd/necto-desktop/build/
+apps/desktop/build/bin/
+apps/desktop/frontend/package.json.md5
 
 # --- Runtime data / local config (never commit) ---
 *.db

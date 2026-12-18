@@ -7,7 +7,10 @@
   },
   "scripts": {
     "build:admin": "pnpm --filter @necto/admin build",
+    "build:desktop": "pnpm --filter @necto/desktop-frontend build",
     "test:admin": "pnpm --filter @necto/admin test",
-    "dev:admin": "pnpm --filter @necto/admin dev"
+    "test:desktop": "pnpm --filter @necto/desktop-frontend test",
+    "dev:admin": "pnpm --filter @necto/admin dev",
+    "dev:desktop": "pnpm --filter @necto/desktop-frontend dev"
   }
 }
