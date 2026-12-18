@@ -18,6 +18,19 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+async function readFileBytes(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+  return await new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(new Uint8Array(reader.result));
+      else reject(new Error("无法读取文件内容"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("无法读取文件内容"));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
 /** The browser must become a knot member (`platform=web`) before it can send.
  * Admin login (Bearer token) is intentionally independent from this state. */
 export function SendPage() {
@@ -26,7 +39,11 @@ export function SendPage() {
   const [session, setSession] = useState<MemberSession | null>(null);
   const [uri, setUri] = useState("");
   const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileProgress, setFileProgress] = useState<{ done: number; total: number } | null>(null);
+  const [fileUploading, setFileUploading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const sessionRef = useRef<MemberSession | null>(null);
@@ -145,6 +162,26 @@ export function SendPage() {
     }
   }
 
+  async function handleSendFile(event: FormEvent) {
+    event.preventDefault();
+    if (!session || busy || !file) return;
+    setBusy(true); setFileUploading(true); setError(""); setNotice(""); setFileProgress(null);
+    try {
+      const bytes = await readFileBytes(file);
+      const result = await session.sendFile(bytes, file.name, {
+        mime: file.type || undefined,
+        onProgress: (done, total) => setFileProgress({ done, total }),
+      });
+      setNotice(`文件已投递 · ${result.name} · ${result.size} 字节 · ${result.chunkCount} 块 · epoch ${result.epoch}`);
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    } catch (caught) {
+      setError(`文件发送失败：${errorText(caught)}`);
+    } finally {
+      setBusy(false); setFileUploading(false); setFileProgress(null);
+    }
+  }
+
   const ready = phase === "ready" && session !== null;
   const deviceIdHex = member ? Array.from(member.identity.deviceId).map((b) => b.toString(16).padStart(2, "0")).join("") : "";
 
@@ -237,13 +274,44 @@ export function SendPage() {
               <div className="mt-[13px] flex flex-col items-start gap-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
                 <span>收件人：全部设备</span>
                 <button type="submit" className={cn(buttonPrimary, "min-w-[152px]")} disabled={!ready || busy || !text.trim()}>
-                  {busy ? "发送中…" : "发送"} <Icon name="send" size={17} />
+                  {busy && !fileUploading ? "发送中…" : "发送"} <Icon name="send" size={17} />
                 </button>
               </div>
             </form>
             <p className="mt-4 flex items-start gap-[7px] text-[11px] leading-[1.6] text-muted">
               <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
               文本只在浏览器里加密后发送；NAS 只存签名后的 Envelope 密文。登录 token 不会被用于发送。
+            </p>
+          </section>
+
+          <section className={cn(panel, "mt-5")} aria-labelledby="send-file-title">
+            <PanelHeading
+              title="发送文件"
+              description="浏览器本地做 FastCDC 分块、收敛加密并上传 BLOB_CHUNK，随后发 FileOffer；接收设备从 NAS 拉取缺失块后回 FileDone。"
+            />
+            <form onSubmit={handleSendFile} className="flex flex-col gap-3">
+              <label htmlFor="send-file" className="text-xs font-semibold text-ink-soft">选择文件</label>
+              <input
+                ref={fileInputRef}
+                id="send-file"
+                type="file"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                disabled={!ready || busy}
+                className="block w-full rounded-[10px] border border-line bg-[#fffdf8] p-2 text-xs text-ink-soft disabled:opacity-60"
+              />
+              <div className="flex flex-col items-start gap-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  {file ? `${file.name} · ${file.size} 字节` : "尚未选择文件"}
+                  {fileProgress ? ` · 已上传 ${fileProgress.done}/${fileProgress.total} 块` : ""}
+                </span>
+                <button type="submit" className={cn(buttonPrimary, "min-w-[152px]")} disabled={!ready || busy || !file}>
+                  {fileUploading ? "上传并发送中…" : "发送文件"} <Icon name="send" size={17} />
+                </button>
+              </div>
+            </form>
+            <p className="mt-4 flex items-start gap-[7px] text-[11px] leading-[1.6] text-muted">
+              <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
+              需要至少一台已配对且可接收文件的设备在线。文件发送会等到对方回 FileDone 才结束；大文件会按 64–512 KiB 分块上传。
             </p>
           </section>
 

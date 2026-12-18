@@ -67,9 +67,40 @@ describe("SendPage", () => {
     const textarea = await screen.findByLabelText("文本内容");
     await vi.waitFor(() => expect(textarea).toBeEnabled());
     await user.type(textarea, "hello from admin");
-    await user.click(screen.getByRole("button", { name: /发送/ }));
+    await user.click(screen.getByRole("button", { name: /^发送$/ }));
     await vi.waitFor(() => expect(sendClipPut).toHaveBeenCalledWith("hello from admin"));
     expect(await screen.findByRole("status")).toHaveTextContent("已发送到全部设备");
     expect(textarea).toHaveValue("");
+  });
+
+
+  it("uploads a selected file through MemberSession.sendFile", async () => {
+    const state = pairedState();
+    await saveMemberState(state);
+    const sendFile = vi.fn(async (data: Uint8Array, name: string, options?: { mime?: string; onProgress?: (done: number, total: number) => void }) => {
+      options?.onProgress?.(1, 1);
+      return {
+        msgId: new Uint8Array(16).fill(1), transferId: new Uint8Array(16).fill(2), name,
+        size: data.length, chunkCount: 1, manifestDigest: new Uint8Array(32).fill(3),
+        blobId: new Uint8Array(32).fill(4), epoch: 1,
+      };
+    });
+    const fakeSession = { currentEpoch: () => 1, nextSequence: 2, sendFile, close: vi.fn() };
+    vi.mocked(connectStoredMember).mockResolvedValue(fakeSession as never);
+
+    const user = userEvent.setup();
+    render(<SendPage />);
+    const input = await screen.findByLabelText("选择文件");
+    await vi.waitFor(() => expect(input).toBeEnabled());
+    const uploaded = new File([new Uint8Array([1, 2, 3, 4])], "notes.bin", { type: "application/octet-stream" });
+    await user.upload(input, uploaded);
+    expect(await screen.findByText(/notes.bin · 4 字节/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /发送文件/ }));
+    await vi.waitFor(() => expect(sendFile).toHaveBeenCalledOnce());
+    const [bytes, name, options] = sendFile.mock.calls[0] as unknown as [Uint8Array, string, { mime?: string }];
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4]);
+    expect(name).toBe("notes.bin");
+    expect(options.mime).toBe("application/octet-stream");
+    expect(await screen.findByRole("status")).toHaveTextContent("文件已投递");
   });
 });

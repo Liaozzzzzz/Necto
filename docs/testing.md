@@ -192,7 +192,7 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 - 解锁安全：`knot_key` 只在内存；IndexedDB 里只有身份私钥 + `KeyGrant` 密文（不放 `knot_key` 明文）；刷新 / 重启自动解封；CSP 检查（无 inline/第三方脚本）；可选口令门。
 - CI 里 admin 的 build 与 Vitest 一起跑：`pnpm install --frozen-lockfile && pnpm test:admin && pnpm build:admin`。
 - 单独部署（`T45` / ADR-0024）：`necto-admin` 静态镜像 + 同源反代的路由（`/`、`/api/*`、`/ws/v1`）；`[web] admin = "off"` 时 `nectod` 不返回页面但 API 正常；不同 origin 时 `allowed_origins` 的 CORS 与 WS `Origin` 校验；两端版本不一致时 UI 提示。
-- **已实现（2026-12-18）**：admin 的 IndexedDB 成员态（只存身份私钥 + 加密 `wrap_C`，加载时解封进内存）、`SendPage` 粘贴 pairing URI 解锁并用 `confirmSAS` 确认、恢复已保存成员、发送 ClipPut 并持久化 `nextSeq`。Vitest 覆盖 IndexedDB 成员态、`SendPage` 锁定态与恢复后发送。仍未完成：真实浏览器 Playwright E2E、admin web 文件发送/多选收件人、`platform=web` 成员元数据（当前 MemberAdmit 仍写 platform=0）与 `T40` / `T41` 的自动验收。
+- **已实现（2026-12-18）**：admin 的 IndexedDB 成员态（只存身份私钥 + 加密 `wrap_C`，加载时解封进内存）、`SendPage` 粘贴 pairing URI 解锁并用 `confirmSAS` 确认、恢复已保存成员、发送 ClipPut 并持久化 `nextSeq`、文件选择器经 `MemberSession.sendFile` 上传 FastCDC 块并发 FileOffer；`core-ts` 已回放 FastCDC/manifest/transfer 消息测试。仍未完成：真实浏览器 Playwright E2E、admin web 多选收件人/大文件进度体验、`platform=web` 成员元数据（当前 MemberAdmit 仍写 platform=0）与 `T40` / `T41` 的自动验收。
 
 ---
 
