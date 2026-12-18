@@ -9,8 +9,8 @@
 
 | 名称 | 算法 | 长度 | 生命周期 | 存在哪 |
 |---|---|---|---|---|
-| `id_priv` / `id_pub` | Ed25519 | 32 / 32 | 设备终身 | OS keystore |
-| `id_x_priv` / `id_x_pub` | X25519 | 32 / 32 | 设备终身 | OS keystore（独立密钥，非 Ed25519 派生） |
+| `id_priv` / `id_pub` | Ed25519 | 32 / 32 | 设备终身 | `keys.db` 密文（KEK 在 OS keystore），见 §5.4 |
+| `id_x_priv` / `id_x_pub` | X25519 | 32 / 32 | 设备终身 | `keys.db` 密文（独立密钥，非 Ed25519 派生） |
 | `knot_key[epoch]` | 随机 | 32 | 一个 epoch | 本地加密的 `keys.db` |
 | `k_env[epoch]` | HKDF-SHA256 | 32 | 引擎内内存 | 不落盘（每次派生） |
 | `k_chunk[epoch]` | HKDF-SHA256 | 32 | 同上 | 同上 |
@@ -98,6 +98,12 @@ chunk_key(cid)    = HKDF-Expand(knot_key[epoch], "necto/1/chunk" ‖ cid, 32)   
 | 重放旧握手 | exporter / `eph_pub` 与 nonce 每连接随机 → transcript 不同 → 签名不可复用 |
 | 时钟不影响安全 | `server_time_ms` 只用于 UI |
 
+**首次接入（v0.12）**：成员表里还没有 C 时，S 的信任锚不是本地成员表，而是即将在 PairAccept 中出现的 `confirm_T`。为此
+Hello 可以带 C 的 `id_pub`，S 用它验证 Auth 是否证明持有该密钥；HelloAck 在 `needs_pairing=true` 时回 S 的 `id_pub`，C 验证
+AuthOk 后再要求 PairAccept 的 `id_pub` 等于邀请里的 T device_id 且 `confirm_T` 验签通过。PairHello 还必须匹配握手的
+peer 公钥，邀请 token 一次性、最长 5 分钟，未完成配对前会话只放行 Pair*/DevList Control。因此“先完成一个只到 needs_pairing
+的握手”本身不会授予成员身份或 `knot_key`。
+
 **拒绝**：签名错 → 关连接、记 `bad_sig_count`；同一源 IP 60 s 内 ≥10 次 → 冷却 60 s（NAS 侧内存计数）。
 
 **两种传输绑定的安全差异（v0.5）**：桌面 / NAS / CLI / **移动端**都走 QUIC（移动端经 `quicbridge`），握手 transcript 含 TLS exporter 做**通道绑定**；**只有 WSS 回退**（`wss://<nas>/ws/v1`，UDP 被封时）拿不到 exporter，所以 Hello / HelloAck 带 ephemeral X25519 做 DH 作为会话密钥 ikm（transcript 里 `binding_method=0x02`，`binding_data` 为 0）。在 WSS 回退路径上，主动网络中间人可把两条 TLS 连接拼起来当 relay：它能解会话层，**解不开内容层**（`knot_key` 不在链路上）；这是 §8.2 里已接受的"恶意 relay"级别风险。内容被篡改、伪造 sender 依然由内容层签名与 AEAD 保证。**移动端 QUIC 主路径与桌面同级**（有 exporter 绑定）。
@@ -131,7 +137,8 @@ necto://pair?v=1
   &fp=<inviter 公钥指纹前 8 字节 hex>   // 视觉校验，可选
 ```
 
-- 解析必须**精确**：未知参数忽略，但 `v != 1` 直接拒绝。
+- 解析必须**精确**：未知参数忽略，但 `v != 1`、必需参数缺失、已知参数重复、base32/base64url/hex 非规范或长度不对都直接拒绝。
+  `knot`/`inv` 为无 padding 小写 base32；`t` 为无 padding base64url；`w` 省略时按 8080；`exp` 必须为正的 Unix 毫秒；`fp` 为 8 字节 hex。
 - `join_token` 只在创建它的设备内存里留 `BLAKE3(token)`；**不落盘**。用完即焚。
 - 二维码内容**不要**打进日志（`Debug` 实现要脱敏）。`necto pair --json` 的输出里 token 默认打码（除非 `--show-token`）。
 
@@ -153,9 +160,12 @@ necto://pair?v=1
   │ 一次性 token 作废                                     │
 ```
 
-- `transcript` = `"necto/1/pair" ‖ knot_id ‖ C.device_id ‖ C.id_pub ‖ T.device_id ‖ T.id_pub ‖ nonce_c ‖ nonce_s ‖ join_token_hash`
+- `transcript` = `"necto/1/pair" ‖ knot_id ‖ C.device_id ‖ C.id_pub ‖ C.x_pub ‖ T.device_id ‖ T.id_pub ‖ T.x_pub ‖ nonce_c ‖ nonce_s ‖ join_token_hash`
+  - **v0.2 安全修正**：原公式只含 Ed25519 `id_pub`。若不含 X25519 公钥，中间人可把 `PairHello.x_pub` 换成自己的而 `confirm_C` 仍有效，T 随后会把 `wrap_C` 封给攻击者的 X25519 公钥。现在两端 X25519 公钥都进入 transcript，被 `confirm_T` / `confirm_C` 与 SAS 覆盖。
 - `confirm_T` = `Ed25519(T.id_priv, transcript)`；`confirm_C` 同理，用 C 的密钥。
 - **token 只证明"这个 QR 是我生成的"**：它防的是"别人伪造二维码让你连到他的机器"。`confirm_T` 防的是"中间人冒充 T 的回复"。
+- **一次性与绑定**：token 只保存哈希、默认 5 分钟且使用即作废；PairHello 的 `device_id`/`id_pub` 必须等于握手已认证的 C，
+  否则 T 不进入 PairAccept。即使 token 被别的连接拿到，也不能由另一设备完成配对。
 - `wrap_C` 见 [protocol.md](./protocol.md) §4.6。
 
 ### 4.4 SAS 路径
@@ -224,18 +234,30 @@ C: 输入 / 显示同样 6 位数字；用户比对两屏数字
 
 ### 5.4 落盘
 
-`keys.db`（SQLite，见 [storage.md](./storage.md)）中的 `knot_keys` 表**只存被包裹的形式**：
+`keys.db`（SQLite，见 [storage.md](./storage.md)）中的 `device_identity` / `knot_keys` 表**只存被包裹的形式**：
 
 ```
 — 由 OS keystore 的"主密钥" KEK（每设备一个，不可导出）加密
-sealed_knot_key = XChaCha20-Poly1305(KEK, nonce=random24, key ‖ AAD=knot_id‖epoch)
+sealed_knot_key = XChaCha20-Poly1305(KEK, nonce=random24, key, AAD="necto/1/keys/knot"‖knot_id‖epoch(BE))
+sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_id}, AAD="necto/1/keys/identity"‖device_id)
 ```
 
+- **实现现状（v0.12）**：`core/keystore` 实现上面的 `keys.db` v1 与可插拔的 `KeyProvider`；`KeyfileProvider` 是 Linux/NAS 的
+  显式 `--keyfile` 后端（0600 临时文件 + 独占硬链接发布、拒绝 group/other 可读、从不覆盖已有 keyfile）。macOS Keychain、Windows DPAPI、
+  Android Keystore 的 `KeyProvider` 适配器尚未实现；调用方在这些平台必须提供等价的 OS keystore，绝不回退到明文。
 - **Windows**：DPAPI（`CryptProtectData`，当前用户）+ 文件 `%LOCALAPPDATA%\necto\keys.db`。
 - **macOS**：Keychain（`SecItemAdd`，`kSecAttrAccessibleAfterFirstUnlock` + 本机限定）。
 - **Linux（NAS）**：首选 `systemd-creds` 或 `--keyfile` 文件（0600，root 所有）；**显式说明**"文件可被 root 读，这就是 NAS 管理员的可信边界"。
 - **Android**：Android Keystore（AES-256-GCM，`setUserAuthenticationRequired(false)` + StrongBox 可选）。
 - 任何 keystore 不可用时 → **不降级为明文落盘**；报错并让用户选：重设密钥（丢弃旧内容）或退出。
+
+### 5.5 轮换/撤销核心实现现状（v0.13）
+
+- `core/rotation` 定义 `KeyRotate` / `Revoke` Control 字段（epoch 必须为 previous+1，reason 枚举见 protocol §7.11）与 `PlanRotation`：
+  生成 epoch+1 的新 knot_key、给剩余其他成员逐份 `KeyGrant`、返回公告和可选的 Revoke；`EpochState` 受理 KeyGrant、安装本端发起的新 epoch、
+  维护 `current` / `min_accepted_epoch`（`epoch < current-1` 拒收），并在同一 epoch 出现不同 key 时拒绝替换。
+- **尚未完成**：把计划写入成员表/CRL、实际给每个剩余成员投递 KeyGrant 并跟踪 KeyAck、NAS 的队列删除与 CRL 同步、30 天到期清理接线。
+  这些仍由未来的存储/传输状态机实现；当前 `core/rotation` 是纯内存、可测试的策略与状态层。
 
 ---
 
