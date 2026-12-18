@@ -76,3 +76,27 @@ export function sealChunk(
   const ciphertext = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).encrypt(plaintext);
   return { cid: cidBytes, chunkKey, aad, ciphertext, chunkId: chunkId(ciphertext) };
 }
+
+/** Open a convergent chunk and verify both its plaintext length and CID. */
+export function openChunk(
+  knotKey: Uint8Array,
+  transferId: Uint8Array,
+  index: number | bigint,
+  offset: number | bigint,
+  ciphertext: Uint8Array,
+  cidBytes: Uint8Array,
+  plainLen: number,
+): Uint8Array {
+  if (cidBytes.length !== 32) throw new Error("openChunk: cid must be 32 bytes");
+  if (ciphertext.length <= TAG_SIZE || ciphertext.length > (512 << 10) + TAG_SIZE) throw new Error("openChunk: ciphertext length out of range");
+  if (!Number.isInteger(plainLen) || plainLen <= 0 || plainLen > (512 << 10)) throw new Error("openChunk: plainLen out of range");
+  const chunkKey = deriveChunkKey(knotKey, cidBytes);
+  const aad = chunkAad(transferId, index, offset, ciphertext.length);
+  let plain: Uint8Array;
+  try { plain = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).decrypt(ciphertext); }
+  catch { throw new Error("openChunk: decryption failed"); }
+  if (plain.length !== plainLen) throw new Error("openChunk: plaintext length mismatch");
+  const expected = cid(plain.length, plain);
+  for (let i = 0; i < 32; i++) if (expected[i] !== cidBytes[i]) throw new Error("openChunk: cid mismatch");
+  return plain;
+}

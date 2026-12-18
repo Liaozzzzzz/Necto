@@ -41,7 +41,7 @@ Current slice (2026-12-18):
 - key grant (`src/keygrant.ts`) — KeyGrant/KeyAck codec, grant_id, X25519
   wrapping and key_material open;
 - pairing session (`src/pairing_session.ts`) — PairHello/PairAccept/PairConfirm over a WSS transport, SAS callback, hub/join result assembly;
-- member session (`src/member_session.ts`) — connected paired-member read loop, queued KeyGrant install/KeyAck, Ping/Pong sync and signed ClipPut envelope send.
+- member session (`src/member_session.ts`) — connected paired-member read loop, queued KeyGrant install/KeyAck, Ping/Pong sync, signed ClipPut send and eager FastCDC/FileOffer file upload.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,

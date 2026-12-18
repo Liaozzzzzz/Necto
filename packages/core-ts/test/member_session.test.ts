@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  MemberSession, MessageTypes, SealedKind, decodeEnvelope, encodeControl, encodeKeyGrant,
-  keyGrantID, openClipPut, sealKeyGrant, type MemberTransport, type SealedMessage,
+  MemberSession, MessageTypes, SealedKind, blobId, decodeChunkFrame, decodeEnvelope, decodeFileOffer,
+  encodeControl, encodeFileAccept, encodeFileDone, encodeEnvelope, encodeKeyGrant, keyGrantID,
+  openChunk, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant,
+  type MemberTransport, type SealedMessage,
 } from "../src";
 import { getBytes, getUint, type CborMap } from "../src/cbor";
 import { generateIdentity } from "../src/identity";
@@ -91,5 +93,91 @@ describe("MemberSession", () => {
     expect(res.epoch).toBe(2);
     const env = decodeEnvelope(transport.sentEnvelopes[transport.sentEnvelopes.length - 1]);
     expect(openClipPut(env, k2, identity.ed25519Public).preview).toBe("after grant");
+  });
+});
+
+
+describe("MemberSession.sendFile", () => {
+  it("uploads FastCDC chunks, offers the manifest, and completes on FileDone", async () => {
+    const browser = generateIdentity();
+    const receiver = generateIdentity();
+    const hubId = new Uint8Array(16).fill(0xac);
+    const hubEd = generateIdentity().ed25519Public;
+    const knotId = new Uint8Array(16).fill(0x11);
+    const k1 = new Uint8Array(32).fill(1);
+    const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 31 + Math.floor(i / 251)) & 0xff);
+    const queue: SealedMessage[] = [];
+    const chunks: Uint8Array[] = [];
+    const receivedChunks: Uint8Array[] = [];
+    const transport: MemberTransport = {
+      result: { peerDeviceId: hubId, peerEd25519Public: hubEd, capabilities: 15 },
+      sendControl(type, msg) {
+        if (type === MessageTypes.Ping) {
+          queue.push(control(MessageTypes.Pong, new Map<number, any>([[1, getBytes(msg, 1)], [2, msg.get(2) ?? 0]])));
+        }
+      },
+      sendEnvelope(bytes) {
+        const env = decodeEnvelope(bytes);
+        queue.push(control(MessageTypes.EnvelopeAck, new Map<number, any>([[1, env.msgId], [2, 1]])));
+        if (env.bodyType !== MessageTypes.FileOffer) return;
+        const opened = openEnvelope(env, k1, browser.ed25519Public);
+        const offer = decodeFileOffer(opened.msgBytes);
+        expect(offer.chunks?.length).toBe(chunks.length);
+        let offset = 0;
+        for (let i = 0; i < chunks.length; i++) {
+          const ref = offer.chunks![i];
+          const frame = decodeChunkFrame(chunks[i]);
+          expect(frame.index).toBe(i);
+          expect(frame.offset).toBe(offset);
+          expect(frame.offset).toBe(ref.offset);
+          expect(frame.chunkLen).toBe(ref.plainLen + 16);
+          const plain = openChunk(k1, offer.transferId, i, offset, frame.chunk, ref.cid, ref.plainLen);
+          receivedChunks.push(plain);
+          offset += ref.plainLen;
+        }
+        expect(offset).toBe(data.length);
+        const reply = (bodyType: number, body: Uint8Array, fill: number): SealedMessage => ({
+          kind: SealedKind.Envelope,
+          payload: encodeEnvelope(sealEnvelopeCBOR({
+            knotId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
+            sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [browser.deviceId], bodyType,
+          }, k1, receiver.ed25519Seed, body)),
+        });
+        queue.push(reply(MessageTypes.FileAccept, encodeFileAccept({
+          transferId: offer.transferId, accept: true, needManifest: false,
+          have: offer.chunks!.map((c) => c.chunkId), concurrency: 4,
+        }), 0xa1));
+        queue.push(reply(MessageTypes.FileDone, encodeFileDone({
+          transferId: offer.transferId, blobId: blobId(data), size: data.length,
+          chunkCount: offer.chunkCount, ok: true,
+        }), 0xa2));
+      },
+      sendChunkFrame(payload) { chunks.push(payload); },
+      sendDeliveredAck() {},
+      async receiveMessage() { const m = queue.shift(); if (!m) throw new Error("no queued test message"); return m; },
+      close() {},
+      setChunkHandler() {},
+    };
+    const session = await MemberSession.connect({
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+      keys: [{ epoch: 1, key: k1 }], nowMs: () => 1_766_000_000_000, transport,
+    });
+    // DevList teaches the browser the receiver's Ed25519 key for response verification.
+    queue.push(control(MessageTypes.DevList, new Map<number, any>([
+      [1, [new Map<number, any>([[1, receiver.deviceId], [9, receiver.ed25519Public], [10, receiver.x25519Public]])]],
+      [2, true], [3, 123],
+    ])));
+    const progress: number[] = [];
+    const result = await session.sendFile(data, "doc.bin", {
+      mime: "application/octet-stream", onProgress: (done) => progress.push(done),
+    });
+    const rebuilt = new Uint8Array(receivedChunks.reduce((n, p) => n + p.length, 0));
+    let off = 0;
+    for (const part of receivedChunks) { rebuilt.set(part, off); off += part.length; }
+    expect(rebuilt).toEqual(data);
+    expect(progress[progress.length - 1]).toBe(result.chunkCount);
+    expect(result.size).toBe(data.length);
+    expect(result.chunkCount).toBeGreaterThan(1);
+    expect(result.blobId).toEqual(blobId(data));
   });
 });
