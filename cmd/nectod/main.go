@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,7 +24,9 @@ import (
 	"github.com/liaozzzzzz/necto/core/auth"
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/httpapi"
+	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/instance"
+	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/version"
 )
@@ -38,6 +42,7 @@ type cliFlags struct {
 	configPath string
 	configSet  bool
 	root       string
+	keyfile    string
 	webBind    string
 	webDir     string
 	version    bool
@@ -54,12 +59,13 @@ func run(args []string) error {
 	var flags cliFlags
 	fs.StringVar(&flags.configPath, "config", defaultConfig, "path to necto.toml")
 	fs.StringVar(&flags.root, "root", "", "override storage.root")
+	fs.StringVar(&flags.keyfile, "keyfile", "", "path to the 32-byte KEK keyfile (default <root>/master.key)")
 	fs.StringVar(&flags.webBind, "web-bind", "", "override web.bind")
 	fs.StringVar(&flags.webDir, "web-dir", "", "serve the admin SPA from this directory")
 	fs.BoolVar(&flags.version, "version", false, "print version and exit")
 	fs.BoolVar(&flags.check, "check", false, "validate configuration, lock, and database, then exit")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nectod [--config path] [--root dir] [--web-bind host:port] [--web-dir dir]")
+		fmt.Fprintln(os.Stderr, "Usage: nectod [--config path] [--root dir] [--keyfile path] [--web-bind host:port] [--web-dir dir]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -138,9 +144,32 @@ func run(args []string) error {
 			logger.Error("close database failed", "error", err)
 		}
 	}()
+	keyfilePath := flags.keyfile
+	if keyfilePath == "" {
+		keyfilePath = filepath.Join(cfg.Storage.Root, "master.key")
+	}
+	ks, err := keystore.Open(ctx, filepath.Join(cfg.Storage.Root, "keys.db"),
+		keystore.KeyfileProvider{Path: keyfilePath})
+	if err != nil {
+		return err
+	}
+	rt, err := hub.Open(ctx, hub.Options{Store: st, KeyStore: ks, Rand: rand.Reader})
+	if err != nil {
+		_ = ks.Close()
+		return err
+	}
+	defer func() {
+		if err := rt.Close(); err != nil {
+			logger.Error("close runtime keys failed", "error", err)
+		}
+	}()
+	logger.Info("NAS identity loaded",
+		"device_id", hex.EncodeToString(rt.DeviceID()),
+		"knot_id", hex.EncodeToString(rt.KnotID()),
+		"epoch", rt.Epoch())
 	if flags.check {
 		schemaVersion, _ := st.SchemaVersion(ctx)
-		logger.Info("configuration and database are valid", "schema_version", schemaVersion)
+		logger.Info("configuration, database and identity are valid", "schema_version", schemaVersion)
 		return nil
 	}
 

@@ -324,7 +324,7 @@ packages/core-ts/
     若宿主机目录是 root 所有（Docker 自动创建的），容器内 uid 1000 写不了 → 文档给 `chown -R 1000:1000 ./necto-data` 或 `user: "${UID}:${GID}"`。
   - **不要**在镜像里 `chmod 777`。
 - 配置文件里的密钥不写明文；`keys.db` 的 KEK 在 Linux 上来自 `--keyfile /run/secrets/necto_kek`（Docker secret）或 `systemd-creds`。
-  - 无 keyfile 时的默认：`/var/lib/necto/master.key`（0600）——可接受（root 可读，就是 NAS 的信任边界），但文档要写。
+  - `nectod --keyfile <path>` 已接入 `core/keystore.KeyfileProvider`；未指定时默认 `<storage.root>/master.key`（0600；Linux 默认即 `/var/lib/necto/master.key`，root 可读的 0600 文件就是 NAS 管理员的可信边界）。首次打开 `keys.db` 会生成设备身份并持久化 knot_id/epoch；已有文件不会被覆盖。
 - 时间：用 `CLOCK_REALTIME` 只做展示与 TTL（`expires_at = received_at + ttl`，用本地时钟算，不信任发送方的时间）。
 
 ### 4.2 端口与发现

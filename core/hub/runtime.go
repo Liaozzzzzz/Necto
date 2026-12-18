@@ -1,0 +1,237 @@
+// Package hub owns the NAS-side runtime state that sits above hub.db:
+// the server identity, the single v1 knot id and its current epoch metadata.
+// It deliberately does not create or hold knot_key; the NAS is a relay and
+// store-and-forward hub, not a content-layer member.
+package hub
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/liaozzzzzz/necto/core/handshake"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/store"
+)
+
+const (
+	kvKnotID       = "knot.id"
+	kvEpochCurrent = "epoch.current"
+	kvEpochMin     = "epoch.min_accepted"
+	initialEpoch   = uint32(1)
+)
+
+var (
+	// ErrInvalidRuntime means required hub dependencies or stored metadata are
+	// malformed.
+	ErrInvalidRuntime = errors.New("hub: invalid runtime state")
+	// ErrPeerRevoked is returned by PeerLookup for a member that exists but is
+	// no longer trusted. Transports must reject this handshake (unlike an
+	// unknown peer, which may be allowed to enter the pairing flow).
+	ErrPeerRevoked = errors.New("hub: peer is revoked")
+)
+
+// Options configures Open. Store and KeyStore must already be open and are
+// owned by the caller; Runtime.Close only wipes/closes the key material.
+type Options struct {
+	Store    *store.Store
+	KeyStore *keystore.Store
+	// Rand defaults to crypto/rand.Reader. Tests may provide a deterministic
+	// reader for first-boot identity and knot-id generation.
+	Rand io.Reader
+}
+
+// Runtime is the persistent NAS identity + knot metadata used by transports.
+type Runtime struct {
+	Store    *store.Store
+	KeyStore *keystore.Store
+
+	identity *identity.Identity
+	knotID   []byte
+	epoch    uint32
+	minEpoch uint32
+}
+
+// Open loads or creates the NAS identity and the single-knot metadata.
+//
+// On a fresh database it generates the server identity once, generates a
+// random knot id and starts at epoch 1. If hub.db already has members (for
+// example after restoring a backup or upgrading a pre-runtime database), the
+// member knot id is adopted and must be consistent across every member row.
+// Repeated opens never overwrite an existing identity or knot id.
+func Open(ctx context.Context, opts Options) (*Runtime, error) {
+	if opts.Store == nil || opts.KeyStore == nil {
+		return nil, fmt.Errorf("%w: store and keystore are required", ErrInvalidRuntime)
+	}
+	r := opts.Rand
+	if r == nil {
+		r = rand.Reader
+	}
+	id, _, err := opts.KeyStore.LoadOrCreateIdentity(ctx, r)
+	if err != nil {
+		return nil, fmt.Errorf("hub: load NAS identity: %w", err)
+	}
+	cleanupIdentity := true
+	defer func() {
+		if cleanupIdentity {
+			id.Wipe()
+		}
+	}()
+
+	members, err := opts.Store.ListMembers(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("hub: list members for knot bootstrap: %w", err)
+	}
+	knotID, err := loadOrCreateKnotID(ctx, opts.Store, members, r)
+	if err != nil {
+		return nil, err
+	}
+	epoch, err := loadOrInitUint32KV(ctx, opts.Store, kvEpochCurrent, initialEpoch)
+	if err != nil {
+		return nil, fmt.Errorf("hub: load current epoch: %w", err)
+	}
+	minEpoch, err := loadOrInitUint32KV(ctx, opts.Store, kvEpochMin, initialEpoch)
+	if err != nil {
+		return nil, fmt.Errorf("hub: load min accepted epoch: %w", err)
+	}
+	if minEpoch > epoch {
+		return nil, fmt.Errorf("%w: min accepted epoch %d is newer than current epoch %d",
+			ErrInvalidRuntime, minEpoch, epoch)
+	}
+	cleanupIdentity = false
+	return &Runtime{
+		Store: opts.Store, KeyStore: opts.KeyStore,
+		identity: id, knotID: knotID, epoch: epoch, minEpoch: minEpoch,
+	}, nil
+}
+
+func loadOrCreateKnotID(ctx context.Context, st *store.Store, members []store.Member, r io.Reader) ([]byte, error) {
+	value, found, err := st.GetKV(ctx, kvKnotID)
+	if err != nil {
+		return nil, fmt.Errorf("hub: read knot id: %w", err)
+	}
+	var stored []byte
+	if found {
+		decoded, err := hex.DecodeString(strings.TrimSpace(value))
+		if err != nil || len(decoded) != ids.KnotIDSize {
+			return nil, fmt.Errorf("%w: stored knot.id is malformed", ErrInvalidRuntime)
+		}
+		stored = decoded
+	}
+
+	var memberKnot []byte
+	for _, m := range members {
+		if len(m.KnotID) != ids.KnotIDSize {
+			return nil, fmt.Errorf("%w: member %x has malformed knot_id", ErrInvalidRuntime, m.DeviceID)
+		}
+		if memberKnot == nil {
+			memberKnot = append([]byte(nil), m.KnotID...)
+		} else if !bytes.Equal(memberKnot, m.KnotID) {
+			return nil, fmt.Errorf("%w: members reference multiple knots", ErrInvalidRuntime)
+		}
+	}
+	if found {
+		if memberKnot != nil && !bytes.Equal(stored, memberKnot) {
+			return nil, fmt.Errorf("%w: stored knot.id does not match member rows", ErrInvalidRuntime)
+		}
+		return stored, nil
+	}
+	if memberKnot != nil {
+		if err := st.SetKV(ctx, kvKnotID, hex.EncodeToString(memberKnot)); err != nil {
+			return nil, fmt.Errorf("hub: persist adopted knot id: %w", err)
+		}
+		return memberKnot, nil
+	}
+	knotID := make([]byte, ids.KnotIDSize)
+	if _, err := io.ReadFull(r, knotID); err != nil {
+		return nil, fmt.Errorf("hub: generate knot id: %w", err)
+	}
+	if err := st.SetKV(ctx, kvKnotID, hex.EncodeToString(knotID)); err != nil {
+		return nil, fmt.Errorf("hub: persist knot id: %w", err)
+	}
+	return knotID, nil
+}
+
+func loadOrInitUint32KV(ctx context.Context, st *store.Store, key string, fallback uint32) (uint32, error) {
+	value, found, err := st.GetKV(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		if err := st.SetKV(ctx, key, strconv.FormatUint(uint64(fallback), 10)); err != nil {
+			return 0, err
+		}
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseUint(strings.TrimSpace(value), 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid uint32 value %q", value)
+	}
+	return uint32(parsed), nil
+}
+
+// Identity returns the unlocked NAS identity. Transport handshakes use its
+// Ed25519 key to authenticate the server; never log the private fields.
+func (r *Runtime) Identity() *identity.Identity { return r.identity }
+
+// DeviceID returns a copy of the NAS device id.
+func (r *Runtime) DeviceID() []byte {
+	return append([]byte(nil), r.identity.DeviceID...)
+}
+
+// KnotID returns a copy of the single v1 knot id.
+func (r *Runtime) KnotID() []byte { return append([]byte(nil), r.knotID...) }
+
+// Epoch returns the current key epoch metadata. The NAS uses it in
+// HelloAck/AuthOk but does not receive the corresponding knot_key.
+func (r *Runtime) Epoch() uint32 { return r.epoch }
+
+// MinAcceptedEpoch returns the lower bound announced to transports.
+func (r *Runtime) MinAcceptedEpoch() uint32 { return r.minEpoch }
+
+// PeerLookup adapts the hub member table to handshake.ServerConfig.PeerLookup.
+// Unknown device ids map to handshake.ErrUnknownPeer so AllowPairing can admit
+// first-time devices; revoked ids return ErrPeerRevoked and must never fall
+// into the pairing path.
+func (r *Runtime) PeerLookup(ctx context.Context) handshake.PeerLookup {
+	return func(deviceID []byte) (ed25519.PublicKey, error) {
+		key, err := r.Store.LookupActiveMemberKey(ctx, deviceID)
+		if errors.Is(err, store.ErrNotMember) {
+			return nil, handshake.ErrUnknownPeer
+		}
+		if errors.Is(err, store.ErrMemberRevoked) {
+			return nil, ErrPeerRevoked
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(key) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: member key is %d bytes", ErrInvalidRuntime, len(key))
+		}
+		return ed25519.PublicKey(append([]byte(nil), key...)), nil
+	}
+}
+
+// Close wipes the in-memory identity and closes keys.db. hub.db remains owned
+// by the caller and is closed separately.
+func (r *Runtime) Close() error {
+	if r == nil {
+		return nil
+	}
+	if r.identity != nil {
+		r.identity.Wipe()
+	}
+	if r.KeyStore != nil {
+		return r.KeyStore.Close()
+	}
+	return nil
+}

@@ -245,6 +245,7 @@ sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_
 - **实现现状（v0.12）**：`core/keystore` 实现上面的 `keys.db` v1 与可插拔的 `KeyProvider`；`KeyfileProvider` 是 Linux/NAS 的
   显式 `--keyfile` 后端（0600 临时文件 + 独占硬链接发布、拒绝 group/other 可读、从不覆盖已有 keyfile）。macOS Keychain、Windows DPAPI、
   Android Keystore 的 `KeyProvider` 适配器尚未实现；调用方在这些平台必须提供等价的 OS keystore，绝不回退到明文。
+  `nectod` 已接入该 keyfile 边界与 `core/hub` 首次引导（生成并持久化 NAS 身份、knot_id、epoch 元数据；不生成或保存 `knot_key`）。
 - **Windows**：DPAPI（`CryptProtectData`，当前用户）+ 文件 `%LOCALAPPDATA%\necto\keys.db`。
 - **macOS**：Keychain（`SecItemAdd`，`kSecAttrAccessibleAfterFirstUnlock` + 本机限定）。
 - **Linux（NAS）**：首选 `systemd-creds` 或 `--keyfile` 文件（0600，root 所有）；**显式说明**"文件可被 root 读，这就是 NAS 管理员的可信边界"。
