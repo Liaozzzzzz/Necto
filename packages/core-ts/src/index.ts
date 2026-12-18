@@ -10,3 +10,4 @@ export * from "./envelope";
 export * from "./clipboard";
 export * from "./session";
 export * from "./wss_client";
+export * from "./pairing_uri";
