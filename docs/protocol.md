@@ -616,7 +616,9 @@ ContentId = BLAKE3(
 | 2 | `include_offline` | bool | true 时带离线成员的状态 |
 | 3 | `snapshot_ms` | i64 | 生成时间 |
 
-`DeviceInfo = { 1: device_id, 2: name (tstr), 3: online (bool), 4: last_seen_ms (i64), 5: capabilities (u64), 6: platform (u8: 0 win 1 mac 2 linux 3 android 4 nas 5 web), 7: app_version (tstr), 8: key_epoch (u32) }`
+`DeviceInfo = { 1: device_id, 2: name (tstr), 3: online (bool), 4: last_seen_ms (i64), 5: capabilities (u64), 6: platform (u8: 0 win 1 mac 2 linux 3 android 4 nas 5 web), 7: app_version (tstr), 8: key_epoch (u32), 9: id_pub (bstr32, optional), 10: x_pub (bstr32, optional) }`
+
+- 实现补充（v0.15）：字段 9/10 是可选扩展；当前 Go hub 会带上它们，使设备无需直接连接每个成员就能维护本地 `peers` 表并验证其信封。旧 hub 省略时设备仍可处理列表，但不能为全新成员补公钥。`include_offline=true` 时本地不在列表里的活跃 peer 会被标记 revoked（例如 bootstrap 临时锚点）。
 
 - **DevList 只在 SEALED 里走**（会话层），不经内容层信封。
 - 成员列表来自 NAS 的成员表 + 在线表；不应把"曾配对但已移除"的设备列出来。

@@ -52,8 +52,16 @@ type KeyRing interface {
 // returned key is a copy; callers should wipe it after use.
 type MapKeyRing map[uint32][]byte
 
+// MapKeyRing is meant to be built once and then accessed only through its
+// methods. A small package-level RW lock covers KeyGrant installation racing
+// with PublishText/key verification; callers must not read the map directly
+// after sharing the ring.
+var mapKeyRingMu sync.RWMutex
+
 // KnotKey implements KeyRing.
 func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
+	mapKeyRingMu.RLock()
+	defer mapKeyRingMu.RUnlock()
 	key, ok := m[epoch]
 	if !ok || len(key) != 32 {
 		return nil, fmt.Errorf("%w: epoch %d", ErrMissingKey, epoch)
@@ -63,6 +71,8 @@ func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
 
 // InstallKnotKeys adds keys from a received KeyGrant to the in-memory ring.
 func (m MapKeyRing) InstallKnotKeys(entries []keygrant.KeyEntry) error {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
 	for _, e := range entries {
 		if len(e.Key) != 32 {
 			return fmt.Errorf("service: keygrant entry epoch %d has %d-byte key", e.Epoch, len(e.Key))
@@ -548,6 +558,8 @@ func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame
 		// PairAccept is only meaningful to a needs_pairing candidate; a
 		// trusted Service ignores unsolicited browser-visible pairing relays.
 		return nil
+	case protocol.MsgDevList:
+		return s.handleDevList(ctx, c)
 	case protocol.MsgPing:
 		nonce, err := codec.GetBytes(c.Msg, 1)
 		if err != nil || len(nonce) != 8 {
@@ -555,12 +567,89 @@ func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame
 		}
 		sentAt, _ := codec.GetInt(c.Msg, 2)
 		return client.SendControl(protocol.MsgPong, map[uint8]any{1: nonce, 2: sentAt})
-	case protocol.MsgPong, protocol.MsgDevList, protocol.MsgKeyAck:
+	case protocol.MsgPong, protocol.MsgKeyAck:
 		return nil
 	default:
 		s.logger.Debug("ignoring control message", "type", c.Type.String())
 		return nil
 	}
+}
+
+// handleDevList keeps the local peer table aligned with the hub's active member
+// list. The hub includes optional id_pub/x_pub fields (9/10) so a device can
+// add newly paired members; when include_offline is true, local peers that the
+// hub no longer lists are marked revoked (e.g. the temporary bootstrap anchor).
+func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
+	arr, err := codec.GetArray(c.Msg, 1)
+	if err != nil {
+		return nil
+	}
+	includeOffline, _ := codec.GetBool(c.Msg, 2)
+	nowMs := s.now().UnixMilli()
+	listed := make(map[string]struct{}, len(arr))
+	for _, raw := range arr {
+		m, err := codec.AsMap(raw)
+		if err != nil {
+			continue
+		}
+		id, err := codec.GetBytes(m, 1)
+		if err != nil || len(id) != ids.DeviceIDSize {
+			continue
+		}
+		if bytes.Equal(id, s.identity.DeviceID) {
+			continue
+		}
+		listed[string(id)] = struct{}{}
+		var idPub, xPub []byte
+		if v, ok := m[9]; ok && v != nil {
+			idPub, _ = codec.AsBytes(v)
+		}
+		if v, ok := m[10]; ok && v != nil {
+			xPub, _ = codec.AsBytes(v)
+		}
+		if len(idPub) != 32 || len(xPub) != 32 {
+			// Older hubs omit the optional keys; they can still prune removed
+			// peers, but cannot add a brand-new peer row.
+			continue
+		}
+		name, _ := codec.GetText(m, 2)
+		capabilities, _ := codec.GetUint(m, 5)
+		platform, _ := codec.GetUint8(m, 6)
+		lastSeen, _ := codec.GetInt(m, 4)
+		if name == "" {
+			name = "Paired device"
+		}
+		joined := nowMs
+		if existing, err := s.store.GetPeer(ctx, id); err == nil {
+			joined = existing.JoinedAtMs
+		} else if !errors.Is(err, localstore.ErrNotFound) {
+			continue
+		}
+		peer := localstore.Peer{
+			DeviceID: append([]byte(nil), id...), KnotID: append([]byte(nil), s.hub.KnotID...),
+			Name: name, Platform: platform, IDPub: append([]byte(nil), idPub...),
+			XPub: append([]byte(nil), xPub...), Capabilities: capabilities,
+			JoinedAtMs: joined, LastSeenMs: lastSeen,
+		}
+		if err := s.store.UpsertPeer(ctx, peer); err != nil {
+			s.logger.Debug("DevList peer upsert skipped", "error", err)
+		}
+	}
+	if includeOffline {
+		peers, err := s.store.ListPeers(ctx, false)
+		if err != nil {
+			return err
+		}
+		for _, peer := range peers {
+			if _, ok := listed[string(peer.DeviceID)]; ok {
+				continue
+			}
+			if err := s.store.RevokePeer(ctx, peer.DeviceID, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
+				s.logger.Debug("DevList peer revoke failed", "error", err)
+			}
+		}
+	}
+	return nil
 }
 
 // handleEnvelope verifies and stores one remote ClipPut. It always settles the

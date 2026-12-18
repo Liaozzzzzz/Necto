@@ -278,3 +278,22 @@ func TestServiceFlushesOutboxQueuedBeforeConnect(t *testing.T) {
 		return err == nil && len(items) == 0
 	}, "outbox flush to complete after connect")
 }
+
+func TestDevListPopulatesNewPeerRows(t *testing.T) {
+	h := newTestHub(t)
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "Laptop")
+	addHubMember(t, h, bID, "Phone")
+	key := bytes.Repeat([]byte{0x71}, 32)
+	// A starts with no local peer rows. The initial DevList must teach it B's
+	// public keys so it can verify future envelopes from B.
+	a := newDevice(t, h, aID, nil, key)
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	waitFor(t, func() bool {
+		p, err := a.ls.GetPeer(context.Background(), bID.DeviceID)
+		return err == nil && p.State == localstore.PeerActive &&
+			bytes.Equal(p.IDPub, bID.Ed25519Public) && bytes.Equal(p.XPub, bID.X25519Public)
+	}, "DevList to populate the new member peer")
+}

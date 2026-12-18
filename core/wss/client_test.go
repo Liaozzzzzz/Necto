@@ -24,6 +24,22 @@ func fixtureServerLookup(f *wssFixture) func([]byte) (ed25519.PublicKey, error) 
 	}
 }
 
+func readClientMessageWithoutDevList(t *testing.T, c *Client) frame.Message {
+	t.Helper()
+	for {
+		m, err := c.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Kind == frame.SealedControl {
+			if ctrl, err := frame.DecodeControl(m.Payload); err == nil && ctrl.Type == protocol.MsgDevList {
+				continue
+			}
+		}
+		return m
+	}
+}
+
 func TestClientHandshakeEnvelopeRoundTrip(t *testing.T) {
 	f := newWSSFixture(t, nil)
 	aID := f.newIdentity()
@@ -43,10 +59,7 @@ func TestClientHandshakeEnvelopeRoundTrip(t *testing.T) {
 	if err := a.SendEnvelope(envBytes); err != nil {
 		t.Fatal(err)
 	}
-	ackMsg, err := a.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
+	ackMsg := readClientMessageWithoutDevList(t, a)
 	if ackMsg.Kind != frame.SealedControl {
 		t.Fatalf("ack kind = %s", ackMsg.Kind)
 	}
@@ -64,10 +77,7 @@ func TestClientHandshakeEnvelopeRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	m, err := b.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := readClientMessageWithoutDevList(t, b)
 	if m.Kind != frame.SealedEnvelope || !bytes.Equal(m.Payload, envBytes) {
 		t.Fatalf("B got kind=%s payload_equal=%v", m.Kind, bytes.Equal(m.Payload, envBytes))
 	}
@@ -143,10 +153,7 @@ func TestClientControlPingPongAndClose(t *testing.T) {
 	if err := c.SendControl(protocol.MsgPing, map[uint8]any{1: nonce, 2: int64(4321)}); err != nil {
 		t.Fatal(err)
 	}
-	m, err := c.ReadMessage()
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := readClientMessageWithoutDevList(t, c)
 	if m.Kind != frame.SealedControl {
 		t.Fatalf("response kind = %s, want Control", m.Kind)
 	}

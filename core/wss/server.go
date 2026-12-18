@@ -29,6 +29,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/session"
 	"github.com/liaozzzzzz/necto/core/store"
+	"github.com/liaozzzzzz/necto/core/version"
 )
 
 const (
@@ -307,6 +308,9 @@ func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
 		}
 		s.addOnline(peerID, wc)
 		defer s.removeOnline(peerID, wc)
+		if err := wc.sendDevList(ctx); err != nil {
+			return fmt.Errorf("send initial DevList: %w", err)
+		}
 		if err := wc.pushKeyGrants(ctx, peerID); err != nil {
 			return fmt.Errorf("push queued key grants: %w", err)
 		}
@@ -516,6 +520,7 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				}
 				return true, nil
 			}
+			s.broadcastDevList(ctx)
 			return true, nil
 		case protocol.MsgDevList:
 			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "pairing is not available on this hub yet"); err != nil {
@@ -614,6 +619,45 @@ func (wc *wsConn) pushQueued(ctx context.Context, deviceID []byte) error {
 		}
 	}
 	return nil
+}
+
+// sendDevList pushes a complete member snapshot (including the optional
+// id_pub/x_pub fields required for local peer-table maintenance). The hub
+// sends it before queued KeyGrants/envelopes and again after membership changes.
+func (wc *wsConn) sendDevList(ctx context.Context) error {
+	members, err := wc.server.cfg.Runtime.Store.ListMembers(ctx, false)
+	if err != nil {
+		return err
+	}
+	online := make(map[string]bool)
+	wc.server.mu.Lock()
+	for id, set := range wc.server.online {
+		online[id] = len(set) > 0
+	}
+	wc.server.mu.Unlock()
+	items := make([]any, 0, len(members))
+	for _, m := range members {
+		var lastSeen int64
+		if m.LastSeenMs != nil {
+			lastSeen = *m.LastSeenMs
+		}
+		items = append(items, map[uint8]any{
+			1: m.DeviceID, 2: m.Name, 3: online[string(m.DeviceID)], 4: lastSeen,
+			5: m.Capabilities, 6: m.Platform, 7: version.Version, 8: wc.server.cfg.Runtime.Epoch(),
+			9: m.IDPub, 10: m.XPub,
+		})
+	}
+	return wc.sendControl(ctx, protocol.MsgDevList, map[uint8]any{
+		1: items, 2: true, 3: wc.server.now().UnixMilli(),
+	})
+}
+
+func (s *Server) broadcastDevList(ctx context.Context) {
+	for _, target := range s.snapshotOnline() {
+		if err := target.sendDevList(ctx); err != nil {
+			_ = target.c.Close()
+		}
+	}
 }
 
 func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {

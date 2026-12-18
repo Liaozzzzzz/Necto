@@ -173,15 +173,22 @@ func (p *peerClient) sendMessage(t *testing.T, m frame.Message) {
 
 func (p *peerClient) readMessage(t *testing.T) frame.Message {
 	t.Helper()
-	f := p.readFrame(t)
-	if f.Type != frame.TypeSealed {
-		t.Fatalf("frame type = %s, want SEALED", f.Type)
+	for {
+		f := p.readFrame(t)
+		if f.Type != frame.TypeSealed {
+			t.Fatalf("frame type = %s, want SEALED", f.Type)
+		}
+		m, err := p.sess.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Kind == frame.SealedControl {
+			if c, err := frame.DecodeControl(m.Payload); err == nil && c.Type == protocol.MsgDevList {
+				continue
+			}
+		}
+		return m
 	}
-	m, err := p.sess.Open(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
 }
 
 func (p *peerClient) readControl(t *testing.T) frame.Control {
