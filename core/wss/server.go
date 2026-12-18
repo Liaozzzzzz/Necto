@@ -36,8 +36,13 @@ import (
 )
 
 const (
-	// Subprotocol is the only WebSocket subprotocol accepted by /ws/v1.
-	Subprotocol = "necto/1"
+	// Subprotocol is the WebSocket subprotocol token accepted by /ws/v1.
+	// Browsers enforce RFC 6455 token syntax; "necto/1" contains a slash and
+	// is rejected by the WebSocket API, so the wire token uses a dot.
+	Subprotocol = "necto.v1"
+	// LegacySubprotocol is the pre-v0.16 token, still accepted from existing
+	// non-browser clients during migration.
+	LegacySubprotocol = "necto/1"
 	// DefaultHandshakeTimeout bounds how long a new connection has to finish
 	// Hello + HelloAck + Auth + AuthOk.
 	DefaultHandshakeTimeout = 5 * time.Second
@@ -165,7 +170,7 @@ func New(cfg Config) (*Server, error) {
 	s.upgrader = websocket.Upgrader{
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,
-		Subprotocols:    []string{Subprotocol},
+		Subprotocols:    []string{Subprotocol, LegacySubprotocol},
 		CheckOrigin:     s.checkOrigin,
 	}
 	return s, nil
@@ -198,8 +203,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "WebSocket upgrades require GET", http.StatusMethodNotAllowed)
 		return
 	}
-	if !hasSubprotocol(r, Subprotocol) {
-		http.Error(w, "Sec-WebSocket-Protocol must include necto/1", http.StatusBadRequest)
+	if !hasSubprotocol(r, Subprotocol) && !hasSubprotocol(r, LegacySubprotocol) {
+		http.Error(w, "Sec-WebSocket-Protocol must include necto.v1", http.StatusBadRequest)
 		return
 	}
 	if !s.checkOrigin(r) {

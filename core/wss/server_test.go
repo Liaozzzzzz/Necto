@@ -534,7 +534,22 @@ func TestWSSSubprotocolOriginAndTextRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if conn.Subprotocol() != Subprotocol {
+		t.Fatalf("negotiated subprotocol = %q, want %q", conn.Subprotocol(), Subprotocol)
+	}
 	_ = conn.Close()
+
+	// Legacy non-browser clients offering the pre-v0.16 "necto/1" token remain
+	// accepted during migration; browsers can only send token-valid strings.
+	legacyDialer := websocket.Dialer{HandshakeTimeout: 2 * time.Second, Subprotocols: []string{LegacySubprotocol}}
+	legacyConn, _, err := legacyDialer.Dial(f.wsURL, http.Header{"Origin": []string{"https://admin.example.test"}})
+	if err != nil {
+		t.Fatalf("legacy subprotocol dial: %v", err)
+	}
+	if legacyConn.Subprotocol() != LegacySubprotocol {
+		t.Fatalf("legacy negotiated subprotocol = %q", legacyConn.Subprotocol())
+	}
+	_ = legacyConn.Close()
 
 	// Same-host browser origins are accepted without an allowlist entry.
 	conn, _, err = f.dial(t, http.Header{"Origin": []string{"http://" + f.host}}, true)

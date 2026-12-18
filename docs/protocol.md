@@ -108,7 +108,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 | 项 | 值 |
 |---|---|
 | 端点 | `wss://<nas-host>:<web-port>/ws/v1`（与 NAS 管理页同一监听端口，`web.bind`） |
-| 子协议 | `Sec-WebSocket-Protocol: necto/1` |
+| 子协议 | `Sec-WebSocket-Protocol: necto.v1`（浏览器可发送的 token；Go hub 过渡期也接受旧 `necto/1`） |
 | 载帧方式 | **一条二进制 WebSocket 消息 = 一个完整的 necto 帧**（§3.1 的 13 字节头 + payload，逐字节相同）；**不用**文本消息 |
 | 顺序 | WebSocket 保证消息有序；握手帧 / `SEALED` / `BLOB_CHUNK` / `PING` 都在同一条连接上串行 |
 | 分片 | 不把一帧拆成多条 WS 消息；单条消息 ≤ 1 MiB（同帧上限） |
@@ -871,3 +871,4 @@ Envelope_cbor (规范 CBOR)：
 | v0.12 | 2026-12-18 | 补齐首次接入握手：§4.2 Hello 增 `id_pub`（字段 8）、HelloAck 增 `id_pub`（字段 9），未配对成员可凭 Hello 公钥验证 Auth，`needs_pairing=true` 会话只允许 Pair*/DevList Control；§4.6 明确 Pair* 走 Control、邀请默认/最长 5 分钟、一次性 token 与握手 peer 绑定 |
 | v0.13 | 2026-12-18 | §7.11 定义 P1 `KeyRotate` / `Revoke` Control 字段、reason 枚举与 epoch=previous+1；明确 KeyGrant 仍是唯一密钥载体、撤销的接收处理与旧 epoch 保留 |
 | v0.14 | 2026-12-18 | §4.6 定稿配对 QR URI 的字段编码（base32/base64url 无 padding、默认 `w=8080`、`fp` 8 字节 hex）与严格解析/重复参数拒绝规则 |
+| v0.15 | 2026-12-18 | 修正 §2.5 的 WebSocket 子协议 token：`necto/1` 含 `/`，不符合 RFC 6455 token 语法且被浏览器 WebSocket API 拒绝，改为 `necto.v1`；Go hub 同时接受旧 `necto/1` 作为迁移兼容 |
