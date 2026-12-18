@@ -1,0 +1,230 @@
+//go:build windows || darwin
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/service"
+)
+
+// desktopSync owns the optional device-side sync engine. Without a hub binding
+// the desktop remains the local-only clipboard history shell.
+type desktopSync struct {
+	keyStore *keystore.Store
+	identity *identity.Identity
+	service  *service.Service
+	binding  localstore.HubBinding
+
+	mu      sync.Mutex
+	started bool
+	closed  bool
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+// initSync wires the sync engine only when the local store has a persisted hub
+// binding (normally written by pairing) and the hub is enabled. The KEK is an
+// explicitly local keyfile until OS keystore adapters replace it.
+func (a *DesktopApp) initSync(ctx context.Context) error {
+	if !a.cfg.Hub.Enabled {
+		return nil
+	}
+	binding, ok, err := a.store.GetHubBinding(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	root := a.cfg.Storage.Root
+	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
+	if err != nil {
+		return fmt.Errorf("open desktop keystore: %w", err)
+	}
+	cleanup := true
+	var id *identity.Identity
+	defer func() {
+		if cleanup {
+			if id != nil {
+				id.Wipe()
+			}
+			_ = ks.Close()
+		}
+	}()
+	id, err = ks.LoadIdentity(ctx)
+	if err != nil {
+		if errors.Is(err, keystore.ErrIdentityNotFound) {
+			return errors.New("hub binding exists but no device identity exists in keys.db; pair this device again")
+		}
+		return fmt.Errorf("load desktop identity: %w", err)
+	}
+	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
+		return fmt.Errorf("bind desktop device id: %w", err)
+	}
+	entries, err := ks.LoadKnotKeys(ctx, binding.KnotID)
+	if err != nil {
+		return fmt.Errorf("load desktop knot keys: %w", err)
+	}
+	if len(entries) == 0 {
+		return errors.New("hub binding exists but keys.db has no key for its knot")
+	}
+	keys := make(service.MapKeyRing, len(entries))
+	var epoch uint32
+	for _, entry := range entries {
+		keys[entry.Epoch] = entry.Key
+		if entry.Epoch > epoch {
+			epoch = entry.Epoch
+		}
+	}
+	svc, err := service.New(ctx, service.Options{
+		Store: a.store, Identity: id, Keys: keys,
+		Hub: service.HubConfig{
+			URL: binding.URL, DeviceID: binding.DeviceID,
+			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+		},
+		ApplyText: a.applyRemoteText,
+		OnEvent: func(localstore.Event) {
+			a.notifyHistory()
+		},
+		RetryMin: time.Second, RetryMax: 30 * time.Second,
+	})
+	if err != nil {
+		return fmt.Errorf("create desktop sync service: %w", err)
+	}
+	a.syncRT = &desktopSync{
+		keyStore: ks, identity: id, service: svc, binding: binding,
+	}
+	cleanup = false
+	return nil
+}
+
+func (a *DesktopApp) startSync() {
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return
+	}
+	rt.mu.Lock()
+	if rt.started || rt.closed {
+		rt.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	rt.started, rt.cancel, rt.done = true, cancel, done
+	rt.mu.Unlock()
+	go func() {
+		defer close(done)
+		err := rt.service.Run(ctx)
+		if err != nil {
+			a.setLastError(err)
+		}
+		a.emit(eventStatusChanged, nil)
+	}()
+}
+
+func (a *DesktopApp) stopSync() {
+	rt := a.syncRT
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	if rt.closed {
+		rt.mu.Unlock()
+		return
+	}
+	rt.closed = true
+	cancel, done := rt.cancel, rt.done
+	svc, ks, id := rt.service, rt.keyStore, rt.identity
+	rt.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if svc != nil {
+		_ = svc.Close()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}
+	if ks != nil {
+		_ = ks.Close()
+	}
+	if id != nil {
+		id.Wipe()
+	}
+}
+
+// captureText inserts a local history event and, when sync is configured,
+// enqueues the corresponding signed/encrypted ClipPut envelope. Storage of the
+// local event happens before the outbox write so an offline hub cannot lose
+// the user's capture.
+func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64) (localstore.Event, error) {
+	ev, err := a.store.InsertText(ctx, text, nowMs)
+	if err != nil {
+		return ev, err
+	}
+	rt := a.syncRT
+	if rt != nil && rt.service != nil {
+		if err := rt.service.PublishCaptured(ctx, ev, text); err != nil {
+			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
+		}
+	}
+	return ev, nil
+}
+
+// applyRemoteText is the service.ApplyText hook. It uses the same clipboard
+// serialization and watcher-baseline update as ApplyEvent, so the resulting
+// changeCount never loops back as a newly captured local event.
+func (a *DesktopApp) applyRemoteText(_ context.Context, text string) error {
+	a.clipMu.Lock()
+	defer a.clipMu.Unlock()
+	if err := a.clipboard.WriteText(text); err != nil {
+		return err
+	}
+	a.recordClipboardWriteLocked(text)
+	return nil
+}
+
+type syncStatus struct {
+	available bool
+	paired    bool
+	online    bool
+	note      string
+	lastError string
+	hubURL    string
+}
+
+func (a *DesktopApp) syncStatusSnapshot() syncStatus {
+	rt := a.syncRT
+	if rt == nil {
+		return syncStatus{}
+	}
+	if rt.service == nil {
+		return syncStatus{paired: true, hubURL: rt.binding.URL}
+	}
+	st := rt.service.Status()
+	out := syncStatus{
+		available: true, paired: true, online: st.Connected,
+		lastError: st.LastError, hubURL: rt.binding.URL,
+	}
+	if st.Connected {
+		out.note = "已连接 Hub：本机剪贴板会加密同步到 knot 成员，已复制内容不会发送到其他位置。"
+	} else if st.LastError != "" {
+		out.note = "同步引擎已就绪，正在连接 Hub：" + st.LastError
+	} else {
+		out.note = "同步引擎已就绪，正在连接 Hub…"
+	}
+	return out
+}

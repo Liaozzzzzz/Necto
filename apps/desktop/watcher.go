@@ -194,7 +194,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		return CaptureResult{Reason: "too_large"}, nil
 	}
 
-	ev, err := a.store.InsertText(context.Background(), raw.Text, nowMs)
+	ev, err := a.captureText(context.Background(), raw.Text, nowMs)
 	if err != nil {
 		a.setLastError(err)
 		return CaptureResult{}, fmt.Errorf("save clipboard history: %w", err)

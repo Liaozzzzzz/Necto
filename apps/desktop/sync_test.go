@@ -1,0 +1,115 @@
+//go:build windows || darwin
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"path/filepath"
+	"testing"
+
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keygrant"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/platform"
+)
+
+func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	t.Setenv("NECTO_ROOT", root)
+	t.Setenv("NECTO_CONFIG", "")
+
+	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceID, created, err := ks.LoadOrCreateIdentity(ctx, rand.Reader)
+	if err != nil || !created {
+		t.Fatalf("create device identity: created=%v err=%v", created, err)
+	}
+	knotID := bytes.Repeat([]byte{0x21}, 16)
+	knotKey := bytes.Repeat([]byte{0x42}, 32)
+	if err := ks.StoreKnotKeys(ctx, knotID, []keygrant.KeyEntry{{Epoch: 1, Key: knotKey}}); err != nil {
+		t.Fatal(err)
+	}
+	hubID, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := localstore.HubBinding{
+		URL: "ws://127.0.0.1:1/ws/v1", DeviceID: hubID.DeviceID,
+		IDPub: hubID.Ed25519Public, KnotID: knotID,
+	}
+	if err := ks.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := localstore.Open(ctx, filepath.Join(root, "necto.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ls.SaveHubBinding(ctx, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := ls.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	clip := &fakeClipboard{text: "baseline", revision: 1}
+	oldClipboard, oldEnabled, oldSet, oldSupported := clipboardBackendFn, autostartEnabledFn, setAutostartFn, autostartSupportedFn
+	clipboardBackendFn = func() platform.ClipboardBackend { return clip }
+	autostartEnabledFn = func() (bool, error) { return false, nil }
+	setAutostartFn = func(bool) error { return nil }
+	autostartSupportedFn = func() bool { return true }
+	t.Cleanup(func() {
+		clipboardBackendFn, autostartEnabledFn, setAutostartFn, autostartSupportedFn = oldClipboard, oldEnabled, oldSet, oldSupported
+	})
+
+	app, err := NewDesktopApp(filepath.Join(root, "necto.toml"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = app.close() }()
+	if app.syncRT == nil || app.syncRT.service == nil {
+		t.Fatal("hub binding did not initialize the sync engine")
+	}
+	status, err := app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Paired || !status.SyncAvailable || status.Online ||
+		status.DeviceID != hex.EncodeToString(deviceID.DeviceID) ||
+		status.HubURL != binding.URL || status.SyncNote == "" {
+		t.Fatalf("bound desktop status = %+v", status)
+	}
+
+	clip.copyText("captured while hub is offline")
+	res, err := app.CaptureCurrentClipboard()
+	if err != nil || !res.Captured || res.Event == nil {
+		t.Fatalf("capture with sync service = %+v, %v", res, err)
+	}
+	pending, err := app.store.PendingOutbox(ctx, app.now().UnixMilli()+1, 10)
+	if err != nil || len(pending) != 1 || len(pending[0].Payload) == 0 {
+		t.Fatalf("capture did not enqueue envelope: pending=%+v err=%v", pending, err)
+	}
+	if pending[0].Kind != "clip" {
+		t.Fatalf("outbox kind = %q", pending[0].Kind)
+	}
+	// Applying a remote text must advance the watcher baseline so the next poll
+	// does not turn our own write into a local capture.
+	if err := app.applyRemoteText(ctx, "remote text"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := app.GetHistory(HistoryQuery{})
+	if got, err := app.pollClipboard(false); err != nil || got.Captured {
+		t.Fatalf("remote write looped back into capture: %+v, %v", got, err)
+	}
+	after, _ := app.GetHistory(HistoryQuery{})
+	if len(after) != len(before) {
+		t.Fatalf("history count changed after remote write: %d -> %d", len(before), len(after))
+	}
+}

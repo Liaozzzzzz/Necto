@@ -201,27 +201,45 @@ func (s *Service) PublishText(ctx context.Context, text string) (localstore.Even
 	if text == "" {
 		return out, errors.New("service: empty clipboard text")
 	}
-	epoch, key, err := s.keyForSend()
-	if err != nil {
-		return out, err
-	}
 	nowMs := s.now().UnixMilli()
 	ev, err := s.store.InsertText(ctx, text, nowMs)
 	if err != nil {
 		return out, err
 	}
-	u, err := uuid.Parse(ev.ID)
-	if err != nil {
-		return ev, fmt.Errorf("service: parse local event id: %w", err)
-	}
-	clip, err := clipsync.NewTextClipPut(s.identity.DeviceID, u[:], []byte(text), nowMs,
-		clipsync.TextClipOptions{Seq: ev.Seq})
-	if err != nil {
+	if err := s.PublishCaptured(ctx, ev, text); err != nil {
 		return ev, err
 	}
+	return ev, nil
+}
+
+// PublishCaptured enqueues an already stored local event for delivery. The
+// desktop watcher needs this variant because it inserts the event first for
+// local history and must not create a second copy when sync is enabled.
+func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text string) error {
+	if text == "" {
+		return errors.New("service: empty clipboard text")
+	}
+	u, err := uuid.Parse(ev.ID)
+	if err != nil {
+		return fmt.Errorf("service: parse local event id: %w", err)
+	}
+	epoch, key, err := s.keyForSend()
+	if err != nil {
+		return err
+	}
+	createdAt := ev.CreatedAtMs
+	if createdAt <= 0 {
+		createdAt = s.now().UnixMilli()
+	}
+	clip, err := clipsync.NewTextClipPut(s.identity.DeviceID, u[:], []byte(text), createdAt,
+		clipsync.TextClipOptions{Seq: ev.Seq})
+	if err != nil {
+		return err
+	}
+	nowMs := s.now().UnixMilli()
 	msgID, err := ids.NewMsgID(nowMs)
 	if err != nil {
-		return ev, fmt.Errorf("service: generate message id: %w", err)
+		return fmt.Errorf("service: generate message id: %w", err)
 	}
 	env, err := clipsync.SealClipPut(envelope.Header{
 		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
@@ -229,23 +247,23 @@ func (s *Service) PublishText(ctx context.Context, text string) (localstore.Even
 		SentAtMs: nowMs, TTLMs: 0, BodyType: protocol.MsgClipPut,
 	}, key, s.identity.Ed25519Private, clip, s.random)
 	if err != nil {
-		return ev, err
+		return err
 	}
 	payload, err := env.Encode()
 	if err != nil {
-		return ev, err
+		return err
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
 		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: nowMs,
 	}); err != nil {
-		return ev, err
+		return err
 	}
 	// A failed immediate send leaves the durable row pending; Run will flush it
 	// on the next connection. PublishText only fails if local storage failed.
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("clip queued; immediate send deferred", "error", err)
 	}
-	return ev, nil
+	return nil
 }
 
 func (s *Service) keyForSend() (uint32, []byte, error) {

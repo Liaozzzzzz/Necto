@@ -78,6 +78,9 @@ type DesktopApp struct {
 	// the watcher poll can interleave and capture our own application output.
 	clipMu sync.Mutex
 
+	// syncRT is nil unless the local store has a hub binding and sync is enabled.
+	syncRT *desktopSync
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -102,10 +105,6 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := st.EnsureDeviceID(ctx); err != nil {
-		_ = st.Close()
-		return nil, err
-	}
 	a := &DesktopApp{
 		configPath: configPath,
 		store:      st,
@@ -113,7 +112,17 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		now:        time.Now,
 		cfg:        cfg,
 	}
+	if err := a.initSync(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	if _, err := st.EnsureDeviceID(ctx); err != nil {
+		a.stopSync()
+		_ = st.Close()
+		return nil, err
+	}
 	if err := a.loadPauseState(ctx); err != nil {
+		a.stopSync()
 		_ = st.Close()
 		return nil, err
 	}
@@ -170,6 +179,7 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.wailsCtx = ctx
 	a.mu.Unlock()
 	a.startWatcher()
+	a.startSync()
 }
 
 // onShutdown is the Wails shutdown callback.
@@ -181,6 +191,7 @@ func (a *DesktopApp) onShutdown(context.Context) {
 func (a *DesktopApp) close() error {
 	a.closeOnce.Do(func() {
 		a.stopWatcher()
+		a.stopSync()
 		a.closeErr = a.store.Close()
 	})
 	return a.closeErr
@@ -282,6 +293,18 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	lastError := a.lastError
 	trayAvailable := a.trayAvailable
 	a.mu.RUnlock()
+	syncInfo := a.syncStatusSnapshot()
+	if syncInfo.lastError != "" && lastError == "" {
+		lastError = syncInfo.lastError
+	}
+	hubURL := cfg.Hub.URL
+	if syncInfo.hubURL != "" {
+		hubURL = syncInfo.hubURL
+	}
+	syncNote := "跨端同步引擎尚未接入。当前仅在本机采集并保存剪贴板历史。"
+	if syncInfo.paired {
+		syncNote = syncInfo.note
+	}
 
 	ctx := context.Background()
 	deviceID, err := a.store.EnsureDeviceID(ctx)
@@ -304,9 +327,9 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		DeviceID:           deviceID,
 		DeviceName:         cfg.Device.Name,
 		Platform:           runtime.GOOS,
-		Paired:             false,
-		Online:             false,
-		SyncAvailable:      false,
+		Paired:             syncInfo.paired,
+		Online:             syncInfo.online,
+		SyncAvailable:      syncInfo.available,
 		Paused:             paused,
 		PausedUntilMs:      pausedUntil,
 		ClipboardEnabled:   cfg.Clipboard.Enabled,
@@ -323,10 +346,10 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		TrayAvailable:      trayAvailable,
 		ConfigPath:         a.configPath,
 		DataDir:            cfg.Storage.Root,
-		HubURL:             cfg.Hub.URL,
+		HubURL:             hubURL,
 		HubEnabled:         cfg.Hub.Enabled,
 		LastError:          lastError,
-		SyncNote:           "跨端同步引擎尚未接入。当前仅在本机采集并保存剪贴板历史。",
+		SyncNote:           syncNote,
 	}, nil
 }
 

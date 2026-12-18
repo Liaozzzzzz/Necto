@@ -1,0 +1,71 @@
+package localstore
+
+import (
+	"context"
+	"testing"
+
+	"github.com/liaozzzzzz/necto/core/ids"
+)
+
+func testHubBinding(t *testing.T) HubBinding {
+	t.Helper()
+	pub := make([]byte, 32)
+	for i := range pub {
+		pub[i] = byte(i + 1)
+	}
+	deviceID, err := ids.DeviceID(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	knot := make([]byte, 16)
+	for i := range knot {
+		knot[i] = byte(0x80 + i)
+	}
+	return HubBinding{URL: "ws://127.0.0.1:8080/ws/v1", DeviceID: deviceID, IDPub: pub, KnotID: knot}
+}
+
+func TestHubBindingRoundTrip(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	if _, ok, err := st.GetHubBinding(ctx); err != nil || ok {
+		t.Fatalf("empty binding = ok:%v err:%v", ok, err)
+	}
+	b := testHubBinding(t)
+	if err := st.SaveHubBinding(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := st.GetHubBinding(ctx)
+	if err != nil || !ok {
+		t.Fatalf("GetHubBinding = ok:%v err:%v", ok, err)
+	}
+	if got.URL != b.URL || string(got.DeviceID) != string(b.DeviceID) ||
+		string(got.IDPub) != string(b.IDPub) || string(got.KnotID) != string(b.KnotID) {
+		t.Fatalf("binding mismatch: %+v", got)
+	}
+}
+
+func TestHubBindingValidation(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	base := testHubBinding(t)
+	if err := st.SaveHubBinding(ctx, HubBinding{}); err == nil {
+		t.Fatal("empty binding accepted")
+	}
+	bad := base
+	bad.IDPub = append([]byte(nil), base.IDPub...)
+	bad.IDPub[0] ^= 1
+	if err := st.SaveHubBinding(ctx, bad); err == nil {
+		t.Fatal("binding with mismatched device_id accepted")
+	}
+	bad = base
+	bad.KnotID = bad.KnotID[:15]
+	if err := st.SaveHubBinding(ctx, bad); err == nil {
+		t.Fatal("short knot_id accepted")
+	}
+	if err := st.SetMeta(ctx, metaHubBinding, "{bad-json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.GetHubBinding(ctx); err == nil {
+		t.Fatal("malformed stored binding was accepted")
+	}
+}

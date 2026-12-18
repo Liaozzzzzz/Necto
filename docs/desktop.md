@@ -1,6 +1,6 @@
 # 桌面端（Wails 2）· 当前实现
 
-> 状态：2026-12-18。`apps/desktop` 已可启动，提供**本机剪贴板历史桌面壳**。跨设备同步、配对与传输仍未接入。本文只描述已经实现并验证过的行为，避免把路线当成现状。
+> 状态：2026-12-18。`apps/desktop` 已可启动：默认是**本机剪贴板历史桌面壳**；当本地库中有 `hub.binding` 且 hub 启用时，会打开 `keys.db` 并启动 `core/service` 的 WSS 文本同步链路。配对入口尚未接线，因此普通桌面用户还无法从界面建立 binding。本文只描述已经实现并验证过的行为，避免把路线当成现状。
 
 ## 1. 已实现
 
@@ -17,6 +17,7 @@
 - **托盘与窗口**：关闭窗口只隐藏到托盘；托盘提供打开、暂停/恢复、暂停 60 分钟、退出；单实例锁，再次启动会唤出已有窗口；`--autostart` 启动时只进托盘。
 - **开机自启动**：Windows HKCU Run 键 / macOS LaunchAgent / Linux XDG autostart，可在设置页开关（当前平台不支持时禁用）。
 - **设置写入**：设备名称、剪贴板监听开关、轮询间隔（300–2000 ms）写回本机 `necto.toml`；定向更新，保留注释、键顺序和其他配置。
+- **可选设备同步**：`NewDesktopApp` 读取 `localstore` 的 `hub.binding`（URL、Hub DeviceId、Ed25519 公钥、KnotId）；有绑定且 `hub.enabled` 时，用 `<root>/master.key` 打开 `keys.db`，加载设备身份/knot keys，绑定派生 device_id 并启动 `core/service.Run`。本机捕获经 `captureText` 先写历史再进 outbox；远端 ClipPut 经 `ApplyText` 用与 `ApplyEvent` 相同的 `clipMu` + revision 基线写入，不产生回环。`GetStatus` 的 `paired/online/sync_available`、`hub_url`、`sync_note` 来自真实 service 状态，而非假数据。
 - **Wails 绑定**：`GetStatus` / `GetHistory` / `GetEvent` / `SetPinned` / `DeleteEvent` / `ClearHistory` / `ApplyEvent` / `CaptureCurrentClipboard` / `SetPaused` / `PauseFor` / `GetSettings` / `UpdateSettings`。前端只通过生成的 `window.go` 调用，不伪造设备/在线状态。
 - **前端错误与空态**：没有 Wails 后端、没有历史、没有设备时都显示诚实的空态/错误，不展示虚构数据。
 
@@ -24,8 +25,8 @@
 
 | 项 | 现状 |
 |---|---|
-| 跨端同步 | `paired=false`、`online=false`、`sync_available=false` 固化为真实状态；没有 `core.Service`、握手、信封或传输 |
-| 配对 / 设备发现 / 密钥 | 未实现；设备页只显示当前本机，远端设备列表为空 |
+| 跨端同步 | 有 `hub.binding` 时已接入 `core/service`（WSS、outbox、ClipPut 收发、应用回调）；没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false`。尚未接真实 pair 流程，故普通用户无法通过 UI 生成 binding |
+| 配对 / 设备发现 / 密钥 | 配对 UI/CLI 与自动写入 binding 未实现；设备页只显示当前本机，远端设备列表为空。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
 | 文件投递 / 拖放 | 未实现；`DragAndDrop` 当前禁用 WebView 默认 drop |
 | 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
@@ -33,7 +34,7 @@
 | 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前只有 `admin` 命令 |
 | 通知 / 托盘气泡 | 未实现 |
 
-如 UI 文案所述：**当前只在本机采集并保存剪贴板历史，不会把历史发送到任何地方。**
+没有 `hub.binding` 时，当前只在本机采集并保存剪贴板历史，不会把历史发送到任何地方；有 binding 时会经已配置的 Hub 发送加密信封。
 
 ## 3. 代码边界
 

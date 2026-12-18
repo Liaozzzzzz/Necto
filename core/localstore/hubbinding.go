@@ -1,0 +1,77 @@
+package localstore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/liaozzzzzz/necto/core/ids"
+)
+
+const metaHubBinding = "hub.binding"
+
+// HubBinding is the non-secret trust and addressing information for one hub.
+// It is populated by pairing and used by the device sync service to pin the
+// hub's Ed25519 identity. Secrets (knot_key) stay in keys.db.
+type HubBinding struct {
+	URL      string `json:"url"`
+	DeviceID []byte `json:"device_id"`
+	IDPub    []byte `json:"id_pub"`
+	KnotID   []byte `json:"knot_id"`
+}
+
+// Validate checks field lengths and that DeviceID derives from IDPub.
+func (b HubBinding) Validate() error {
+	if b.URL == "" {
+		return errors.New("localstore: hub binding needs a URL")
+	}
+	if len(b.DeviceID) != ids.DeviceIDSize {
+		return fmt.Errorf("localstore: hub device_id is %d bytes", len(b.DeviceID))
+	}
+	if len(b.IDPub) != 32 {
+		return fmt.Errorf("localstore: hub id_pub is %d bytes, want 32", len(b.IDPub))
+	}
+	if len(b.KnotID) != ids.KnotIDSize {
+		return fmt.Errorf("localstore: hub knot_id is %d bytes", len(b.KnotID))
+	}
+	derived, err := ids.DeviceID(b.IDPub)
+	if err != nil {
+		return err
+	}
+	if string(derived) != string(b.DeviceID) {
+		return errors.New("localstore: hub device_id does not derive from id_pub")
+	}
+	return nil
+}
+
+// SaveHubBinding stores or replaces the one hub binding for this device. The
+// fields are public keys/identifiers, so they live in the local meta table,
+// not in the encrypted keystore.
+func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
+	if err := b.Validate(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return fmt.Errorf("localstore: encode hub binding: %w", err)
+	}
+	return s.SetMeta(ctx, metaHubBinding, string(raw))
+}
+
+// GetHubBinding returns the stored binding, if any. A malformed value is an
+// error rather than silently returning "not configured".
+func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
+	var b HubBinding
+	raw, ok, err := s.GetMeta(ctx, metaHubBinding)
+	if err != nil || !ok {
+		return b, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		return b, false, fmt.Errorf("localstore: decode hub binding: %w", err)
+	}
+	if err := b.Validate(); err != nil {
+		return b, false, err
+	}
+	return b, true, nil
+}
