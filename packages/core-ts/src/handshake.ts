@@ -8,6 +8,15 @@ export enum BindingMethod {
   WSS = 0x02,
 }
 
+export function bindingMethodValid(method: BindingMethod): boolean {
+  return method === BindingMethod.QUIC || method === BindingMethod.WSS;
+}
+
+/** All-zero 32-byte binding data required for WSS handshakes. */
+export function bindingDataWSS(): Uint8Array {
+  return new Uint8Array(32);
+}
+
 export const BINDING_DATA_WSS = new Uint8Array(32);
 
 const encoder = new TextEncoder();
