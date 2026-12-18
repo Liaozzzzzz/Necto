@@ -36,6 +36,8 @@ enum TransferMode { Drop, Sync, Backup }   // P0 只实现 Drop
 - `avg` 选 256 KiB 的取舍：块小 → 增量粒度细、去重好，但元数据与请求多；块大 → 省内存，但改 1 个字节要传 256 KiB。design 的验收是"改 1 MB 传 1 MB"，256 KiB 够。
 - **对同一文件的分块结果必须确定**（跨平台相同）：分块器的参数与版本写进 `manifest.chunker` / `chunker_version`；升级分块器 → 老清单仍能解（清单里带每块 `offset/len/id`，不依赖重算切点）。**切点不靠第三方库的默认值**：参数由自己固定，golden 向量冻结（[testing.md](./testing.md) §4）。
 
+当前 v1 Go 实现的固定参数：`gear[i] = LE64(BLAKE3("necto/1/chunker/gear" ‖ byte(i))[:8])`；每个块从 `fp=0` 重算 `fp = ((fp<<1)+gear[b]) mod 2^64`，先滚入前 `MinSize−1` 字节，从第 `MinSize` 字节起检查切点；大小 `<AvgSize` 用 mask `(1<<20)−1`，`≥AvgSize` 用 mask `(1<<17)−1`，`(fp&mask)==0` 即切；到 `MaxSize` 仍无切点则强制切。最后一块可短于 `MinSize`，空文件不产生块。
+
 ### 2.2 流式分块
 
 - 边读边切，**不把整个文件读进内存**。`Chunker.Next()` 返回一块 `[]byte`（下一块）。
@@ -48,12 +50,14 @@ enum TransferMode { Drop, Sync, Backup }   // P0 只实现 Drop
 
 ```
 plain_chunk                  ← 明文块，len ∈ [64 KiB, 512 KiB] 或 小文件 <64 KiB
-cid          = BLAKE3(plain_chunk)                     // 32 B，收敛密钥用
+cid          = BLAKE3("necto/1/cid" ‖ plain_len(LE4) ‖ encoded_chunk)  // 32 B，收敛密钥输入
 chunk_key    = HKDF-Expand(knot_key[epoch], "necto/1/chunk" ‖ cid, 32)
 aad          = transfer_id ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4)
-cipher       = XChaCha20-Poly1305(chunk_key, nonce = [0u8;24], plain_chunk, aad)
+cipher       = XChaCha20-Poly1305(chunk_key, nonce = [0u8;24], encoded_chunk, aad)
 chunk_id     = BLAKE3(cipher)                          // NAS 看到的地址
 ```
+
+`encoded_chunk` 在 `compress=0` 时就是 `plain_chunk`，压缩时是压缩后的字节；`plain_len` 是未压缩长度。
 
 - **固定 nonce 是安全的**，因为同一段明文永远得到同一个 `chunk_key` → 同一密钥下只加密一次（确定性），不存在 (key, nonce) 重用。这是收敛加密的标准做法。
 - `chunk_id` 用**密文**哈希：NAS 去重不需要知道明文哈希（否则短内容可被猜测确认）。
@@ -73,7 +77,7 @@ chunk_id     = BLAKE3(cipher)                          // NAS 看到的地址
 
 ## 4. 清单
 
-### 4.1 结构（CBOR，数组式紧凑编码）
+### 4.1 结构（CBOR，整数键 map）
 
 ```
 Manifest = {
