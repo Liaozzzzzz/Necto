@@ -72,12 +72,6 @@ function base64UrlDecode(text: string): Uint8Array {
   return out;
 }
 
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 function validateHostPort(s: string): void {
   if (s.trim() !== s || /[\r\n\t]/.test(s)) throw new PairingURIError("pairing URI: h contains whitespace");
   let host: string;
@@ -186,4 +180,3 @@ export function parsePairingURI(raw: string): PairingURI {
 export function webPortOrDefault(u: PairingURI): number { return u.webPort ?? DEFAULT_WEB_PORT; }
 export function pairingURIExpired(u: PairingURI, nowMs: number): boolean { return nowMs >= u.expiresAtMs; }
 
-export { equalBytes };

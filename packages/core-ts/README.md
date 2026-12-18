@@ -33,13 +33,15 @@ Current slice (2026-12-18):
 - pairing wrap (`src/pairwrap.ts`) — key_material CBOR, PairWrap key_epochs,
   X25519/HKDF wrap key, XChaCha20-Poly1305 wrap_C seal/open;
 - pairing state (`src/pairing_state.ts`) — one-time Invitation with TTL/token hash,
-  PairingClient and PairingServer state machines returning PairingResult.
+  PairingClient and PairingServer state machines returning PairingResult;
+- key grant (`src/keygrant.ts`) — KeyGrant/KeyAck codec, grant_id, X25519
+  wrapping and key_material open.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,
 a first-time handshake driven through the client state machine,
-envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, pairing-01 hello/transcript/SAS/confirmation, pairwrap-01, and pairing-uri-01 invitation state). Cryptographic dependencies are limited to
+envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, pairing-01 hello/transcript/SAS/confirmation, pairwrap-01, keygrant-01, and pairing-uri-01 invitation state). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
-Still pending: server handshake state, KeyGrant decode, manifest/transfer message
-codecs, browser IndexedDB identity, and admin-web send.
+Still pending: server handshake state, manifest/transfer message codecs,
+browser IndexedDB identity, and admin-web send.
