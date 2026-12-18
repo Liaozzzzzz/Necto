@@ -32,6 +32,7 @@ Usage:
   necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
+  necto [--config path] [--keyfile path] send <file> [--timeout 15s]
   necto [--config path] [--keyfile path] key rotate
   necto [--config path] [--keyfile path] revoke <device_id_hex> [--yes]
   necto --version
@@ -75,7 +76,7 @@ func run(args []string) int {
 		fmt.Fprint(os.Stderr, usageText)
 		return 0
 	}
-	if rest[0] != "admin" && rest[0] != "pair" && rest[0] != "key" && rest[0] != "revoke" {
+	if rest[0] != "admin" && rest[0] != "pair" && rest[0] != "key" && rest[0] != "revoke" && rest[0] != "send" {
 		fmt.Fprintf(os.Stderr, "necto: command %q is not implemented in this milestone\n", rest[0])
 		fmt.Fprintln(os.Stderr, "Try `necto help`.")
 		return 1
@@ -88,6 +89,8 @@ func run(args []string) int {
 		return runKey(*configPath, explicit, *keyfile, rest[1:])
 	case "revoke":
 		return runRevoke(*configPath, explicit, *keyfile, rest[1:])
+	case "send":
+		return runSend(*configPath, explicit, *keyfile, rest[1:])
 	default:
 		return runAdmin(*configPath, explicit, rest[1:])
 	}

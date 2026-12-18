@@ -4,7 +4,7 @@
 
 自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
 
-**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）；共享 Go 核心已实现规范 CBOR、ID 派生、加密原语、帧与会话层加密、握手与首次接入、QR 配对状态机、加密 `keys.db`、轮换/撤销核心逻辑并有 golden vectors。设备侧 WSS 文本同步、持久 outbox、QR/SAS 配对 core 与 CLI 已实现，桌面端有 hub binding 时会启动同步；`necto pair bootstrap` 可引导空 hub 的第一台设备；KeyGrant 队列、接收安装与 `Service.Rotate`/Revoke 的 epoch 轮换/成员撤销链路已接入，`necto key rotate` / `necto revoke` 可手动触发（尚无桌面入口、自动计划和 30 天清理）；文件 drop 已可通过 WSS 上传到 NAS CAS、`ChunkFetch` 拉取并在桌面自动落到 Downloads/necto（尚无 CLI/进度 UI、transfers 持久化与 GC），admin/mobile 发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
+**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）；共享 Go 核心已实现规范 CBOR、ID 派生、加密原语、帧与会话层加密、握手与首次接入、QR 配对状态机、加密 `keys.db`、轮换/撤销核心逻辑并有 golden vectors。设备侧 WSS 文本同步、持久 outbox、QR/SAS 配对 core 与 CLI 已实现，桌面端有 hub binding 时会启动同步；`necto pair bootstrap` 可引导空 hub 的第一台设备；KeyGrant 队列、接收安装与 `Service.Rotate`/Revoke 的 epoch 轮换/成员撤销链路已接入，`necto key rotate` / `necto revoke` 可手动触发（尚无桌面入口、自动计划和 30 天清理）；文件 drop 已可通过 WSS 上传到 NAS CAS、`ChunkFetch` 拉取并在桌面自动落到 Downloads/necto，`necto send <file>` 可手动发送（尚无进度 UI、transfers 持久化与 GC），admin/mobile 发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
 
 ## 文档入口
 
