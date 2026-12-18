@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans SC", sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC",
+    "Songti SC", "SimSun", serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+  --color-paper: #f4f0e7;
+  --color-paper-raised: #fbf9f4;
+  --color-paper-deep: #e9e3d7;
+  --color-ink: #17251f;
+  --color-ink-soft: #35473f;
+  --color-muted: #69766f;
+  --color-faint: #98a099;
+  --color-line: #dbd5c8;
+  --color-line-strong: #c4bcaa;
+
+  --color-pine-950: #0d201a;
+  --color-pine-900: #122d25;
+  --color-pine-800: #1a3e33;
+  --color-pine-700: #285344;
+  --color-pine-100: #dbe8df;
+
+  --color-vermilion: #d65a3a;
+  --color-vermilion-dark: #ab4026;
+  --color-vermilion-soft: #fae5dc;
+  --color-gold: #bc8c3f;
+  --color-gold-soft: #f2e7cf;
+  --color-moss: #52765d;
+  --color-moss-soft: #e2ece4;
+  --color-danger: #a7352f;
+  --color-danger-soft: #f8e3df;
+  --color-info: #38667a;
+  --color-info-soft: #e2edf0;
+
+  --shadow-card: 0 1px 2px rgb(23 37 31 / 5%), 0 14px 36px rgb(23 37 31 / 5%);
+  --shadow-float: 0 24px 70px rgb(13 32 26 / 20%);
+
+  --animate-fade-up: fade-up 280ms ease both;
+  --animate-shimmer: shimmer 1.4s infinite;
+  --animate-pulse-dot: pulse-dot 2.8s ease-in-out infinite;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+
+  body {
+    @apply m-0 min-h-screen min-w-80 bg-paper font-sans text-[15px] leading-[1.6] text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-image:
+      radial-gradient(circle at 14% 8%, rgb(214 90 58 / 5%) 0, transparent 30%),
+      radial-gradient(circle at 92% 94%, rgb(40 83 68 / 6%) 0, transparent 34%);
+    content: "";
+    pointer-events: none;
+  }
+
+  p,
+  h1,
+  h2,
+  h3,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: var(--color-vermilion);
+    color: #fffaf3;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(214 90 58 / 45%);
+    outline-offset: 2px;
+  }
+
+  progress {
+    @apply block h-2 w-full appearance-none overflow-hidden rounded-full border-0 bg-paper-deep;
+  }
+
+  progress::-webkit-progress-bar {
+    border-radius: 999px;
+    background: var(--color-paper-deep);
+  }
+
+  progress::-webkit-progress-value {
+    border-radius: 999px;
+    background: var(--progress-fill, linear-gradient(90deg, var(--color-vermilion), #e99b70));
+  }
+
+  progress::-moz-progress-bar {
+    border-radius: 999px;
+    background: var(--progress-fill, linear-gradient(90deg, var(--color-vermilion), #e99b70));
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgb(87 143 105 / 35%);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(87 143 105 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,52 @@
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+.cache/
+
+# --- Go ---
+/bin/
+*.test
+*.out
+coverage.out
+
+# --- Node / Vite / React Native JS ---
+node_modules/
+dist/
+!apps/admin/dist/
+apps/admin/dist/*
+!apps/admin/dist/.gitkeep
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+.expo/
+
+# --- Android / iOS native build ---
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/local.properties
+apps/mobile/android/app/src/main/jniLibs/**/libquicbridge.so
+apps/mobile/ios/Pods/
+apps/mobile/ios/build/
+apps/mobile/ios/DerivedData/
+
+# --- Wails generated ---
+cmd/necto-desktop/build/
+
+# --- Runtime data / local config (never commit) ---
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+necto.toml
+!deploy/docker/necto.toml
+master.key
+keys.db
+
+# --- Generated test temp ---
+tests/tmp/

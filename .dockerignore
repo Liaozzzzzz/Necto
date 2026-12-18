@@ -1,0 +1,15 @@
+.git
+.cache
+.idea
+.vscode
+.DS_Store
+node_modules
+**/node_modules
+apps/admin/dist
+bin
+tests/tmp
+*.db
+*.db-wal
+*.db-shm
+*.log
+necto.toml

@@ -6,11 +6,28 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.1（草案） |
+| 版本 | v0.8（概念视图 + 细化文档 + admin web 可单独 Docker 部署） |
 | 日期 | 2026-12-18 |
-| 状态 | 设计阶段，未开工 |
+| 状态 | 设计阶段，未开工（§13 的 D1–D5 已拍板，见 docs/decisions.md） |
 | 产品名 | **Necto**（中文：结绳） |
-| 目标平台 | Windows / Android / macOS / NAS（Linux，无头） |
+| 目标平台 | Windows / Android / macOS / NAS（Linux，无头）；**iOS 预留壳，暂不实现** |
+
+> **细化文档已补齐**，入口：[docs/README.md](docs/README.md)（总索引 + 术语表）。
+>
+> | 文档 | 内容 |
+> |---|---|
+> | [docs/decisions.md](docs/decisions.md) | ADR：D1–D5 的决定、代价、重审条件 |
+> | [docs/stack.md](docs/stack.md) | **v0.5 技术栈总览**：Go 核心（桌面/NAS）+ Wails + React Native（`core-ts` + QUIC 桥）+ Go daemon + Vite/React Web |
+> | [docs/protocol.md](docs/protocol.md) | 线协议字段级（帧 / 握手 / 信封 / 消息 / 错误码） |
+> | [docs/security.md](docs/security.md) | 密钥层级、配对、轮换撤销、威胁模型 |
+> | [docs/storage.md](docs/storage.md) | 设备库与 NAS 库 DDL、CAS、GC |
+> | [docs/clipboard.md](docs/clipboard.md) | 剪贴板管道、防回环、敏感内容 |
+> | [docs/transfer.md](docs/transfer.md) | 分块、收敛加密、清单、drop、惰性粘贴 spike |
+> | [docs/platform.md](docs/platform.md) | 四端集成细节 |
+> | [docs/runtime.md](docs/runtime.md) | 启动顺序、`necto.toml`、IPC、CLI |
+> | [docs/testing.md](docs/testing.md) | 验收→用例映射、golden vectors、CI |
+>
+> 本文保持概念视图（why / what）；**字段与 schema 以细化文档为准**。
 
 ---
 
@@ -61,7 +78,7 @@ NAS 不是"第四个客户端"，而是**永远在线的那个节点**：它是�
 
 1. **NAS 是常在线节点，不是客户端。** 任何"必须两端同时在线"的设计都要重新想。
 2. **协议先行。** 先定线格式，再写 UI。四个 UI 是四个消费者，不是四个产品。
-3. **核心只写一遍。** 发现、传输、分块、加密、冲突处理全部在一个 Rust crate 里，其余是薄壳。
+3. **核心只写一遍（有明确例外）。** 发现、传输、分块、加密、冲突处理全部在一个 **Go 模块 `necto-core`** 里，桌面与 NAS 直接 import；**移动端 React Native 是独立的 TypeScript 核心 `core-ts`**——同一份 `necto/1` 协议 + golden vectors，经薄 QUIC 桥接入同一套 QUIC 绑定（ADR-0020）；WSS 只作回退。
 4. **剪贴板是私密的。** 默认不越界；可疑内容默认不同步；永远有一键暂停。
 5. **大文件不走剪贴板通道。** 剪贴板只传轻量描述符，真实字节走文件通道。
 6. **手动优于自动。** 在系统限制死的地方（尤其 Android），让用户点一下，比和系统打架强。
@@ -91,7 +108,7 @@ NAS 不是"第四个客户端"，而是**永远在线的那个节点**：它是�
 | 共享核心库 | `necto-core` |
 | 协议标识 | `necto/1` |
 | 配置 | `necto.toml` |
-| 数据目录 | `~/.necto`（NAS：`/var/lib/necto`） |
+| 数据目录 | 平台原生数据根（NAS：`/var/lib/necto`），见 docs/storage.md §1 |
 | 配对二维码 schema | `necto://pair?...` |
 
 **CLI 动词表**（先定形，实现按里程碑推进）：
@@ -136,7 +153,7 @@ necto paused on|off            # 全局暂停同步
 **关键判断：包名被占不是真问题，同领域撞名才是。**
 
 - 短英文词在 npm 上 100% 被占，且多半是早年死掉的 JS 库——不构成认知冲突。
-- Rust 项目从来不是单 crate：`necto-core` / `nectod` / `necto-cli` **全部为空**，主名被占零痛感。
+- 当时按 Rust 生态核查：`necto-core` / `nectod` / `necto-cli` **全部为空**，主名被占零痛感。**v0.3 起栈改为 Go**，Go module 路径（`github.com/<org>/necto`）未核查——开工前补一次（不影响本文的设计结论）。
 - 真正的红线只有两条：**同领域有活跃产品**、**商标已注册**。
 - 需要单独核查（未做）：`necto` / `necto.app` / `necto.dev` 域名，以及"剪贴板同步"类目下的商标。
 
@@ -167,53 +184,60 @@ necto paused on|off            # 全局暂停同步
 
 ```
                     ┌─────────────── NAS (Linux, 无头) ───────────────┐
-                    │  nectod                                          │
-                    │  ├─ rendezvous   设备会合 / 在线状态              │
-                    │  ├─ relay        打洞失败时的中继（仅密文）       │
-                    │  ├─ store        内容寻址存储 + 离线队列         │
-                    │  └─ web          Web 管理页 + WebDAV 出口        │
+                    │  nectod (Go)：rendezvous / relay / store         │
+                    │  Web：Vite + React（go:embed 进 nectod）         │
                     └───┬──────────────┬───────────────┬─────────────┘
-                        │  QUIC/TLS    │               │
-              ┌─────────┴──┐   ┌───────┴────┐   ┌──────┴───────┐
-              │  Windows   │   │   macOS    │   │   Android    │
-              │  Tauri 2   │   │   Tauri 2  │   │ Kotlin + FFI │
-              │  + nectod  │   │  + nectod  │   │  + nectod    │
-              └────────────┘   └────────────┘   └──────────────┘
-                        └──────── necto-core (Rust，仅此一份) ────────┘
+              │ QUIC/TLS(桌面) │ QUIC(移动)     │
+              ┌─────────┴──┐   ┌───────┴────┐   ┌──────┴───────────┐
+              │  Windows   │   │   macOS    │   │   Android        │
+              │  Wails 2   │   │  Wails 2   │   │ React Native     │
+              │  (Go 后端)  │   │ (Go 后端)   │   │ (TS) + Kotlin 模块│
+              │ React+Vite │   │ React+Vite │   │ core-ts → QUIC桥  │
+              └────────────┘   └────────────┘   └──────────────────┘
+                        └── necto-core (Go，桌面/NAS) ── core-ts (TS，移动) ──┘
+              iOS：React Native 壳（可编译，暂不实现，不进验收）
 ```
 
 ### 4.2 进程与仓库划分
 
 | 层 | 技术 | 职责 |
 |---|---|---|
-| `necto-core` | Rust lib | 发现、连接、协议编解码、分块、加密、剪贴板数据模型、冲突处理 |
-| `nectod` | Rust bin | 把 core 跑成常驻服务：本地 IPC（Unix socket / Named Pipe）、队列、文件监听 |
-| `necto-cli` | Rust bin | 命令行客户端，走本地 IPC |
-| 桌面壳 | Tauri 2 | 托盘图标、设置页、剪贴板历史面板、拖放目标 |
-| Android | Kotlin + UniFFI | 前台服务、分享入口、磁贴、通知监听 |
-| NAS | 同一份 `nectod` | Docker 镜像 + 版本/回收站 + WebDAV |
+| `core/`（`necto-core`） | **Go**（纯 Go 优先） | 桌面/NAS 的发现、连接、协议编解码、分块、加密、剪贴板数据模型、冲突处理 |
+| `nectod` | **Go** | 把 core 跑成常驻服务：本地 IPC（Unix socket / Named Pipe）、队列、文件监听、内嵌 Web |
+| `necto`（CLI） | **Go** | 命令行客户端，走本地 IPC |
+| 桌面壳 | **Go + Wails 2**，前端 **React + TS + Vite** | 托盘图标、设置页、剪贴板历史面板、拖放目标 |
+| Android | **React Native（TS）** + **TypeScript 核心 `core-ts`** + Kotlin 原生模块 + 薄 QUIC 桥 | 前台服务、分享入口、磁贴、通知监听；QUIC（`lan`/`direct`/`relay`），WSS 回退 |
+| iOS（预留） | React Native 壳，可编译、不实现 | — |
+| NAS | 同一份 `nectod` + **Vite + React** 管理页 | Docker 镜像 + 版本/回收站 + WebDAV |
 
-**为什么 Rust 核心 + 薄壳而不是一栈通吃**：
+**为什么 Go 核心 + 薄壳**：
 
-- 剪贴板/文件监听是平台 API，任何跨平台 UI 框架都要写 platform channel，省不掉。
+- 剪贴板/文件监听是平台 API，任何跨平台 UI 框架都要写原生胶水，省不掉。
 - 网络、分块、加密是纯逻辑，写两遍就是两份 bug。
-- 桌面端 Tauri 复用同一份 Rust，无需 FFI 桥；Android 走 UniFFI，代价可接受。
-- 备选方案 Kotlin Multiplatform（UI 复用爽，但系统集成仍要写 platform channel，且 NAS 端还得另写）。
+- 桌面（Wails）与 NAS 都直接 import 同一个 Go core；**移动端不复用 Go core**（ADR-0019，去掉了 gomobile）：React Native 里的 **`core-ts`** 按同一份 `necto/1` 规范实现。**传输**上它通过一个薄 QUIC 桥（`c-shared` + JNI 封 `quic-go`，ADR-0020）接入**与桌面相同的 QUIC 绑定**（`lan`/`direct`/`relay` 三态 + mDNS），WSS 仅作回退。**这是"核心只写一遍"的明确让步**：Go + TS 两份实现，靠 golden vectors + 互操作测试保持一致。
+- 前端统一在 **React + TypeScript + Vite** 生态：Wails WebView 前端、NAS 管理页；移动是 React Native（共享 TS 类型，不共享 DOM 组件）。
 
-### 4.3 核心依赖候选
+**栈重置（2026-12-18）**：之前选的是 Rust + Tauri + Kotlin/UniFFI。现按用户要求改为 Go + Wails + React Native + Go daemon + Vite/React Web；移动端不用 gomobile，改用 TypeScript 核心；**随后按用户要求把移动端加回 QUIC**（薄原生桥，ADR-0020），WSS 降为回退。完整理由与代价 → [docs/stack.md](docs/stack.md)、[docs/decisions.md](docs/decisions.md) ADR-0017/0019/0020。**iOS 目前只保留可编译的空壳，不做功能。**
 
-| 用途 | 候选 |
+### 4.3 核心依赖（Go 桌面/NAS + TypeScript 移动）
+
+| 用途 | 选择 |
 |---|---|
-| 传输 | `iroh`（QUIC + 打洞 + 中继一体化）或 `quinn` 自组 |
-| 局域网发现 | `mdns-sd` / `libp2p-mdns` |
-| 哈希 | `blake3` |
-| 分块 | `fastcdc` |
-| 加密 | `chacha20poly1305` + `ed25519-dalek` / `x25519-dalek` |
-| 序列化 | `ciborium`（CBOR）或 `prost`（protobuf） |
-| 本地库 | `rusqlite`（历史、索引、队列） |
-| 文件监听 | `notify` |
-| 剪贴板 | `arboard`（桌面）+ 平台原生调用兜底 |
-| Android 绑定 | `uniffi-rs` |
+| 传输 | `quic-go`（QUIC + TLS 1.3）；`quic-go` 不自带打洞 |
+| 局域网发现 | `grandcat/zeroconf`（纯 Go mDNS） |
+| 哈希 | `lukechampine.com/blake3` |
+| 分块 | FastCDC（纯 Go 实现，参数与切点用 golden 向量冻结） |
+| 加密 | `x/crypto/chacha20poly1305`（XChaCha20-Poly1305）+ `crypto/ed25519` / `x/crypto/curve25519` / `x/crypto/hkdf` |
+| 序列化 | `fxamacker/cbor/v2`（CBOR，自写规范编码器） |
+| 本地库 | `modernc.org/sqlite`（纯 Go，**不是** mattn/go-sqlite3） |
+| 文件监听 | `fsnotify` |
+| 剪贴板 | 平台原生：Windows API（`x/sys/windows`）/ macOS cgo+ObjC 小桥 / Android Kotlin 原生模块 |
+| 压缩 | `klauspost/compress/zstd` |
+| 移动核心 | **`core-ts`（TypeScript）**：`@noble/ciphers`、`@noble/hashes`、`@noble/curves`、CBOR 库 |
+| 移动传输 | **QUIC**（经 `quicbridge` c-shared + JNI 封 `quic-go`，同一 `binding_method=0x01` + exporter）；**WSS 回退** `/ws/v1`；发现用 Android `NsdManager` |
+| 桌面 | Wails 2（Go 后端 + React/TS/Vite 前端） |
+
+> Go 依赖白名单（ADR-0018，已修订：纯 Go 优先而非强制）与移动 TS 白名单（ADR-0019）→ [docs/decisions.md](docs/decisions.md)；栈总览 → [docs/stack.md](docs/stack.md) §5。WSS 回退绑定 → [docs/protocol.md](docs/protocol.md) §2.5；移动端 QUIC 桥 → ADR-0020。
 
 ---
 
@@ -287,10 +311,14 @@ necto paused on|off            # 全局暂停同步
 | 路线 | 做法 | 开发量 | 用户体验 | 结论 |
 |---|---|---|---|---|
 | **A. 依赖用户已有 overlay** | 要求装 Tailscale / 自建 Headscale | 最低（减 70%） | 需要用户多装一个东西 | **v1 选这条** |
-| **B. `iroh` 一体化** | QUIC + 打洞 + 中继，一个库搞定 | 中 | 最好，零配置 | v1.5 迁移目标 |
+| **B. 一体化打洞（Go 生态）** | QUIC + 打洞 + 中继，一个库/服务搞定 | 中 | 最好，零配置 | v1.5 评估目标（不绑定具体库） |
 | **C. 自研 STUN/TURN + 打洞** | 全自己写 | 最高 | 可控 | 明确不做 |
 
-传输用 QUIC 的理由：多路复用（剪贴板小包不排队在大文件后面）、0-RTT 重连、**连接迁移**（手机 WiFi ↔ 4G 切换不掉线，这对移动端是刚需）。
+传输用 QUIC 的理由（**桌面 / NAS / 移动端**，设备间同一套绑定）：多路复用（剪贴板小包不排队在大文件后面）、0-RTT 重连、连接迁移（手机 WiFi ↔ 4G 不断线）。
+
+> v0.5：移动端与桌面一样走 QUIC 的三态寻址（`lan` / `direct` / `relay`），mDNS 用 Android `NsdManager`；`wss://<nas>/ws/v1` 只在 UDP 被封 / 反代环境时回退。移动端不做 relay 服务端。
+
+> **细化决定（ADR-0001，v0.3 库名修订）**：用 **`quic-go`** 自组连接管理 + 三态寻址（`lan` / `direct` 用户 overlay / `relay` NAS 盲转发）。中继就是 NAS 自己；没有 overlay 又没公网 NAS 时跨网段不可用（明确的功能缺口）。上层藏在 Go 接口 `Transport` 后面，换实现不动上层。详见 [docs/decisions.md](docs/decisions.md) ADR-0001 与 [docs/protocol.md](docs/protocol.md) §2。
 
 ### 6.3 中继与存储转发
 
@@ -304,7 +332,7 @@ necto paused on|off            # 全局暂停同步
 
 ### 7.1 数据模型
 
-```rust
+```text
 struct ClipItem {
     id: Uuid,                    // 内容寻址 ID
     origin: DeviceId,            // 来源设备，用于防回环
@@ -324,6 +352,8 @@ enum PayloadRef {
 ```
 
 内联阈值建议 **256 KiB**：再大就走 blob 通道，剪贴板消息本身永远是小包。
+
+> **细化（ADR-0009）**：`ClipItem` 是概念模型。正式结构把"一次复制"（`event_id`、`origin`、`seq`）与"一段内容"（`content_id`、`kind`、`payload`）**分成两张表、两种消息**——同内容复制两次 = 两个 event、一份 content。见 [docs/clipboard.md](docs/clipboard.md) §2 与 [docs/protocol.md](docs/protocol.md) §7.1（含 `content_id` 定义与 `PayloadRef` 四字段）。
 
 ### 7.2 格式映射
 
@@ -390,6 +420,8 @@ enum PayloadRef {
 - **增量**：比对两份 manifest，只传缺失块。跨设备重复文件只存一份（NAS 侧 dedup）。
 - **断点续传**：分块天然支持，失败重试只补缺口。
 
+> **细化（ADR-0008）**：drop 的清单是 `{version, name, size, chunker, epoch, chunks[], mime, created_at_ms, compress}`（**不含 mtime 与目录 path**；sync 模式才需要）。每块 `ChunkRef = {offset, len, chunk_id, plain_len, cid}`：`cid` 是明文块哈希（收敛密钥的输入），`chunk_id` 是**密文**哈希（NAS 的 CAS 地址）。块用 `chunk_key = HKDF(knot_key[epoch], "necto/1/chunk" ‖ cid)` 加密、固定全零 nonce（每块唯一密钥）；去重限于单个 knot 的同一 epoch。分块参数 min/avg/max = 64/256/512 KiB，< 64 KiB 整块。见 [docs/transfer.md](docs/transfer.md) §2–§4。
+
 ### 8.2 三种模式，分开实现
 
 | 模式 | 语义 | 冲突处理 |
@@ -413,6 +445,9 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 - WebDAV 出口：让任何支持 WebDAV 的客户端都能访问同步目录。
 - 可选 SMB 出口（复用系统能力，不自己实现）。
 - Web 管理页：设备列表、队列状态、存储用量、审计日志（谁什么时候同步了什么）。
+- **Web 管理页的发送（ADR-0021）**：输入剪贴板文本 → 同步到各设备；选择文件 → 下发到各设备。浏览器先经 SAS 配对**解锁成 `platform=web` 的成员**，用 `core-ts` 加密签名，经 **WSS `/ws/v1`** 发标准 `ClipPut` / `FileOffer`；管理员账号登录（Bearer token）只够读面板。
+- **Web 管理页的登录（ADR-0023）**：账号 + 密码（Argon2id 哈希存 NAS，无默认账号）→ `POST /api/auth/login` 返回 **JSON Bearer token**（`Authorization: Bearer`，前端放 `sessionStorage`），**不用 cookie**。`necto admin add <username>` / `passwd` / `disable` 在 NAS 本机管理账号。
+- **部署形态（ADR-0024）**：默认 `apps/admin` 的 `dist` 用 `go:embed` 嵌进 `nectod`；可选单独的 admin 静态 Docker 镜像 —— 同源反代按 `/`→admin、`/api/*` + `/ws/v1` + `/healthz`→`nectod`，此时 `nectod` 设 `[web] admin = "off"`、只出 API。
 
 ---
 
@@ -426,15 +461,16 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 ### 9.2 加密
 
-- **端到端**：内容用 `ChaCha20-Poly1305` 加密，密钥由设备组共享密钥 + 每条消息随机 nonce 派生。
+- **端到端**：内容用 `XChaCha20-Poly1305` 加密（24 字节随机 nonce），密钥由设备组共享密钥 + 每条消息随机 nonce 派生。**细化** → [docs/security.md](docs/security.md) §2（三层密钥：每连接会话层 + 每连接 `knot_key[epoch]` 内容层；子密钥 HKDF 派生）。
 - **传输层**：QUIC/TLS 1.3 作为外层保护（双重加密，外层只防链路监听）。
 - **中继不可解密**：NAS 存的是密文；只有持有组密钥的设备能解开。
-- **元数据**：尽量少留——中继只知道"谁给谁发了多大数据"，不知道内容。
+- **元数据**：尽量少留——中继只知道"谁给谁发了多大数据"，不知道内容。**细化** → [docs/protocol.md](docs/protocol.md) §11 的明文头字段清单与隐私预算。
 
 ### 9.3 撤销与轮换
 
 - 移除设备 → 生成新组密钥，向剩余设备分发（用各自公钥封装），旧密文自然失效。
 - 撤销列表（CRL）同步到所有设备与 NAS，撤销的设备无法再取新内容。
+- **必须诚实说明**：撤销**不追溯**——被移除设备仍持有旧 `knot_key[epoch]`，已送达或仍存在 NAS 上的旧信封它仍能解；不做前向保密 ratchet。流程、保留期与限度 → [docs/security.md](docs/security.md) §5。
 
 ### 9.4 威胁模型（初版）
 
@@ -451,7 +487,9 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 ## 10. 协议草案
 
-> 状态：占位草案，仅确定形状，字段待实现时细化。
+> 状态：**字段级规范已写** → [docs/protocol.md](docs/protocol.md)。本节保留概念视图，字段以该文档为准。
+> 细化时定下的关键点：帧头多一个 `flags` 与 `frame_type`（语义类型藏进信封）；握手 4 条消息 + TLS exporter 通道绑定；
+> 内容层 `Envelope`（明文头 + 密文 body，NAS 可存可转不可读）；`content_id` 与 `event_id` 分离；块走独立的 `BLOB_CHUNK` 流。
 
 ### 10.1 帧
 
@@ -533,6 +571,8 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 **明确不做**：Android、文件夹同步、通知镜像、跨网段（靠 Tailscale）。
 
+**开工前置（v0.5）**：Go 核心与 `core-ts` 的 **golden vectors 必须逐字节一致**（含 QUIC 握手 transcript 与 WSS 回退 `binding_method=0x02` + `eph_pub` 分支）；Android 的 `quicbridge`（c-shared + JNI）要能编出 4 ABI 的 `.so` 并真机拨通 QUIC。**iOS 不在 P0/P1/P2 范围内**——`apps/mobile/ios` 只是可编译的 React Native 空壳。
+
 **验收标准**：
 
 1. Windows 复制一段文字，3 秒内出现在 macOS 剪贴板。
@@ -542,13 +582,15 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 ### P1 — 补齐四端
 
-**范围**：Android 分享入口 + 快捷磁贴 + 通知镜像。
+**范围**：Android 分享入口 + 快捷磁贴 + 通知镜像；**admin web 发送**（ADR-0021：剪贴板输入 + 文件下发）。
 
 **验收标准**：
 
 1. 手机分享菜单能把文本/图片/文件发到 PC。
 2. 手机通知在桌面弹出，可从桌面回复。
 3. 手机断网 1 小时后上线，能收到这期间 PC 发的条目（store-and-forward 生效）。
+4. admin web 解锁（SAS 配对成 web 成员）后输入一段文字 → 所有设备剪贴板都收到；拖入一个文件 → 设备收到且哈希一致。
+5. 只有管理员账号登录（未解锁）不能发送。
 
 ### P2 — 持久化与增量
 
@@ -564,13 +606,20 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 ## 13. 待定决策
 
-| # | 问题 | 选项 | 倾向 |
-|---|---|---|---|
-| **D1** | 跨网段怎么做 | (a) 要求用户装 Tailscale，开发量 -70%<br>(b) 内置 `iroh` 打洞，体验好 | **v1 选 (a)，v1.5 迁 (b)** |
-| **D2** | Android 定位 | (a) 诚实做手动分享/磁贴<br>(b) 用 AccessibilityService 换全自动 | **(a)**，(b) 有上架与隐私风险 |
-| **D3** | 技术栈 | (a) Rust 核心 + Tauri<br>(b) Kotlin Multiplatform | **(a)** |
-| **D4** | 分发方式 | Play 商店 vs 侧载 APK；Windows 是否买证书 | 侧载优先（自托管用户友好） |
-| **D5** | 序列化 | CBOR（简单、自描述）vs protobuf（严格、小） | CBOR 起步，性能不够再换 |
+> 2026-12-18 已拍板。完整理由 / 代价 / 重审条件 → [docs/decisions.md](docs/decisions.md)。
+
+| # | 问题 | 决定 | ADR | 代价（必须记住的） |
+|---|---|---|---|---|
+| **D1** | 跨网段怎么做 | **`quic-go` + 三态寻址**（`lan` / `direct` 用户 overlay / `relay` NAS 盲转发）；v1 不自研穿透 | ADR-0001 | 没装 overlay 又没公网 NAS 时，跨网段不可用——明确的功能缺口 |
+| **D2** | Android 定位 | **只做手动触发**：分享菜单 / 磁贴 / 通知动作；不用 AccessibilityService | ADR-0002 | Android 上"复制即同步"不存在，用户必须多点一下 |
+| **D3** | 技术栈 | **Go 核心（桌面/NAS）+ 薄壳**：桌面 **Go + Wails**（React+TS+Vite 前端）、移动 **React Native**（Android 先做，iOS 留壳；**TypeScript 核心 `core-ts`** + **薄 QUIC 桥**，`lan`/`direct`/`relay`；WSS 回退）、NAS **Go 服务 + Vite/React Web** | **ADR-0017 / 0019 / 0020**（推翻 ADR-0003） | 协议/加密 Go + TS 两份实现（golden vectors 兜底）；Android 多一个 c-shared+JNI 桥（`.so`、NDK、ABI 维护）；WSS 回退无通道绑定；iOS 暂无功能 |
+| **D4** | 分发方式 | **侧载优先**：Windows 未签名 NSIS + SHA256；macOS 未公证 ad-hoc；Android 自签 APK；NAS Docker 为主 | ADR-0004 | 三端都有安装信任摩擦，是用户流失点 |
+| **D5** | 序列化 | **CBOR + 规范编码**（整数键、键升序、禁浮点） | ADR-0005 | 手写 codec；换来 transcript 哈希可复现 |
+
+同时定下的还有：**XChaCha20-Poly1305 三层密钥**（ADR-0007）、**块级收敛加密去重限于单 knot**（ADR-0008）、
+**`event_id` 与 `content_id` 分离**（ADR-0009）、**本地 IPC = JSON-RPC 2.0 over UDS / 命名管道**（ADR-0006）。
+
+**仍待验证**：惰性粘贴的可行性（ADR-0016，P0 后 3 天 spike，Windows 先做）。
 
 ---
 
@@ -591,33 +640,53 @@ v1 **只做最笨的**：检测到双方都改了，保留两份，文件名为 
 
 ## 15. 附录：仓库结构
 
+> 完整目录约定（每个目录的边界、构建入口）见 [docs/stack.md](docs/stack.md) §4；这里只留一眼能看懂的速览（v0.7，已收敛）。
+
 ```
 necto/
-├── Cargo.toml                 # workspace
-├── crates/
-│   ├── necto-core/            # 协议、传输、分块、加密、数据模型
-│   ├── necto-cli/             # `necto` 命令行
-│   └── nectod/                # 守护进程（桌面 + NAS 共用）
+├── README.md / design.md / docs/     # 入口 → 概念视图 → 细化文档
+├── cmd/                              # Go 入口：nectod · necto（CLI）· quicbridge（c-shared）
+├── core/                             # 共享 Go 核心：codec/crypto/frame/clipboard/transfer/store/sync/ipc
+│   └── platform/                     # 平台接口 + build-tag 实现（windows / darwin / linux）
 ├── apps/
-│   ├── desktop/               # Tauri 2（Windows + macOS）
-│   └── android/               # Kotlin + UniFFI
-├── deploy/
-│   └── docker/                # NAS 镜像（amd64 + arm64）
-├── docs/
-│   ├── design.md              # 本文件
-│   └── protocol.md            # 协议细化（待写）
-└── tests/
-    └── e2e/                   # 双进程回环测试
+│   ├── desktop/                      # Wails 2：main.go + wails.json + frontend/（React+TS+Vite）
+│   ├── mobile/                       # React Native：android/ + ios/（壳）+ src/
+│   └── admin/                        # NAS 管理页（Vite+React+TS）：读面板 + 发送（ADR-0021）；embed.go 的 //go:embed dist
+├── packages/
+│   ├── core-ts/                      # 移动端 TS 核心（npm workspace）
+│   └── web-shared/                   # admin / desktop 共享 TS 类型 + tokens
+├── deploy/docker/
+└── tests/{e2e,vectors}/              # 双进程回环 + golden vectors
 ```
+
+三条约束：`cmd/` 只放 main；`core/` 不 import 平台专属包（平台差异都在 `core/platform/`）；移动端协议是 `packages/core-ts`（另一份实现，靠 golden vectors 对齐）。
 
 **下一步建议顺序**：
 
-1. 把本文档 §13 的 D1–D3 拍板。
-2. 写 `docs/protocol.md`，把 §10 细化到字段级。
-3. 实现 `necto-core` 的发现 + 握手 + 文本剪贴板最小闭环。
-4. 在这台 Windows 上跑双进程回环测试，验证防回环与去重。
-5. 再动第一个 UI。
+1. ~~把 §13 的 D1–D5 拍板~~ → 已拍板，见 [docs/decisions.md](docs/decisions.md)。
+2. ~~写 `docs/protocol.md`~~ → 已写；同时补齐了 security / storage / clipboard / transfer / platform / runtime / testing。
+3. 搭 `necto-core` 骨架：`codec` + `frame` + `ids` 的 golden vector 先行（[docs/testing.md](docs/testing.md) §4）。
+4. 按 [docs/runtime.md](docs/runtime.md) §1.1 的启动顺序做 `nectod` 最小闭环：SQLite → IPC → FakeTransport 下的文本剪贴板。
+5. 在这台 Windows 上跑双进程回环测试（`NECTO_ROOT` + `FakeClipboard`），验证防回环与去重（[docs/testing.md](docs/testing.md) T10/T11/T03）。
+6. 接真实 QUIC + NAS 队列，跑 P0 验收 A1–A4。
+7. 再动第一个 UI。
+
+**待验证清单（不是结论）**：**`core-ts` 与 Go 的 golden vectors 是否逐字节一致、TS 密码学在目标 Android 机上的性能**（ADR-0019，P0 前必做）；**`quicbridge` 的 c-shared+JNI 构建、`ExportKeyingMaterial` 透传、Android 真机 QUIC 直连与 `NsdManager` mDNS**（ADR-0020）；Windows `IDataObject` 惰性粘贴（ADR-0016）；Android `TileService` 读剪贴板需否透明 Activity（platform.md §3.4 / testing.md §10）；macOS 15 本地网络 plist 项；`eager` 上传的 NAS 带宽与存储占用实测。
 
 ---
 
 *文档由设计讨论整理，技术细节待实现验证。标注 ⚠️ 的部分是已知的不确定项，不是结论。*
+
+*v0.2（2026-12-18）：§13 拍板、入口指向 docs/ 的细化文档；字段级规范见 [docs/protocol.md](docs/protocol.md)。*
+
+*v0.3（2026-12-18）：技术栈按用户要求重置为 Go + Wails + React Native + Go daemon + Vite/React Web（Rust/Tauri/UniFFI 旧栈全部退役）；新增 [docs/stack.md](docs/stack.md)，ADR-0003 标为已推翻，新增 ADR-0017/0018；iOS 仅保留可编译空壳。*
+
+*v0.4（2026-12-18）：按用户意见去掉 gomobile。移动端改为 TypeScript 核心 `core-ts`，只经 NAS 的 WSS 通道（`/ws/v1`）；新增 ADR-0019，ADR-0018 标为已修订；WSS 握手用 ephemeral X25519（protocol.md §2.5 / §4.3）。*
+
+*v0.5（2026-12-18）：按用户要求移动端加回 QUIC。新增 ADR-0020：薄 QUIC 原生桥（c-shared + JNI 封 `quic-go`），恢复 `lan`/`direct`/`relay` 三态与 mDNS；WSS 降为回退绑定。*
+
+*v0.6（2026-12-18）：按用户要求 admin web 增加发送：输入剪贴板内容同步到各设备 + 文件下发（ADR-0021）。浏览器经 SAS 配对解锁成 web 成员，用 `core-ts` 经 WSS `/ws/v1` 发标准 `ClipPut` / `FileOffer`。*
+
+*v0.7（2026-12-18）：admin web 登录改账号密码 + Bearer token（`Authorization`，`sessionStorage`），不再使用 cookie / admin token（ADR-0023）；新增 `admins` / `admin_sessions` 表与 `necto admin ...` 命令。*
+
+*v0.8（2026-12-18）：admin 可单独 Docker 部署（静态 SPA 镜像 + 同源反代；`[web] admin` / `allowed_origins`）——ADR-0024。*

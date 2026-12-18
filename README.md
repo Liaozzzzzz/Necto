@@ -1,0 +1,110 @@
+# Necto · 结绳
+
+> Tie your devices into one knot.
+
+自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
+
+**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；设备传输、SAS 解锁和发送尚未接入。见下方[当前实现](#当前实现第一阶段)。
+
+## 文档入口
+
+| 想做什么 | 看哪里 |
+|---|---|
+| 理解产品（why / what） | [design.md](design.md) |
+| 找所有文档 | [docs/README.md](docs/README.md)（索引 + 术语表） |
+| 技术栈 / 目录 / 依赖 / 构建 | [docs/stack.md](docs/stack.md) |
+| 决策记录（ADR）与代价 | [docs/decisions.md](docs/decisions.md) |
+| 线协议字段级 | [docs/protocol.md](docs/protocol.md) |
+| 安全 / 密钥 / 配对 | [docs/security.md](docs/security.md) |
+| 存储（SQLite / CAS / GC） | [docs/storage.md](docs/storage.md) |
+| 剪贴板 / 文件投递 | [docs/clipboard.md](docs/clipboard.md) · [docs/transfer.md](docs/transfer.md) |
+| 四端集成 | [docs/platform.md](docs/platform.md) |
+| 运行时 / 配置 / IPC / CLI | [docs/runtime.md](docs/runtime.md) |
+| 验收 / 测试 / CI | [docs/testing.md](docs/testing.md) |
+
+## 技术栈（v0.5 一句话）
+
+- **桌面**：Go + Wails 2（Windows / macOS），前端 React + TS + Vite
+- **移动**：React Native + TS 核心 `core-ts` + 薄 QUIC 桥（**只实现 Android**；iOS 仅保留可编译壳）
+- **NAS**：Go `nectod`（会合 / 中继 / 存储转发）+ 内嵌的 Vite + React 管理页（读面板 + **发送剪贴板 / 文件**，需 SAS 解锁成 web 成员）
+- **传输**：QUIC（`quic-go`）；移动端 WSS `/ws/v1` 仅作回退
+- **存储**：SQLite + 内容寻址 CAS
+
+## 目录（速览）
+
+```
+necto/
+├── README.md / design.md / docs/   # 入口 → 概念视图 → 细化文档
+├── cmd/                            # Go 入口：nectod · necto（CLI）· quicbridge（c-shared）
+├── core/                           # 共享 Go 核心（codec/crypto/frame/clipboard/transfer/store/sync/ipc）
+│   └── platform/                   # 接口 + build-tag 实现（windows / darwin / linux）
+├── apps/
+│   ├── desktop/                    # Wails 2：main.go + wails.json + frontend/（React+TS+Vite）
+│   ├── mobile/                     # React Native：android/ + ios/（壳）+ src/
+│   └── admin/                      # NAS 管理页（Vite + React + TS）：读面板 + 发送
+├── packages/
+│   ├── core-ts/                    # 移动端 TS 核心（npm workspace 包）
+│   └── web-shared/                 # admin/desktop 共享 TS 类型 + tokens
+├── deploy/docker/
+└── tests/{e2e,vectors}/            # 双进程回环 + golden vectors
+```
+
+每个目录的边界与约定：[docs/stack.md](docs/stack.md) §4。
+
+## 当前实现（第一阶段）
+
+已实现并测试：
+
+- **NAS 数据层**：`hub.db` 的 v1 迁移（成员、信封队列、块、审计、管理员、会话），WAL + `synchronous=FULL`，以及查询/分页层。
+- **管理员账号与会话**：Argon2id 口令哈希、无默认账号、随机 Bearer token（服务端只存 SHA-256）、30 分钟滑动 / 12 小时绝对过期、登录失败退避；改密或禁用账号立即吊销全部会话。
+- **NAS HTTP 面**：`/healthz`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`/api/status`、`/api/devices`、`/api/queue`、`/api/audit`；JSON 无 cookie、严格 CSP、无凭据 CORS 白名单。
+- **Admin Web**：React + TypeScript + Vite + **Tailwind CSS v4**（`@tailwindcss/vite`、`@theme` 设计 token）；中文登录页 + 总览、设备、队列、存储、审计页面；响应式布局；登录 token 只放 `sessionStorage`。
+- **`necto admin`**：`add` / `passwd` / `disable` / `enable` / `list`，从终端（或管道）读取口令，不接受命令行口令。
+- **部署样例**：内嵌与独立目录两种静态资源形态、Dockerfile/compose、systemd unit。
+
+**明确尚未实现**（没有用假数据或绕过路径冒充）：
+
+- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、设备握手、SAS 配对、KeyGrant、QUIC、CAS GC 还未接入。
+- 管理台的「发送」页展示权限边界和锁定状态，**没有发送 API 或可绕过的表单**；登录只解锁只读面板。
+- `GET /api/devices` / `/api/queue` 已可用真实数据，只是在设备协议接入前通常为空；`necto` 的设备/IPC 命令尚未实现。
+
+## 开发
+
+前置：Go 1.23+、Node 22+。首次构建与运行：
+
+```sh
+npm ci
+npm run build:admin
+go build -o bin/nectod ./cmd/nectod
+go build -o bin/necto ./cmd/necto
+
+cp deploy/necto.example.toml necto.toml       # 修改 [storage] root 为可写目录
+./bin/necto --config necto.toml admin add admin
+./bin/nectod --config necto.toml              # 打开 http://127.0.0.1:8080
+```
+
+Windows 下命令相同，二进制为 `nectod.exe` / `necto.exe`。`web.enabled` 默认是 `false`；样例配置与 Docker 镜像中已开启。开发时也可以运行 `go run ./cmd/nectod --config necto.toml --web-dir apps/admin/dist`，或 `npm run dev:admin` 后配合 `:8080` 的 `nectod`。
+
+Docker：
+
+```sh
+docker compose -f deploy/docker/compose.yaml up -d --build
+docker compose -f deploy/docker/compose.yaml exec nectod necto admin add admin
+```
+
+验证：
+
+```sh
+go test ./...
+npm run test:admin
+```
+
+> 本机沙箱若禁止 Node 子进程，Vite/Vitest 会报 `spawn EPERM`；在正常终端或放宽该次构建的执行权限后再运行。不要在受信任环境之外关闭沙箱。
+
+当前的权限边界、路线与已知缺口见 [docs/security.md](docs/security.md) §8.4 与 [docs/platform.md](docs/platform.md) §4.5。下一阶段按 [design.md](design.md) §15 的顺序补 Go 核心与 `core-ts` 的 golden vectors，再接 SAS 解锁与发送。
+
+## 约定
+
+- 文档是设计权威：字段表以 [docs/protocol.md](docs/protocol.md) 为准，schema 以 [docs/storage.md](docs/storage.md) 为准。
+- ADR 只追加不删：被推翻的标「已推翻」，不抹掉历史（[docs/decisions.md](docs/decisions.md)）。
+- 协议/加密任何改动都要同时改 Go、TS 与 golden vectors。

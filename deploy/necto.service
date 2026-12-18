@@ -1,0 +1,22 @@
+[Unit]
+Description=Necto NAS daemon
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=necto
+Group=necto
+ExecStart=/usr/local/bin/nectod --config /etc/necto/necto.toml
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/necto
+Environment=NECTO_CONFIG=/etc/necto/necto.toml
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,68 @@
+# Necto NAS example configuration.
+# Copy to /etc/necto/necto.toml on Linux, or pass `--config <path>`.
+# Change storage.root to a writable, private data directory for your host.
+
+[device]
+name = "Necto NAS"
+
+[hub]
+url = ""
+cert_fingerprint = ""
+enabled = true
+
+[network]
+mdns = true
+listen_port = 0
+max_block_streams = 16
+connect_timeout_ms = 2000
+idle_timeout_s = 60
+heartbeat_s = 20
+
+[clipboard]
+enabled = true
+poll_interval_ms = 750
+max_capture_bytes = 67108864
+inline_threshold = 262144
+notify_on_apply = true
+blocked_apps = ["keepass.exe", "1Password.exe", "KeePassXC.exe"]
+
+[retention]
+clip_max_age_days = 30
+clip_max_items = 5000
+trash_days = 7
+file_ttl_hours = 24
+key_epoch_retention_days = 30
+
+[file]
+upload_policy = "eager"
+auto_accept = true
+download_dir = ""
+chunk_cache_bytes = 5368709120
+max_file_bytes = 0
+
+[security]
+require_pairing = true
+rotate_interval_days = 90
+
+[queue]
+devices_online_ttl_s = 30
+envelope_batch = 64
+retry_backoff = [1, 2, 4, 8, 16, 30, 60]
+
+[storage]
+# Linux NAS default is /var/lib/necto; NAS daemon data lives here.
+root = "/var/lib/necto"
+quota_bytes = 21474836480
+gc_grace_hours = 24
+
+[web]
+# Defaults keep the admin listener loopback-only. Put it behind a TLS reverse
+# proxy before exposing it outside the host.
+bind = "127.0.0.1:8080"
+enabled = true
+admin = "embed"
+allowed_origins = []
+
+[log]
+level = "info"
+dir = ""

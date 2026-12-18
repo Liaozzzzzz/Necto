@@ -1,0 +1,16 @@
+[device]
+name = "Necto NAS"
+
+# The container listens on all interfaces; compose maps it to host loopback.
+[web]
+enabled = true
+bind = "0.0.0.0:8080"
+admin = "embed"
+allowed_origins = []
+
+[storage]
+root = "/var/lib/necto"
+quota_bytes = 21474836480
+
+[log]
+level = "info"

@@ -1,0 +1,13 @@
+{
+  "name": "necto",
+  "private": true,
+  "workspaces": [
+    "apps/admin",
+    "packages/web-shared"
+  ],
+  "scripts": {
+    "build:admin": "npm --workspace @necto/admin run build",
+    "test:admin": "npm --workspace @necto/admin run test",
+    "dev:admin": "npm --workspace @necto/admin run dev"
+  }
+}

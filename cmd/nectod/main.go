@@ -1,0 +1,314 @@
+// Command nectod is the Necto NAS daemon: SQLite hub, admin API, embedded
+// Vite React admin console, and (in later milestones) the device transport.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	adminassets "github.com/liaozzzzzz/necto/apps/admin"
+	"github.com/liaozzzzzz/necto/core/auth"
+	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/httpapi"
+	"github.com/liaozzzzzz/necto/core/instance"
+	"github.com/liaozzzzzz/necto/core/store"
+	"github.com/liaozzzzzz/necto/core/version"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "nectod:", err)
+		os.Exit(1)
+	}
+}
+
+type cliFlags struct {
+	configPath string
+	configSet  bool
+	root       string
+	webBind    string
+	webDir     string
+	version    bool
+	check      bool
+}
+
+func run(args []string) error {
+	defaultConfig := os.Getenv("NECTO_CONFIG")
+	if defaultConfig == "" {
+		defaultConfig = config.DefaultConfigPath()
+	}
+	fs := flag.NewFlagSet("nectod", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	var flags cliFlags
+	fs.StringVar(&flags.configPath, "config", defaultConfig, "path to necto.toml")
+	fs.StringVar(&flags.root, "root", "", "override storage.root")
+	fs.StringVar(&flags.webBind, "web-bind", "", "override web.bind")
+	fs.StringVar(&flags.webDir, "web-dir", "", "serve the admin SPA from this directory")
+	fs.BoolVar(&flags.version, "version", false, "print version and exit")
+	fs.BoolVar(&flags.check, "check", false, "validate configuration, lock, and database, then exit")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: nectod [--config path] [--root dir] [--web-bind host:port] [--web-dir dir]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	flags.configSet = os.Getenv("NECTO_CONFIG") != "" || flagWasSet(fs, "config")
+	if flags.version {
+		fmt.Println("nectod", version.Version)
+		return nil
+	}
+
+	cfg, warnings, err := config.Load(flags.configPath, flags.configSet)
+	if err != nil {
+		return err
+	}
+	if flags.root != "" {
+		root, err := filepath.Abs(flags.root)
+		if err != nil {
+			return fmt.Errorf("resolve --root: %w", err)
+		}
+		cfg.Storage.Root = root
+	}
+	if flags.webBind != "" {
+		cfg.Web.Bind = flags.webBind
+	}
+	if flags.webDir != "" {
+		dir, err := filepath.Abs(flags.webDir)
+		if err != nil {
+			return fmt.Errorf("resolve --web-dir: %w", err)
+		}
+		cfg.Web.Admin = dir
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	logger, closeLog, err := newLogger(cfg.Log.Level, cfg.Log.Dir)
+	if err != nil {
+		return err
+	}
+	if closeLog != nil {
+		defer closeLog()
+	}
+	slog.SetDefault(logger)
+	for _, warning := range warnings {
+		logger.Warn(warning)
+	}
+	logger.Info("starting necto NAS", "version", version.Version, "root", cfg.Storage.Root)
+
+	lock, err := instance.Acquire(filepath.Join(cfg.Storage.Root, "nectod.lock"))
+	if err != nil {
+		var locked *instance.LockedError
+		if errors.As(err, &locked) {
+			return err
+		}
+		return err
+	}
+	defer func() {
+		if err := lock.Release(); err != nil {
+			logger.Error("release instance lock failed", "error", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.Open(ctx, filepath.Join(cfg.Storage.Root, "hub.db"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			logger.Error("close database failed", "error", err)
+		}
+	}()
+	if flags.check {
+		schemaVersion, _ := st.SchemaVersion(ctx)
+		logger.Info("configuration and database are valid", "schema_version", schemaVersion)
+		return nil
+	}
+
+	authService, err := auth.New(st)
+	if err != nil {
+		return err
+	}
+	if cleaned, err := authService.CleanupSessions(ctx); err != nil {
+		logger.Warn("cleanup expired admin sessions failed", "error", err)
+	} else if cleaned > 0 {
+		logger.Info("cleaned expired admin sessions", "count", cleaned)
+	}
+	admins, err := authService.ListAdmins(ctx)
+	if err == nil && len(admins) == 0 {
+		logger.Warn("no admin accounts exist yet; create one locally with `necto admin add <username>`")
+	}
+
+	if cfg.Web.Enabled {
+		if err := serveWeb(ctx, logger, cfg, st, authService); err != nil {
+			return err
+		}
+	} else {
+		logger.Info("web interface is disabled (set [web] enabled = true to start the admin API)")
+		<-ctx.Done()
+		logger.Info("shutdown requested")
+	}
+	return nil
+}
+
+func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service) error {
+	serverCtx, cancelServer := context.WithCancel(ctx)
+	defer cancelServer()
+	var adminFS fs.FS
+	if cfg.Web.Admin != "off" {
+		if cfg.Web.Admin == "embed" {
+			fsys, err := adminassets.FS()
+			if err != nil {
+				return fmt.Errorf("open embedded admin assets: %w", err)
+			}
+			adminFS = fsys
+		} else {
+			adminFS = os.DirFS(cfg.Web.Admin)
+		}
+	}
+	startedAt := time.Now().UnixMilli()
+	handler, err := httpapi.NewHandler(httpapi.Options{
+		Store: st, Auth: authService, AdminMode: cfg.Web.Admin,
+		AllowedOrigins: cfg.Web.AllowedOrigins, QuotaBytes: cfg.Storage.QuotaBytes,
+		OnlineTTL:   time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second,
+		StartedAtMs: startedAt, Version: version.Version, Logger: logger,
+	}, adminFS)
+	if err != nil {
+		return err
+	}
+
+	listener, err := net.Listen("tcp", cfg.Web.Bind)
+	if err != nil {
+		return fmt.Errorf("listen on web.bind %q: %w", cfg.Web.Bind, err)
+	}
+	server := &http.Server{
+		Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
+	}
+	serveErr := make(chan error, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err := fmt.Errorf("http server panic: %v", r)
+				logger.Error("http server panic", "panic", r)
+				serveErr <- err
+			}
+		}()
+		logger.Info("admin web listening", "address", listener.Addr().String(), "admin", adminDisplay(cfg.Web.Admin))
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
+	}()
+
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-serverCtx.Done():
+				return
+			case <-ticker.C:
+				cleaned, err := authService.CleanupSessions(serverCtx)
+				if err != nil {
+					logger.Warn("cleanup expired admin sessions failed", "error", err)
+				} else if cleaned > 0 {
+					logger.Info("cleaned expired admin sessions", "count", cleaned)
+				}
+			}
+		}
+	}()
+
+	select {
+	case err := <-serveErr:
+		cancelServer()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = server.Shutdown(shutdownCtx)
+		cancel()
+		<-cleanupDone
+		return fmt.Errorf("serve admin web: %w", err)
+	case <-serverCtx.Done():
+	}
+
+	logger.Info("shutting down admin web")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
+		_ = server.Close()
+	}
+	<-cleanupDone
+	return nil
+}
+
+func adminDisplay(admin string) string {
+	if admin == "embed" || admin == "off" {
+		return admin
+	}
+	return "directory"
+}
+
+func newLogger(levelText, dir string) (*slog.Logger, func(), error) {
+	var level slog.Level
+	switch strings.ToLower(levelText) {
+	case "error":
+		level = slog.LevelError
+	case "warn":
+		level = slog.LevelWarn
+	case "info":
+		level = slog.LevelInfo
+	case "debug":
+		level = slog.LevelDebug
+	case "trace":
+		level = slog.LevelDebug - 4
+	default:
+		return nil, nil, fmt.Errorf("invalid log level %q", levelText)
+	}
+	var out *os.File = os.Stderr
+	closeFn := func() {}
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, nil, fmt.Errorf("create log directory: %w", err)
+		}
+		path := filepath.Join(dir, "nectod.log")
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open log file: %w", err)
+		}
+		out = f
+		closeFn = func() { _ = f.Close() }
+	}
+	handler := slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})
+	return slog.New(handler), closeFn, nil
+}
+
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}

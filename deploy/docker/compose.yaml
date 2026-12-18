@@ -1,0 +1,14 @@
+services:
+  nectod:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: necto-nectod:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - necto-data:/var/lib/necto
+
+volumes:
+  necto-data:

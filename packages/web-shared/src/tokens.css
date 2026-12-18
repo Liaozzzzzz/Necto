@@ -1,0 +1,51 @@
+/*
+ * Necto visual tokens. Warm paper, deep pine ink, and a vermilion knot accent.
+ * These are shared by the NAS admin console and desktop shell.
+ */
+:root {
+  color-scheme: light;
+
+  --n-font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans SC", sans-serif;
+  --n-font-display: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC",
+    "Songti SC", "SimSun", serif;
+  --n-font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+  --n-paper: #f4f0e7;
+  --n-paper-raised: #fbf9f4;
+  --n-paper-deep: #e9e3d7;
+  --n-ink: #17251f;
+  --n-ink-soft: #35473f;
+  --n-muted: #69766f;
+  --n-faint: #98a099;
+  --n-line: #dbd5c8;
+  --n-line-strong: #c4bcaa;
+
+  --n-pine-950: #0d201a;
+  --n-pine-900: #122d25;
+  --n-pine-800: #1a3e33;
+  --n-pine-700: #285344;
+  --n-pine-100: #dbe8df;
+
+  --n-vermilion: #d65a3a;
+  --n-vermilion-dark: #ab4026;
+  --n-vermilion-soft: #fae5dc;
+  --n-gold: #bc8c3f;
+  --n-gold-soft: #f2e7cf;
+  --n-moss: #52765d;
+  --n-moss-soft: #e2ece4;
+  --n-danger: #a7352f;
+  --n-danger-soft: #f8e3df;
+  --n-info: #38667a;
+  --n-info-soft: #e2edf0;
+
+  --n-radius-sm: 8px;
+  --n-radius-md: 14px;
+  --n-radius-lg: 22px;
+  --n-radius-pill: 999px;
+  --n-shadow-card: 0 1px 2px rgb(23 37 31 / 5%), 0 14px 36px rgb(23 37 31 / 5%);
+  --n-shadow-float: 0 24px 70px rgb(13 32 26 / 20%);
+
+  --n-sidebar-width: 248px;
+  --n-content-max: 1380px;
+}
