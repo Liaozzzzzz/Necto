@@ -224,6 +224,7 @@ HandshakeMsg = {
 | 5 | `nonce` | bstr(32) | C 的随机数 |
 | 6 | `payload_for_s` | bytes ‖ null | 可选：给 S 的一次性数据（如 `RELAY_OPEN` 之前不需要，留空） |
 | 7 | `eph_pub` | bstr(32) ‖ null | 临时 X25519 公钥；**WSS 绑定必须非 null**；QUIC 绑定必须为 null（用 TLS exporter） |
+| 8 | `id_pub` | bstr(32) | C 的 Ed25519 公钥。**首次接入/未配对必须带**：S 尚未在成员表中，只有凭它才能验证 Auth；已知成员可省略（或带上，但必须与成员表一致）。不需要时省略此键。 |
 
 **HelloAck**（S→C，kind=2）
 
@@ -237,6 +238,7 @@ HandshakeMsg = {
 | 6 | `needs_pairing` | bool | true = 这个 C 还没被信任（见 §4.6） |
 | 7 | `knot_id` | KnotId ‖ null | S 所属 knot（`needs_pairing=true` 时可空） |
 | 8 | `eph_pub` | bstr(32) ‖ null | 同 Hello #7（S 侧）；WSS 绑定必须非 null，QUIC 必须为 null |
+| 9 | `id_pub` | bstr(32) | S 的 Ed25519 公钥；`needs_pairing=true`（或 C 尚不认识 S）时必须带，C 用它验证 AuthOk 并核对 `device_id = DeviceId(id_pub)`。已知 Server 可省略。 |
 
 **Auth**（C→S，kind=3）
 
@@ -254,6 +256,13 @@ HandshakeMsg = {
 | 3 | `key_epoch` | u32 | 当前 knot 密钥 epoch（若已配对） |
 
 **HandshakeError**（kind=5）：`{1: code u16, 2: reason tstr, 3: retry_after_ms u64?}`。
+
+**首次接入的握手（v0.12）**：未配对 C 的 Hello 带 `id_pub`（32 B）；S 在自己的成员表里查不到它、但已打开配对邀请时，验证
+`DeviceId(Hello.id_pub) == Hello.device_id`，用这个尚未受信用的公钥验证 Auth，回 `HelloAck.needs_pairing=true` 并带 S 自己的
+`id_pub`。C 只在自己明确允许未配对（`AllowUnpaired`）且收到 `needs_pairing=true` 时接受未知 S，并用 PairAccept 里的
+`id_pub` 验签把它钉到邀请中的 T。**尚未完成配对前**，这条会话只允许 PairHello / PairAccept / PairConfirm / DevList
+四类 Control 消息；Envelope、KeyGrant 和其它 Control 一律 `ERR_NOT_PAIRED`。成员表命中的 C 仍优先用已信任的公钥；若 Hello 带了
+`id_pub`，必须与查到的公钥一致（S 不能拿 Hello 里自选的公钥覆盖已有信任）。
 
 ### 4.3 transcript 与密钥派生
 
@@ -326,18 +335,30 @@ T 把 C 写入本地成员表（device_id、id_pub、x_pub、加入时间），�
 ```
 
 - `join_token`：256 位随机，**一次性**，`exp` 默认 5 分钟；T 内存里保存它的 BLAKE3。
+- **QR URI 编码（v0.14）**：`knot` / `inv` 是 RFC 4648 base32（无 padding，生成时小写）；`t` 是 32 字节 token 的
+  base64url（无 padding）；`v=1`；`exp` 是十进制 Unix 毫秒且必须为正。可选的 `h` 必须是 host:port（IPv6 用 `[addr]:port`），
+  `w` 是 1..65535 的 TCP 端口（省略表示 8080），`fp` 是 8 字节公钥指纹的十六进制。解析时未知参数忽略；`v`、`knot`、`inv`、
+  `t`、`exp`、`h`、`w`、`fp` 任一出现多次、必需项缺失、base32/base64 非规范或长度不对都拒绝（`ERR_BAD_HS` 级别的本地输入错误）。
+  生成方必须先核对 raw token 的 BLAKE3 等于邀请里保存的哈希；被使用过的邀请不得再生成可用 QR。
 - QR 是可信带外通道（人眼看过），所以 QR 路径**不需要** SAS。
 - **SAS 路径**（没有摄像头）：`necto pair` 在 T 上打印 6 位数字；C 输入同一串码或双方比对。数字 = `BLAKE3("necto/1/sas" ‖ transcript)[0..3] mod 1_000_000`（取 4 字节大端 % 1e6，补零到 6 位）。双方都点"确认一致"才继续。**SAS 必须双方确认**，不能只一端。
 - **Wrap**：T 用 `X25519` 与 C 做一次静态-静态 DH + HKDF，把 `knot_key[current_epoch]` 封给 C：
 
 ```
 shared  = X25519(T.id_x_priv, C.id_x_pub)   // 双方算同一个（静态-静态 DH）
-k_wrap  = HKDF(shared, info="necto/1/wrap" ‖ knot_id ‖ epoch ‖ C.device_id, 32)
-wrap    = XChaCha20-Poly1305(k_wrap, nonce=random24, key_material ‖ AAD)
+k_wrap  = HKDF(shared, info="necto/1/wrap" ‖ knot_id ‖ epoch(u32 BE) ‖ C.device_id, 32)
+key_material = CBOR([ {1: epoch u32, 2: key bstr(32)} … ])   // 与 §7.9 相同
+ct      = XChaCha20-Poly1305(k_wrap, nonce=random24, key_material, aad)
+aad     = knot_id ‖ epoch(u32 BE) ‖ C.device_id ‖ T.device_id   // 52 B
+wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
+                          4: key_epochs array<u32>, 5: issued_at_ms i64})
 ```
 
+- `PairAccept` field 5 `wrap_C` 是上面 map 的规范 CBOR 字节；`key_epochs` 必须与 key_material 里的 epoch 集合一致。这样静态 X25519 公钥被修正后的 transcript 签名覆盖，`wrap_C` 又不能被换到别的 C/T/epoch。
 - 配对成功后 T 立刻广播 `KeyGrant`（§7.9）给其余成员，带上 C 的 `device_id`。
-- **新设备不能自行加入**：任何 `Pair*` 都要求 T 先在本地切到"允许配对 60 秒"状态（点二维码 / 运行 `necto pair`），否则 T 不回应。
+- **新设备不能自行加入**：任何 `Pair*` 都要求 T 先在本地创建一次性邀请（点二维码 / 运行 `necto pair`）；默认 TTL 5 分钟，最大 5 分钟，使用后立即作废。邀请只保存 `BLAKE3(join_token)`；没有有效邀请时 PairHello 会被拒绝。
+- **消息载体**：PairHello / PairAccept / PairConfirm 走 `SEALED kind=2` 的 Control（type 分别为 `0x0005` / `0x0006` / `0x0007`）。T 必须把 PairHello 绑定到握手已认证的 C 身份（`C.id_pub` 等于握手的 peer 公钥）；绑定失败或 epoch/knot 不一致都中止配对，不写成员表。
+- **没有有效握手会话就不能配对**：未配对握手（上一条 `needs_pairing` 路径）只建立会话密钥；它不授予 `knot_key`。`knot_key` 只由 `wrap_C` 解封后再落入内存。
 
 ---
 
@@ -366,10 +387,11 @@ wrap    = XChaCha20-Poly1305(k_wrap, nonce=random24, key_material ‖ AAD)
 
 | # | 字段 | 类型 | 说明 |
 |---|---|---|---|
-| 1 | `sig` | bstr(64) | `Ed25519(sender.id_key, "necto/1/env" ‖ AAD_bytes ‖ nonce ‖ body)` |
+| 1 | `sig` | bstr(64) | `Ed25519(sender.id_key, "necto/1/env" ‖ AAD_bytes ‖ nonce ‖ msg_cbor)` |
 | 2 | `msg` | CBOR map | 该消息类型的字段表（§7）；键从 1 开始，与外层无关 |
 
 - `AAD_bytes = canonical_cbor({1..9})`（即带 `body_type` 的明文头，**不含** nonce/body）。
+- `msg_cbor = canonical_cbor(msg)`：只编码 `msg` 这一个 map，不含 `sig`。签名覆盖明文消息（而不是包含签名的 `body_plain` 或它的密文，那会形成自引用）；密文完整性由 AEAD 与 `AAD_bytes` 保证。
 - 收件人先解密，再验签（或先验签—需要解密后的 sig，只能先解密）。验签失败丢掉并记审计。
 - 为什么还要签名：`k_env` 是组内共享的，没有签名则任何成员都可以伪造 sender。
 - `k_env[epoch] = HKDF-Expand(knot_key[epoch], "necto/1/env", 32)`。
@@ -532,6 +554,8 @@ ContentId = BLAKE3(
 `ClipFetch { 1: content_id, 2: blob_id (可选), 3: want_inline (bool) }`
 `ClipFetchResult { 1: content_id, 2: found(bool), 3: payload: PayloadRef, 4: kind }`
 
+`ClipFetchResult.found=false` 时字段 3 为 null；`found=true` 时 payload 必填，若有 inline 则 `content_id` 必须等于 `ContentId(kind, inline)`。
+
 - 用于"历史上只有引用、没有正文"的场景（本端删了内容但保留引用；或者 `sensitive` 默认不随 `ClipPut` 传正文，只传引用）。
 - **P0 可选**：P0 的 `ClipPut` 总是带正文或可拉取的 blob，`ClipFetch` 主要给 P2 跨端历史用。
 
@@ -552,9 +576,9 @@ ContentId = BLAKE3(
 | 11 | `keep_seed` | bool | 发送方是否留种子（drop 场景默认 true：NAS 留存直到被取走） |
 | 12 | `ttl_ms` | u64 | 0 = 文件默认（直到被取走/手动删） |
 
-`ChunkRef = { 1: chunk_id (32B), 2: plain_len (u32), 3: cipher_len (u32), 4: offset (u64) }`
+`ChunkRef = { 1: offset (u64), 2: len (u32), 3: chunk_id (bstr32), 4: plain_len (u32), 5: cid (bstr32) }`，字段含义以 [transfer.md](./transfer.md) §4.1 为准（`cid` 是必有字段，解密要用它派生 `chunk_key`）。
 
-- `manifest_digest = BLAKE3(canonical_cbor(manifest))`，`manifest` 用 CBOR 数组（紧凑，不用键）。
+- `manifest_digest = BLAKE3(canonical_cbor(manifest))`，`manifest` 是 transfer.md §4.1 的整数键 CBOR map。
 - `FileOffer` 的 body ≤ 1 MiB 减去信封开销；块数多则必须用 null + 单独清单（`FileChunk` 块流里的 metadata frame，或者 `FileOffer` 里只给 digest，接收方 `FileAccept` 里回 `need_manifest=true`）。
 
 ### 7.5 FileAccept — `0x21`
@@ -612,11 +636,11 @@ ContentId = BLAKE3(
 | 7 | `key_epochs` | array<u32> | 这次携带的所有 epoch（通常 1 个，轮换时新 epoch） |
 | 8 | `issued_at_ms` | i64 | |
 
-- `key_material = CBOR([ {epoch, key: bstr(32)} … ])`。
+- `key_material = CBOR([ {1: epoch u32, 2: key bstr(32)} … ])`：整数键 map 的数组，epoch 不重复，顺序保留。
 - `k_wrap = HKDF(X25519(eph_priv, recipient.x_pub), info = "necto/1/wrap" ‖ knot_id ‖ epoch ‖ recipient.device_id, 32)`（`x_pub` = 收件人的 X25519 公钥）。
-- AAD = `knot_id ‖ epoch ‖ recipient.device_id ‖ grant_to ‖ kem` 的规范拼接。
+- AAD = `knot_id ‖ epoch(u32 BE) ‖ grant_to ‖ kem`（共 68 字节；`recipient.device_id` 就是 `grant_to`，v0.7 去掉重复项，与 security.md §2.1 一致）。
 - **KeyGrant 不套内容层信封**：它必须能被新加入、还没有当前 epoch key 的设备解开。上面这张表就是 `SEALED(kind=3).payload`（§5.2）；NAS 按 `grant_to` 暂存并投递，不解 payload。消息类型号 `0x0050` 仍保留在 §6 的表里（作为该 payload 的 `grant_type` 标识）。
-- 收到后回 `KeyAck { 1: epoch, 2: grant_id (MsgId) }`。
+- 收到后回 `KeyAck { 1: epoch, 2: grant_id }`；`grant_id = BLAKE3("necto/1/keygrant-id" ‖ canonical KeyGrant body)[0..16]`（16 字节，派生值，不是新线字段）。
 - 每个 epoch 的 key 在 sender 本地保存到所有收件人 ack 或 30 天后（防重复分发）。
 
 ### 7.10 Error — `0x40`
@@ -633,7 +657,9 @@ ContentId = BLAKE3(
 |---|---|---|
 | `0x0031` | `Ping` | `{1: nonce bstr8, 2: sent_at_ms i64}` |
 | `0x0032` | `Pong` | `{1: nonce bstr8, 2: sent_at_ms i64}`（回显） |
-| `0x0053` | `KeyAck` | `{1: epoch u32, 2: grant_id MsgId}` |
+| `0x0053` | `KeyAck` | `{1: epoch u32, 2: grant_id bstr(16)}`（派生值见 §7.9） |
+| `0x0051` | `KeyRotate` | `{1: knot_id, 2: epoch u32, 3: previous_epoch u32, 4: issued_at_ms i64, 5: reason u8}` |
+| `0x0052` | `Revoke` | `{1: knot_id, 2: device_id, 3: epoch u32, 4: previous_epoch u32, 5: issued_at_ms i64, 6: reason u8}` |
 | — | `DeliveredAck` | `{1: recipient_device bstr16, 2: msg_ids array<MsgId>}`：设备确认**收到并已持久化**；NAS 把对应 `envelope_recipients.state` 置 1。批量 ≤ 64 |
 | — | `EnvelopeAck` | `{1: msg_id MsgId, 2: queued_at_ms i64}`：NAS 告诉发送方"已持久入队" |
 | `0x001B` | `EnvelopeReject` | `{1: msg_id MsgId, 2: code u16, 3: reason tstr}` |
@@ -643,6 +669,12 @@ ContentId = BLAKE3(
 
 - `DeliveredAck = 0x0034`、`EnvelopeAck = 0x001A`、`EnvelopeReject = 0x001B`、`Bye = 0x0009`；`type` 字段就是 §6 表里的编号。
 - 这些 `Control` 消息不需要 `BodyWrapper` 的 `sig`（会话层已认证对端；`Control` 不转发、不可重放跨连接）。
+- **轮换公告**：`KeyRotate` 与 `Revoke` 的 `epoch` 必须等于 `previous_epoch + 1`（溢出拒绝）；`reason`：0=unspecified、1=manual、2=scheduled、3=suspected_leak、4=device_removed；未知值按未知忽略，不参与安全判定。两条消息都**不携带 key / key_material**，新 epoch 的密钥仍只通过 §7.9 的 KeyGrant 分发。
+  收到 `KeyRotate(knot, epoch, previous_epoch)` 的成员（或 NAS）不得把 `epoch` 当已授权：只有解封了该 epoch 的 KeyGrant 才可用它写内容。`KeyRotate` 用于让离线成员/NAS 提前知道接下来会有哪些 KeyGrant 与旧 epoch 何时退出。
+- **撤销**：`Revoke` 另外把 `device_id` 标为被撤销；收到它的 NAS 把该成员从成员表/CRL 中移除，并删除其未投递信封，只向剩余成员投递新 epoch 的
+  KeyGrant；收到它的成员把该设备从本地成员表移除，并在之后的握手/信封校验中拒绝它。发起方自己立即切到 `epoch`；其他成员收到并安装
+  `KeyGrant` 后再切。**KeyRotate 不改变成员表**。P1 阶段尚无 owner/管理员角色：任一已认证成员都可发起（与 security.md §5.2 的信任模型一致）。
+- 收到迟到的 `KeyGrant.epoch < current` 仍应保存（旧密钥保留 30 天）；但内容层对 `epoch < current-1` 的拒绝规则不变（§8）。`KeyAck` 发送后才能宣告该 epoch 在本端可用。
 
 ---
 
@@ -661,6 +693,8 @@ states: queued → delivered → acked
 - 设备上线 → NAS 按 `(sent_at_ms, msg_id)` 顺序下发 `queued` 的信封（先发后收的顺序不是必需的，接收端能重排）。
 - 设备确认：底层 `DeliveredAck` → 该设备条目转 `delivered`（已收到并持久化）；应用层 `ClipAck` → 转 `acked`。信封保留到所有收件人 acked 或 TTL。
 - **`EnvelopeAck`**：NAS 收到一个被其接受的信封后立刻回给发送方，表示"已持久化"（fsync 后）。发送方收到后才可以删除本地 outbox。**这是 store-and-forward 的握手核心：发送方不依赖接收方在线。**
+- **epoch 窗口**：接收端在持有某个 `current` epoch 的 `knot_key` 后，拒收 `envelope.epoch < current-1` 的内容（`ERR_UNKNOWN_EPOCH`），保留 `current-1` 与
+  `current` 供后续解密；迟到的 KeyGrant 对旧 epoch 只增加可解密能力，不回退 `current`。NAS 不持有 `knot_key`，只按发送者/收件人成员状态过滤。
 
 ### 8.2 TTL 与过期
 
@@ -819,3 +853,13 @@ Envelope_cbor (规范 CBOR)：
 | v0.2 | 2026-12-18 | 新增 §2.5 **WSS 绑定**（移动端，ADR-0019）：`binding_method`=0x02、WS 二进制消息 = 一帧；§4.2 Hello/HelloAck 新增 `eph_pub`（WSS 必需）；§4.3 transcript 加 `binding_method`、WSS 的 ikm 用 ephemeral X25519；新增 `ERR_BAD_HS`(0x000C) |
 | v0.3 | 2026-12-18 | ADR-0020：**移动端加回 QUIC**（同一绑定 0x01 + TLS exporter，经 `quicbridge`）；§2.1 mDNS 发现覆盖移动端（Android `NsdManager`）；§2.5 WSS 降级为**回退绑定**（UDP 被封时用） |
 | v0.4 | 2026-12-18 | ADR-0021：**admin web 发送**——WSS `/ws/v1` 也用于浏览器（解锁成 web 成员后）；§7.7 `DeviceInfo.platform` 增 `5 = web`；§2.5 标题改为「WSS 绑定：移动端回退 / admin web 发送」 |
+| v0.5 | 2026-12-18 | 修正 §5.1 签名输入自引用：签名覆盖 `AAD_bytes ‖ nonce ‖ canonical_cbor(msg)`；不再写包含 `sig` 的 `body_plain` 或密文 |
+| v0.6 | 2026-12-18 | §7.4 `ChunkRef` 对齐 transfer.md §4.1：改为五字段（含 `cid`），明确 manifest 是整数键 CBOR map；`cid` 采用 `necto/1/cid` 域分离定义 |
+| v0.7 | 2026-12-18 | §7.9 固定 KeyGrant：`key_material` 为 `{1:epoch, 2:key}` 数组；AAD 明确 `knot_id ‖ epoch(BE) ‖ grant_to ‖ kem`，去掉重复的 recipient.device_id |
+| v0.8 | 2026-12-18 | §7.3 明确 `ClipFetchResult.found=false` 时 payload 为 null、found=true 时 inline content_id 校验 |
+| v0.9 | 2026-12-18 | §4.6 配对 transcript 增补 `C.x_pub` / `T.x_pub`（见 security.md §4.3）：否则中间人可替换 X25519 公钥而 confirm 签名仍有效 |
+| v0.10 | 2026-12-18 | §4.6 定义 `wrap_C` 字节布局：规范 CBOR `{1:epoch,2:nonce,3:ct,4:key_epochs,5:issued_at_ms}`；AAD=`knot_id‖epoch(BE)‖C.device_id‖T.device_id`；AEAD plaintext=key_material |
+| v0.11 | 2026-12-18 | §7.9/§7.11 定义 `KeyAck.grant_id = BLAKE3("necto/1/keygrant-id" ‖ canonical KeyGrant)[0..16]`（16 字节派生值） |
+| v0.12 | 2026-12-18 | 补齐首次接入握手：§4.2 Hello 增 `id_pub`（字段 8）、HelloAck 增 `id_pub`（字段 9），未配对成员可凭 Hello 公钥验证 Auth，`needs_pairing=true` 会话只允许 Pair*/DevList Control；§4.6 明确 Pair* 走 Control、邀请默认/最长 5 分钟、一次性 token 与握手 peer 绑定 |
+| v0.13 | 2026-12-18 | §7.11 定义 P1 `KeyRotate` / `Revoke` Control 字段、reason 枚举与 epoch=previous+1；明确 KeyGrant 仍是唯一密钥载体、撤销的接收处理与旧 epoch 保留 |
+| v0.14 | 2026-12-18 | §4.6 定稿配对 QR URI 的字段编码（base32/base64url 无 padding、默认 `w=8080`、`fp` 8 字节 hex）与严格解析/重复参数拒绝规则 |
