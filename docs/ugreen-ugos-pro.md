@@ -2,6 +2,8 @@
 
 本文对应 P0 交付包里的 `necto-nectod-0.1.0-dev-linux-{amd64,arm64}.tar`（Docker 镜像），不是源码构建。它适用于装有 Docker 应用的绿联 UGOS Pro 机型；DH2300 等不支持 Docker 的机型请看文末的裸二进制备选方案。官方说明：Docker 应用在「应用中心」安装，Compose 项目从 **Docker → 项目（Project）→ 创建** 导入；本地镜像可从「镜像 → 本地镜像 → 导入」导入。参考：[UGREEN: Docker / Compose](https://ai.ugreen.com/blogs/knowledge/docker-docker-compose-ugreen-nas)、[镜像管理](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/290)、[Project 指南](https://support.ugnas.com/knowledgecenter/detail/article/en-US/411)。SSH 可在「控制面板 → 终端」开启（[UGREEN SSH 说明](https://ai.ugreen.com/blogs/how-to/connect-nas-ssh-root-access)）。
 
+> **先注意：不要使用 UGOS Docker 应用里容器的「终端」按钮。** 该功能会固定尝试启动 `/bin/bash`，而本镜像基于 `scratch`，只包含 `/nectod`、`/necto` 与健康检查程序，没有 `bash`/`sh`；因此会报 `failed to create terminal 'necto-nectod' in container /bin/bash ... Invalid terminal command!`。这不是容器或 Necto 的故障，也不代表部署失败。请改用「控制面板 → 终端」开启 SSH，在 NAS 宿主机的 SSH 会话里执行下文所有 `docker exec` 命令；宿主机侧仍使用 `/bin/bash`，容器内直接执行 `/necto`，不需要也不存在 shell。
+
 ## 1. 先选对架构
 
 DXP 系列常见 x86_64；ARM 机型选 arm64。无法确定时，SSH 登录 NAS 后执行：
@@ -127,6 +129,7 @@ sudo chown -R 1000:1000 /volume1/docker/necto/data
 | 导入镜像失败/版本不识别 | 确认选的是对应架构的 `necto-nectod-*.tar`，不是 `necto-*.tar.gz` 裸机包；镜像标签必须对应 Compose 里的 `necto-nectod:0.1.0-dev`。 |
 | 页面打不开 | 检查 Compose 端口、UGOS 防火墙、`curl http://127.0.0.1:8080/healthz`，`docker logs necto-nectod`。 |
 | `docker exec` 找不到 sh/ls | 镜像基于 scratch，属正常；直接执行 `/necto --config /etc/necto/necto.toml ...`。 |
+| Docker 应用的「终端」报 `failed to create terminal ... /bin/bash ... Invalid terminal command!` | 该按钮固定调用 `/bin/bash`，而本镜像没有 shell。不要用它；改用 SSH 到 NAS 后执行 `sudo docker exec -it necto-nectod /necto ...`。容器本身可正常运行，用 `docker ps` / `/healthz` 验证。 |
 | 配对成功但设备显示 WSS 回退 | 放行 UDP 4433，检查是否有其他进程占用；配对 URI 里必须带正确的 `q`（bootstrap `--hub` 的主机名/IP 是 LAN 地址时才会生成正确地址）。 |
 | 8080 被占用 | 改宿主机端口并在 `pair bootstrap --hub` 中使用同样的端口；容器内配置保持 8080。 |
 
