@@ -232,8 +232,13 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return nil
 }
 
-// EnsureDeviceID returns the stable local device identifier, generating one on
-// first use. The returned value is lowercase hex (32 characters).
+// EnsureDeviceID returns the stable local device identifier, generating a
+// random one on first use. The returned value is lowercase hex (32 characters).
+//
+// This random fallback is for the local-only clipboard shell. Once the device
+// identity exists, callers must use BindDeviceID first so the local origin is
+// the protocol DeviceId derived from the Ed25519 key; EnsureDeviceID then
+// reads the bound value.
 func (s *Store) EnsureDeviceID(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
