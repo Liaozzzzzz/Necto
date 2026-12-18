@@ -390,6 +390,17 @@ func (s *Server) HandleConfirm(data []byte) (*Result, error) {
 	return res, nil
 }
 
+// SAS returns the six-digit short authentication string for the transcript
+// established by HandleHello. It is available only after a PairHello was
+// accepted and before confirmation completes; callers display it for the user
+// to compare out of band before sending PairConfirm.
+func (s *Server) SAS() (string, error) {
+	if s.state != serverWaitConfirm {
+		return "", ErrUnexpectedPairingState
+	}
+	return SAS(s.transcript), nil
+}
+
 // ClientConfig configures the new device (C) side.
 type ClientConfig struct {
 	Identity        *identity.Identity

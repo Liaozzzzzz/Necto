@@ -111,6 +111,7 @@ type Service struct {
 	epoch     uint32
 	lastErr   string
 	closed    bool
+	pair      *pairState
 
 	flushMu sync.Mutex
 }
@@ -179,6 +180,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
+		pair: newPairState(),
 	}, nil
 }
 
@@ -404,6 +406,9 @@ func (s *Service) runOnce(ctx context.Context) error {
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("flush outbox after connect failed", "error", err)
 	}
+	if err := s.flushPendingAdmits(ctx, client); err != nil {
+		s.logger.Debug("flush pending MemberAdmit after connect failed", "error", err)
+	}
 	for {
 		m, err := client.ReadMessage()
 		if err != nil {
@@ -463,6 +468,14 @@ func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame
 		if err := s.store.FailOutbox(ctx, msgID, reason); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
 			return err
 		}
+		return nil
+	case protocol.MsgPairHello:
+		return s.handlePairHello(ctx, client, c)
+	case protocol.MsgPairConfirm:
+		return s.handlePairConfirm(ctx, client, c)
+	case protocol.MsgPairAccept:
+		// PairAccept is only meaningful to a needs_pairing candidate; a
+		// trusted Service ignores unsolicited browser-visible pairing relays.
 		return nil
 	case protocol.MsgPing:
 		nonce, err := codec.GetBytes(c.Msg, 1)

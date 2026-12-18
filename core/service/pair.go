@@ -1,0 +1,457 @@
+package service
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/codec"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
+	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/handshake"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keygrant"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/pairing"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	"github.com/liaozzzzzz/necto/core/wss"
+)
+
+// pairState is the in-memory pairing side state for a running trusted device.
+// Invitations are one-time and short-lived; they are deliberately not
+// persisted in plaintext/token form.
+type pairState struct {
+	mu            sync.Mutex
+	invitations   []*pairing.Invitation
+	servers       map[string]*pairing.Server
+	pendingAdmits map[string]map[uint8]any
+}
+
+func newPairState() *pairState {
+	return &pairState{
+		servers:       make(map[string]*pairing.Server),
+		pendingAdmits: make(map[string]map[uint8]any),
+	}
+}
+
+// InvitationOptions controls the optional fields of a pairing QR URI.
+type InvitationOptions struct {
+	TTL         time.Duration
+	Host        string // host:port; defaults to the configured hub URL host
+	WebPort     uint16 // defaults to the hub URL port or 8080
+	Fingerprint []byte // 8 bytes; defaults to this device's key fingerprint
+}
+
+// InvitationView is the safe one-time output of CreateInvitation. The raw
+// join token lives only inside URI and must not be logged.
+type InvitationView struct {
+	URI         string
+	ExpiresAtMs int64
+}
+
+// CreateInvitation draws a one-time join token, keeps only its hash in memory
+// and returns the QR URI for a new device. The running Service must be
+// connected to the hub: PairHello is relayed to online trusted members by the
+// hub.
+func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) (InvitationView, error) {
+	if err := ctx.Err(); err != nil {
+		return InvitationView{}, err
+	}
+	epoch, key, err := s.keyForSend()
+	if err != nil {
+		return InvitationView{}, err
+	}
+	entries := []keygrant.KeyEntry{{Epoch: epoch, Key: append([]byte(nil), key...)}}
+	corecrypto.Wipe(key)
+	host := opts.Host
+	webPort := opts.WebPort
+	if host == "" {
+		u, err := url.Parse(s.hub.URL)
+		if err != nil || u.Host == "" {
+			return InvitationView{}, fmt.Errorf("service: cannot derive QR host from hub URL %q", s.hub.URL)
+		}
+		host = u.Host
+		if webPort == 0 {
+			if p := u.Port(); p != "" {
+				n, err := strconv.ParseUint(p, 10, 16)
+				if err == nil && n > 0 && n <= 65535 {
+					webPort = uint16(n)
+				}
+			}
+		}
+	}
+	if webPort == 0 {
+		webPort = pairing.DefaultWebPort
+	}
+	fingerprint := opts.Fingerprint
+	if len(fingerprint) == 0 {
+		fingerprint = s.identity.Fingerprint()
+	}
+	inv, token, err := pairing.NewInvitation(pairing.InvitationConfig{
+		Identity: s.identity, KnotID: s.hub.KnotID, KeyEntries: entries,
+		Epoch: epoch, TTL: opts.TTL, Now: s.now, Rand: s.random,
+	})
+	if err != nil {
+		return InvitationView{}, err
+	}
+	defer corecrypto.Wipe(token)
+	uri, err := inv.URI(token, pairing.URIOptions{
+		Host: host, WebPort: webPort, Fingerprint: fingerprint,
+	})
+	if err != nil {
+		return InvitationView{}, err
+	}
+	now := s.now()
+	s.pair.mu.Lock()
+	kept := s.pair.invitations[:0]
+	for _, old := range s.pair.invitations {
+		if old.Eligible(now) == nil {
+			kept = append(kept, old)
+		}
+	}
+	s.pair.invitations = append(kept, inv)
+	s.pair.mu.Unlock()
+	return InvitationView{URI: uri, ExpiresAtMs: inv.ExpiresAtMs()}, nil
+}
+
+// PendingPairingSAS returns the six-digit SAS for an in-progress invitation
+// consumed by deviceID (the candidate device id). It is useful for the CLI/
+// desktop UI to show both parties the same code before confirmation.
+func (s *Service) PendingPairingSAS(deviceID []byte) (string, bool) {
+	s.pair.mu.Lock()
+	defer s.pair.mu.Unlock()
+	srv, ok := s.pair.servers[string(deviceID)]
+	if !ok {
+		return "", false
+	}
+	code, err := srv.SAS()
+	if err != nil {
+		return "", false
+	}
+	return code, true
+}
+
+func (s *Service) handlePairHello(ctx context.Context, client *wss.Client, c frame.Control) error {
+	_ = ctx
+	body, err := codec.Encode(c.Msg)
+	if err != nil {
+		return err
+	}
+	hello, err := pairing.DecodePairHello(body)
+	if err != nil {
+		s.logger.Debug("ignoring malformed relayed PairHello", "error", err)
+		return nil
+	}
+	s.pair.mu.Lock()
+	defer s.pair.mu.Unlock()
+	now := s.now()
+	kept := s.pair.invitations[:0]
+	for _, inv := range s.pair.invitations {
+		if inv.Eligible(now) == nil {
+			kept = append(kept, inv)
+		}
+	}
+	s.pair.invitations = kept
+	peerPub := ed25519.PublicKey(append([]byte(nil), hello.IDPub...))
+	for _, inv := range s.pair.invitations {
+		srv, err := pairing.NewServer(pairing.ServerConfig{
+			Identity: s.identity, Invite: inv, PeerEd25519Public: peerPub,
+			Rand: s.random, Now: s.now,
+		})
+		if err != nil {
+			continue
+		}
+		accept, err := srv.HandleHelloControl(c)
+		if err != nil {
+			// ErrBadToken simply means this invitation belongs to another
+			// candidate; other errors are also non-fatal for a relayed hello.
+			continue
+		}
+		s.pair.servers[string(hello.DeviceID)] = srv
+		return client.SendControl(accept.Type, accept.Msg)
+	}
+	s.logger.Debug("relayed PairHello matched no active invitation")
+	return nil
+}
+
+func (s *Service) handlePairConfirm(ctx context.Context, client *wss.Client, c frame.Control) error {
+	var result *pairing.Result
+	s.pair.mu.Lock()
+	for key, srv := range s.pair.servers {
+		res, err := srv.HandleConfirmControl(c)
+		if err != nil {
+			// PairConfirm is broadcast to all trusted devices; a non-matching
+			// transcript simply means this Server instance is not the inviter.
+			continue
+		}
+		delete(s.pair.servers, key)
+		result = res
+		break
+	}
+	s.pair.mu.Unlock()
+	if result == nil {
+		s.logger.Debug("relayed PairConfirm matched no pending invitation")
+		return nil
+	}
+	return s.finishPairAdmission(ctx, client, result)
+}
+
+func (s *Service) finishPairAdmission(ctx context.Context, client *wss.Client, result *pairing.Result) error {
+	if !bytesEqual(result.KnotID, s.hub.KnotID) {
+		result.Wipe()
+		return errors.New("service: paired knot does not match configured hub knot")
+	}
+	nowMs := s.now().UnixMilli()
+	// Upserting an inviter peer is idempotent for an identical active row. If a
+	// local row exists, verify keys rather than silently replacing its name.
+	_, err := s.store.GetPeer(ctx, result.PeerDeviceID)
+	if errors.Is(err, localstore.ErrNotFound) {
+		if err := s.store.UpsertPeer(ctx, localstore.Peer{
+			DeviceID: result.PeerDeviceID, KnotID: result.KnotID, Name: "Paired device",
+			Platform: 0, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
+			JoinedAtMs: nowMs,
+		}); err != nil {
+			result.Wipe()
+			return err
+		}
+	} else if err != nil {
+		result.Wipe()
+		return err
+	} else if existing, getErr := s.store.GetPeer(ctx, result.PeerDeviceID); getErr == nil {
+		if existing.State != localstore.PeerActive || !bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
+			!bytesEqual(existing.XPub, result.PeerX25519Public) {
+			result.Wipe()
+			return localstore.ErrPeerConflict
+		}
+	}
+	fields := map[uint8]any{
+		1: append([]byte(nil), result.PeerDeviceID...),
+		2: append([]byte(nil), result.PeerEd25519Public...),
+		3: append([]byte(nil), result.PeerX25519Public...),
+		4: "Paired device", 5: uint8(0), 6: uint64(0), 7: nowMs,
+	}
+	s.pair.mu.Lock()
+	s.pair.pendingAdmits[string(result.PeerDeviceID)] = fields
+	s.pair.mu.Unlock()
+	result.Wipe()
+	return s.flushPendingAdmits(ctx, client)
+}
+
+func (s *Service) flushPendingAdmits(ctx context.Context, client *wss.Client) error {
+	if client == nil {
+		return nil
+	}
+	s.pair.mu.Lock()
+	type item struct {
+		key    string
+		fields map[uint8]any
+	}
+	items := make([]item, 0, len(s.pair.pendingAdmits))
+	for k, v := range s.pair.pendingAdmits {
+		items = append(items, item{k, v})
+	}
+	s.pair.mu.Unlock()
+	for _, it := range items {
+		if err := client.SendControl(protocol.MsgMemberAdmit, it.fields); err != nil {
+			return err
+		}
+		s.pair.mu.Lock()
+		delete(s.pair.pendingAdmits, it.key)
+		s.pair.mu.Unlock()
+	}
+	_ = ctx
+	return nil
+}
+
+func bytesEqual(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// JoinOptions configures Join, the candidate side of pairing over the hub's
+// WebSocket endpoint.
+type JoinOptions struct {
+	Store    *localstore.Store
+	KeyStore *keystore.Store
+	Identity *identity.Identity
+	URI      string
+	// HubURL overrides the WSS URL. When empty it is derived from the URI's
+	// host/WebPort using ws:// (pass an explicit wss:// URL in production).
+	HubURL  string
+	Rand    io.Reader
+	Now     func() time.Time
+	Timeout time.Duration
+	// ConfirmSAS, when non-nil, is called after PairAccept with the six-digit
+	// SAS. Returning false aborts before PairConfirm is sent. QR pairing can
+	// leave it nil.
+	ConfirmSAS func(sas string) (bool, error)
+}
+
+// JoinResult describes the persisted pairing outcome without exposing keys.
+type JoinResult struct {
+	Binding  localstore.HubBinding
+	Inviter  localstore.Peer
+	KeyEpoch uint32
+	SAS      string
+}
+
+// Join consumes a necto://pair QR URI: connects to the hub as a needs_pairing
+// device, relays PairHello to online trusted members, accepts the matching
+// inviter's PairAccept, sends PairConfirm and persists the wrapped knot keys,
+// hub binding and inviter peer locally. The caller can then start a Service
+// with the saved binding; hub admission may race the first reconnect, so Run's
+// normal retry handles it.
+func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
+	var out JoinResult
+	if opts.Store == nil || opts.KeyStore == nil || opts.Identity == nil || opts.URI == "" {
+		return out, fmt.Errorf("%w: Join requires store, keystore, identity and URI", ErrInvalidConfig)
+	}
+	uri, err := pairing.ParseURI(opts.URI)
+	if err != nil {
+		return out, err
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	if uri.Expired(now()) {
+		return out, pairing.ErrInvitationExpired
+	}
+	random := opts.Rand
+	if random == nil {
+		random = rand.Reader
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	hubURL := opts.HubURL
+	if hubURL == "" {
+		if uri.Host != "" {
+			hubURL = "ws://" + uri.Host + "/ws/v1"
+		} else {
+			hubURL = fmt.Sprintf("ws://127.0.0.1:%d/ws/v1", uri.WebPortOrDefault())
+		}
+	}
+	client, err := wss.Dial(ctx, hubURL, wss.ClientConfig{
+		Identity: opts.Identity, PeerLookup: func([]byte) (ed25519.PublicKey, error) {
+			return nil, handshake.ErrUnknownPeer
+		},
+		AllowUnpaired: true, Rand: random,
+	})
+	if err != nil {
+		return out, err
+	}
+	defer client.Close()
+	if !client.Result().NeedsPairing {
+		return out, errors.New("service: hub did not mark this device needs_pairing; it may already be a member")
+	}
+	pclient, err := uri.NewClient(opts.Identity, random)
+	if err != nil {
+		return out, err
+	}
+	helloCtrl, err := pclient.HelloControl()
+	if err != nil {
+		return out, err
+	}
+	if err := client.SendControl(helloCtrl.Type, helloCtrl.Msg); err != nil {
+		return out, err
+	}
+	if err := client.SetReadDeadline(now().Add(timeout)); err != nil {
+		return out, err
+	}
+	var pairResult *pairing.Result
+	for {
+		m, err := client.ReadMessage()
+		if err != nil {
+			return out, err
+		}
+		if m.Kind != frame.SealedControl {
+			continue
+		}
+		c, err := frame.DecodeControl(m.Payload)
+		if err != nil {
+			continue
+		}
+		if c.Type == protocol.MsgError {
+			if code, e := codec.GetUint16(c.Msg, 1); e == nil {
+				return out, fmt.Errorf("service: pairing rejected: %s", protocol.ErrorCode(code))
+			}
+			return out, errors.New("service: pairing rejected")
+		}
+		if c.Type != protocol.MsgPairAccept {
+			continue
+		}
+		confirm, res, err := pclient.HandleAcceptControl(c)
+		if err != nil {
+			if errors.Is(err, pairing.ErrBadConfirm) {
+				// PairAccept is relayed to all unbonded hubs/candidates; an
+				// accept whose inviter is not this URI's inviter is ignored.
+				continue
+			}
+			return out, err
+		}
+		pairResult = res
+		if opts.ConfirmSAS != nil {
+			ok, err := opts.ConfirmSAS(pairing.SAS(res.Transcript))
+			if err != nil {
+				res.Wipe()
+				return out, err
+			}
+			if !ok {
+				res.Wipe()
+				return out, errors.New("service: pairing aborted by SAS confirmation")
+			}
+		}
+		if err := client.SendControl(confirm.Type, confirm.Msg); err != nil {
+			res.Wipe()
+			return out, err
+		}
+		break
+	}
+	defer pairResult.Wipe()
+	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
+		return out, errors.New("service: pairing result knot does not match QR")
+	}
+	if err := opts.KeyStore.StoreKnotKeys(ctx, uri.KnotID, pairResult.Keys); err != nil {
+		return out, fmt.Errorf("service: persist paired knot keys: %w", err)
+	}
+	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
+		return out, fmt.Errorf("service: bind paired device id: %w", err)
+	}
+	hubRes := client.Result()
+	binding := localstore.HubBinding{
+		URL: hubURL, DeviceID: append([]byte(nil), hubRes.PeerDeviceID...),
+		IDPub: append([]byte(nil), hubRes.PeerEd25519Public...), KnotID: append([]byte(nil), uri.KnotID...),
+	}
+	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
+		return out, fmt.Errorf("service: persist hub binding: %w", err)
+	}
+	inviter := localstore.Peer{
+		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), KnotID: uri.KnotID,
+		Name: "Inviter", Platform: 0, IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
+		XPub: append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
+	}
+	if err := opts.Store.UpsertPeer(ctx, inviter); err != nil {
+		return out, fmt.Errorf("service: persist inviter peer: %w", err)
+	}
+	return JoinResult{
+		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
+		SAS: pairing.SAS(pairResult.Transcript),
+	}, nil
+}
