@@ -77,6 +77,7 @@ type desktopTransferResult struct {
 // the URI is intentionally only returned once and is never logged.
 type desktopInvitation struct {
 	URI         string `json:"uri"`
+	QRDataURL   string `json:"qr_data_url"`
 	ExpiresAtMs int64  `json:"expires_at_ms"`
 }
 

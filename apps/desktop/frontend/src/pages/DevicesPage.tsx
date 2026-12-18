@@ -445,6 +445,15 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
 
           {invite && (
             <div className="mt-5 rounded-2xl border border-line/80 bg-paper p-4">
+              {invite.qr_data_url && (
+                <div className="mb-4 flex justify-center">
+                  <img
+                    src={invite.qr_data_url}
+                    alt="配对二维码"
+                    className="size-[240px] rounded-2xl border border-line bg-white p-3"
+                  />
+                </div>
+              )}
               <div className="mb-2 flex items-center justify-between gap-3">
                 <label htmlFor="pair-invite-uri" className="text-[11px] font-semibold text-ink-soft">一次性配对码</label>
                 <span className={cn("text-[10.5px] font-medium", remaining > 0 ? "text-muted" : "text-danger")}>

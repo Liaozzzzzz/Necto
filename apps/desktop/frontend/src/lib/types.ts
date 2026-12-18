@@ -105,6 +105,7 @@ export interface DesktopPairingView {
 
 export interface DesktopInvitation {
   uri: string;
+  qr_data_url: string;
   expires_at_ms: number;
 }
 

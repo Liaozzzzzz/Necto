@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
+	qrcode "github.com/skip2/go-qrcode"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -109,7 +111,14 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	if err != nil {
 		return out, err
 	}
-	return desktopInvitation{URI: view.URI, ExpiresAtMs: view.ExpiresAtMs}, nil
+	png, err := qrcode.Encode(view.URI, qrcode.Medium, 320)
+	if err != nil {
+		return out, err
+	}
+	return desktopInvitation{
+		URI: view.URI, QRDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
+		ExpiresAtMs: view.ExpiresAtMs,
+	}, nil
 }
 
 // PendingPairings returns SAS codes for candidates that already consumed a

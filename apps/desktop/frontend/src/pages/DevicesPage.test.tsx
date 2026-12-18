@@ -11,7 +11,7 @@ function installBindings(overrides: Record<string, unknown> = {}) {
   ];
   const GetDevices = vi.fn(async () => devices);
   const JoinHub = vi.fn(async () => ({ device_id: "local-id", hub_url: "ws://nas:8080/ws/v1", sas: "123456", epoch: 1 }));
-  const CreatePairingInvitation = vi.fn(async () => ({ uri: "necto://pair?v=1&knot=test", expires_at_ms: Date.now() + 300_000 }));
+  const CreatePairingInvitation = vi.fn(async () => ({ uri: "necto://pair?v=1&knot=test", qr_data_url: "data:image/png;base64,AA==", expires_at_ms: Date.now() + 300_000 }));
   const PendingPairings = vi.fn(async () => []);
   const SendFiles = vi.fn(async (paths: string[]) => paths.map((path, i) => ({ path, name: path.split("/").pop() ?? path, transfer_id: `t${i}` })));
   const ChooseFilesToSend = vi.fn(async () => [{ path: "/tmp/a.txt", name: "a.txt", transfer_id: "t0" }]);
