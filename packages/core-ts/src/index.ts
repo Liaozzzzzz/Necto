@@ -6,3 +6,4 @@ export * from "./message";
 export * from "./handshake";
 export * from "./identity";
 export * from "./handshake_messages";
+export * from "./envelope";

@@ -19,12 +19,14 @@ Current slice (2026-12-18):
   HKDF session-key derivation, Hello/HelloAck/Auth/AuthOk/Error codecs and the
   client four-message state machine;
 - identity (`src/identity.ts`) — independent Ed25519 seed and X25519 key,
-  DeviceId derivation, signatures and ECDH.
+  DeviceId derivation, signatures and ECDH;
+- envelope (`src/envelope.ts`) — canonical Header AAD, signed BodyWrapper,
+  XChaCha20-Poly1305 body seal/open and sender identity checks.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,
-and a first-time handshake driven through the client state machine). Cryptographic dependencies are limited to
+a first-time handshake driven through the client state machine, and envelope-01). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
-Still pending: server handshake state, envelope, clipboard/manifest/transfer
+Still pending: server handshake state, clipboard/manifest/transfer
 message codecs, browser WSS client + IndexedDB identity, and admin-web send.

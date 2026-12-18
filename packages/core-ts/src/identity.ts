@@ -71,3 +71,14 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
+
+/** Lower-level helpers for tests and protocols that only have an Ed25519 seed. */
+export function ed25519PublicFromSeed(seed: Uint8Array): Uint8Array {
+  if (seed.length !== 32) throw new Error("identity: Ed25519 seed must be 32 bytes");
+  return ed25519.getPublicKey(seed);
+}
+
+export function signEd25519Seed(seed: Uint8Array, message: Uint8Array): Uint8Array {
+  if (seed.length !== 32) throw new Error("identity: Ed25519 seed must be 32 bytes");
+  return ed25519.sign(message, seed);
+}
