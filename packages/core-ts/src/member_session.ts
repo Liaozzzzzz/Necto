@@ -352,7 +352,7 @@ export class MemberSession {
     const env = sealEnvelopeCBOR({
       knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.FileOffer,
+      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
     }, knotKey, this.identity.ed25519Seed, offerBody);
     const waiter: PendingFile = { transferId };
     this.fileWaiter = waiter;

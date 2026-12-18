@@ -18,6 +18,8 @@ afterEach(() => {
 function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
   return {
     envelope_id: 1,
+    thread_id: "aa".repeat(16),
+    envelope_count: 1,
     msg_id: "aa".repeat(16),
     sender: "bb".repeat(16),
     sender_name: "Alice 的 MacBook",
@@ -117,6 +119,70 @@ describe("QueuePage", () => {
     expect(screen.getByTitle("bb".repeat(16))).toHaveTextContent("设备 bbbbbbbbbb…");
   });
 
+  it("shows one file row whose dialog lists offer, accept and done steps per device", async () => {
+    const item = makeItem({
+      envelope_id: 77,
+      body_type: 0x20,
+      envelope_count: 3,
+      thread_id: "77".repeat(16),
+      recipient_count: 1,
+      queued: 0,
+      delivered: 1,
+      sender_name: "Alice",
+    });
+    vi.mocked(fetchQueueDetail).mockResolvedValueOnce({
+      envelope: item,
+      recipients: [
+        {
+          device_id: "dd".repeat(16),
+          name: "Bob Mac",
+          platform: 1,
+          steps: [
+            {
+              envelope_id: 77, message_type: 0x20, state: 1, sent_at_ms: 1,
+              delivered_at_ms: 2, acked_at_ms: null,
+            },
+            {
+              envelope_id: 78, message_type: 0x21, state: 1, sent_at_ms: 3,
+              delivered_at_ms: 4, acked_at_ms: null,
+            },
+            {
+              envelope_id: 79, message_type: 0x23, state: 0, sent_at_ms: 5,
+              delivered_at_ms: null, acked_at_ms: null,
+            },
+          ],
+        },
+      ],
+      events: [
+        {
+          at_ms: 1, kind: "queued", message_type: 0x20,
+          detail: "已写入 NAS 持久队列，等待收件设备领取",
+        },
+        {
+          at_ms: 3, kind: "queued", message_type: 0x21,
+          detail: "已写入 NAS 持久队列，等待收件设备领取",
+        },
+        {
+          at_ms: 5, kind: "queued", message_type: 0x23,
+          detail: "已写入 NAS 持久队列，等待收件设备领取",
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<QueuePage data={makeData([item])} />);
+    expect(screen.getByText("共 3 条协议消息")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
+    const dialog = await screen.findByRole("dialog", { name: /文件投递/ });
+    await within(dialog).findByText("Bob Mac");
+    expect(within(dialog).getByText("文件受理")).toBeInTheDocument();
+    expect(within(dialog).getByText("文件完成")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("文件投递").length).toBeGreaterThanOrEqual(2);
+
+    await user.click(within(dialog).getByRole("button", { name: /详细日志/ }));
+    expect(within(dialog).getAllByText("已写入 NAS 持久队列，等待收件设备领取")).toHaveLength(3);
+  });
+
   it("opens per-device progress and its detailed log from the progress cell", async () => {
     const item = makeItem({
       envelope_id: 42,
@@ -131,28 +197,44 @@ describe("QueuePage", () => {
           device_id: "dd".repeat(16),
           name: "Bob Mac",
           platform: 1,
-          state: 1,
-          delivered_at_ms: 1_766_000_001_000,
-          acked_at_ms: null,
+          steps: [
+            {
+              envelope_id: 42,
+              message_type: 0x10,
+              state: 1,
+              sent_at_ms: 1_766_000_000_000,
+              delivered_at_ms: 1_766_000_001_000,
+              acked_at_ms: null,
+            },
+          ],
         },
         {
           device_id: "ee".repeat(16),
           name: "Carol Phone",
           platform: 3,
-          state: 0,
-          delivered_at_ms: null,
-          acked_at_ms: null,
+          steps: [
+            {
+              envelope_id: 42,
+              message_type: 0x10,
+              state: 0,
+              sent_at_ms: 1_766_000_000_000,
+              delivered_at_ms: null,
+              acked_at_ms: null,
+            },
+          ],
         },
       ],
       events: [
         {
           at_ms: 1_766_000_000_000,
           kind: "queued",
+          message_type: 0x10,
           detail: "已写入 NAS 持久队列，等待收件设备领取",
         },
         {
           at_ms: 1_766_000_001_000,
           kind: "delivered",
+          message_type: 0x10,
           device_id: "dd".repeat(16),
           device_name: "Bob Mac",
           detail: "设备通过 DeliveredAck 确认收到并持久化",
@@ -161,12 +243,16 @@ describe("QueuePage", () => {
     };
     vi.mocked(fetchQueueDetail).mockResolvedValueOnce(detail);
     const user = userEvent.setup();
-    render(<QueuePage data={makeData([item])} />);
+    const { container } = render(<QueuePage data={makeData([item])} />);
 
     await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
     expect(fetchQueueDetail).toHaveBeenCalledWith(42, expect.any(AbortSignal));
 
     const dialog = await screen.findByRole("dialog", { name: /剪贴板片段/ });
+    // The dialog is portaled to document.body, so transformed page containers
+    // cannot shrink its fixed overlay to the queue content area.
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
     expect(within(dialog).getByText("Bob Mac")).toBeInTheDocument();
     expect(within(dialog).getByText("Carol Phone")).toBeInTheDocument();
     expect(within(dialog).getByText("投递中")).toBeInTheDocument();

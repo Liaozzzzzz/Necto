@@ -101,6 +101,11 @@ export function QueuePage({ data }: { data: DashboardData }) {
                             >
                               {shortId(item.msg_id, 16)}
                             </code>
+                            {item.envelope_count > 1 && (
+                              <span className="mt-0.5 block text-[9px] leading-[1.5] text-faint">
+                                共 {item.envelope_count} 条协议消息
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>

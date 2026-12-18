@@ -385,6 +385,7 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | 9 | `body_type` | u16 | 明文 | 消息类型（§6），让 NAS 能做基本路由/拒收 |
 | 10 | `nonce` | bstr(24) | 明文 | 随机 |
 | 11 | `body` | bytes | 密文 | `XChaCha20-Poly1305(k_env[epoch], nonce, body_plain, aad)` |
+| 12 | `thread_id` | bstr(16) ‖ 省略 | 明文 | 可选逻辑分组提示：同一文件传输的 FileOffer / FileAccept / FileDone / FileCancel 共用 `transfer_id`；其他消息省略。**不参与 AAD / 签名**，只供管理台把同一文件合并为一行，不能用于安全判定；旧端忽略未知键。 |
 
 `body_plain = CBOR( BodyWrapper )`：一个两键 map —— `{1: sig, 2: msg}`。
 `msg` 是 §7 里各消息类型的字段表（键从 1 开始）；`sig` 在**外层**：
@@ -394,13 +395,14 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | 1 | `sig` | bstr(64) | `Ed25519(sender.id_key, "necto/1/env" ‖ AAD_bytes ‖ nonce ‖ msg_cbor)` |
 | 2 | `msg` | CBOR map | 该消息类型的字段表（§7）；键从 1 开始，与外层无关 |
 
-- `AAD_bytes = canonical_cbor({1..9})`（即带 `body_type` 的明文头，**不含** nonce/body）。
+- `AAD_bytes = canonical_cbor({1..9})`（即带 `body_type` 的明文头，**不含** nonce/body/可选的 `thread_id`）。
+  因而 `thread_id` 是明确不认证的 UI 分组提示，不能作为鉴权或完整性依据。
 - `msg_cbor = canonical_cbor(msg)`：只编码 `msg` 这一个 map，不含 `sig`。签名覆盖明文消息（而不是包含签名的 `body_plain` 或它的密文，那会形成自引用）；密文完整性由 AEAD 与 `AAD_bytes` 保证。
 - 收件人先解密，再验签（或先验签—需要解密后的 sig，只能先解密）。验签失败丢掉并记审计。
 - 为什么还要签名：`k_env` 是组内共享的，没有签名则任何成员都可以伪造 sender。
 - `k_env[epoch] = HKDF-Expand(knot_key[epoch], "necto/1/env", 32)`。
 
-**NAS 能看到的全部**：`knot_id, epoch, sender, msg_id, sent_at, ttl, recipients, body_type, len(body)`。
+**NAS 能看到的全部**：`knot_id, epoch, sender, msg_id, sent_at, ttl, recipients, body_type, len(body), 可选的 thread_id`。
 **NAS 看不到**：内容、文件名、大小（文件大小在 body 里；块的长度可见，见本文 §11 的元数据预算）。
 
 ### 5.2 SEALED 帧里的 Message
@@ -608,6 +610,8 @@ ContentId = BLAKE3(
 - 发送方收到 `FileDone.ok=true` 才算交付完成；`drop` 模式下此时更新 `sent_to` 状态并释放自己的种子（`keep_seed=false` 时）。
 
 `FileCancel { 1: transfer_id, 2: reason u8 }`：reason 枚举 `0 unknown 1 checksum_mismatch 2 storage_full 3 timeout 4 rejected 5 cancelled`。
+
+这些文件消息装在信封里时，明文信封头的 `thread_id` 都填同一个 `transfer_id`（与 body 内的字段一致）；这样 NAS 不解密 body 也能把同一次文件传输的多条消息归到管理台队列的同一行。
 
 ### 7.7 DevList — `0x30`
 

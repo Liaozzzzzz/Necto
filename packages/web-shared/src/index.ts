@@ -62,6 +62,8 @@ export interface DevicesResponse {
 
 export interface QueueItem {
   envelope_id: number;
+  thread_id: string;
+  envelope_count: number;
   msg_id: string;
   sender: string;
   sender_name: string;
@@ -84,13 +86,20 @@ export interface QueueResponse {
   next_before_id: number | null;
 }
 
+export interface QueueRecipientStep {
+  envelope_id: number;
+  message_type: number;
+  state: number;
+  sent_at_ms: number;
+  delivered_at_ms: number | null;
+  acked_at_ms: number | null;
+}
+
 export interface QueueRecipient {
   device_id: string;
   name: string;
   platform: number;
-  state: number;
-  delivered_at_ms: number | null;
-  acked_at_ms: number | null;
+  steps: QueueRecipientStep[];
 }
 
 export type QueueEventKind = "queued" | "delivered" | "acked" | "rejected" | "expired";
@@ -98,6 +107,7 @@ export type QueueEventKind = "queued" | "delivered" | "acked" | "rejected" | "ex
 export interface QueueEvent {
   at_ms: number;
   kind: QueueEventKind;
+  message_type: number;
   device_id?: string;
   device_name?: string;
   detail: string;

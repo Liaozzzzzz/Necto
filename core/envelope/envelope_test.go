@@ -128,6 +128,38 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	}
 }
 
+func TestThreadIDRoundTripsOutsideAAD(t *testing.T) {
+	f := newFixture(t)
+	f.header.ThreadID = seq(0x60, 16)
+	env := f.seal(t)
+	wire, err := env.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := Decode(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(decoded.ThreadID, f.header.ThreadID) {
+		t.Fatalf("thread_id = %x, want %x", decoded.ThreadID, f.header.ThreadID)
+	}
+	if _, err := decoded.Open(f.knotKey, f.pub); err != nil {
+		t.Fatalf("envelope with thread id did not open: %v", err)
+	}
+	withoutThread := f.header
+	withoutThread.ThreadID = nil
+	aadWith, _ := f.header.Encode()
+	aadWithout, _ := withoutThread.Encode()
+	if !bytes.Equal(aadWith, aadWithout) {
+		t.Fatal("thread_id must stay outside AAD so older peers keep decrypting")
+	}
+	bad := f.header
+	bad.ThreadID = make([]byte, 15)
+	if err := bad.Validate(); !errors.Is(err, ErrBadEnvelope) {
+		t.Fatalf("short thread_id error = %v, want ErrBadEnvelope", err)
+	}
+}
+
 func TestHeaderAADIsCanonicalAndBindsFields(t *testing.T) {
 	f := newFixture(t)
 	aad, err := f.header.Encode()

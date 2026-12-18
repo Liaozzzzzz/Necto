@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { QueueDetail, QueueEvent, QueueItem, QueueRecipient } from "@necto/web-shared";
 import { fetchQueueDetail } from "../lib/api";
 import { bodyTypeLabel, formatDateTime, platformLabel, shortId } from "../lib/format";
@@ -19,37 +20,53 @@ interface QueueProgressDialogProps {
 }
 
 function RecipientRow({ recipient }: { recipient: QueueRecipient }) {
-  const status = presentRecipientState(recipient.state);
   return (
-    <li className="flex items-start justify-between gap-3 py-3">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <span
-          className="inline-grid size-8 flex-none place-items-center rounded-[9px] bg-paper-deep text-[11px] font-semibold text-ink-soft"
-          aria-hidden="true"
-        >
-          {recipient.name.trim().slice(0, 1).toUpperCase() || "N"}
+    <li className="flex items-start gap-2.5 py-3">
+      <span
+        className="inline-grid size-8 flex-none place-items-center rounded-[9px] bg-paper-deep text-[11px] font-semibold text-ink-soft"
+        aria-hidden="true"
+      >
+        {recipient.name.trim().slice(0, 1).toUpperCase() || "N"}
+      </span>
+      <div className="min-w-0 flex-1">
+        <strong className="block truncate text-xs font-semibold leading-[1.35]">
+          {recipient.name.trim() || "未命名设备"}
+        </strong>
+        <span className="mt-0.5 block text-[10px] leading-[1.5] text-muted">
+          {platformLabel(recipient.platform)} ·{" "}
+          <code title={recipient.device_id}>设备 {shortId(recipient.device_id, 10)}</code>
         </span>
-        <div className="min-w-0">
-          <strong className="block truncate text-xs font-semibold leading-[1.35]">
-            {recipient.name.trim() || "未命名设备"}
-          </strong>
-          <span className="mt-0.5 block text-[10px] leading-[1.5] text-muted">
-            {platformLabel(recipient.platform)} ·{" "}
-            <code title={recipient.device_id}>设备 {shortId(recipient.device_id, 10)}</code>
-          </span>
-          {(recipient.delivered_at_ms !== null || recipient.acked_at_ms !== null) && (
-            <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-[1.5] text-muted">
-              {recipient.delivered_at_ms !== null && (
-                <span>送达 {formatDateTime(recipient.delivered_at_ms)}</span>
-              )}
-              {recipient.acked_at_ms !== null && (
-                <span>确认 {formatDateTime(recipient.acked_at_ms)}</span>
-              )}
-            </div>
-          )}
-        </div>
+        {recipient.steps.length === 0 ? (
+          <p className="mt-1.5 text-[10px] text-muted">暂无该设备的进度。</p>
+        ) : (
+          <ul className="mt-1.5 flex flex-col gap-1.5">
+            {recipient.steps.map((step, index) => {
+              const state = presentRecipientState(step.state);
+              return (
+                <li
+                  key={`${step.envelope_id}-${step.message_type}-${index}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-[1.5]"
+                >
+                  <span className="font-semibold text-ink-soft">
+                    {bodyTypeLabel(step.message_type)}
+                  </span>
+                  <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+                  {step.delivered_at_ms !== null ? (
+                    <span className="text-muted">送达 {formatDateTime(step.delivered_at_ms)}</span>
+                  ) : (
+                    step.state === 0 && (
+                      <span className="text-muted">入队 {formatDateTime(step.sent_at_ms)}</span>
+                    )
+                  )}
+                  {step.acked_at_ms !== null && (
+                    <span className="text-muted">确认 {formatDateTime(step.acked_at_ms)}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-      <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
     </li>
   );
 }
@@ -107,9 +124,9 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
   const displayed = load.status === "ready" ? load.detail.envelope : item;
   const presentation = presentQueueItem(displayed);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-pine-950/55 p-3 sm:p-6"
+      className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-pine-950/55 p-3 sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -137,6 +154,12 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
               <span>{formatDateTime(displayed.received_at_ms)} 入队</span>
               <span aria-hidden="true">·</span>
               <span>发件人 {displayed.sender_name.trim() || "未命名设备"}</span>
+              {displayed.envelope_count > 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>共 {displayed.envelope_count} 条协议消息</span>
+                </>
+              )}
             </div>
           </div>
           <button
@@ -223,7 +246,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                       const meta = presentQueueEvent(event.kind);
                       return (
                         <li
-                          key={`${event.kind}-${event.at_ms}-${event.device_id ?? ""}-${index}`}
+                          key={`${event.kind}-${event.at_ms}-${event.message_type}-${event.device_id ?? ""}-${index}`}
                           className="flex items-start gap-2.5 text-[11px] leading-[1.6]"
                         >
                           <time
@@ -234,6 +257,9 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                           </time>
                           <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                           <div className="min-w-0 flex-1 text-muted">
+                            <strong className="mr-1.5 font-semibold text-ink-soft">
+                              {bodyTypeLabel(event.message_type)}
+                            </strong>
                             {event.device_name && (
                               <strong className="mr-1.5 font-semibold text-ink-soft">
                                 {event.device_name}
@@ -251,6 +277,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
           </>
         )}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }

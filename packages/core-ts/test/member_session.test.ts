@@ -138,6 +138,7 @@ describe("MemberSession.sendFile", () => {
         if (env.bodyType !== MessageTypes.FileOffer) return;
         const opened = openEnvelope(env, k1, browser.ed25519Public);
         const offer = decodeFileOffer(opened.msgBytes);
+        expect(env.threadId).toEqual(offer.transferId);
         expect(offer.chunks?.length).toBe(chunks.length);
         let offset = 0;
         for (let i = 0; i < chunks.length; i++) {

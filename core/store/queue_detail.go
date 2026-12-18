@@ -9,92 +9,212 @@ import (
 	"sort"
 )
 
-// QueueRecipient is one recipient device's delivery progress for an envelope.
-// The zero State is queued; expiry records still-queued rows as state 4 so
-// the admin console can keep showing the final per-device outcome.
-type QueueRecipient struct {
-	DeviceID      string `json:"device_id"`
-	Name          string `json:"name"`
-	Platform      int    `json:"platform"`
+// QueueRecipientStep is one protocol-message step in a device's progress for
+// a queue thread. For FileOffer/ClipPut it is a message addressed to the
+// device; for FileAccept/FileDone/FileCancel it is the device's reply whose
+// recipient row records whether the original sender received that reply.
+type QueueRecipientStep struct {
+	EnvelopeID    int64  `json:"envelope_id"`
+	MessageType   int    `json:"message_type"`
 	State         int    `json:"state"`
+	SentAtMs      int64  `json:"sent_at_ms"`
 	DeliveredAtMs *int64 `json:"delivered_at_ms"`
 	AckedAtMs     *int64 `json:"acked_at_ms"`
 }
 
-// QueueEvent is one entry in an envelope's delivery log. DeviceID and
-// DeviceName are empty for envelope-level entries (enqueue/expiry). An
-// unknown event time is represented by AtMs=0.
-type QueueEvent struct {
-	AtMs       int64  `json:"at_ms"`
-	Kind       string `json:"kind"`
-	DeviceID   string `json:"device_id,omitempty"`
-	DeviceName string `json:"device_name,omitempty"`
-	Detail     string `json:"detail"`
+// QueueRecipient is one other device's progress inside a queue thread. A
+// clipboard row has one ClipPut step; a file row has the FileOffer plus the
+// device's FileAccept/FileDone/FileCancel replies.
+type QueueRecipient struct {
+	DeviceID string               `json:"device_id"`
+	Name     string               `json:"name"`
+	Platform int                  `json:"platform"`
+	Steps    []QueueRecipientStep `json:"steps"`
 }
 
-// QueueDetail is the per-device delivery detail behind one queue row.
+// QueueEvent is one entry in a thread's delivery log. DeviceID and DeviceName
+// are empty for thread/envelope-level entries. An unknown event time is
+// represented by AtMs=0.
+type QueueEvent struct {
+	AtMs        int64  `json:"at_ms"`
+	Kind        string `json:"kind"`
+	MessageType int    `json:"message_type"`
+	DeviceID    string `json:"device_id,omitempty"`
+	DeviceName  string `json:"device_name,omitempty"`
+	Detail      string `json:"detail"`
+}
+
+// QueueDetail is the per-device detail behind one grouped queue row. Envelope
+// is the thread's representative (first) envelope; Recipients lists the other
+// devices touched by the thread; Events spans every envelope in the thread.
 type QueueDetail struct {
 	Envelope   QueueItem        `json:"envelope"`
 	Recipients []QueueRecipient `json:"recipients"`
 	Events     []QueueEvent     `json:"events"`
 }
 
-// GetQueueDetail returns one envelope together with its per-recipient
-// progress and a chronological delivery log derived from the durable
-// timestamps. It never exposes body ciphertext or plaintext.
+type queueRecipientRow struct {
+	EnvelopeID    int64
+	DeviceID      []byte
+	Name          string
+	Platform      int
+	State         int
+	DeliveredAtMs *int64
+	AckedAtMs     *int64
+}
+
+// GetQueueDetail returns the whole logical thread that contains envelopeID:
+// one clipboard message, or a file transfer's FileOffer/FileAccept/FileDone/
+// FileCancel exchanges. envelopeID may be any envelope in the thread.
 func (s *Store) GetQueueDetail(ctx context.Context, envelopeID int64) (QueueDetail, error) {
 	if envelopeID <= 0 {
 		return QueueDetail{}, ErrNotFound
 	}
-	item, err := scanQueueItem(s.db.QueryRowContext(ctx,
-		queueItemSelect+` WHERE e.envelope_id = ? GROUP BY e.envelope_id`, envelopeID))
+	var threadKey []byte
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(thread_id, msg_id) FROM envelopes WHERE envelope_id = ?`, envelopeID).Scan(&threadKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return QueueDetail{}, ErrNotFound
 	}
 	if err != nil {
-		return QueueDetail{}, fmt.Errorf("store: get queue detail: %w", err)
+		return QueueDetail{}, fmt.Errorf("store: get queue thread key: %w", err)
 	}
 
+	items, err := s.listQueueThreadEnvelopes(ctx, threadKey)
+	if err != nil {
+		return QueueDetail{}, err
+	}
+	if len(items) == 0 {
+		return QueueDetail{}, ErrNotFound
+	}
+	rows, err := s.listQueueThreadRecipients(ctx, threadKey)
+	if err != nil {
+		return QueueDetail{}, err
+	}
+	rowsByEnvelope := make(map[int64][]queueRecipientRow)
+	for _, row := range rows {
+		rowsByEnvelope[row.EnvelopeID] = append(rowsByEnvelope[row.EnvelopeID], row)
+	}
+
+	detail := QueueDetail{
+		Envelope:   items[0],
+		Recipients: buildQueueRecipients(items, rowsByEnvelope),
+	}
+	for _, item := range items {
+		detail.Events = append(detail.Events, queueEvents(item, rowsByEnvelope[item.EnvelopeID])...)
+	}
+	sortQueueEvents(detail.Events)
+	return detail, nil
+}
+
+func (s *Store) listQueueThreadEnvelopes(ctx context.Context, threadKey []byte) ([]QueueItem, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT r.device_id, COALESCE(m.name, ''), COALESCE(m.platform, 0),
+		queueItemSelect+`
+		 WHERE COALESCE(e.thread_id, e.msg_id) = ?
+		 GROUP BY e.envelope_id
+		 ORDER BY e.envelope_id`, threadKey)
+	if err != nil {
+		return nil, fmt.Errorf("store: list queue thread envelopes: %w", err)
+	}
+	defer rows.Close()
+	items := make([]QueueItem, 0, 2)
+	for rows.Next() {
+		item, err := scanQueueItem(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan queue thread envelope: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list queue thread envelopes: %w", err)
+	}
+	return items, nil
+}
+
+func (s *Store) listQueueThreadRecipients(ctx context.Context, threadKey []byte) ([]queueRecipientRow, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT r.envelope_id, r.device_id, COALESCE(m.name, ''), COALESCE(m.platform, 0),
 		        r.state, r.delivered_at_ms, r.acked_at_ms
 		   FROM envelope_recipients r
 		   LEFT JOIN members m ON m.device_id = r.device_id
-		  WHERE r.envelope_id = ?
-		  ORDER BY m.name COLLATE NOCASE, r.device_id`, envelopeID)
+		  WHERE r.envelope_id IN (
+		        SELECT envelope_id FROM envelopes
+		         WHERE COALESCE(thread_id, msg_id) = ?)
+		  ORDER BY r.envelope_id, m.name COLLATE NOCASE, r.device_id`, threadKey)
 	if err != nil {
-		return QueueDetail{}, fmt.Errorf("store: list queue recipients: %w", err)
+		return nil, fmt.Errorf("store: list queue thread recipients: %w", err)
 	}
 	defer rows.Close()
-
-	detail := QueueDetail{
-		Envelope:   item,
-		Recipients: make([]QueueRecipient, 0),
-	}
+	out := make([]queueRecipientRow, 0)
 	for rows.Next() {
-		var recipient QueueRecipient
-		var deviceID []byte
+		var row queueRecipientRow
 		var delivered, acked sql.NullInt64
-		if err := rows.Scan(&deviceID, &recipient.Name, &recipient.Platform, &recipient.State,
-			&delivered, &acked); err != nil {
-			return QueueDetail{}, fmt.Errorf("store: scan queue recipient: %w", err)
+		if err := rows.Scan(&row.EnvelopeID, &row.DeviceID, &row.Name, &row.Platform,
+			&row.State, &delivered, &acked); err != nil {
+			return nil, fmt.Errorf("store: scan queue thread recipient: %w", err)
 		}
-		recipient.DeviceID = hex.EncodeToString(deviceID)
 		if delivered.Valid {
 			v := delivered.Int64
-			recipient.DeliveredAtMs = &v
+			row.DeliveredAtMs = &v
 		}
 		if acked.Valid {
 			v := acked.Int64
-			recipient.AckedAtMs = &v
+			row.AckedAtMs = &v
 		}
-		detail.Recipients = append(detail.Recipients, recipient)
+		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {
-		return QueueDetail{}, fmt.Errorf("store: list queue recipients: %w", err)
+		return nil, fmt.Errorf("store: list queue thread recipients: %w", err)
 	}
-	detail.Events = queueEvents(item, detail.Recipients)
-	return detail, nil
+	return out, nil
+}
+
+func buildQueueRecipients(items []QueueItem, rowsByEnvelope map[int64][]queueRecipientRow) []QueueRecipient {
+	root := items[0]
+	rootRows := rowsByEnvelope[root.EnvelopeID]
+	out := make([]QueueRecipient, 0, len(rootRows))
+	index := make(map[string]int, len(rootRows))
+	for _, row := range rootRows {
+		deviceID := hex.EncodeToString(row.DeviceID)
+		if _, exists := index[deviceID]; exists {
+			continue
+		}
+		index[deviceID] = len(out)
+		out = append(out, QueueRecipient{
+			DeviceID: deviceID, Name: row.Name, Platform: row.Platform,
+			Steps: make([]QueueRecipientStep, 0, 3),
+		})
+	}
+
+	for _, item := range items {
+		rows := rowsByEnvelope[item.EnvelopeID]
+		for _, row := range rows {
+			if i, ok := index[hex.EncodeToString(row.DeviceID)]; ok {
+				out[i].Steps = append(out[i].Steps, recipientStep(item, row))
+			}
+		}
+		// FileAccept/FileDone/FileCancel are sent by the recipient device back
+		// to the original sender. Attach that reply to the sending device's
+		// progress, using the row for the sender as its delivery state.
+		if i, ok := index[item.Sender]; ok && len(rows) > 0 {
+			row := rows[0]
+			for _, candidate := range rows {
+				if hex.EncodeToString(candidate.DeviceID) == root.Sender {
+					row = candidate
+					break
+				}
+			}
+			out[i].Steps = append(out[i].Steps, recipientStep(item, row))
+		}
+	}
+	return out
+}
+
+func recipientStep(item QueueItem, row queueRecipientRow) QueueRecipientStep {
+	return QueueRecipientStep{
+		EnvelopeID: item.EnvelopeID, MessageType: item.BodyType, State: row.State,
+		SentAtMs: item.SentAtMs, DeliveredAtMs: row.DeliveredAtMs, AckedAtMs: row.AckedAtMs,
+	}
 }
 
 var queueEventOrder = map[string]int{
@@ -105,43 +225,38 @@ var queueEventOrder = map[string]int{
 	"expired":   4,
 }
 
-func queueEvents(item QueueItem, recipients []QueueRecipient) []QueueEvent {
-	events := make([]QueueEvent, 0, 1+len(recipients)*2)
+func queueEvents(item QueueItem, rows []queueRecipientRow) []QueueEvent {
+	events := make([]QueueEvent, 0, 1+len(rows)*2)
 	events = append(events, QueueEvent{
-		AtMs:   item.ReceivedAtMs,
-		Kind:   "queued",
+		AtMs: item.ReceivedAtMs, Kind: "queued", MessageType: item.BodyType,
 		Detail: "已写入 NAS 持久队列，等待收件设备领取",
 	})
-	var expiresAt int64
+	expiresAt := int64(0)
 	if item.ExpiresAtMs != nil {
 		expiresAt = *item.ExpiresAtMs
 	}
-	for _, recipient := range recipients {
-		if recipient.DeliveredAtMs != nil {
+	for _, row := range rows {
+		deviceID := hex.EncodeToString(row.DeviceID)
+		if row.DeliveredAtMs != nil {
 			events = append(events, QueueEvent{
-				AtMs:       *recipient.DeliveredAtMs,
-				Kind:       "delivered",
-				DeviceID:   recipient.DeviceID,
-				DeviceName: recipient.Name,
-				Detail:     "设备通过 DeliveredAck 确认收到并持久化",
+				AtMs: *row.DeliveredAtMs, Kind: "delivered", MessageType: item.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备通过 DeliveredAck 确认收到并持久化",
 			})
 		}
-		if recipient.AckedAtMs != nil {
+		if row.AckedAtMs != nil {
 			events = append(events, QueueEvent{
-				AtMs:       *recipient.AckedAtMs,
-				Kind:       "acked",
-				DeviceID:   recipient.DeviceID,
-				DeviceName: recipient.Name,
-				Detail:     "设备通过应用层 ClipAck 确认已应用",
+				AtMs: *row.AckedAtMs, Kind: "acked", MessageType: item.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备通过应用层 ClipAck 确认已应用",
 			})
 		}
-		switch recipient.State {
+		switch row.State {
 		case 3:
 			events = append(events, QueueEvent{
-				Kind:       "rejected",
-				DeviceID:   recipient.DeviceID,
-				DeviceName: recipient.Name,
-				Detail:     "设备拒收该信封",
+				Kind: "rejected", MessageType: item.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备拒收该信封",
 			})
 		case 4:
 			at := expiresAt
@@ -149,11 +264,9 @@ func queueEvents(item QueueItem, recipients []QueueRecipient) []QueueEvent {
 				at = item.ReceivedAtMs
 			}
 			events = append(events, QueueEvent{
-				AtMs:       at,
-				Kind:       "expired",
-				DeviceID:   recipient.DeviceID,
-				DeviceName: recipient.Name,
-				Detail:     "信封过期，未送达该设备",
+				AtMs: at, Kind: "expired", MessageType: item.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "信封过期，未送达该设备",
 			})
 		}
 	}
@@ -163,11 +276,15 @@ func queueEvents(item QueueItem, recipients []QueueRecipient) []QueueEvent {
 			at = item.ReceivedAtMs
 		}
 		events = append(events, QueueEvent{
-			AtMs:   at,
-			Kind:   "expired",
+			AtMs: at, Kind: "expired", MessageType: item.BodyType,
 			Detail: "TTL 到期，信封已过期",
 		})
 	}
+	sortQueueEvents(events)
+	return events
+}
+
+func sortQueueEvents(events []QueueEvent) {
 	sort.SliceStable(events, func(i, j int) bool {
 		if events[i].AtMs != events[j].AtMs {
 			return events[i].AtMs < events[j].AtMs
@@ -175,7 +292,9 @@ func queueEvents(item QueueItem, recipients []QueueRecipient) []QueueEvent {
 		if queueEventOrder[events[i].Kind] != queueEventOrder[events[j].Kind] {
 			return queueEventOrder[events[i].Kind] < queueEventOrder[events[j].Kind]
 		}
+		if events[i].MessageType != events[j].MessageType {
+			return events[i].MessageType < events[j].MessageType
+		}
 		return events[i].DeviceID < events[j].DeviceID
 	})
-	return events
 }

@@ -101,14 +101,14 @@ func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 		s.dropOutgoing(keyID)
 		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
 	}
-	if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileOffer, offerBody, "file"); err != nil {
+	if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileOffer, offerBody, "file", prepared.Offer.TransferID); err != nil {
 		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
 		return nil, err
 	}
 	return append([]byte(nil), prepared.Offer.TransferID...), nil
 }
 
-func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ protocol.MessageType, body []byte, kind string) error {
+func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
 	var recipients [][]byte
 	if len(recipient) > 0 {
 		recipients = [][]byte{append([]byte(nil), recipient...)}
@@ -126,7 +126,7 @@ func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ pr
 	env, err := envelope.SealCBOR(envelope.Header{
 		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: 0, Recipients: recipients, BodyType: typ,
+		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 	}, key, s.identity.Ed25519Private, body, s.random)
 	if err != nil {
 		return err
@@ -196,7 +196,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		if err != nil {
 			return nil
 		}
-		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file")
+		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file", offer.TransferID)
 	}
 	keyID := hex.EncodeToString(offer.TransferID)
 	s.filesMu.Lock()
@@ -261,7 +261,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	if err != nil {
 		return nil
 	}
-	if err := s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file"); err != nil {
+	if err := s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file", offer.TransferID); err != nil {
 		return err
 	}
 	if !accept.Accept {
@@ -368,7 +368,7 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		if err != nil {
 			return err
 		}
-		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileOffer, body, "file")
+		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileOffer, body, "file", manifestOffer.TransferID)
 	}
 	return nil
 }
@@ -460,7 +460,7 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	if err != nil {
 		return nil
 	}
-	if err := s.sendFileEnvelope(ctx, state.sender, protocol.MsgFileDone, body, "file"); err != nil {
+	if err := s.sendFileEnvelope(ctx, state.sender, protocol.MsgFileDone, body, "file", done.TransferID); err != nil {
 		return err
 	}
 	s.dropIncoming(keyID, state)
@@ -481,7 +481,7 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 		return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
 	}
 	s.dropIncoming(keyID, state)
-	if err := s.sendFileEnvelope(ctx, sender, protocol.MsgFileCancel, body, "file"); err != nil {
+	if err := s.sendFileEnvelope(ctx, sender, protocol.MsgFileCancel, body, "file", transferID); err != nil {
 		return err
 	}
 	return nil

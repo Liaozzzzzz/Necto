@@ -275,6 +275,7 @@ CREATE TABLE envelopes (
   sender         BLOB NOT NULL,
   knot_id        BLOB NOT NULL,
   epoch          INTEGER NOT NULL,
+  thread_id      BLOB,                       -- 可选逻辑分组提示（文件传输=transfer_id）；NULL/空按 msg_id 归组
   body_type      INTEGER NOT NULL,
   sent_at_ms     INTEGER NOT NULL,
   ttl_ms         INTEGER NOT NULL,
@@ -286,6 +287,7 @@ CREATE TABLE envelopes (
   UNIQUE(sender, msg_id)
 );
 CREATE INDEX idx_envelopes_expiry ON envelopes(state, expires_at_ms);
+CREATE INDEX idx_envelopes_thread ON envelopes(thread_id, envelope_id);
 
 CREATE TABLE envelope_recipients (
   envelope_id    INTEGER NOT NULL REFERENCES envelopes(envelope_id) ON DELETE CASCADE,
@@ -427,8 +429,13 @@ LIMIT ?3;
 > “全部送达”；信封行 `envelopes.state` 仍只在过期或全部 acked 时变化，不能单独作为页面状态。
 > 管理台 `GET /api/queue` 的每条信封还带 `sender_name`（按 `members.device_id = envelopes.sender` 左连接取成员名），
 > 页面发件人列同时展示该名称与短设备 ID；成员行不存在时名称为空串，页面回退显示“未命名设备”。
-> 队列每行仍是一封信封一条记录；`GET /api/queue/{envelope_id}` 返回该信封的逐设备进度 `recipients`（成员名、平台、
-> state、delivered_at_ms、acked_at_ms）以及按时间排序的投递日志 `events`（queued / delivered / acked / rejected / expired）。
+> 管理台队列按 `COALESCE(envelopes.thread_id, envelopes.msg_id)` 合并为一“逻辑行”：文件传输的
+> FileOffer / FileAccept / FileDone / FileCancel 共用 `transfer_id` 作为 thread_id，其他消息一条一行。
+> 列表行取组内最早信封（root）的摘要，并附 `thread_id` 与 `envelope_count`；`GET /api/queue/{envelope_id}`
+> 会按该信封所在 thread 返回全部信封聚合出的逐设备 `steps`（文件投递 / 文件受理 / 文件完成 / 文件取消…）
+> 以及带 `message_type` 的时间线 `events`（queued / delivered / acked / rejected / expired）。
+> 注意：v0003 迁移只能把旧行回填为 `thread_id=msg_id`；升级前已经入队的旧文件消息没有可回溯的 transfer_id，
+> 仍各自一行。升级后新发的文件传输才会按 thread_id 合并。
 
 ### 4.3 关于"文件名明文"的口径修正
 
@@ -523,3 +530,5 @@ migrations/
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v0001 | 2026-12-18 | 初版：peers / clip_events / clip_contents / applied_fingerprints / seen_messages / outbox / deliveries / transfers / audit_ring / FTS5；hub 侧 members / envelopes / envelope_recipients / chunks / chunk_refs / manifests / drops / acks / audit_log / kv |
+| v0002 | 2026-12-18 | hub 新增 `key_grants` 队列 |
+| v0003 | 2026-12-19 | hub `envelopes.thread_id` + 索引，旧行回填 `msg_id`；管理台按 thread 合并文件队列行 |

@@ -120,12 +120,16 @@ func (s *Store) EnqueueEnvelope(ctx context.Context, env envelope.Envelope, nowM
 		expiresPtr = &v
 	}
 	bodyType := uint16(env.BodyType)
+	threadID := env.ThreadID
+	if len(threadID) == 0 {
+		threadID = env.MsgID
+	}
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO envelopes(msg_id,sender,knot_id,epoch,body_type,sent_at_ms,ttl_ms,
-		 expires_at_ms,received_at_ms,body,body_len,state)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,0)`,
+		 expires_at_ms,received_at_ms,body,body_len,state,thread_id)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?)`,
 		env.MsgID, env.Sender, env.KnotID, env.Epoch, bodyType, env.SentAtMs, ttl,
-		expiresAt, nowMs, body, len(env.Body))
+		expiresAt, nowMs, body, len(env.Body), threadID)
 	if err != nil {
 		return zero, fmt.Errorf("store: insert envelope: %w", err)
 	}

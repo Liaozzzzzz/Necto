@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -58,6 +59,22 @@ func TestServiceSendsAndReceivesFileViaHubCAS(t *testing.T) {
 		defer a.svc.filesMu.Unlock()
 		return len(a.svc.outgoingFiles) == 0
 	}, "A to receive FileDone and retire the outgoing transfer")
+
+	queue, err := h.st.ListQueue(ctx, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queue.Items) != 1 || queue.Items[0].ThreadID != hex.EncodeToString(tid) ||
+		queue.Items[0].EnvelopeCount != 3 {
+		t.Fatalf("file transfer should be one grouped queue row, got %+v", queue.Items)
+	}
+	detail, err := h.st.GetQueueDetail(ctx, queue.Items[0].EnvelopeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Recipients) != 1 || len(detail.Recipients[0].Steps) != 3 {
+		t.Fatalf("file thread details = %+v", detail.Recipients)
+	}
 
 	// Empty files have no ChunkFetch round trip and must still finalize.
 	emptySrc := filepath.Join(t.TempDir(), "empty.txt")

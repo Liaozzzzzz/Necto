@@ -367,7 +367,7 @@ packages/core-ts/
 | `GET /api/status` | 版本、队列深度、存储用量、在线设备数 |
 | `GET /api/devices` | 成员与在线状态（同 `DevList`，已解码部分） |
 | `GET /api/queue` | 队列摘要（匿名计数，不含正文） |
-| `GET /api/queue/{envelope_id}` | 单封信封的逐设备进度与投递日志（成员名/平台/状态/时间戳，不含正文） |
+| `GET /api/queue/{envelope_id}` | 该信封所在逻辑队列行（文件 thread 含投递/受理/完成步骤）的逐设备进度与投递日志（成员名/平台/状态/时间戳，不含正文） |
 | `GET /api/audit?limit=` | 审计日志（不含正文） |
 | `GET /api/events` | SSE：队列/设备变化推送（P0 可选轮询） |
 | `POST /api/auth/login` | `{username, password}` → JSON `{token, expires_at_ms, username}`；失败统一 401（ADR-0023） |

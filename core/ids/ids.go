@@ -20,6 +20,7 @@ const (
 	KnotIDSize     = 16
 	MsgIDSize      = 16
 	TransferIDSize = 16
+	ThreadIDSize   = 16
 	ContentIDSize  = 32
 	CIDSize        = 32
 	ChunkIDSize    = 32

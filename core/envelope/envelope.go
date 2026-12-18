@@ -48,6 +48,10 @@ type Header struct {
 	TTLMs      uint64
 	Recipients [][]byte // empty means every member except Sender
 	BodyType   protocol.MessageType
+	// ThreadID is an optional 16-byte clear grouping hint. It is deliberately
+	// outside AAD_bytes so old peers ignore it; it is not authenticated and is
+	// only used to fold related envelopes into one admin queue row.
+	ThreadID []byte
 }
 
 // Envelope is a complete content-layer envelope.
@@ -80,6 +84,9 @@ func (h Header) validate() error {
 	if h.BodyType == 0 {
 		return fmt.Errorf("%w: body_type is 0", ErrBadEnvelope)
 	}
+	if len(h.ThreadID) != 0 && len(h.ThreadID) != ids.ThreadIDSize {
+		return fmt.Errorf("%w: thread_id is %d bytes", ErrBadEnvelope, len(h.ThreadID))
+	}
 	for i, r := range h.Recipients {
 		if len(r) != ids.DeviceIDSize {
 			return fmt.Errorf("%w: recipient %d is %d bytes", ErrBadEnvelope, i, len(r))
@@ -100,7 +107,7 @@ func recipientsToAny(rs [][]byte) []any {
 }
 
 // Encode returns AAD_bytes: canonical_cbor({1..9}). It includes body_type but
-// excludes nonce and body.
+// excludes nonce, body, and the optional unauthenticated ThreadID grouping hint.
 func (h Header) Encode() ([]byte, error) {
 	if err := h.validate(); err != nil {
 		return nil, err
@@ -141,7 +148,7 @@ func (e Envelope) Encode() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
-	b, err := codec.Encode(map[uint8]any{
+	fields := map[uint8]any{
 		1:  e.Version,
 		2:  e.KnotID,
 		3:  e.Epoch,
@@ -153,7 +160,11 @@ func (e Envelope) Encode() ([]byte, error) {
 		9:  uint16(e.BodyType),
 		10: e.Nonce,
 		11: e.Body,
-	})
+	}
+	if len(e.ThreadID) != 0 {
+		fields[12] = e.ThreadID
+	}
+	b, err := codec.Encode(fields)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
 	}
@@ -216,6 +227,11 @@ func Decode(data []byte) (Envelope, error) {
 	}
 	if e.Body, err = codec.GetBytes(m, 11); err != nil {
 		return e, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
+	}
+	if raw, ok := m[12]; ok && raw != nil {
+		if e.ThreadID, err = codec.AsBytes(raw); err != nil {
+			return e, fmt.Errorf("%w: thread_id: %v", ErrBadEnvelope, err)
+		}
 	}
 	if err := e.Validate(); err != nil {
 		return e, err

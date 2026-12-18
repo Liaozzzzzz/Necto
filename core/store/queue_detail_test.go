@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"testing"
+
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
@@ -37,7 +40,12 @@ func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 		t.Fatalf("recipients = %+v", detail.Recipients)
 	}
 	for _, recipient := range detail.Recipients {
-		if recipient.State != 0 || recipient.DeliveredAtMs != nil || recipient.AckedAtMs != nil {
+		if len(recipient.Steps) != 1 {
+			t.Fatalf("initial recipient steps = %+v", recipient)
+		}
+		step := recipient.Steps[0]
+		if step.State != 0 || step.DeliveredAtMs != nil || step.AckedAtMs != nil ||
+			step.MessageType != int(env.BodyType) || step.SentAtMs != env.SentAtMs {
 			t.Fatalf("initial recipient = %+v", recipient)
 		}
 	}
@@ -59,11 +67,11 @@ func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 	if detail.Envelope.Delivered != 1 || detail.Envelope.Queued != 1 {
 		t.Fatalf("envelope delivery counts = %+v", detail.Envelope)
 	}
-	if detail.Recipients[0].State != 1 || detail.Recipients[0].DeliveredAtMs == nil ||
-		*detail.Recipients[0].DeliveredAtMs != now+100 || detail.Recipients[0].AckedAtMs != nil {
+	if detail.Recipients[0].Steps[0].State != 1 || detail.Recipients[0].Steps[0].DeliveredAtMs == nil ||
+		*detail.Recipients[0].Steps[0].DeliveredAtMs != now+100 || detail.Recipients[0].Steps[0].AckedAtMs != nil {
 		t.Fatalf("delivered recipient = %+v", detail.Recipients[0])
 	}
-	if detail.Recipients[1].State != 0 {
+	if detail.Recipients[1].Steps[0].State != 0 {
 		t.Fatalf("unrelated recipient changed = %+v", detail.Recipients[1])
 	}
 	var deliveredEvent *QueueEvent
@@ -89,7 +97,7 @@ func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 		detail.Envelope.Delivered != 1 || detail.Envelope.RecipientCount != 2 {
 		t.Fatalf("expired envelope = %+v", detail.Envelope)
 	}
-	if detail.Recipients[0].State != 1 || detail.Recipients[1].State != 4 {
+	if detail.Recipients[0].Steps[0].State != 1 || detail.Recipients[1].Steps[0].State != 4 {
 		t.Fatalf("expired recipients = %+v", detail.Recipients)
 	}
 	var recipientExpired, envelopeExpired, sawDelivered bool
@@ -110,4 +118,98 @@ func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 	if _, err := st.GetQueueDetail(ctx, 999_999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing queue detail error = %v", err)
 	}
+}
+
+func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	knot := memberID(0x01)
+	sender := testMember(0x10, knot, "Alice")
+	mac := testMember(0x20, knot, "Bob Mac")
+	phone := testMember(0x30, knot, "Carol Phone")
+	for _, m := range []Member{sender, mac, phone} {
+		if err := st.CreateMember(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := int64(20_000)
+	threadID := memberID(0x55)
+	offer := testEnvelope(sender.DeviceID, knot, memberID(0x81), nil, 100, 0)
+	offer.BodyType = protocol.MsgFileOffer
+	offer.ThreadID = threadID
+	offerRes, err := st.EnqueueEnvelope(ctx, offer, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := testEnvelope(mac.DeviceID, knot, memberID(0x82), [][]byte{sender.DeviceID}, 200, 0)
+	accept.BodyType = protocol.MsgFileAccept
+	accept.ThreadID = threadID
+	acceptRes, err := st.EnqueueEnvelope(ctx, accept, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := testEnvelope(mac.DeviceID, knot, memberID(0x83), [][]byte{sender.DeviceID}, 300, 0)
+	done.BodyType = protocol.MsgFileDone
+	done.ThreadID = threadID
+	doneRes, err := st.EnqueueEnvelope(ctx, done, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := st.ListQueue(ctx, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("file thread should be one queue row, got %+v", page.Items)
+	}
+	item := page.Items[0]
+	if item.EnvelopeID != offerRes.EnvelopeID || item.EnvelopeCount != 3 ||
+		item.ThreadID != hex.EncodeToString(threadID) || item.BodyType != int(protocol.MsgFileOffer) ||
+		item.RecipientCount != 2 {
+		t.Fatalf("grouped queue item = %+v", item)
+	}
+
+	if _, err := st.AckDelivered(ctx, sender.DeviceID, [][]byte{accept.MsgID}, now+50); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := st.GetQueueDetail(ctx, offerRes.EnvelopeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Envelope.EnvelopeCount != 3 || len(detail.Recipients) != 2 ||
+		detail.Recipients[0].Name != "Bob Mac" || detail.Recipients[1].Name != "Carol Phone" {
+		t.Fatalf("file detail envelope/recipients = %+v %+v", detail.Envelope, detail.Recipients)
+	}
+	bob := detail.Recipients[0]
+	if len(bob.Steps) != 3 {
+		t.Fatalf("bob steps = %+v", bob.Steps)
+	}
+	wantTypes := []int{int(protocol.MsgFileOffer), int(protocol.MsgFileAccept), int(protocol.MsgFileDone)}
+	for i, step := range bob.Steps {
+		if step.MessageType != wantTypes[i] {
+			t.Fatalf("bob step %d message type = %d, want %d", i, step.MessageType, wantTypes[i])
+		}
+	}
+	if bob.Steps[0].State != 0 || bob.Steps[1].State != 1 || bob.Steps[2].State != 0 {
+		t.Fatalf("bob step states = %+v", bob.Steps)
+	}
+	if len(detail.Recipients[1].Steps) != 1 ||
+		detail.Recipients[1].Steps[0].MessageType != int(protocol.MsgFileOffer) {
+		t.Fatalf("carol steps = %+v", detail.Recipients[1].Steps)
+	}
+
+	viaAccept, err := st.GetQueueDetail(ctx, acceptRes.EnvelopeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viaAccept.Envelope.EnvelopeID != offerRes.EnvelopeID || len(viaAccept.Recipients) != 2 {
+		t.Fatalf("detail via child envelope = %+v", viaAccept.Envelope)
+	}
+	for _, event := range detail.Events {
+		if event.MessageType == 0 {
+			t.Fatalf("event is missing its message type: %+v", event)
+		}
+	}
+	_ = doneRes
 }

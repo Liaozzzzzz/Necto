@@ -26,6 +26,8 @@ export interface EnvelopeHeader {
   ttlMs: number | bigint;
   recipients: Uint8Array[];
   bodyType: number;
+  /** Optional 16-byte clear grouping hint, outside AAD (admin queue folding only). */
+  threadId?: Uint8Array;
 }
 
 export interface Envelope extends EnvelopeHeader {
@@ -43,6 +45,9 @@ function validateHeader(h: EnvelopeHeader): void {
   if (h.bodyType === 0 || h.bodyType < 0 || h.bodyType > 0xffff) throw new EnvelopeError("envelope: invalid body_type");
   for (const r of h.recipients) {
     if (r.length !== 16) throw new EnvelopeError("envelope: recipient must be 16 bytes");
+  }
+  if (h.threadId !== undefined && h.threadId.length !== 16) {
+    throw new EnvelopeError("envelope: thread_id must be 16 bytes");
   }
 }
 
@@ -74,6 +79,7 @@ export function encodeEnvelope(env: Envelope): Uint8Array {
     [6, env.sentAtMs], [7, env.ttlMs], [8, env.recipients], [9, env.bodyType],
     [10, env.nonce], [11, env.body],
   ]);
+  if (env.threadId !== undefined && env.threadId.length > 0) map.set(12, env.threadId);
   return encodeCbor(map);
 }
 
@@ -90,10 +96,13 @@ export function decodeEnvelope(data: Uint8Array): Envelope {
   const rawRecipients = map.get(8);
   if (!Array.isArray(rawRecipients)) throw new EnvelopeError("envelope: recipients must be an array");
   const recipients = rawRecipients.map((r) => asBytes(r));
+  const rawThread = map.get(12);
+  const threadId = rawThread === undefined || rawThread === null ? undefined : asBytes(rawThread);
   const env: Envelope = {
     version, knotId: getBytes(map, 2), epoch: getUint(map, 3), sender: getBytes(map, 4),
     msgId: getBytes(map, 5), sentAtMs: getInt(map, 6), ttlMs: typeof map.get(7) === "bigint" ? map.get(7) as bigint : getUint(map, 7),
     recipients, bodyType: getUint(map, 9), nonce: getBytes(map, 10), body: getBytes(map, 11),
+    ...(threadId === undefined ? {} : { threadId }),
   };
   validateHeader(env);
   validateEnvelope(env);

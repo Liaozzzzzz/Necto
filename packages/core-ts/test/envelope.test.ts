@@ -34,3 +34,25 @@ describe("envelope golden vector", () => {
     expect(opened.sig.length).toBe(64);
   });
 });
+
+
+describe("envelope thread id", () => {
+  it("round-trips the optional clear grouping hint without changing AAD/open", () => {
+    const v = JSON.parse(readFileSync(fileURLToPath(new URL("../../../tests/vectors/envelope-01.json", import.meta.url)), "utf8"));
+    const senderSeed = fromHex(v.sender_seed_hex);
+    const header: EnvelopeHeader = {
+      knotId: fromHex(v.knot_id_hex), epoch: v.epoch, sender: fromHex(v.sender_device_id_hex),
+      msgId: fromHex(v.msg_id_hex), sentAtMs: v.sent_at_ms, ttlMs: v.ttl_ms,
+      recipients: v.recipients_hex.map(fromHex), bodyType: v.body_type,
+      threadId: fromHex("ab".repeat(16)),
+    };
+    const env = sealEnvelopeCBOR(
+      header, fromHex(v.knot_key_hex), senderSeed, fromHex(v.msg_body_hex), fromHex(v.nonce_hex),
+    );
+    const decoded = decodeEnvelope(encodeEnvelope(env));
+    expect(decoded.threadId).toEqual(header.threadId);
+    const opened = openEnvelope(decoded, fromHex(v.knot_key_hex), fromHex(v.sender_pub_hex));
+    expect(hex(opened.msgBytes)).toBe(v.msg_body_hex);
+    expect(encodeEnvelope(decoded)).toEqual(encodeEnvelope(env));
+  });
+});

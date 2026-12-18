@@ -73,6 +73,8 @@ func (s *Store) Overview(ctx context.Context, nowMs, onlineCutoffMs, quotaBytes 
 		   COALESCE(SUM(CASE WHEN r.state = 3 THEN 1 ELSE 0 END), 0)
 		 FROM envelope_recipients r
 		 JOIN envelopes e ON e.envelope_id = r.envelope_id
+		 JOIN (SELECT MIN(envelope_id) AS envelope_id FROM envelopes
+		        GROUP BY COALESCE(thread_id, msg_id)) qr ON qr.envelope_id = e.envelope_id
 		 WHERE e.state = 0`).Scan(&pending, &delivered, &acked, &rejected); err != nil {
 		return o, fmt.Errorf("store: queue overview: %w", err)
 	}
@@ -80,10 +82,12 @@ func (s *Store) Overview(ctx context.Context, nowMs, onlineCutoffMs, quotaBytes 
 		pending.Int64, delivered.Int64, acked.Int64, rejected.Int64
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT
-		   COALESCE(SUM(CASE WHEN state = 0 THEN 1 ELSE 0 END), 0),
-		   COALESCE(SUM(CASE WHEN state = 1 THEN 1 ELSE 0 END), 0),
+		   COALESCE(SUM(CASE WHEN e.state = 0 THEN 1 ELSE 0 END), 0),
+		   COALESCE(SUM(CASE WHEN e.state = 1 THEN 1 ELSE 0 END), 0),
 		   COUNT(*)
-		 FROM envelopes`).Scan(&o.Queue.ActiveEnvelopes, &o.Queue.ExpiredEnvelopes, &o.Queue.TotalEnvelopes); err != nil {
+		 FROM envelopes e
+		 JOIN (SELECT MIN(envelope_id) AS envelope_id FROM envelopes
+		        GROUP BY COALESCE(thread_id, msg_id)) qr ON qr.envelope_id = e.envelope_id`).Scan(&o.Queue.ActiveEnvelopes, &o.Queue.ExpiredEnvelopes, &o.Queue.TotalEnvelopes); err != nil {
 		return o, fmt.Errorf("store: envelope overview: %w", err)
 	}
 	if err := s.db.QueryRowContext(ctx,
@@ -154,6 +158,8 @@ func (s *Store) ListDevices(ctx context.Context, onlineCutoffMs int64) ([]Device
 // body ciphertext or plaintext.
 type QueueItem struct {
 	EnvelopeID     int64  `json:"envelope_id"`
+	ThreadID       string `json:"thread_id"`
+	EnvelopeCount  int64  `json:"envelope_count"`
 	MsgID          string `json:"msg_id"`
 	Sender         string `json:"sender"`
 	SenderName     string `json:"sender_name"`
@@ -176,7 +182,10 @@ type QueuePage struct {
 	NextBeforeID *int64      `json:"next_before_id"`
 }
 
-const queueItemSelect = `SELECT e.envelope_id, e.msg_id, e.sender, COALESCE(m.name, ''), e.epoch, e.body_type, e.state,
+const queueItemSelect = `SELECT e.envelope_id, COALESCE(e.thread_id, e.msg_id),
+	                 (SELECT COUNT(*) FROM envelopes e2
+	                   WHERE COALESCE(e2.thread_id, e2.msg_id) = COALESCE(e.thread_id, e.msg_id)),
+	                 e.msg_id, e.sender, COALESCE(m.name, ''), e.epoch, e.body_type, e.state,
 	                 e.sent_at_ms, e.expires_at_ms, e.received_at_ms, e.body_len,
 	                 COUNT(r.device_id),
 	                 COALESCE(SUM(CASE WHEN r.state = 0 THEN 1 ELSE 0 END), 0),
@@ -189,14 +198,15 @@ const queueItemSelect = `SELECT e.envelope_id, e.msg_id, e.sender, COALESCE(m.na
 
 func scanQueueItem(row rowScanner) (QueueItem, error) {
 	var item QueueItem
-	var msgID, sender []byte
+	var threadKey, msgID, sender []byte
 	var expires sql.NullInt64
-	if err := row.Scan(&item.EnvelopeID, &msgID, &sender, &item.SenderName, &item.Epoch,
-		&item.BodyType, &item.State, &item.SentAtMs, &expires, &item.ReceivedAtMs,
-		&item.BodyLen, &item.RecipientCount, &item.Queued, &item.Delivered,
-		&item.Acked, &item.Rejected); err != nil {
+	if err := row.Scan(&item.EnvelopeID, &threadKey, &item.EnvelopeCount, &msgID, &sender,
+		&item.SenderName, &item.Epoch, &item.BodyType, &item.State, &item.SentAtMs,
+		&expires, &item.ReceivedAtMs, &item.BodyLen, &item.RecipientCount, &item.Queued,
+		&item.Delivered, &item.Acked, &item.Rejected); err != nil {
 		return QueueItem{}, err
 	}
+	item.ThreadID = hex.EncodeToString(threadKey)
 	item.MsgID = hex.EncodeToString(msgID)
 	item.Sender = hex.EncodeToString(sender)
 	if expires.Valid {
@@ -209,10 +219,12 @@ func scanQueueItem(row rowScanner) (QueueItem, error) {
 // ListQueue returns envelopes newest first and supports a simple before-ID
 // cursor. limit is clamped by the caller.
 func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (QueuePage, error) {
-	query := queueItemSelect
+	query := queueItemSelect + `
+	            WHERE e.envelope_id = (SELECT MIN(e2.envelope_id) FROM envelopes e2
+	                                    WHERE COALESCE(e2.thread_id, e2.msg_id) = COALESCE(e.thread_id, e.msg_id))`
 	args := make([]any, 0, 2)
 	if beforeID > 0 {
-		query += " WHERE e.envelope_id < ?"
+		query += " AND e.envelope_id < ?"
 		args = append(args, beforeID)
 	}
 	query += ` GROUP BY e.envelope_id
