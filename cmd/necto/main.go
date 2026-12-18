@@ -1,5 +1,5 @@
-// Command necto is the local Necto operator CLI. This milestone implements the
-// local `admin` account commands; device commands arrive with the core runtime.
+// Command necto is the local Necto operator CLI. It owns admin-account
+// management on the NAS and file-based device pairing commands.
 package main
 
 import (
@@ -29,14 +29,16 @@ Usage:
   necto [--config path] admin disable <username>
   necto [--config path] admin enable <username>
   necto [--config path] admin list [--json]
+  necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
+  necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
   necto --version
 
 Only the local NAS operator can manage admin-console accounts. Passwords are
 read from the terminal (or stdin when piped) and never accepted as arguments.
 They must contain at least 10 characters.
 
-The device/IPC commands will be added with the core runtime. Admin web login
-only unlocks read-only dashboard access; sending requires member/SAS unlock.
+Device status/clip/file IPC commands are still pending. Admin web login only
+unlocks read-only dashboard access; sending requires member/SAS unlock.
 `
 
 func main() {
@@ -51,6 +53,7 @@ func run(args []string) int {
 	global := flag.NewFlagSet("necto", flag.ContinueOnError)
 	global.SetOutput(os.Stderr)
 	configPath := global.String("config", configDefault, "path to necto.toml")
+	keyfile := global.String("keyfile", "", "path to the 32-byte KEK keyfile (default <storage.root>/master.key)")
 	showVersion := global.Bool("version", false, "print version and exit")
 	global.Usage = func() { fmt.Fprint(os.Stderr, usageText) }
 	if err := global.Parse(args); err != nil {
@@ -69,12 +72,15 @@ func run(args []string) int {
 		fmt.Fprint(os.Stderr, usageText)
 		return 0
 	}
-	if rest[0] != "admin" {
+	if rest[0] != "admin" && rest[0] != "pair" {
 		fmt.Fprintf(os.Stderr, "necto: command %q is not implemented in this milestone\n", rest[0])
 		fmt.Fprintln(os.Stderr, "Try `necto help`.")
 		return 1
 	}
 	explicit := os.Getenv("NECTO_CONFIG") != "" || flagWasSet(global, "config")
+	if rest[0] == "pair" {
+		return runPair(*configPath, explicit, *keyfile, rest[1:])
+	}
 	return runAdmin(*configPath, explicit, rest[1:])
 }
 

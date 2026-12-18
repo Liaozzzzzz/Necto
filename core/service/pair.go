@@ -139,6 +139,31 @@ func (s *Service) PendingPairingSAS(deviceID []byte) (string, bool) {
 	return code, true
 }
 
+// PendingPairing is one relayed PairHello waiting for PairConfirm. The SAS is
+// the six-digit value both sides should compare before the candidate sends
+// PairConfirm.
+type PendingPairing struct {
+	DeviceID []byte
+	SAS      string
+}
+
+// PendingPairings lists candidates that consumed a local invitation and are
+// waiting for confirmation. Callers can display their SAS and then keep
+// waiting until the peer is persisted after PairConfirm.
+func (s *Service) PendingPairings() []PendingPairing {
+	s.pair.mu.Lock()
+	defer s.pair.mu.Unlock()
+	out := make([]PendingPairing, 0, len(s.pair.servers))
+	for id, srv := range s.pair.servers {
+		code, err := srv.SAS()
+		if err != nil {
+			continue
+		}
+		out = append(out, PendingPairing{DeviceID: []byte(id), SAS: code})
+	}
+	return out
+}
+
 func (s *Service) handlePairHello(ctx context.Context, client *wss.Client, c frame.Control) error {
 	_ = ctx
 	body, err := codec.Encode(c.Msg)

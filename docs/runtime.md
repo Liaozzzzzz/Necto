@@ -240,13 +240,14 @@ dir = ""                      # 默认 <root>/logs
 
 ## 4. `necto` CLI
 
-对应 design.md §2.2 的动词表。**全部走 IPC**（除 `--help`/`--version` 与 `necto pair` 的展示部分）。
+对应 design.md §2.2 的动词表。**当前已实现的 `necto admin` 与 `necto pair` 直接访问本地 SQLite/keystore；其余设备命令尚未实现，未来走 IPC**。
 
 | 命令 | 行为 | 备注 |
 |---|---|---|
 | `necto status` | `status` → 表格式输出：已配对?、在线设备、队列、暂停、hub | 退出码：0 正常、1 未连接、2 未配对 |
 | `necto devices` / `necto ls` | `devices.list` + `transfer.list` 摘要 | design 里 `ls`="列出在线设备与待取项" |
-| `necto pair` | 首次：若无身份 → 启动配对流程；有身份 → 生成邀请二维码 | `--sas` 用 SAS 路径；`--qr <uri>` 接受别人生成的 QR |
+| `necto pair invite` | 在已配对设备上生成一次性 `necto://pair` URI 并等待新设备完成（QR 默认；`--sas` 额外打印 6 位 SAS 供比对） | 直接打开本地 `necto.db`/`keys.db` 与 `core/service`，**当前不走 IPC**；`--host`/`--web-port`/`--ttl` 覆盖 URI/有效期 |
+| `necto pair join <uri>` | 在未配对设备上以 QR 为输入：AllowUnpaired WSS 握手 → PairHello/Accept/Confirm → 写入 keys.db、HubBinding、inviter peer | `--hub` 覆盖 WSS URL；`--sas` 要求输入确认才算成功；`--timeout` 控制配对超时 |
 | `necto clip` | `clip.current`（打印文本） | `--kind` 选项 |
 | `necto clip --push <file>` | 读文件 → `clip.push_text` | 文件 ≤ inline threshold 才能"进剪贴板"；更大 → `file.send` |
 | `necto send <path> [--to <device>]` | `file.send` | 默认全端 |
