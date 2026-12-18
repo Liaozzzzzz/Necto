@@ -1,0 +1,17 @@
+# Necto NAS for UGREEN UGOS Pro Docker > Project > Create.
+# Import the matching necto-nectod:0.1.0-dev Docker image first:
+#   nas/necto-nectod-0.1.0-dev-linux-amd64.tar  (x86_64 DXP models)
+#   nas/necto-nectod-0.1.0-dev-linux-arm64.tar  (ARM models)
+services:
+  nectod:
+    image: necto-nectod:0.1.0-dev
+    container_name: necto-nectod
+    restart: unless-stopped
+    ports:
+      - "8080:8080/tcp"      # admin web + /ws/v1 pairing/fallback
+      - "4433:4433/udp"      # QUIC sync (preferred transport)
+    volumes:
+      - necto-data:/var/lib/necto
+
+volumes:
+  necto-data:

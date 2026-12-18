@@ -45,6 +45,10 @@ macOS 桌面   ──(LAN: UDP 4433 QUIC 优先；TCP 8080 /ws/v1 回退)──�
 | `macos/necto-desktop-0.1.0-dev-macos-arm64.zip` | `Necto.app`、可选 `necto` CLI | 解压后右键打开 `Necto.app` |
 | `nas/necto-0.1.0-dev-linux-amd64.tar.gz` | `nectod`、`necto`、配置样例 | 解压到 `/opt/necto` 或任意可执行目录 |
 | `nas/necto-0.1.0-dev-linux-arm64.tar.gz` | 同上，arm64 | 同上 |
+| `nas/necto-nectod-0.1.0-dev-linux-amd64.tar` | 可导入的 Docker 镜像（x86_64） | UGOS Pro：Docker → 镜像 → 本地镜像 → 导入 |
+| `nas/necto-nectod-0.1.0-dev-linux-arm64.tar` | 可导入的 Docker 镜像（arm64） | 同上 |
+| `ugreen/compose.yaml` | UGOS Pro 的 Docker Compose 配置 | Docker → 项目 → 创建，粘贴/导入 |
+| `UGREEN-UGOS-PRO.md` | 绿联 UGOS Pro 从导入镜像到首次配对的逐步说明 | 阅读 |
 | `tools/set-concealed-clipboard.ps1` | 写入 Windows 系统敏感标记的剪贴板 | A4 用 |
 | `tools/set-concealed-clipboard.swift` | 写入 macOS `org.nspasteboard.ConcealedType` | A4 用 |
 | `P0-ACCEPTANCE.md` | 本计划 | 阅读 |
@@ -69,7 +73,9 @@ Get-FileHash .\nas\necto-0.1.0-dev-linux-amd64.tar.gz -Algorithm SHA256
 
 ## 3. 安装与基线
 
-### 3.1 NAS
+> **绿联 UGOS Pro 用户**：建议用上面的 Docker 镜像与 Compose 项目部署，直接照 [UGREEN-UGOS-PRO.md](./ugreen-ugos-pro.md) 的步骤操作。下文的 systemd 方式适用于普通 Linux；UGOS Pro 也支持在开启 SSH 后手动使用裸二进制包。
+
+### 3.1 NAS（裸机 / systemd）
 
 1. 解压对应架构的 NAS 包到 `/opt/necto`（不要覆盖已有生产数据），准备一个仅服务用户可写的 `/var/lib/necto`。
 2. 从 `necto.example.toml` 复制配置到 `/etc/necto/necto.toml`；至少修改：
