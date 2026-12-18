@@ -204,6 +204,35 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Connected devices stay "online" for as long as their authenticated
+	// session is alive; the live connection map is the source of truth for
+	// DevList and the admin API. Refresh last_seen_ms while connected so the
+	// "最近在线" column and DevList snapshots do not freeze at handshake time.
+	go func() {
+		interval := time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second / 2
+		if interval < time.Second {
+			interval = time.Second
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				for id := range wsHandler.OnlineDeviceIDs() {
+					rawID, decodeErr := hex.DecodeString(id)
+					if decodeErr != nil {
+						continue
+					}
+					if touchErr := st.TouchMember(ctx, rawID, now.UnixMilli()); touchErr != nil &&
+						!errors.Is(touchErr, store.ErrMemberRevoked) && !errors.Is(touchErr, store.ErrNotMember) {
+						logger.Debug("refresh online member last_seen failed", "device_id", id, "error", touchErr)
+					}
+				}
+			}
+		}
+	}()
 
 	quicServer, quicAddr, err := quictransport.Listen(quictransport.ServerConfig{
 		ListenAddr: fmt.Sprintf(":%d", cfg.Network.ListenPort), Handler: wsHandler, Logger: logger,
@@ -288,7 +317,7 @@ func run(args []string) error {
 	return nil
 }
 
-func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket http.Handler) error {
+func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket *wss.Server) error {
 	serverCtx, cancelServer := context.WithCancel(ctx)
 	defer cancelServer()
 	var adminFS fs.FS
@@ -307,8 +336,9 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 	handler, err := httpapi.NewHandler(httpapi.Options{
 		Store: st, Auth: authService, AdminMode: cfg.Web.Admin,
 		AllowedOrigins: cfg.Web.AllowedOrigins, QuotaBytes: cfg.Storage.QuotaBytes,
-		OnlineTTL:   time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second,
-		StartedAtMs: startedAt, Version: version.Version, Logger: logger, WebSocket: webSocket,
+		OnlineTTL:     time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second,
+		OnlineDevices: webSocket.OnlineDeviceIDs,
+		StartedAtMs:   startedAt, Version: version.Version, Logger: logger, WebSocket: webSocket,
 	}, adminFS)
 	if err != nil {
 		return err

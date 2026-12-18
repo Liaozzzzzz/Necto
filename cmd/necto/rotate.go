@@ -81,6 +81,7 @@ func runRotate(configPath string, explicit bool, keyfile string, revoked []byte)
 	defer id.Wipe()
 	svc, err := service.New(ctx, service.Options{
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
+		DeviceName: cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,

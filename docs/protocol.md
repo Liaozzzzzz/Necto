@@ -470,6 +470,7 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | `0x0052` | `Revoke` | 任意 | P1 | 撤销某设备 + 发放新 epoch |
 | `0x0053` | `KeyAck` | 任意 | P0 | 收到 `KeyGrant` 的确认 |
 | `0x0054` | `MemberAdmit` | T→NAS | P0 | 配对确认后，由可信成员请求 NAS 把新设备写入成员表；仅 NAS 本地处理 |
+| `0x0055` | `MemberProfile` | 成员→NAS | P0 | 成员自报显示名称 / 平台 / 能力位；NAS 只更新发送者自己的成员行并广播 DevList |
 | `0x0060` | `ClipPin` | 任意 | P2 | 置顶（snippet） |
 | `0x0061` | `ClipDelete` | 任意 | P2 | 删除某事件 |
 | `0x0070` | `ManifestExchange` | 任意 | P2 | 同步模式清单 |
@@ -622,7 +623,8 @@ ContentId = BLAKE3(
 
 - **DevList 只在 SEALED 里走**（会话层），不经内容层信封。
 - 成员列表来自 NAS 的成员表 + 在线表；不应把"曾配对但已移除"的设备列出来。
-- 当有设备上下线，NAS 主动推一份新的 DevList（P0 每 5 s 最多一次）。
+- `online` 以 NAS 当前已认证的 WSS/QUIC 连接为准（两种传输共享同一在线表），不由客户端自报，也不按 `last_seen_ms` 的 TTL 推断；`last_seen_ms` 在连接期间由 NAS 定期刷新，作为"最近在线"时间。管理 API `/api/devices` 与 `/api/status` 读取同一在线表。
+- 当有设备上下线或成员更新 `MemberProfile`，NAS 主动推一份新的 DevList（P0 合并突发，每 5 s 最多一次）；延迟的快照读取最新在线表，因此不会漏掉中间的上下线。
 
 ### 7.8 Ping / Pong — `0x31` / `0x32`
 
@@ -666,6 +668,7 @@ ContentId = BLAKE3(
 | `0x0032` | `Pong` | `{1: nonce bstr8, 2: sent_at_ms i64}`（回显） |
 | `0x0053` | `KeyAck` | `{1: epoch u32, 2: grant_id bstr(16)}`（派生值见 §7.9） |
 | `0x0054` | `MemberAdmit` | `{1: device_id bstr(16), 2: id_pub bstr(32), 3: x_pub bstr(32), 4: name tstr, 5: platform u8, 6: capabilities u64, 7: joined_at_ms i64}`：可信成员在 `PairConfirm` 验证成功后发给 NAS；NAS 只接受已认证可信成员的这条消息，核对 `DeviceId(id_pub)==device_id` 后创建成员，不转发给设备。 |
+| `0x0055` | `MemberProfile` | `{1: name tstr, 2: platform u8, 3: capabilities u64}`：已认证可信成员在连接建立后及本地改名后发送，声明自己的显示名称 / 平台 / 能力位。NAS 只更新握手身份对应的成员行（消息里没有设备 ID，不接受已撤销成员）；`name` 去除首尾空白后必须为 1–120 字符且不含控制字符，否则回 `Error`。更新后广播 DevList，不转发给其他设备。 |
 | `0x0051` | `KeyRotate` | `{1: knot_id, 2: epoch u32, 3: previous_epoch u32, 4: issued_at_ms i64, 5: reason u8}` |
 | `0x0052` | `Revoke` | `{1: knot_id, 2: device_id, 3: epoch u32, 4: previous_epoch u32, 5: issued_at_ms i64, 6: reason u8}` |
 | — | `DeliveredAck` | `{1: recipient_device bstr16, 2: msg_ids array<MsgId>}`：设备确认**收到并已持久化**；NAS 把对应 `envelope_recipients.state` 置 1。批量 ≤ 64 |
@@ -677,6 +680,7 @@ ContentId = BLAKE3(
 
 - `DeliveredAck = 0x0034`、`EnvelopeAck = 0x001A`、`EnvelopeReject = 0x001B`、`Bye = 0x0009`；`type` 字段就是 §6 表里的编号。
 - 这些 `Control` 消息不需要 `BodyWrapper` 的 `sig`（会话层已认证对端；`Control` 不转发、不可重放跨连接）。
+- `MemberAdmit` 的 `name`/`platform` 只是配对介绍人的暂存值（当前为 `Paired device` / 0）；新成员首次以已认证成员身份连上 NAS 后会发送 `MemberProfile` 自报真实名称与平台，之后 NAS 管理页、DevList 与各桌面端都以自报值为准。改名同样走 `MemberProfile`。
 - **轮换公告**：`KeyRotate` 与 `Revoke` 的 `epoch` 必须等于 `previous_epoch + 1`（溢出拒绝）；`reason`：0=unspecified、1=manual、2=scheduled、3=suspected_leak、4=device_removed；未知值按未知忽略，不参与安全判定。两条消息都**不携带 key / key_material**，新 epoch 的密钥仍只通过 §7.9 的 KeyGrant 分发。
   收到 `KeyRotate(knot, epoch, previous_epoch)` 的成员（或 NAS）不得把 `epoch` 当已授权：只有解封了该 epoch 的 KeyGrant 才可用它写内容。`KeyRotate` 用于让离线成员/NAS 提前知道接下来会有哪些 KeyGrant 与旧 epoch 何时退出。
 - **撤销**：`Revoke` 另外把 `device_id` 标为被撤销；收到它的 NAS 把该成员从成员表/CRL 中移除，并删除其未投递信封，只向剩余成员投递新 epoch 的

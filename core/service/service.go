@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -135,6 +137,15 @@ type Options struct {
 	// pass file.auto_accept from config.
 	AutoAcceptFiles bool
 	Hub             HubConfig
+	// DeviceName is the display name announced to the hub in MemberProfile.
+	// Empty skips the announcement (embedded callers and unit tests).
+	DeviceName string
+	// Platform is the protocol platform id (0 Windows, 1 macOS, 2 Linux,
+	// 4 NAS, 5 Web). Zero is valid Windows, so OS callers set it explicitly.
+	Platform uint8
+	// Capabilities is announced in MemberProfile. Zero selects
+	// wss.DefaultCapabilities.
+	Capabilities uint64
 	// ApplyText writes a remote text to the local system clipboard. On error
 	// the event is stored with apply_state=new and can be retried manually.
 	ApplyText func(ctx context.Context, text string) error
@@ -178,6 +189,9 @@ type Service struct {
 	closed        bool
 	membersSynced bool
 	onlinePeers   map[string]bool
+	deviceName    string
+	platform      uint8
+	capabilities  uint64
 	pair          *pairState
 
 	chunks          transfer.ChunkStore
@@ -250,6 +264,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if retryMax < retryMin {
 		retryMax = retryMin
 	}
+	capabilities := opts.Capabilities
+	if capabilities == 0 {
+		capabilities = wss.DefaultCapabilities
+	}
 	guard, err := clipsync.NewDurableGuard(clipsync.DurableGuardOptions{
 		SelfDeviceID: opts.Identity.DeviceID,
 		Store:        opts.Store,
@@ -267,7 +285,9 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		now:            now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
 		onlinePeers: make(map[string]bool),
-		pair:        newPairState(),
+		deviceName:  strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
+		capabilities: capabilities,
+		pair:         newPairState(),
 	}, nil
 }
 
@@ -550,6 +570,9 @@ func (s *Service) runOnce(ctx context.Context) error {
 		s.notifyPeersChanged()
 		_ = client.Close()
 	}()
+	if err := s.announceProfile(client); err != nil {
+		return err
+	}
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("flush outbox after connect failed", "error", err)
 	}
@@ -571,6 +594,48 @@ func (s *Service) runOnce(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// announceProfile tells the hub the authenticated device's self-reported
+// display metadata. Hubs that predate MemberProfile ignore the unknown control
+// type, so this is safe to send on every connection.
+func (s *Service) announceProfile(client hubClient) error {
+	s.mu.Lock()
+	name, platform, capabilities := s.deviceName, s.platform, s.capabilities
+	s.mu.Unlock()
+	if name == "" {
+		return nil
+	}
+	return client.SendControl(protocol.MsgMemberProfile, map[uint8]any{
+		1: name, 2: platform, 3: capabilities,
+	})
+}
+
+// SetDeviceName changes the display name announced to the hub. An already
+// connected hub is updated immediately; otherwise the next connection uses
+// the new name.
+func (s *Service) SetDeviceName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("%w: device name is empty", ErrInvalidConfig)
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		return fmt.Errorf("%w: device name exceeds 120 characters", ErrInvalidConfig)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%w: device name contains control characters", ErrInvalidConfig)
+		}
+	}
+	s.mu.Lock()
+	s.deviceName = name
+	client := s.client
+	connected := s.connected
+	s.mu.Unlock()
+	if client == nil || !connected {
+		return nil
+	}
+	return s.announceProfile(client)
 }
 
 func (s *Service) peerLookup() handshake.PeerLookup {

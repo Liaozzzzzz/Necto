@@ -94,6 +94,7 @@ export const MessageTypes = {
   Revoke: 0x0052,
   KeyAck: 0x0053,
   MemberAdmit: 0x0054,
+  MemberProfile: 0x0055,
 } as const;
 
 export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {

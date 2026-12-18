@@ -45,6 +45,9 @@ require_pairing = true
 rotate_interval_days = 90
 
 [queue]
+# Online state is derived from live authenticated connections; this TTL is a
+# fallback for callers without a connection table and sets the last_seen
+# refresh cadence (half the TTL).
 devices_online_ttl_s = 30
 envelope_batch = 64
 retry_backoff = [1, 2, 4, 8, 16, 30, 60]

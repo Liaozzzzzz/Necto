@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,6 +33,20 @@ type desktopPairFixture struct {
 	trusted   *service.Service
 	inviteURI string
 	cleanup   func()
+}
+
+func waitDesktopMemberName(t *testing.T, st *store.Store, deviceID []byte, want string, platform uint8) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		member, err := st.GetMember(context.Background(), deviceID)
+		if err == nil && member.Name == want && member.Platform == platform {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	member, err := st.GetMember(context.Background(), deviceID)
+	t.Fatalf("hub member = %+v, %v; want name %q platform %d", member, err, want, platform)
 }
 
 func newDesktopPairFixture(t *testing.T) *desktopPairFixture {
@@ -162,6 +177,24 @@ func TestDesktopJoinsHubAndStartSyncWithoutRestart(t *testing.T) {
 			if !foundOnline {
 				t.Fatalf("no online remote peer in %+v", devices)
 			}
+			rawID, err := hex.DecodeString(view.DeviceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The joining desktop must announce its configured name and OS,
+			// not stay at MemberAdmit's placeholder row.
+			waitDesktopMemberName(t, f.st, rawID, status.DeviceName, localPlatform())
+			settings, err := env.app.GetSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := env.app.UpdateSettings(SettingsUpdate{
+				DeviceName: "新的书房电脑", ClipboardEnabled: settings.ClipboardEnabled,
+				PollIntervalMs: settings.PollIntervalMs, AutostartEnabled: settings.AutostartEnabled,
+			}); err != nil {
+				t.Fatalf("UpdateSettings: %v", err)
+			}
+			waitDesktopMemberName(t, f.st, rawID, "新的书房电脑", localPlatform())
 			return
 		}
 		time.Sleep(25 * time.Millisecond)

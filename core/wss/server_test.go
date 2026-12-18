@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -211,6 +212,78 @@ func (p *peerClient) sendControl(t *testing.T, typ protocol.MessageType, fields 
 	})
 }
 
+type testDevInfo struct {
+	Name         string
+	Online       bool
+	Platform     uint8
+	Capabilities uint64
+}
+
+func decodeTestDevList(t *testing.T, c frame.Control) map[string]testDevInfo {
+	t.Helper()
+	arr, err := codec.GetArray(c.Msg, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]testDevInfo, len(arr))
+	for _, raw := range arr {
+		m, err := codec.AsMap(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := codec.GetBytes(m, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, _ := codec.GetText(m, 2)
+		online, _ := codec.GetBool(m, 3)
+		caps, _ := codec.GetUint(m, 5)
+		platform, _ := codec.GetUint8(m, 6)
+		out[hex.EncodeToString(id)] = testDevInfo{
+			Name: name, Online: online, Platform: platform, Capabilities: caps,
+		}
+	}
+	return out
+}
+
+// readDevList returns the next DevList control, skipping unrelated frames.
+func (p *peerClient) readDevList(t *testing.T) map[string]testDevInfo {
+	t.Helper()
+	for {
+		f := p.readFrame(t)
+		if f.Type != frame.TypeSealed {
+			continue
+		}
+		m, err := p.sess.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Kind != frame.SealedControl {
+			continue
+		}
+		c, err := frame.DecodeControl(m.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Type == protocol.MsgDevList {
+			return decodeTestDevList(t, c)
+		}
+	}
+}
+
+func waitForDevList(t *testing.T, p *peerClient, what string, ok func(map[string]testDevInfo) bool) map[string]testDevInfo {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for DevList: %s", what)
+		}
+		if list := p.readDevList(t); ok(list) {
+			return list
+		}
+	}
+}
+
 // handshake performs the client side of the WSS four-message handshake on an
 // already-open WebSocket connection.
 func (f *wssFixture) handshake(conn *websocket.Conn, id *identity.Identity, allowUnpaired bool) (*peerClient, error) {
@@ -404,6 +477,75 @@ func mustTestControl(t *testing.T, c frame.Control) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestDevListBroadcastsPresenceChanges(t *testing.T) {
+	f := newWSSFixture(t, func(c *Config) { c.DevListThrottle = 25 * time.Millisecond })
+	aID := f.newIdentity()
+	bID := f.newIdentity()
+	f.addMember(t, aID, "Laptop")
+	f.addMember(t, bID, "Phone")
+	aKey, bKey := hex.EncodeToString(aID.DeviceID), hex.EncodeToString(bID.DeviceID)
+	a := f.connect(t, aID)
+
+	waitForDevList(t, a, "a online and b offline", func(list map[string]testDevInfo) bool {
+		da, aOK := list[aKey]
+		db, bOK := list[bKey]
+		return aOK && da.Online && bOK && !db.Online
+	})
+
+	b := f.connect(t, bID)
+	waitForDevList(t, a, "b online", func(list map[string]testDevInfo) bool {
+		d, ok := list[bKey]
+		return ok && d.Online
+	})
+
+	b.close()
+	waitForDevList(t, a, "b offline", func(list map[string]testDevInfo) bool {
+		d, ok := list[bKey]
+		return ok && !d.Online
+	})
+}
+
+func TestMemberProfileUpdatesOwnMemberAndBroadcastsDevList(t *testing.T) {
+	f := newWSSFixture(t, func(c *Config) { c.DevListThrottle = 25 * time.Millisecond })
+	aID := f.newIdentity()
+	f.addMember(t, aID, "Paired device")
+	aKey := hex.EncodeToString(aID.DeviceID)
+	a := f.connect(t, aID)
+
+	waitForDevList(t, a, "initial member name", func(list map[string]testDevInfo) bool {
+		d, ok := list[aKey]
+		return ok && d.Name == "Paired device"
+	})
+
+	a.sendControl(t, protocol.MsgMemberProfile, map[uint8]any{
+		1: "书房电脑", 2: uint8(protocol.PlatformMacOS), 3: uint64(0x1b),
+	})
+	waitForDevList(t, a, "updated member profile", func(list map[string]testDevInfo) bool {
+		d, ok := list[aKey]
+		return ok && d.Name == "书房电脑" && d.Platform == uint8(protocol.PlatformMacOS) &&
+			d.Capabilities == 0x1b
+	})
+	member, err := f.st.GetMember(context.Background(), aID.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member.Name != "书房电脑" || member.Platform != uint8(protocol.PlatformMacOS) || member.Capabilities != 0x1b {
+		t.Fatalf("member profile = %+v", member)
+	}
+
+	// A malformed profile is rejected, gets an Error control, and cannot
+	// overwrite the previously accepted name.
+	a.sendControl(t, protocol.MsgMemberProfile, map[uint8]any{1: "", 2: uint8(1), 3: uint64(1)})
+	c := a.readControl(t)
+	if c.Type != protocol.MsgError {
+		t.Fatalf("bad MemberProfile response type = %s, want Error", c.Type)
+	}
+	member, _ = f.st.GetMember(context.Background(), aID.DeviceID)
+	if member.Name != "书房电脑" {
+		t.Fatalf("bad profile changed name to %q", member.Name)
+	}
 }
 
 func TestWSSQueueBatchFlowControl(t *testing.T) {

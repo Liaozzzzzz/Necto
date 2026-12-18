@@ -29,9 +29,13 @@ type Options struct {
 	AllowedOrigins []string
 	QuotaBytes     int64
 	OnlineTTL      time.Duration
-	StartedAtMs    int64
-	Version        string
-	Logger         *slog.Logger
+	// OnlineDevices, when non-nil, returns the device_ids (lowercase hex) with
+	// a live authenticated hub connection. It is the source of truth for the
+	// online flag; OnlineTTL is only the fallback when it is nil.
+	OnlineDevices func() map[string]bool
+	StartedAtMs   int64
+	Version       string
+	Logger        *slog.Logger
 	// WebSocket, when non-nil, serves GET /ws/v1 (necto/1 WSS binding).
 	// Without it the route keeps returning 501 not_implemented.
 	WebSocket http.Handler
@@ -44,6 +48,7 @@ type Handler struct {
 	allowedOrigins map[string]struct{}
 	quotaBytes     int64
 	onlineTTLMs    int64
+	onlineDevices  func() map[string]bool
 	startedAtMs    int64
 	version        string
 	logger         *slog.Logger

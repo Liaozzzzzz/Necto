@@ -50,6 +50,10 @@ export interface MemberSessionConfig {
   keys: KeyEntry[];
   nextSeq?: number;
   capabilities?: number | bigint;
+  /** Self-reported display name announced via MemberProfile on connect. */
+  deviceName?: string;
+  /** Protocol platform id (5 = web member). */
+  platform?: number;
   random?: RandomBytes;
   nowMs?: () => number;
   /** Optional pre-connected transport. Production callers omit this. */
@@ -151,7 +155,21 @@ export class MemberSession {
       }
       transport = client;
     }
-    return new MemberSession(config.identity, config.hub, transport, config.keys, config.nextSeq ?? 1, now, random);
+    const session = new MemberSession(
+      config.identity, config.hub, transport, config.keys, config.nextSeq ?? 1, now, random,
+    );
+    if (config.deviceName) {
+      session.announceProfile(config.deviceName, config.platform ?? 0, config.capabilities ?? 1);
+    }
+    return session;
+  }
+
+  /** Tell the hub this member's display name, platform and capabilities. The
+   * hub applies it only to the authenticated sender's own member entry. */
+  private announceProfile(name: string, platform: number, capabilities: number | bigint): void {
+    this.transport.sendControl(MessageTypes.MemberProfile, new Map<number, any>([
+      [1, name], [2, platform], [3, capabilities],
+    ]));
   }
 
   get nextSequence(): number { return this.nextSeq; }

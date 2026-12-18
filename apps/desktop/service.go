@@ -656,6 +656,13 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	a.mu.Lock()
 	a.cfg = newCfg
 	a.mu.Unlock()
+	if oldCfg.Device.Name != newCfg.Device.Name {
+		if rt := a.syncRT; rt != nil && rt.service != nil {
+			if err := rt.service.SetDeviceName(newCfg.Device.Name); err != nil {
+				log.Printf("necto: announce device name failed: %v", err)
+			}
+		}
+	}
 	if oldCfg.Clipboard.Enabled != newCfg.Clipboard.Enabled ||
 		oldCfg.Clipboard.PollIntervalMs != newCfg.Clipboard.PollIntervalMs {
 		a.restartWatcher()

@@ -54,6 +54,10 @@ const (
 	// member asking the hub to admit a freshly paired device. It is never
 	// forwarded to other devices and is handled only on the NAS.
 	MsgMemberAdmit MessageType = 0x0054
+	// MsgMemberProfile is a member's self-reported display metadata (name,
+	// platform, capabilities). The hub only applies it to the authenticated
+	// sender's own member row and broadcasts the updated DevList.
+	MsgMemberProfile MessageType = 0x0055
 
 	MsgClipPin      MessageType = 0x0060
 	MsgClipDelete   MessageType = 0x0061
@@ -71,7 +75,7 @@ func (t MessageType) Known() bool {
 		MsgFileOffer, MsgFileAccept, MsgFileChunk, MsgFileDone, MsgFileCancel,
 		MsgDevList, MsgPing, MsgPong, MsgPresence, MsgDeliveredAck, MsgError,
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
-		MsgMemberAdmit,
+		MsgMemberAdmit, MsgMemberProfile,
 		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict:
 		return true
 	default:
@@ -143,6 +147,8 @@ func (t MessageType) String() string {
 		return "KeyAck"
 	case MsgMemberAdmit:
 		return "MemberAdmit"
+	case MsgMemberProfile:
+		return "MemberProfile"
 	case MsgClipPin:
 		return "ClipPin"
 	case MsgClipDelete:

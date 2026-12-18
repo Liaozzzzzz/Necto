@@ -44,6 +44,22 @@ class FakeMemberTransport implements MemberTransport {
 }
 
 describe("MemberSession", () => {
+  it("announces the member's display profile on connect", async () => {
+    const identity = generateIdentity();
+    const hubId = new Uint8Array(16).fill(0xab), hubEd = generateIdentity().ed25519Public;
+    const transport = new FakeMemberTransport(hubId, hubEd);
+    await MemberSession.connect({
+      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId: new Uint8Array(16).fill(0x11) },
+      keys: [{ epoch: 1, key: new Uint8Array(32).fill(1) }], transport,
+      deviceName: "书房电脑", platform: 1, capabilities: 0x1b,
+    });
+    const profile = transport.controls.find((c) => c.type === MessageTypes.MemberProfile);
+    expect(profile).toBeTruthy();
+    expect(profile!.msg.get(1)).toBe("书房电脑");
+    expect(profile!.msg.get(2)).toBe(1);
+    expect(profile!.msg.get(3)).toBe(0x1b);
+  });
+
   it("sends a signed ClipPut and waits for EnvelopeAck", async () => {
     const identity = generateIdentity();
     const hubId = new Uint8Array(16).fill(0xab), hubEd = generateIdentity().ed25519Public;

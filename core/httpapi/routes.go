@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -28,7 +29,8 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 		store: opts.Store, auth: opts.Auth,
 		allowedOrigins: make(map[string]struct{}, len(opts.AllowedOrigins)),
 		quotaBytes:     opts.QuotaBytes, onlineTTLMs: opts.OnlineTTL.Milliseconds(),
-		startedAtMs: opts.StartedAtMs, version: opts.Version, logger: opts.Logger,
+		onlineDevices: opts.OnlineDevices,
+		startedAtMs:   opts.StartedAtMs, version: opts.Version, logger: opts.Logger,
 		webSocket: opts.WebSocket,
 		mux:       http.NewServeMux(),
 	}
@@ -128,6 +130,20 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, "status overview", err)
 		return
 	}
+	if h.onlineDevices != nil {
+		devices, err := h.listDevices(r.Context(), now)
+		if err != nil {
+			h.internalError(w, r, "status devices", err)
+			return
+		}
+		online := int64(0)
+		for _, device := range devices {
+			if device.Online {
+				online++
+			}
+		}
+		overview.Devices.Online = online
+	}
 	uptime := now - h.startedAtMs
 	if uptime < 0 {
 		uptime = 0
@@ -140,12 +156,30 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleDevices(w http.ResponseWriter, r *http.Request) {
 	now := h.auth.NowMs()
-	devices, err := h.store.ListDevices(r.Context(), now-h.onlineTTLMs)
+	devices, err := h.listDevices(r.Context(), now)
 	if err != nil {
 		h.internalError(w, r, "list devices", err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{"devices": devices, "snapshot_ms": now})
+}
+
+// listDevices reads the member table and applies the live authenticated
+// connection set when available. The TTL from last_seen_ms remains as a
+// fallback for callers without a hub connection source.
+func (h *Handler) listDevices(ctx context.Context, nowMs int64) ([]store.Device, error) {
+	devices, err := h.store.ListDevices(ctx, nowMs-h.onlineTTLMs)
+	if err != nil {
+		return nil, err
+	}
+	if h.onlineDevices == nil {
+		return devices, nil
+	}
+	online := h.onlineDevices()
+	for i := range devices {
+		devices[i].Online = devices[i].State == 0 && online[devices[i].DeviceID]
+	}
+	return devices, nil
 }
 
 func (h *Handler) handleQueue(w http.ResponseWriter, r *http.Request) {

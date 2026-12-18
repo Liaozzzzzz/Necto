@@ -83,7 +83,7 @@ function DeviceRow({ device }: { device: DesktopDevice }) {
           <span title={device.device_id}>{shortDeviceId(device.device_id)}</span>
           <span>·</span>
           <span>{devicePlatform(device.platform)}</span>
-          {!device.local && device.last_seen_ms > 0 && (
+          {!device.local && !device.online && device.last_seen_ms > 0 && (
             <>
               <span>·</span>
               <span>最近在线 {formatRelativeTime(device.last_seen_ms)}</span>

@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -226,6 +229,51 @@ func (s *Store) TouchMember(ctx context.Context, deviceID []byte, nowMs int64) e
 	n, err := res.RowsAffected()
 	if err != nil {
 		return fmt.Errorf("store: touch member rows: %w", err)
+	}
+	if n == 0 {
+		return s.memberStateError(ctx, deviceID)
+	}
+	return nil
+}
+
+// ValidateDisplayName applies the shared device-name rules: trimmed, 1..120
+// runes and no control characters. It returns the trimmed name.
+func ValidateDisplayName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("%w: empty display name", ErrInvalidMember)
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		return "", fmt.Errorf("%w: display name exceeds 120 characters", ErrInvalidMember)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", fmt.Errorf("%w: display name contains control characters", ErrInvalidMember)
+		}
+	}
+	return name, nil
+}
+
+// UpdateMemberProfile stores a member's self-reported display metadata. It
+// only changes name/platform/capabilities: keys, admitted time and revocation
+// state are immutable here, and revoked members cannot update themselves.
+func (s *Store) UpdateMemberProfile(ctx context.Context, deviceID []byte, name string, platform uint8, capabilities uint64) error {
+	if len(deviceID) != ids.DeviceIDSize {
+		return fmt.Errorf("%w: device_id is %d bytes", ErrInvalidMember, len(deviceID))
+	}
+	name, err := ValidateDisplayName(name)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE members SET name = ?, platform = ?, capabilities = ? WHERE device_id = ? AND state = 0",
+		name, platform, capabilities, deviceID)
+	if err != nil {
+		return fmt.Errorf("store: update member profile: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update member profile rows: %w", err)
 	}
 	if n == 0 {
 		return s.memberStateError(ctx, deviceID)

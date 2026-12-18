@@ -37,7 +37,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
       <PageHeader
         eyebrow="DEVICES · 设备"
         title={<>认识你的 <em>knot 成员。</em></>}
-        description="成员列表来自 NAS 的信任表。在线状态由最近心跳推导，而不是客户端自称。"
+        description="成员列表来自 NAS 的信任表。在线状态取 NAS 的实时已认证连接（WSS / QUIC），与桌面端一致。"
       />
 
       <section
@@ -134,9 +134,13 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                       <StatusBadge tone={deviceTone(device)}>{deviceState(device)}</StatusBadge>
                     </td>
                     <td className={tableCell}>
-                      <span title={formatDateTime(device.last_seen_ms)}>
-                        {formatRelativeTime(device.last_seen_ms, now)}
-                      </span>
+                      {device.online ? (
+                        <span className="text-moss">在线中</span>
+                      ) : (
+                        <span title={formatDateTime(device.last_seen_ms)}>
+                          {formatRelativeTime(device.last_seen_ms, now)}
+                        </span>
+                      )}
                     </td>
                     <td className={tableCell}>{formatDateTime(device.joined_at_ms)}</td>
                     <td className={tableCell}>

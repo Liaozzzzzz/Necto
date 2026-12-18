@@ -20,6 +20,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/wss"
@@ -57,7 +58,8 @@ func newTestHub(t *testing.T) *testHub {
 	}
 	wsHandler, err := wss.New(wss.Config{
 		Runtime: rt, Chunks: chunks, AllowPairing: true,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DevListThrottle: 25 * time.Millisecond,
+		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +123,7 @@ type device struct {
 	downloads string
 }
 
-func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, knotKey []byte) *device {
+func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, knotKey []byte, tweaks ...func(*Options)) *device {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -149,7 +151,7 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	}
 	applied := make(chan string, 16)
 	keys := MapKeyRing{h.rt.Epoch(): knotKey}
-	svc, err := New(ctx, Options{
+	opts := Options{
 		Store: ls, Identity: id, Keys: keys,
 		ChunkStore: chunks, DownloadDir: downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
@@ -163,7 +165,13 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		},
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		RetryMin: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond,
-	})
+	}
+	for _, tweak := range tweaks {
+		if tweak != nil {
+			tweak(&opts)
+		}
+	}
+	svc, err := New(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +346,65 @@ func TestDevListPopulatesNewPeerRows(t *testing.T) {
 		return err == nil && p.State == localstore.PeerActive &&
 			bytes.Equal(p.IDPub, bID.Ed25519Public) && bytes.Equal(p.XPub, bID.X25519Public)
 	}, "DevList to populate the new member peer")
+}
+
+func TestServiceAnnouncesDeviceProfileOnConnectAndRename(t *testing.T) {
+	h := newTestHub(t)
+	aID := newIdentity(t)
+	addHubMember(t, h, aID, "Paired device")
+	key := bytes.Repeat([]byte{0x72}, 32)
+	a := newDevice(t, h, aID, nil, key, func(opts *Options) {
+		opts.DeviceName = "书房电脑"
+		opts.Platform = uint8(protocol.PlatformMacOS)
+		opts.Capabilities = 0x1b
+	})
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	waitFor(t, func() bool {
+		m, err := h.st.GetMember(context.Background(), aID.DeviceID)
+		return err == nil && m.Name == "书房电脑" &&
+			m.Platform == uint8(protocol.PlatformMacOS) && m.Capabilities == 0x1b
+	}, "hub member to receive the announced device profile")
+
+	if err := a.svc.SetDeviceName("新的书房电脑"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		m, err := h.st.GetMember(context.Background(), aID.DeviceID)
+		return err == nil && m.Name == "新的书房电脑"
+	}, "hub member to receive the renamed device profile")
+
+	if err := a.svc.SetDeviceName("  "); err == nil {
+		t.Fatal("SetDeviceName accepted an empty name")
+	}
+}
+
+func TestDevListTracksPeerOnlineAndOffline(t *testing.T) {
+	h := newTestHub(t)
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "Laptop")
+	addHubMember(t, h, bID, "Phone")
+	key := bytes.Repeat([]byte{0x73}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, key)
+	bKey := string(bID.DeviceID)
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	waitFor(t, func() bool {
+		online, ok := a.svc.OnlineDevices()[bKey]
+		return ok && !online
+	}, "initial DevList to mark the disconnected peer offline")
+
+	stopB := startService(t, b.svc)
+	waitConnected(t, b.svc)
+	waitFor(t, func() bool { return a.svc.OnlineDevices()[bKey] }, "A to see B come online")
+	stopB()
+	waitFor(t, func() bool {
+		online, ok := a.svc.OnlineDevices()[bKey]
+		return ok && !online
+	}, "A to see B go offline")
 }
 
 func TestServiceUsesQUICAndFallsBackToWSS(t *testing.T) {

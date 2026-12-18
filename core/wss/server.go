@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -48,6 +49,9 @@ const (
 	DefaultHandshakeTimeout = 5 * time.Second
 	// DefaultEnvelopeTTLMs is applied when an envelope header has ttl_ms=0.
 	DefaultEnvelopeTTLMs = uint64(7 * 24 * time.Hour / time.Millisecond)
+	// DefaultDevListThrottle is the minimum interval between presence-triggered
+	// DevList broadcasts (protocol.md §7.7: at most one per 5 s in P0).
+	DefaultDevListThrottle = 5 * time.Second
 	// DefaultCapabilities advertises the P0 relay/content types.
 	DefaultCapabilities = uint64(protocol.CapText | protocol.CapHTML |
 		protocol.CapImagePNG | protocol.CapFileDrop | protocol.CapManifest |
@@ -83,6 +87,10 @@ type Config struct {
 	DefaultTTLMs uint64
 	// HandshakeTimeout defaults to 5 seconds. Zero selects the default.
 	HandshakeTimeout time.Duration
+	// DevListThrottle is the minimum interval between DevList broadcasts
+	// triggered by members connecting/disconnecting or updating their profile.
+	// Zero selects DefaultDevListThrottle.
+	DevListThrottle time.Duration
 	// AllowedOrigins is the exact cross-origin allowlist for browser clients.
 	// Same-host origins are always allowed. Non-browser clients without an
 	// Origin header are accepted.
@@ -108,6 +116,11 @@ type Server struct {
 	conns   int
 	online  map[string]map[*wsConn]struct{}
 	pending map[string]map[*wsConn]struct{}
+
+	devListMu    sync.Mutex
+	devListEvery time.Duration
+	devListLast  time.Time
+	devListTimer *time.Timer
 }
 
 // New validates cfg and returns a WebSocket endpoint handler.
@@ -148,6 +161,10 @@ func New(cfg Config) (*Server, error) {
 	if ttl == 0 {
 		ttl = DefaultEnvelopeTTLMs
 	}
+	devListEvery := cfg.DevListThrottle
+	if devListEvery <= 0 {
+		devListEvery = DefaultDevListThrottle
+	}
 	capabilities := cfg.Capabilities
 	if capabilities == 0 {
 		capabilities = DefaultCapabilities
@@ -164,7 +181,8 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{
 		cfg: cfg, logger: logger, allowedOrigins: allowed, now: now, random: random,
 		handshakeTimeout: hh, queueBatch: batch, defaultTTLMs: ttl,
-		online: make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
+		devListEvery: devListEvery,
+		online:       make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
 	}
 	s.cfg.Capabilities = capabilities
 	s.upgrader = websocket.Upgrader{
@@ -338,8 +356,15 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 			s.logger.Warn("touch authenticated member failed", "device_id", fmt.Sprintf("%x", peerID), "error", err)
 			return err
 		}
-		s.addOnline(peerID, wc)
-		defer s.removeOnline(peerID, wc)
+		firstOnline := s.addOnline(peerID, wc)
+		defer func() {
+			if s.removeOnline(peerID, wc) {
+				s.presenceChanged()
+			}
+		}()
+		if firstOnline {
+			s.presenceChanged()
+		}
 		if err := wc.sendDevList(ctx); err != nil {
 			return fmt.Errorf("send initial DevList: %w", err)
 		}
@@ -514,6 +539,16 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 					return false, err
 				}
 			}
+		case protocol.MsgMemberProfile:
+			if err := s.updateMemberProfile(ctx, c, peerID); err != nil {
+				s.logger.Debug("member profile rejected", "error", err)
+				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "MemberProfile rejected"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			s.presenceChanged()
+			return true, nil
 		case protocol.MsgKeyRotate:
 			body, err := codec.Encode(c.Msg)
 			if err != nil {
@@ -815,6 +850,51 @@ func (s *Server) broadcastDevList(ctx context.Context) {
 	}
 }
 
+// OnlineDeviceIDs returns the lowercase-hex ids of trusted members that
+// currently have at least one authenticated WSS or QUIC connection. It reads
+// the same live map that DevList uses, so the admin API and desktop device
+// lists cannot disagree about who is online.
+func (s *Server) OnlineDeviceIDs() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.online))
+	for id, set := range s.online {
+		if len(set) > 0 {
+			out[hex.EncodeToString([]byte(id))] = true
+		}
+	}
+	return out
+}
+
+// presenceChanged broadcasts a fresh DevList after an online/offline or
+// profile change. Bursts are coalesced so at most one snapshot goes out per
+// devListEvery interval; the delayed snapshot sees the latest online map.
+func (s *Server) presenceChanged() {
+	s.devListMu.Lock()
+	if s.devListTimer != nil {
+		s.devListMu.Unlock()
+		return
+	}
+	now := s.now()
+	wait := s.devListEvery - now.Sub(s.devListLast)
+	if wait <= 0 {
+		s.devListLast = now
+		s.devListMu.Unlock()
+		// Do not hold up the connection that triggered this change on writes
+		// to other (possibly slow) peers.
+		go s.broadcastDevList(context.Background())
+		return
+	}
+	s.devListTimer = time.AfterFunc(wait, func() {
+		s.devListMu.Lock()
+		s.devListTimer = nil
+		s.devListLast = s.now()
+		s.devListMu.Unlock()
+		s.broadcastDevList(context.Background())
+	})
+	s.devListMu.Unlock()
+}
+
 func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {
 	items, err := wc.server.cfg.Runtime.Store.ListPendingKeyGrants(
 		ctx, deviceID, wc.server.now().UnixMilli(), wc.server.queueBatch)
@@ -928,7 +1008,9 @@ func (wc *wsConn) closeSession() {
 	}
 }
 
-func (s *Server) addOnline(deviceID []byte, c *wsConn) {
+// addOnline records a live connection and reports whether it is the device's
+// first one (i.e. the device just came online).
+func (s *Server) addOnline(deviceID []byte, c *wsConn) bool {
 	key := string(deviceID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -937,21 +1019,27 @@ func (s *Server) addOnline(deviceID []byte, c *wsConn) {
 		set = make(map[*wsConn]struct{})
 		s.online[key] = set
 	}
+	first := len(set) == 0
 	set[c] = struct{}{}
+	return first
 }
 
-func (s *Server) removeOnline(deviceID []byte, c *wsConn) {
+// removeOnline removes a live connection and reports whether the device has no
+// remaining connection (i.e. it just went offline).
+func (s *Server) removeOnline(deviceID []byte, c *wsConn) bool {
 	key := string(deviceID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	set := s.online[key]
 	if set == nil {
-		return
+		return false
 	}
 	delete(set, c)
 	if len(set) == 0 {
 		delete(s.online, key)
+		return true
 	}
+	return false
 }
 
 func (s *Server) addPending(deviceID []byte, c *wsConn) {
@@ -1083,6 +1171,32 @@ func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte)
 	if err := s.cfg.Runtime.Store.AppendAudit(ctx, s.now().UnixMilli(), actor,
 		"member.admit", fmt.Sprintf("%x", deviceID), "ok", ""); err != nil {
 		s.logger.Warn("audit member admission failed", "error", err)
+	}
+	return nil
+}
+
+// updateMemberProfile applies a member's self-reported display metadata to its
+// own authenticated member row. The sender id comes from the handshake, never
+// from the message, and only active members can update themselves.
+func (s *Server) updateMemberProfile(ctx context.Context, c frame.Control, actor []byte) error {
+	name, err := codec.GetText(c.Msg, 1)
+	if err != nil {
+		return fmt.Errorf("%w: MemberProfile name: %v", ErrBadControl, err)
+	}
+	name, err = store.ValidateDisplayName(name)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrBadControl, err)
+	}
+	platform, err := codec.GetUint8(c.Msg, 2)
+	if err != nil {
+		return fmt.Errorf("%w: MemberProfile platform: %v", ErrBadControl, err)
+	}
+	capabilities, err := codec.GetUint(c.Msg, 3)
+	if err != nil {
+		return fmt.Errorf("%w: MemberProfile capabilities: %v", ErrBadControl, err)
+	}
+	if err := s.cfg.Runtime.Store.UpdateMemberProfile(ctx, actor, name, platform, capabilities); err != nil {
+		return err
 	}
 	return nil
 }

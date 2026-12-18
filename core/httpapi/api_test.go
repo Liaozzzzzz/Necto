@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -28,6 +29,11 @@ type apiFixture struct {
 var testArgon = auth.Argon2Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltBytes: 16, KeyBytes: 32}
 
 func newAPIFixture(t *testing.T, adminMode string, origins []string, authOpts ...auth.Option) *apiFixture {
+	t.Helper()
+	return newAPIFixtureWithOnline(t, adminMode, origins, nil, authOpts...)
+}
+
+func newAPIFixtureWithOnline(t *testing.T, adminMode string, origins []string, online func() map[string]bool, authOpts ...auth.Option) *apiFixture {
 	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"))
@@ -59,7 +65,8 @@ func newAPIFixture(t *testing.T, adminMode string, origins []string, authOpts ..
 	h, err := NewHandler(Options{
 		Store: st, Auth: svc, AdminMode: adminMode, AllowedOrigins: origins,
 		QuotaBytes: 20 << 30, OnlineTTL: 30 * time.Second, StartedAtMs: now - 10_000,
-		Version: "test-version",
+		OnlineDevices: online,
+		Version:       "test-version",
 	}, adminFS)
 	if err != nil {
 		t.Fatal(err)
@@ -436,5 +443,73 @@ func TestWebSocketRouteDelegatesWhenHandlerExists(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if !called || rec.Code != http.StatusNoContent {
 		t.Fatalf("WebSocket delegation: called=%v status=%d", called, rec.Code)
+	}
+}
+
+func TestDeviceOnlineUsesLiveConnectionSource(t *testing.T) {
+	online := map[string]bool{}
+	f := newAPIFixtureWithOnline(t, "embed", nil, func() map[string]bool { return online })
+	ctx := context.Background()
+	now := *f.now
+	staleSeen := now - 10*60*1000
+	freshSeen := now - 1000
+	connectedID := bytes.Repeat([]byte{0x11}, 16)
+	disconnectedID := bytes.Repeat([]byte{0x22}, 16)
+	for i, m := range []store.Member{
+		{
+			DeviceID: connectedID, KnotID: bytes.Repeat([]byte{0x44}, 16), Name: "已连接设备",
+			Platform: 1, IDPub: bytes.Repeat([]byte{0x11}, 32), XPub: bytes.Repeat([]byte{0x12}, 32),
+			Capabilities: 0x1b, JoinedAtMs: now - 100_000, LastSeenMs: &staleSeen,
+		},
+		{
+			DeviceID: disconnectedID, KnotID: bytes.Repeat([]byte{0x44}, 16), Name: "已断开设备",
+			Platform: 2, IDPub: bytes.Repeat([]byte{0x22}, 32), XPub: bytes.Repeat([]byte{0x23}, 32),
+			Capabilities: 0x1b, JoinedAtMs: now - 100_000, LastSeenMs: &freshSeen,
+		},
+	} {
+		if err := f.store.CreateMember(ctx, m); err != nil {
+			t.Fatalf("create member %d: %v", i, err)
+		}
+	}
+
+	online[hex.EncodeToString(connectedID)] = true
+	_, result := f.login(t, "admin", "testing password 123")
+	resp := f.do(t, http.MethodGet, "/api/devices", result.Token, "", nil)
+	var devices struct {
+		Devices []store.Device `json:"devices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&devices); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	byID := map[string]store.Device{}
+	for _, d := range devices.Devices {
+		byID[d.DeviceID] = d
+	}
+	if !byID[hex.EncodeToString(connectedID)].Online {
+		t.Fatal("live connected member with stale last_seen must be online")
+	}
+	if byID[hex.EncodeToString(disconnectedID)].Online {
+		t.Fatal("member without a live connection must be offline even with fresh last_seen")
+	}
+
+	resp = f.do(t, http.MethodGet, "/api/status", result.Token, "", nil)
+	var status statusResponse
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if status.Devices.Online != 1 || status.Devices.Active != 2 {
+		t.Fatalf("status device counts = %+v, want active=2 online=1", status.Devices)
+	}
+
+	delete(online, hex.EncodeToString(connectedID))
+	resp = f.do(t, http.MethodGet, "/api/status", result.Token, "", nil)
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if status.Devices.Online != 0 {
+		t.Fatalf("status online after disconnect = %d, want 0", status.Devices.Online)
 	}
 }

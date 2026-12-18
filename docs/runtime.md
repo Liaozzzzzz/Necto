@@ -119,7 +119,7 @@ rotate_interval_days = 90
 
 # —— 队列 / 重试 ——
 [queue]
-devices_online_ttl_s = 30
+devices_online_ttl_s = 30      # 在线状态以实时已认证连接为准；此值仅作无连接表时的兜底 / last_seen 刷新间隔基准
 envelope_batch = 64
 retry_backoff = [1, 2, 4, 8, 16, 30, 60]  # 秒
 
