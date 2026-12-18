@@ -4,7 +4,7 @@
 
 自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
 
-**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）。跨设备同步、SAS 解锁和发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
+**状态**：第一阶段已可运行（2026-12-18）——`nectod` 管理面、`necto admin` 账号命令与 `apps/admin` 只读管理台已实现；Wails 桌面端已可用作**本机剪贴板历史桌面壳**（托盘、暂停、搜索/置顶/放回/删除、设置、开机自启）；共享 Go 核心已实现规范 CBOR、ID 派生、加密原语、帧与会话层加密、握手与首次接入、QR 配对状态机、加密 `keys.db`、轮换/撤销核心逻辑并有 golden vectors。跨设备同步、SAS 解锁和发送尚未接入。见下方[当前实现](#当前实现第一阶段)与 [docs/desktop.md](docs/desktop.md)。
 
 ## 文档入口
 
@@ -62,10 +62,11 @@ necto/
 - **`necto admin`**：`add` / `passwd` / `disable` / `enable` / `list`，从终端（或管道）读取口令，不接受命令行口令。
 - **Wails 桌面端（`apps/desktop`）**：Windows 2.11 生产构建可用；本机 SQLite 文本剪贴板历史（搜索、置顶、放回、删除、清理）、暂停/恢复与暂停 60 分钟、托盘与关窗驻留、单实例、开机自启、设置写回 `necto.toml`；详见 [docs/desktop.md](docs/desktop.md)。
 - **部署样例**：内嵌与独立目录两种静态资源形态、Dockerfile/compose、systemd unit。
+- **共享 Go 核心**（`core/`，纯 Go；除 `localstore` / `keystore` 的 SQLite 外无 IO）：`codec` 规范 CBOR（整数键、最短整数、禁浮点、拒绝非规范输入）；`ids`（DeviceId / ContentId / CID / ChunkID / UUIDv7）；`crypto`（BLAKE3、HKDF 子密钥与会话密钥、XChaCha20-Poly1305、Ed25519 / X25519、6 位 SAS）；`frame`（13 字节帧头、类型/标志校验、SEALED 会话层加密及方向绑定、SEALED Message/Control 包装）；`session`（按角色持有会话密钥与方向，封装 Message/Control 为 SEALED 帧；`needs_pairing` 会话策略）；`handshake`（Hello / HelloAck / Auth / AuthOk / HandshakeError、transcript、QUIC/WSS 绑定校验、已知 peer 的客户端/服务端四消息状态机、首次接入 `id_pub` 与 `AllowPairing` 流程）；`envelope`（信封头、签名、`k_env` 加密/解密）；`clipboard`（ClipPut / ClipAck / ClipFetch / ClipFetchResult / PayloadRef 编解码与校验、CF_HTML 归一化、敏感判定、防回环 LoopGuard）；`sync`（文本 ClipPut 构造、SealClipPut / OpenClipPut 管道、DurableGuard 持久化去重）；`identity`（Ed25519 + X25519 设备身份）；`pairing`（配对消息、transcript、SAS、确认签名、QR URI 编解码与邀请/PairHello/Accept/Confirm 状态机）；`chunk`（流式 FastCDC、收敛块加密）；`manifest`（文件清单与 ChunkRef）；`transfer`（FileOffer / FileAccept / FileDone / FileCancel / ChunkFetch / ChunkFrame 消息体）；`keygrant`（KeyGrant 密钥封装/解封）；`rotation`（KeyRotate/Revoke、轮换计划、epoch 状态）；`keystore`（加密 keys.db v1、KeyProvider、KeyfileProvider）；`protocol`（消息类型、错误码、能力位、平台与剪贴板 kind 常量）。`localstore` v0003 已有 `seen_messages` / `applied_fingerprints`、`peers` 与 `BindDeviceID`。`tests/vectors/` 冻结了对应向量，`go test ./...` 通过。
 
 **明确尚未实现**（没有用假数据或绕过路径冒充）：
 
-- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、设备握手、SAS 配对、KeyGrant、QUIC、CAS GC 还未接入。桌面端目前只有本机历史，**不会同步到其他设备**。
+- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、OS 平台 keystore 适配器、SAS 配对路径、配对后的成员表/KeyGrant 接线、持久化去重、transfer/sync 状态机、QUIC、CAS GC 还未接入（核心层已有首次接入与 QR 配对状态机、keystore 与轮换/撤销的状态/计划，但还没有可用的端到端连接流程）。桌面端目前只有本机历史，**不会同步到其他设备**。
 - 管理台的「发送」页展示权限边界和锁定状态，**没有发送 API 或可绕过的表单**；登录只解锁只读面板。
 - `GET /api/devices` / `/api/queue` 已可用真实数据，只是在设备协议接入前通常为空；`necto` 的设备/IPC 命令尚未实现。
 

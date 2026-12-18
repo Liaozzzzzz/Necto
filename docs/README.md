@@ -13,6 +13,7 @@
 | [transfer.md](./transfer.md) | CDC 分块、块加密与去重、清单、drop 流程、断点续传、惰性粘贴 spike | §3 块加密 / §4 清单 / §5 时序 / §9.1 ChunkFetch |
 | [platform.md](./platform.md) | 四端集成：进程、权限、自启动、剪贴板 API、安装分发 | §1 Windows / §2 macOS / §3 Android / §4 NAS |
 | [desktop.md](./desktop.md) | **桌面端现状**：Wails 2 壳、本机剪贴板历史、托盘/设置、已实现范围与缺口 | §1 已实现 / §2 尚未实现 / §4 构建 |
+| [core.md](./core.md) | **共享 Go 核心现状**：codec / ids / crypto / frame / handshake 基础层与 golden vectors；尚未实现的包 | §1 已实现 / §2 下一步 |
 | [runtime.md](./runtime.md) | `nectod` 启动顺序、`necto.toml` 全键表、IPC（JSON-RPC）、CLI | §1 启动 / §2 配置 / §3 IPC / §4 CLI |
 | [testing.md](./testing.md) | P0 验收拆成用例（T01–T34）、golden vectors、CI 矩阵、手工清单 | §1 验收映射 / §4 向量 / §6 手工清单 |
 
@@ -91,11 +92,11 @@
 | design.md | v0.8 | 概念视图；技术栈重置 + 移动端 QUIC + admin web 发送 + 账号密码登录 + 单独 Docker 部署 |
 | decisions.md | 2026-12-18 | ADR-0001 … ADR-0024（ADR-0003 已推翻 → ADR-0017；ADR-0018 已修订 → ADR-0019；ADR-0019 传输 → ADR-0020） |
 | stack.md | v0.5 | 技术栈总览（Go 桌面/NAS + Wails + RN `core-ts` + QUIC 桥 + Vite/React Web） |
-| security.md | v0.1 | 密钥/配对/轮换/威胁模型 |
-| storage.md | v0.1 | SQLite DDL + GC |
+| security.md | v0.3 | 密钥/配对/轮换/威胁模型；配对 transcript 绑定双方 X25519 公钥；首次接入握手与 keys.db 加密布局；轮换/撤销核心实现现状 |
+| storage.md | v0.3 | SQLite DDL + GC；keys.db v1（device_identity / knot_keys）；localstore v0003 peers 实现子集 |
 | clipboard.md | v0.1 | 管道 + 平台映射 + 防回环 |
 | transfer.md | v0.1 | CDC + 块加密 + 清单 + 惰性粘贴 spike |
-| protocol.md | v0.4 | 字段级 + QUIC 绑定含移动端 + WSS 绑定（§2.5：移动端回退 / admin web）+ 握手 `eph_pub`（§4.2/4.3）+ `platform=5 web` |
+| protocol.md | v0.14 | 字段级 + QUIC 绑定含移动端 + WSS 绑定（§2.5：移动端回退 / admin web）+ 握手 `eph_pub`（§4.2/4.3）+ `platform=5 web`；§5.1 签名输入改为 `AAD_bytes ‖ nonce ‖ canonical_cbor(msg)`；§7.4 ChunkRef 五字段（含 cid）；§7.9 KeyGrant 的 key_material/AAD 定稿；§7.3 ClipFetchResult 空 payload 规则；§4.6 配对 transcript 绑定 x_pub、`wrap_C` 字节布局定稿；§7.9 KeyAck.grant_id 定义；v0.12 首次接入 Hello/HelloAck `id_pub` 与未配对会话策略；v0.13 KeyRotate/Revoke；v0.14 配对 QR URI 编码/严格解析 |
 | platform.md | v0.5 | 四端集成（Wails / React Native + `core-ts` + QUIC 桥 / NAS Web） |
 | runtime.md | v0.5 | 运行时 + 配置 + IPC + CLI（Go）；移动端 `core-ts` 无 IPC、QUIC 主传输 |
 | testing.md | v0.5 | 验收映射 + 用例 T01–T45 + 双实现 golden + Go/Node CI 矩阵 |
