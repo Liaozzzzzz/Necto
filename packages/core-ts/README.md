@@ -13,11 +13,14 @@ Current slice (2026-12-18):
 - crypto (`src/crypto.ts`) — HKDF-SHA256 subkeys, SAS, chunk AAD, deterministic
   XChaCha20-Poly1305 convergence encryption;
 - frame (`src/frame.ts`) — 13-byte header, frame validation, SEALED payloads with
-  direction-bound AAD and deterministic nonce for golden vectors.
+  direction-bound AAD and deterministic nonce for golden vectors;
+- message/control (`src/message.ts`) — SEALED Message and Control wrappers;
+- handshake (`src/handshake.ts`) — transcript hash and HKDF session-key derivation
+  for QUIC and WSS bindings.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
-SAS, 64 KiB CID/ciphertext, and frame-sealed-01). Cryptographic dependencies are limited to
+SAS, 64 KiB CID/ciphertext, frame-sealed-01 and both handshake transcript/key vectors). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
-Still pending: session/message wrappers, handshake, envelope, clipboard/manifest/transfer
+Still pending: full handshake state machine, envelope, clipboard/manifest/transfer
 message codecs, browser WSS client + IndexedDB identity, and admin-web send.
