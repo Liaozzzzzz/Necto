@@ -39,6 +39,9 @@ export interface PairingJoinResult {
   knotId: Uint8Array;
   keyEpoch: number;
   keys: { epoch: number; key: Uint8Array }[];
+  /** wrap_C ciphertext and inviter X25519 public key for persisting unlock state. */
+  wrapC: Uint8Array;
+  peerX25519Public: Uint8Array;
   issuedAtMs: number;
   transcript: Uint8Array;
   sas: string;
@@ -138,7 +141,8 @@ export async function joinPairingViaWss(
     const result = await performPairingOverTransport(client, uri, identity, options);
     return {
       uri, inviterDeviceId: result.peerDeviceId.slice(), knotId: result.knotId.slice(),
-      keyEpoch: result.keyEpoch, keys: result.keys, issuedAtMs: result.issuedAtMs,
+      keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
+      peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
       transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
     };
   } finally {

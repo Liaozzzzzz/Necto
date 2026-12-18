@@ -38,6 +38,8 @@ export interface PairingResult {
   peerX25519Public: Uint8Array;
   keyEpoch: number;
   keys: KeyEntry[];
+  /** Original wrap_C ciphertext; persist this (not plaintext keys) for unlock. */
+  wrapC: Uint8Array;
   issuedAtMs: number;
   transcript: Uint8Array;
 }
@@ -217,7 +219,8 @@ export class PairingServer {
       knotId: this.invitation.knotId, peerDeviceId: this.hello.deviceId.slice(),
       peerEd25519Public: this.hello.idPub.slice(), peerX25519Public: this.hello.xPub.slice(),
       keyEpoch: this.invitation.epoch, keys: this.invitation.keyEntries,
-      issuedAtMs: this.wrap.issuedAtMs, transcript: this.transcript.slice(),
+      wrapC: encodePairWrap(this.wrap), issuedAtMs: this.wrap.issuedAtMs,
+      transcript: this.transcript.slice(),
     };
     this.state = "done";
     return res;
@@ -282,7 +285,7 @@ export class PairingClient {
       result: {
         knotId: this.config.knotId.slice(), peerDeviceId: tID, peerEd25519Public: accept.idPub.slice(),
         peerX25519Public: accept.xPub.slice(), keyEpoch: wrap.epoch, keys: entries,
-        issuedAtMs: wrap.issuedAtMs, transcript: transcript.slice(),
+        wrapC: accept.wrapC.slice(), issuedAtMs: wrap.issuedAtMs, transcript: transcript.slice(),
       },
     };
   }
