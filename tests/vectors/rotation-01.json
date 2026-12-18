@@ -1,0 +1,19 @@
+{
+  "note": "necto/1 P1 KeyRotate / Revoke Control bodies. Both carry no key material; epoch is previous_epoch+1. reason: 1=manual 2=scheduled 3=suspected_leak 4=device_removed.",
+  "knot_id_hex": "101112131415161718191a1b1c1d1e1f",
+  "revoked_device_id_hex": "303132333435363738393a3b3c3d3e3f",
+  "rotate": {
+    "epoch": 8,
+    "previous_epoch": 7,
+    "issued_at_ms": 1766000000000,
+    "reason": 2,
+    "body_hex": "a50150101112131415161718191a1b1c1d1e1f02080307041b0000019b2dcd7c000502"
+  },
+  "revoke": {
+    "epoch": 9,
+    "previous_epoch": 8,
+    "issued_at_ms": 1766000000000,
+    "reason": 3,
+    "body_hex": "a60150101112131415161718191a1b1c1d1e1f0250303132333435363738393a3b3c3d3e3f03090408051b0000019b2dcd7c000603"
+  }
+}

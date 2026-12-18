@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "epoch": 2,
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+    },
+    {
+      "epoch": 3,
+      "key_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+    }
+  ],
+  "epoch": 3,
+  "grant_hex": "a801030250101112131415161718191a1b1c1d1e1f035085d84f65a5283ea1394da10f357e8742045820493e82fc74464a59268817623d2053c5eb8e2cc4a988b4fee179ec6b010d531d055818a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b706585de85e50b9a23ed41360f2512aeaf626b4562db83bb05aaf487b65fc45b199aec2a5b9611519f85ff9df1f741f41f3731d5aa6d3f711181238139fc8f2d3683ced69b8fccc5ae197d2224fe01447917f73a330159b5844cb439a0df8843807820203081b0000019b2dcd7c00",
+  "grant_id_hex": "0c306a6b2e052c33469daa4b3f5f07fe",
+  "issued_at_ms": 1766000000000,
+  "kem_hex": "493e82fc74464a59268817623d2053c5eb8e2cc4a988b4fee179ec6b010d531d",
+  "key_ack_hex": "a2010302500c306a6b2e052c33469daa4b3f5f07fe",
+  "knot_id_hex": "101112131415161718191a1b1c1d1e1f",
+  "nonce_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
+  "note": "KeyGrant sealed to a deterministic recipient. random_reader is 32-byte ephemeral X25519 private then 24-byte nonce. AAD = knot_id || epoch(u32 BE) || grant_to || kem. entries order preserved.",
+  "random_reader_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
+  "recipient_device_id_hex": "85d84f65a5283ea1394da10f357e8742",
+  "recipient_seed_reader_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "recipient_x_pub_hex": "358072d6365880d1aeea329adf9121383851ed21a28e3b75e965d0d2cd166254"
+}
