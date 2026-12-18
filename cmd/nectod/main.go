@@ -238,6 +238,32 @@ func run(args []string) error {
 		}
 	}
 
+	// Queue housekeeping is independent of the admin web listener. Retrieval
+	// already filters expired rows, but this loop actually removes recipient
+	// rows and old key grants so offline storage does not grow forever.
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				nowMs := time.Now().UnixMilli()
+				if n, cleanupErr := st.ExpireEnvelopes(ctx, nowMs); cleanupErr != nil {
+					logger.Warn("expire envelopes failed", "error", cleanupErr)
+				} else if n > 0 {
+					logger.Info("expired hub envelopes", "count", n)
+				}
+				if n, cleanupErr := st.ExpireKeyGrants(ctx, nowMs); cleanupErr != nil {
+					logger.Warn("expire key grants failed", "error", cleanupErr)
+				} else if n > 0 {
+					logger.Info("expired key grants", "count", n)
+				}
+			}
+		}
+	}()
+
 	if cfg.Web.Enabled {
 		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler); err != nil {
 			return err

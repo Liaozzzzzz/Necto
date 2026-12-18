@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"testing"
+
+	"github.com/liaozzzzzz/necto/core/identity"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -189,5 +192,55 @@ func TestQueueCursorAndAuditPagination(t *testing.T) {
 	}
 	if len(okOnly.Items) != 2 || okOnly.Items[0].Action != "admin.login.ok" {
 		t.Fatalf("unexpected filtered audit: %+v", okOnly)
+	}
+}
+
+func TestPurgeMemberQueuesRemovesOnlyTheRevokedRecipient(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	a, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	knot := memberID(0x01)
+	for _, id := range []*identity.Identity{a, b, sender} {
+		if err := st.CreateMember(ctx, Member{
+			DeviceID: id.DeviceID, KnotID: knot, Name: "member",
+			IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: 1000,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := testEnvelope(sender.DeviceID, knot, memberID(0x90), [][]byte{a.DeviceID, b.DeviceID}, 1000, 0)
+	if _, err := st.EnqueueEnvelope(ctx, env, 1000, 0); err != nil {
+		t.Fatal(err)
+	}
+	grant := testGrant(t, a)
+	if _, _, err := st.EnqueueKeyGrant(ctx, grant, sender.DeviceID, 1000, 0); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.PurgeMemberQueues(ctx, a.DeviceID)
+	if err != nil || n != 2 {
+		t.Fatalf("PurgeMemberQueues = %d, %v, want 2", n, err)
+	}
+	items, err := st.ListQueuedEnvelopes(ctx, a.DeviceID, 1000, 10)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("revoked recipient queue = %+v, %v", items, err)
+	}
+	items, err = st.ListQueuedEnvelopes(ctx, b.DeviceID, 1000, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("remaining recipient queue = %+v, %v", items, err)
+	}
+	grants, err := st.ListPendingKeyGrants(ctx, a.DeviceID, 1000, 10)
+	if err != nil || len(grants) != 0 {
+		t.Fatalf("revoked recipient grants = %+v, %v", grants, err)
 	}
 }

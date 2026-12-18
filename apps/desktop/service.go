@@ -168,6 +168,11 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		_ = st.Close()
 		return nil, err
 	}
+	// Terminal transfer rows are useful for a short audit window only. Active
+	// rows are never pruned, so crash recovery is unaffected.
+	if _, err := st.PruneTransfers(ctx, a.now().AddDate(0, 0, -30).UnixMilli()); err != nil {
+		log.Printf("necto: prune old transfers failed: %v", err)
+	}
 	return a, nil
 }
 

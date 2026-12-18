@@ -559,6 +559,9 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				}
 				return true, nil
 			}
+			if _, err := s.cfg.Runtime.Store.PurgeMemberQueues(ctx, revoke.DeviceID); err != nil {
+				s.logger.Warn("purge revoked member queues failed", "error", err)
+			}
 			s.evictOnline(revoke.DeviceID)
 			s.broadcastDevList(ctx)
 			s.broadcastControlExcept(ctx, c, wc)
