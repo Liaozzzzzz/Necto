@@ -89,6 +89,7 @@ type device struct {
 	id      *identity.Identity
 	ls      *localstore.Store
 	svc     *Service
+	keys    MapKeyRing
 	applied chan string
 }
 
@@ -110,8 +111,9 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		}
 	}
 	applied := make(chan string, 16)
+	keys := MapKeyRing{h.rt.Epoch(): knotKey}
 	svc, err := New(ctx, Options{
-		Store: ls, Identity: id, Keys: MapKeyRing{h.rt.Epoch(): knotKey},
+		Store: ls, Identity: id, Keys: keys,
 		Hub: HubConfig{
 			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
 			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
@@ -130,7 +132,7 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		_ = svc.Close()
 		_ = ls.Close()
 	})
-	return &device{id: id, ls: ls, svc: svc, applied: applied}
+	return &device{id: id, ls: ls, svc: svc, keys: keys, applied: applied}
 }
 
 func startService(t *testing.T, svc *Service) func() {

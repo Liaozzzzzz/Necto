@@ -87,7 +87,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		}
 	}
 	svc, err := service.New(ctx, service.Options{
-		Store: a.store, Identity: id, Keys: keys,
+		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		Hub: service.HubConfig{
 			URL: binding.URL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,

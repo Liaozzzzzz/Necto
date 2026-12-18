@@ -125,7 +125,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
-> 实现现状：Go 侧 `/ws/v1` 服务端已实现所述子协议/单帧规则、WSS 绑定握手、已知成员的信封入队与 `DeliveredAck`，并中继 `Pair*`（候选↔在线可信成员）与处理 `MemberAdmit`；Go 设备侧 `core/service` 已能生成 QR 邀请、Join 与完成配对（`core/service` 集成测试）。`core-ts` 客户端、KeyGrant 与 `ChunkFetch` 尚未接线。
+> 实现现状：Go 侧 `/ws/v1` 服务端已实现所述子协议/单帧规则、WSS 绑定握手、已知成员的信封入队与 `DeliveredAck`，并中继 `Pair*`（候选↔在线可信成员）与处理 `MemberAdmit`；Go 设备侧 `core/service` 已能生成 QR 邀请、Join 与完成配对（`core/service` 集成测试）。`core-ts` 客户端与 `ChunkFetch` 尚未接线；`KeyGrant` 已经过 WSS 入 NAS 的离线队列并由收端安装/回 KeyAck。
 
 ---
 

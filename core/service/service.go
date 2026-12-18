@@ -25,6 +25,8 @@ import (
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/keygrant"
+	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	clipsync "github.com/liaozzzzzz/necto/core/sync"
@@ -59,6 +61,21 @@ func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
 	return append([]byte(nil), key...), nil
 }
 
+// InstallKnotKeys adds keys from a received KeyGrant to the in-memory ring.
+func (m MapKeyRing) InstallKnotKeys(entries []keygrant.KeyEntry) error {
+	for _, e := range entries {
+		if len(e.Key) != 32 {
+			return fmt.Errorf("service: keygrant entry epoch %d has %d-byte key", e.Epoch, len(e.Key))
+		}
+		m[e.Epoch] = append([]byte(nil), e.Key...)
+	}
+	return nil
+}
+
+type keyInstaller interface {
+	InstallKnotKeys(entries []keygrant.KeyEntry) error
+}
+
 // HubConfig pins the NAS identity and WSS address a device connects to.
 type HubConfig struct {
 	URL           string
@@ -75,6 +92,9 @@ type Options struct {
 	Store    *localstore.Store
 	Identity *identity.Identity
 	Keys     KeyRing
+	// KeyStore, when non-nil, persists keys received in KeyGrants to keys.db
+	// in addition to updating Keys.
+	KeyStore *keystore.Store
 	Hub      HubConfig
 	// ApplyText writes a remote text to the local system clipboard. On error
 	// the event is stored with apply_state=new and can be retried manually.
@@ -95,6 +115,7 @@ type Service struct {
 	store    *localstore.Store
 	identity *identity.Identity
 	keys     KeyRing
+	keyStore *keystore.Store
 	hub      HubConfig
 	apply    func(context.Context, string) error
 	onEvent  func(localstore.Event)
@@ -176,7 +197,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		return nil, fmt.Errorf("service: create durable guard: %w", err)
 	}
 	return &Service{
-		store: opts.Store, identity: opts.Identity, keys: opts.Keys,
+		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
@@ -382,7 +403,11 @@ func (s *Service) runOnce(ctx context.Context) error {
 	}
 	s.client = client
 	s.connected = true
-	s.epoch = res.KeyEpoch
+	// A KeyGrant may already have advanced this device beyond the epoch the
+	// hub still reports; never downgrade to AuthOk.KeyEpoch.
+	if res.KeyEpoch > s.epoch {
+		s.epoch = res.KeyEpoch
+	}
 	s.lastErr = ""
 	s.mu.Unlock()
 	stopWatch := make(chan struct{})
@@ -439,11 +464,57 @@ func (s *Service) handleMessage(ctx context.Context, client *wss.Client, m frame
 			return err
 		}
 		return s.handleControl(ctx, client, c)
+	case frame.SealedKeyGrant:
+		return s.handleKeyGrant(ctx, client, m.Payload)
 	default:
-		// KeyGrant is handled by the key-management increment; unknown kinds
-		// are ignored for forward compatibility.
+		// Unknown kinds are ignored for forward compatibility.
 		return nil
 	}
+}
+
+// handleKeyGrant opens a KeyGrant addressed to this device, persists/installs
+// its epoch key(s), advances the local current epoch when newer, and sends the
+// protocol KeyAck. A grant with a wrong knot or recipient is ignored.
+func (s *Service) handleKeyGrant(ctx context.Context, client *wss.Client, payload []byte) error {
+	g, err := keygrant.Decode(payload)
+	if err != nil {
+		return nil
+	}
+	if !bytes.Equal(g.KnotID, s.hub.KnotID) || !bytes.Equal(g.GrantTo, s.identity.DeviceID) {
+		return nil
+	}
+	entries, err := g.Open(s.identity.X25519Private)
+	if err != nil {
+		s.logger.Warn("could not open KeyGrant", "error", err)
+		return nil
+	}
+	defer func() {
+		for i := range entries {
+			for j := range entries[i].Key {
+				entries[i].Key[j] = 0
+			}
+		}
+	}()
+	if s.keyStore != nil {
+		if err := s.keyStore.StoreKnotKeys(ctx, g.KnotID, entries); err != nil {
+			return err
+		}
+	}
+	if installer, ok := s.keys.(keyInstaller); ok {
+		if err := installer.InstallKnotKeys(entries); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	if g.Epoch > s.epoch {
+		s.epoch = g.Epoch
+	}
+	s.mu.Unlock()
+	grantID, err := g.ID()
+	if err != nil {
+		return nil
+	}
+	return client.SendControl(protocol.MsgKeyAck, map[uint8]any{1: g.Epoch, 2: grantID})
 }
 
 func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame.Control) error {

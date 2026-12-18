@@ -20,7 +20,7 @@ func TestOpenMigrationAndNewerSchemaRefusal(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 1 {
+	if err != nil || version != 2 {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if _, err := st.db.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {

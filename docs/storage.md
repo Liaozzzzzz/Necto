@@ -391,6 +391,12 @@ CREATE INDEX idx_admin_sessions_user ON admin_sessions(username);
 
 > `admins` / `admin_sessions` 只服务 admin web 登录（ADR-0023）：**与 knot 成员、`knot_key` 无关**。旧的 admin token 机制不再使用。过期会话的清理：`nectod` 启动时 + 每小时扫一次（`expires_at_ms < now` 或 `revoked_at_ms` 非空）。
 
+> **实现现状（KeyGrant 队列）**：hub.db v0002 新增 `key_grants(grant_id, knot_id, epoch, grant_to, actor, body, created_at_ms, expires_at_ms, state, acked_at_ms)`；
+> `body` 是完整的 KeyGrant CBOR，NAS 不解封。`EnqueueKeyGrant` 按 `grant_id = Grant.ID()` 幂等，默认
+> TTL 30 天；`ListPendingKeyGrants` 按 `grant_to` 取未 ack 未过期的队列；`AckKeyGrant` 将对应
+> recipient 的行置 `state=2`；`ExpireKeyGrants` 删除过期 queued 行。在线收件人由 WSS 连接即时推送，
+> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。尚未接线的是自动轮换/CRL 对成员表的联动。
+
 ### 4.2 队列查询（最主要的一条 SQL）
 
 ```sql

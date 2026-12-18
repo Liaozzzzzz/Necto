@@ -25,6 +25,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/session"
 	"github.com/liaozzzzzz/necto/core/store"
@@ -306,6 +307,9 @@ func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
 		}
 		s.addOnline(peerID, wc)
 		defer s.removeOnline(peerID, wc)
+		if err := wc.pushKeyGrants(ctx, peerID); err != nil {
+			return fmt.Errorf("push queued key grants: %w", err)
+		}
 		if err := wc.pushQueued(ctx, peerID); err != nil {
 			return fmt.Errorf("push queued envelopes: %w", err)
 		}
@@ -446,6 +450,23 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 		case protocol.MsgBye:
 			return false, nil
+		case protocol.MsgKeyAck:
+			grantID, err := codec.GetBytes(c.Msg, 2)
+			if err != nil {
+				return false, fmt.Errorf("%w: KeyAck grant_id", ErrBadControl)
+			}
+			changed, err := s.cfg.Runtime.Store.AckKeyGrant(ctx, peerID, grantID, s.now().UnixMilli())
+			if err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot apply KeyAck"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if changed {
+				if err := wc.pushKeyGrants(ctx, peerID); err != nil {
+					return false, err
+				}
+			}
 		case protocol.MsgPing:
 			nonce, err := codec.GetBytes(c.Msg, 1)
 			if err != nil || len(nonce) != 8 {
@@ -513,10 +534,33 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 		if res.NeedsPairing {
 			return false, session.ErrPairingRequired
 		}
-		// KeyGrant storage/routing arrives with the key-management increment.
-		if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "KeyGrant delivery is not available yet"); err != nil {
-			return false, err
+		g, err := keygrant.Decode(m.Payload)
+		if err != nil {
+			return false, fmt.Errorf("wss: decode KeyGrant: %w", err)
 		}
+		if !bytes.Equal(g.KnotID, s.cfg.Runtime.KnotID()) {
+			if sendErr := wc.sendError(ctx, protocol.ErrNotMember, "KeyGrant knot does not match hub"); sendErr != nil {
+				return false, sendErr
+			}
+			return true, nil
+		}
+		target, err := s.cfg.Runtime.Store.GetMember(ctx, g.GrantTo)
+		if err != nil || target.State != 0 {
+			if sendErr := wc.sendError(ctx, protocol.ErrNotMember, "KeyGrant recipient is not an active member"); sendErr != nil {
+				return false, sendErr
+			}
+			return true, nil
+		}
+		// We persist the grant before notifying the recipient so an offline
+		// target can fetch it on its next handshake. The hub never decrypts it.
+		if _, _, err := s.cfg.Runtime.Store.EnqueueKeyGrant(ctx, g, peerID, s.now().UnixMilli(), 0); err != nil {
+			if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot queue KeyGrant"); sendErr != nil {
+				return false, sendErr
+			}
+			return true, nil
+		}
+		s.pushKeyGrantToOnline(target.DeviceID, m.Payload)
+		return true, nil
 	default:
 		// Unknown sealed kinds are ignored (forward compatibility).
 	}
@@ -570,6 +614,35 @@ func (wc *wsConn) pushQueued(ctx context.Context, deviceID []byte) error {
 		}
 	}
 	return nil
+}
+
+func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {
+	items, err := wc.server.cfg.Runtime.Store.ListPendingKeyGrants(
+		ctx, deviceID, wc.server.now().UnixMilli(), wc.server.queueBatch)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if err := wc.sendMessage(frame.Message{Kind: frame.SealedKeyGrant, Payload: item.Body}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) pushKeyGrantToOnline(recipient []byte, payload []byte) {
+	s.mu.Lock()
+	targets := make([]*wsConn, 0)
+	for c := range s.online[string(recipient)] {
+		targets = append(targets, c)
+	}
+	s.mu.Unlock()
+	m := frame.Message{Kind: frame.SealedKeyGrant, Payload: payload}
+	for _, c := range targets {
+		if err := c.sendMessage(m); err != nil {
+			_ = c.c.Close()
+		}
+	}
 }
 
 func (wc *wsConn) sendControl(ctx context.Context, typ protocol.MessageType, fields map[uint8]any) error {
