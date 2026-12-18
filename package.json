@@ -11,6 +11,8 @@
     "test:admin": "pnpm --filter @necto/admin test",
     "test:desktop": "pnpm --filter @necto/desktop-frontend test",
     "dev:admin": "pnpm --filter @necto/admin dev",
-    "dev:desktop": "pnpm --filter @necto/desktop-frontend dev"
+    "dev:desktop": "pnpm --filter @necto/desktop-frontend dev",
+    "test:core-ts": "pnpm --filter @necto/core-ts test",
+    "typecheck:core-ts": "pnpm --filter @necto/core-ts typecheck"
   }
 }
