@@ -29,12 +29,14 @@ Current slice (2026-12-18):
 - pairing URI (`src/pairing_uri.ts`) — strict necto://pair QR parser/encoder
   (base32 ids, canonical base64url token, optional host/web-port/fingerprint);
 - pairing (`src/pairing.ts`) — PairHello/PairAccept/PairConfirm codecs, join-token
-  hash, transcript/SAS and Ed25519 confirmations.
+  hash, transcript/SAS and Ed25519 confirmations;
+- pairing wrap (`src/pairwrap.ts`) — key_material CBOR, PairWrap key_epochs,
+  X25519/HKDF wrap key, XChaCha20-Poly1305 wrap_C seal/open.
 
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,
 a first-time handshake driven through the client state machine,
-envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, and pairing-01 hello/transcript/SAS/confirmation). Cryptographic dependencies are limited to
+envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, pairing-01 hello/transcript/SAS/confirmation, and pairwrap-01). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
 Still pending: server handshake state, pairing flow, KeyGrant decode, manifest/transfer
