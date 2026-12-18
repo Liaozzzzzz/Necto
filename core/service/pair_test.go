@@ -38,6 +38,9 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		!bytes.Equal(uri.KnotID, h.rt.KnotID()) {
 		t.Fatalf("invitation URI ids = inviter %x knot %x", uri.InviterDeviceID, uri.KnotID)
 	}
+	if uri.QUICPort == 0 {
+		t.Fatal("invitation URI did not carry the hub QUIC port")
+	}
 	if len(uri.Fingerprint) != 8 || uri.WebPort == 0 || uri.Host == "" {
 		t.Fatalf("invitation URI missing optional defaults: %+v", uri)
 	}
@@ -86,6 +89,9 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		joinRes.Binding.URL != h.wsURL {
 		t.Fatalf("JoinResult binding = %+v, want hub %x knot %x url %s",
 			joinRes.Binding, h.rt.DeviceID(), h.rt.KnotID(), h.wsURL)
+	}
+	if joinRes.Binding.QUICURL == "" {
+		t.Fatal("joining device did not persist the QUIC endpoint from the invitation")
 	}
 
 	waitFor(t, func() bool {
