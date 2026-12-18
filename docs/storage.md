@@ -424,6 +424,8 @@ LIMIT ?3;
 > 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。因此管理台队列页的“收件进度”按
 > `delivered + acked`（设备已通过 `DeliveredAck` 确认收到并持久化）展示，全部收件人送达后显示
 > “全部送达”；信封行 `envelopes.state` 仍只在过期或全部 acked 时变化，不能单独作为页面状态。
+> 管理台 `GET /api/queue` 的每条信封还带 `sender_name`（按 `members.device_id = envelopes.sender` 左连接取成员名），
+> 页面发件人列同时展示该名称与短设备 ID；成员行不存在时名称为空串，页面回退显示“未命名设备”。
 
 ### 4.3 关于"文件名明文"的口径修正
 

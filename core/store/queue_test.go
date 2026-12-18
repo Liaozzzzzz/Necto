@@ -213,6 +213,15 @@ func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 	if err != nil || len(fromSender) != 0 {
 		t.Fatalf("sender inbox = %d, %v", len(fromSender), err)
 	}
+	page, err := st.ListQueue(ctx, 10, 0)
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("list queue = %+v, %v", page, err)
+	}
+	for _, item := range page.Items {
+		if item.SenderName != sender.Name {
+			t.Fatalf("queue sender_name = %q, want %q", item.SenderName, sender.Name)
+		}
+	}
 }
 
 func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {

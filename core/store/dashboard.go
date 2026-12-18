@@ -156,6 +156,7 @@ type QueueItem struct {
 	EnvelopeID     int64  `json:"envelope_id"`
 	MsgID          string `json:"msg_id"`
 	Sender         string `json:"sender"`
+	SenderName     string `json:"sender_name"`
 	Epoch          int64  `json:"epoch"`
 	BodyType       int    `json:"body_type"`
 	State          int    `json:"state"`
@@ -178,7 +179,7 @@ type QueuePage struct {
 // ListQueue returns envelopes newest first and supports a simple before-ID
 // cursor. limit is clamped by the caller.
 func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (QueuePage, error) {
-	query := `SELECT e.envelope_id, e.msg_id, e.sender, e.epoch, e.body_type, e.state,
+	query := `SELECT e.envelope_id, e.msg_id, e.sender, COALESCE(m.name, ''), e.epoch, e.body_type, e.state,
 	                 e.sent_at_ms, e.expires_at_ms, e.received_at_ms, e.body_len,
 	                 COUNT(r.device_id),
 	                 COALESCE(SUM(CASE WHEN r.state = 0 THEN 1 ELSE 0 END), 0),
@@ -186,6 +187,7 @@ func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (Queue
 	                 COALESCE(SUM(CASE WHEN r.state = 2 THEN 1 ELSE 0 END), 0),
 	                 COALESCE(SUM(CASE WHEN r.state = 3 THEN 1 ELSE 0 END), 0)
 	            FROM envelopes e
+	            LEFT JOIN members m ON m.device_id = e.sender
 	            LEFT JOIN envelope_recipients r ON r.envelope_id = e.envelope_id`
 	args := make([]any, 0, 2)
 	if beforeID > 0 {
@@ -206,7 +208,7 @@ func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (Queue
 		var item QueueItem
 		var msgID, sender []byte
 		var expires sql.NullInt64
-		if err := rows.Scan(&item.EnvelopeID, &msgID, &sender, &item.Epoch, &item.BodyType, &item.State,
+		if err := rows.Scan(&item.EnvelopeID, &msgID, &sender, &item.SenderName, &item.Epoch, &item.BodyType, &item.State,
 			&item.SentAtMs, &expires, &item.ReceivedAtMs, &item.BodyLen, &item.RecipientCount,
 			&item.Queued, &item.Delivered, &item.Acked, &item.Rejected); err != nil {
 			return QueuePage{}, fmt.Errorf("store: scan queue: %w", err)

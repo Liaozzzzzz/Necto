@@ -9,6 +9,7 @@ function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
     envelope_id: 1,
     msg_id: "aa".repeat(16),
     sender: "bb".repeat(16),
+    sender_name: "Alice 的 MacBook",
     epoch: 1,
     body_type: 0x10,
     state: 0,
@@ -63,6 +64,7 @@ describe("QueuePage", () => {
     render(<QueuePage data={makeData([makeItem({ queued: 0, delivered: 2 })])} />);
     expect(screen.getByText("2 / 2 已送达")).toBeInTheDocument();
     expect(screen.getByText("全部送达")).toBeInTheDocument();
+    expect(screen.getByText("Alice 的 MacBook")).toBeInTheDocument();
     expect(screen.queryByText("活跃")).not.toBeInTheDocument();
     expect(screen.queryByText("0 / 2 已确认")).not.toBeInTheDocument();
   });
@@ -96,5 +98,11 @@ describe("QueuePage", () => {
     );
     expect(screen.getByText("全部确认")).toBeInTheDocument();
     expect(screen.getByText("2 / 2 已送达")).toBeInTheDocument();
+  });
+
+  it("falls back to a placeholder when the sender has no member name", () => {
+    render(<QueuePage data={makeData([makeItem({ sender_name: "" })])} />);
+    expect(screen.getByText("未命名设备")).toBeInTheDocument();
+    expect(screen.getByTitle("bb".repeat(16))).toHaveTextContent("设备 bbbbbbbbbb…");
   });
 });

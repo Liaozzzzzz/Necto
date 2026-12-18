@@ -128,7 +128,13 @@ export function QueuePage({ data }: { data: DashboardData }) {
                         </div>
                       </td>
                       <td className={tableCell}>
-                        <code className="block text-[10px] leading-[1.5] text-muted" title={item.sender}>
+                        <strong className="block max-w-[180px] truncate text-xs font-semibold leading-[1.35]">
+                          {item.sender_name.trim() || "未命名设备"}
+                        </strong>
+                        <code
+                          className="mt-0.5 block text-[10px] leading-[1.5] text-muted"
+                          title={item.sender}
+                        >
                           设备 {shortId(item.sender, 10)}
                         </code>
                       </td>

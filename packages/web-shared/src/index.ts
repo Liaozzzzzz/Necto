@@ -64,6 +64,7 @@ export interface QueueItem {
   envelope_id: number;
   msg_id: string;
   sender: string;
+  sender_name: string;
   epoch: number;
   body_type: number;
   state: number;
