@@ -54,7 +54,15 @@ func (a *DesktopApp) ensureLocalIdentity(ctx context.Context) error {
 	}
 	defer id.Wipe()
 	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
-		return fmt.Errorf("bind desktop device id: %w", err)
+		if !errors.Is(err, localstore.ErrDeviceIDMismatch) {
+			return fmt.Errorf("bind desktop device id: %w", err)
+		}
+		// Pre-P0 desktop builds could have stored a random id before an
+		// identity existed. Migrate only the explicitly unpaired case; a
+		// paired database must fail instead of silently breaking trust.
+		if _, migrateErr := a.store.RebindUnpairedDeviceID(ctx, id.DeviceID); migrateErr != nil {
+			return fmt.Errorf("migrate legacy desktop device id: %w", migrateErr)
+		}
 	}
 	return nil
 }

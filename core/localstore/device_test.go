@@ -72,3 +72,45 @@ func TestBindDeviceIDRefusesRandomFallbackOverride(t *testing.T) {
 		t.Fatal("short derived device id accepted")
 	}
 }
+
+func TestRebindUnpairedLegacyDeviceID(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	oldID, err := st.EnsureDeviceID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := st.InsertText(ctx, "legacy local clip", 1234)
+	if err != nil {
+		t.Fatal(err)
+	}
+	derived := bytes.Repeat([]byte{0x7a}, 16)
+	if err := st.SaveHubBinding(ctx, HubBinding{
+		URL: "ws://127.0.0.1:8080/ws/v1", DeviceID: bytes.Repeat([]byte{0x10}, 16),
+		IDPub: bytes.Repeat([]byte{0x21}, 32), KnotID: bytes.Repeat([]byte{0x31}, 16),
+	}); err == nil {
+		// A valid binding needs a derived id_pub; use a raw meta marker to
+		// model a paired database without depending on identity crypto here.
+		t.Fatal("expected invalid test binding to fail")
+	}
+	if err := st.SetMeta(ctx, metaHubBinding, `{"url":"ws://127.0.0.1:8080/ws/v1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RebindUnpairedDeviceID(ctx, derived); !errors.Is(err, ErrDeviceIDMismatch) {
+		t.Fatalf("paired migration error = %v, want ErrDeviceIDMismatch", err)
+	}
+	if err := st.SetMeta(ctx, metaHubBinding, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RebindUnpairedDeviceID(ctx, derived); err != nil {
+		t.Fatal(err)
+	}
+	gotID, _ := st.EnsureDeviceID(ctx)
+	if gotID == oldID || gotID != hex.EncodeToString(derived) {
+		t.Fatalf("device_id after migration = %s, want %x", gotID, derived)
+	}
+	got, err := st.GetEvent(ctx, ev.ID)
+	if err != nil || got.Origin != hex.EncodeToString(derived) {
+		t.Fatalf("rewritten legacy event = %+v, %v", got, err)
+	}
+}
