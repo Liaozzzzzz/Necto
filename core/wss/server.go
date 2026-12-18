@@ -1,0 +1,749 @@
+// Package wss implements the necto/1 WebSocket binding used by mobile clients
+// when QUIC is unavailable and by the admin web sender. One binary WebSocket
+// message carries exactly one complete necto frame (protocol.md §2.5).
+package wss
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/liaozzzzzz/necto/core/codec"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/handshake"
+	"github.com/liaozzzzzz/necto/core/hub"
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	"github.com/liaozzzzzz/necto/core/session"
+	"github.com/liaozzzzzz/necto/core/store"
+)
+
+const (
+	// Subprotocol is the only WebSocket subprotocol accepted by /ws/v1.
+	Subprotocol = "necto/1"
+	// DefaultHandshakeTimeout bounds how long a new connection has to finish
+	// Hello + HelloAck + Auth + AuthOk.
+	DefaultHandshakeTimeout = 5 * time.Second
+	// DefaultEnvelopeTTLMs is applied when an envelope header has ttl_ms=0.
+	DefaultEnvelopeTTLMs = uint64(7 * 24 * time.Hour / time.Millisecond)
+	// DefaultCapabilities advertises the P0 relay/content types.
+	DefaultCapabilities = uint64(protocol.CapText | protocol.CapHTML |
+		protocol.CapImagePNG | protocol.CapFileDrop | protocol.CapManifest |
+		protocol.CapRelay)
+)
+
+var (
+	// ErrUnsupportedMessage means a WebSocket message is not a single binary
+	// necto frame.
+	ErrUnsupportedMessage = errors.New("wss: only one complete binary necto frame is allowed per message")
+	// ErrBadControl means a SEALED Control payload is malformed or not allowed.
+	ErrBadControl = errors.New("wss: invalid control message")
+	errConnClosed = errors.New("wss: connection is closed")
+)
+
+// Config configures a WSS server endpoint.
+type Config struct {
+	// Runtime supplies the NAS identity, knot/epoch metadata and PeerLookup.
+	Runtime *hub.Runtime
+	// Capabilities is sent in HelloAck and advertised to clients.
+	Capabilities uint64
+	// AllowPairing allows a first-time client to finish a needs_pairing
+	// handshake. It still cannot send Envelopes until a pair flow succeeds.
+	AllowPairing bool
+	// QueueBatch is the maximum number of queued envelopes pushed after auth
+	// and after each DeliveredAck. Zero selects store.DefaultQueueBatch.
+	QueueBatch int
+	// DefaultTTLMs is used when an incoming envelope has ttl_ms=0. Zero selects
+	// DefaultEnvelopeTTLMs.
+	DefaultTTLMs uint64
+	// HandshakeTimeout defaults to 5 seconds. Zero selects the default.
+	HandshakeTimeout time.Duration
+	// AllowedOrigins is the exact cross-origin allowlist for browser clients.
+	// Same-host origins are always allowed. Non-browser clients without an
+	// Origin header are accepted.
+	AllowedOrigins []string
+	Logger         *slog.Logger
+	Now            func() time.Time
+	Rand           io.Reader
+}
+
+// Server implements the necto/1 WSS endpoint as an http.Handler.
+type Server struct {
+	cfg              Config
+	logger           *slog.Logger
+	allowedOrigins   map[string]struct{}
+	now              func() time.Time
+	random           io.Reader
+	handshakeTimeout time.Duration
+	queueBatch       int
+	defaultTTLMs     uint64
+	upgrader         websocket.Upgrader
+
+	mu     sync.Mutex
+	conns  int
+	online map[string]map[*wsConn]struct{}
+}
+
+// New validates cfg and returns a WebSocket endpoint handler.
+func New(cfg Config) (*Server, error) {
+	if cfg.Runtime == nil {
+		return nil, errors.New("wss: runtime is required")
+	}
+	if cfg.Runtime.Identity() == nil || len(cfg.Runtime.Identity().DeviceID) != ids.DeviceIDSize {
+		return nil, errors.New("wss: runtime identity is not loaded")
+	}
+	if len(cfg.Runtime.KnotID()) != ids.KnotIDSize {
+		return nil, errors.New("wss: runtime knot id is malformed")
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	random := cfg.Rand
+	if random == nil {
+		random = rand.Reader
+	}
+	hh := cfg.HandshakeTimeout
+	if hh <= 0 {
+		hh = DefaultHandshakeTimeout
+	}
+	batch := cfg.QueueBatch
+	if batch <= 0 {
+		batch = store.DefaultQueueBatch
+	}
+	if batch > store.MaxQueueBatch {
+		batch = store.MaxQueueBatch
+	}
+	ttl := cfg.DefaultTTLMs
+	if ttl == 0 {
+		ttl = DefaultEnvelopeTTLMs
+	}
+	capabilities := cfg.Capabilities
+	if capabilities == 0 {
+		capabilities = DefaultCapabilities
+	}
+	allowed := make(map[string]struct{}, len(cfg.AllowedOrigins))
+	for _, origin := range cfg.AllowedOrigins {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme == "" || u.Host == "" || u.Path != "" ||
+			u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("wss: invalid allowed origin %q", origin)
+		}
+		allowed[strings.TrimSuffix(origin, "/")] = struct{}{}
+	}
+	s := &Server{
+		cfg: cfg, logger: logger, allowedOrigins: allowed, now: now, random: random,
+		handshakeTimeout: hh, queueBatch: batch, defaultTTLMs: ttl,
+		online: make(map[string]map[*wsConn]struct{}),
+	}
+	s.cfg.Capabilities = capabilities
+	s.upgrader = websocket.Upgrader{
+		ReadBufferSize:  4096,
+		WriteBufferSize: 4096,
+		Subprotocols:    []string{Subprotocol},
+		CheckOrigin:     s.checkOrigin,
+	}
+	return s, nil
+}
+
+// checkOrigin accepts non-browser clients (no Origin), same-host pages, and
+// exact entries from web.allowed_origins. Never wildcard a browser origin.
+func (s *Server) checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	if origin == "null" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	_, ok := s.allowedOrigins[strings.TrimSuffix(origin, "/")]
+	return ok
+}
+
+// ServeHTTP upgrades one request to a binary necto/1 WebSocket connection.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "WebSocket upgrades require GET", http.StatusMethodNotAllowed)
+		return
+	}
+	if !hasSubprotocol(r, Subprotocol) {
+		http.Error(w, "Sec-WebSocket-Protocol must include necto/1", http.StatusBadRequest)
+		return
+	}
+	if !s.checkOrigin(r) {
+		http.Error(w, "origin is not allowed", http.StatusForbidden)
+		return
+	}
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.logger.Debug("wss upgrade failed", "error", err)
+		return
+	}
+	s.mu.Lock()
+	s.conns++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.conns--
+		s.mu.Unlock()
+		_ = conn.Close()
+	}()
+	conn.SetReadLimit(frame.HeaderSize + frame.MaxPayload)
+	ctx := r.Context()
+	if err := s.serveConn(ctx, conn); err != nil {
+		s.logger.Debug("wss connection ended", "error", err)
+	}
+}
+
+func hasSubprotocol(r *http.Request, want string) bool {
+	for _, p := range websocket.Subprotocols(r) {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ConnCount returns the number of currently active WebSocket connections.
+func (s *Server) ConnCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conns
+}
+
+type wsConn struct {
+	server *Server
+	c      *websocket.Conn
+	ctx    context.Context
+
+	writeMu sync.Mutex
+	closed  bool
+	sess    *session.Session
+}
+
+func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
+	wc := &wsConn{server: s, c: c, ctx: ctx}
+	rt := s.cfg.Runtime
+	hs, err := handshake.NewServer(handshake.ServerConfig{
+		Identity: rt.Identity(), Binding: handshake.BindingWSS,
+		Capabilities: s.cfg.Capabilities, KnotID: rt.KnotID(),
+		KeyEpoch: rt.Epoch(), PeerLookup: rt.PeerLookup(ctx),
+		AllowPairing: s.cfg.AllowPairing, Rand: s.random, Now: s.now,
+	})
+	if err != nil {
+		return fmt.Errorf("create server handshake: %w", err)
+	}
+	if err := c.SetReadDeadline(s.now().Add(s.handshakeTimeout)); err != nil {
+		return err
+	}
+	f, err := wc.readFrame()
+	if err != nil {
+		return fmt.Errorf("read Hello: %w", err)
+	}
+	if f.Type != frame.TypeHandshake {
+		return wc.failHandshake(protocol.ErrBadHS, "first frame must be HANDSHAKE")
+	}
+	ack, err := hs.HandleHello(f.Payload)
+	if err != nil {
+		return wc.handshakeError(err)
+	}
+	if err := wc.writeFrame(frame.Frame{Type: frame.TypeHandshake, Payload: ack}); err != nil {
+		return err
+	}
+	f, err = wc.readFrame()
+	if err != nil {
+		return fmt.Errorf("read Auth: %w", err)
+	}
+	if f.Type != frame.TypeHandshake {
+		return wc.failHandshake(protocol.ErrBadHS, "second frame must be HANDSHAKE(Auth)")
+	}
+	authOK, res, err := hs.HandleAuth(f.Payload)
+	if err != nil {
+		return wc.handshakeError(err)
+	}
+	if err := wc.writeFrame(frame.Frame{Type: frame.TypeHandshake, Payload: authOK}); err != nil {
+		return err
+	}
+	// The handshake deadline must not terminate an established session.
+	if err := c.SetReadDeadline(time.Time{}); err != nil {
+		return err
+	}
+	sess, err := session.NewServer(res.C2S, res.S2C)
+	if err != nil {
+		return fmt.Errorf("create server session: %w", err)
+	}
+	wc.sess = sess
+	defer wc.closeSession()
+	peerID := append([]byte(nil), res.PeerDeviceID...)
+	if !res.NeedsPairing {
+		if err := rt.Store.TouchMember(ctx, peerID, s.now().UnixMilli()); err != nil {
+			s.logger.Warn("touch authenticated member failed", "device_id", fmt.Sprintf("%x", peerID), "error", err)
+			return err
+		}
+		s.addOnline(peerID, wc)
+		defer s.removeOnline(peerID, wc)
+		if err := wc.pushQueued(ctx, peerID); err != nil {
+			return fmt.Errorf("push queued envelopes: %w", err)
+		}
+	}
+	for {
+		f, err := wc.readFrame()
+		if err != nil {
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+				return nil
+			}
+			return err
+		}
+		if !f.Type.Known() {
+			// Unknown frame types must be ignored for forward compatibility.
+			continue
+		}
+		switch f.Type {
+		case frame.TypePing:
+			if len(f.Payload) != 8 {
+				return fmt.Errorf("wss: PING payload is %d bytes, want 8", len(f.Payload))
+			}
+			if err := wc.writeFrame(frame.Frame{Type: frame.TypePong, Payload: f.Payload}); err != nil {
+				return err
+			}
+		case frame.TypePong:
+			// Heartbeat reply; no state change.
+		case frame.TypeClose:
+			return nil
+		case frame.TypeHandshake:
+			return fmt.Errorf("wss: duplicate handshake after session established")
+		case frame.TypeSealed:
+			more, err := wc.handleSealed(ctx, sess, res, peerID, f)
+			if err != nil {
+				// Session-layer errors terminate the connection; the peer can
+				// reconnect and re-authenticate from scratch.
+				return err
+			}
+			if !more {
+				return nil
+			}
+		case frame.TypeBlobChunk:
+			// File transfer frames are added with the file-drop transport
+			// increment. Until then reject the frame rather than silently
+			// treating it as an envelope.
+			return errors.New("wss: BLOB_CHUNK handling is not implemented yet")
+		default:
+			// TypeError/RELAY_* are not valid in the NAS WebSocket binding.
+			// Known-but-unsupported frames are ignored where the protocol says
+			// unknown/unsupported types are non-fatal.
+		}
+	}
+}
+
+// handleSealed opens one SEALED frame, enforces the pairing policy and
+// dispatches the inner message. It returns false when the peer sent Bye.
+func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *handshake.Result, peerID []byte, f frame.Frame) (bool, error) {
+	s := wc.server
+	m, err := sess.Open(f)
+	if err != nil {
+		return false, err
+	}
+	if err := session.CheckPairingPolicy(m, res.NeedsPairing); err != nil {
+		if sendErr := wc.sendError(ctx, protocol.ErrNotPaired, "pairing required before this message"); sendErr != nil {
+			return false, sendErr
+		}
+		return false, err
+	}
+	switch m.Kind {
+	case frame.SealedEnvelope:
+		if res.NeedsPairing {
+			return false, session.ErrPairingRequired
+		}
+		env, err := envelope.Decode(m.Payload)
+		if err != nil {
+			return false, fmt.Errorf("wss: decode envelope: %w", err)
+		}
+		if !sameBytes(env.Sender, peerID) {
+			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrBadSig, "sender does not match authenticated peer"); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		if !sameBytes(env.KnotID, s.cfg.Runtime.KnotID()) {
+			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrNotMember, "envelope knot does not match hub"); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		enq, err := s.cfg.Runtime.Store.EnqueueEnvelope(ctx, env, s.now().UnixMilli(), s.defaultTTLMs)
+		if err != nil {
+			code := envelopeRejectCode(err)
+			if sendErr := wc.sendEnvelopeReject(ctx, env.MsgID, code, err.Error()); sendErr != nil {
+				return false, sendErr
+			}
+			return true, nil
+		}
+		if err := wc.sendControl(ctx, protocol.MsgEnvelopeAck, map[uint8]any{
+			1: append([]byte(nil), env.MsgID...), 2: enq.QueuedAtMs,
+		}); err != nil {
+			return false, err
+		}
+		if !enq.Duplicate {
+			s.pushEnvelopeToOnline(enq.Recipients, m.Payload)
+		}
+	case frame.SealedControl:
+		c, err := frame.DecodeControl(m.Payload)
+		if err != nil {
+			return false, fmt.Errorf("wss: decode control: %w", err)
+		}
+		switch c.Type {
+		case protocol.MsgDeliveredAck:
+			recipient, msgIDs, err := decodeDeliveredAck(c)
+			if err != nil {
+				return false, err
+			}
+			if !sameBytes(recipient, peerID) {
+				if err := wc.sendError(ctx, protocol.ErrBadFrame, "DeliveredAck recipient does not match session"); err != nil {
+					return false, err
+				}
+				return false, ErrBadControl
+			}
+			changed, err := s.cfg.Runtime.Store.AckDelivered(ctx, peerID, msgIDs, s.now().UnixMilli())
+			if err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot apply DeliveredAck"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if changed > 0 {
+				if err := wc.pushQueued(ctx, peerID); err != nil {
+					return false, err
+				}
+			}
+		case protocol.MsgBye:
+			return false, nil
+		case protocol.MsgPing:
+			nonce, err := codec.GetBytes(c.Msg, 1)
+			if err != nil || len(nonce) != 8 {
+				return false, fmt.Errorf("%w: Ping nonce", ErrBadControl)
+			}
+			sentAt, err := codec.GetInt(c.Msg, 2)
+			if err != nil {
+				return false, fmt.Errorf("%w: Ping sent_at_ms", ErrBadControl)
+			}
+			if err := wc.sendControl(ctx, protocol.MsgPong, map[uint8]any{1: nonce, 2: sentAt}); err != nil {
+				return false, err
+			}
+		case protocol.MsgPong:
+			// Heartbeat reply; no state change.
+		case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgDevList:
+			// Pairing dispatch is wired with the pairing increment. For now
+			// remain silent instead of pretending the pairing was completed.
+			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "pairing is not available on this hub yet"); err != nil {
+				return false, err
+			}
+		case protocol.MsgChunkFetch:
+			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "ChunkFetch is not available yet"); err != nil {
+				return false, err
+			}
+		default:
+			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "unsupported control type"); err != nil {
+				return false, err
+			}
+		}
+	case frame.SealedKeyGrant:
+		if res.NeedsPairing {
+			return false, session.ErrPairingRequired
+		}
+		// KeyGrant storage/routing arrives with the key-management increment.
+		if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "KeyGrant delivery is not available yet"); err != nil {
+			return false, err
+		}
+	default:
+		// Unknown sealed kinds are ignored (forward compatibility).
+	}
+	return true, nil
+}
+
+func decodeDeliveredAck(c frame.Control) ([]byte, [][]byte, error) {
+	recipient, err := codec.GetBytes(c.Msg, 1)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: recipient_device: %v", ErrBadControl, err)
+	}
+	arr, err := codec.GetArray(c.Msg, 2)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: msg_ids: %v", ErrBadControl, err)
+	}
+	idsOut := make([][]byte, len(arr))
+	for i, v := range arr {
+		id, err := codec.AsBytes(v)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: msg_ids[%d]: %v", ErrBadControl, i, err)
+		}
+		idsOut[i] = id
+	}
+	return recipient, idsOut, nil
+}
+
+func envelopeRejectCode(err error) protocol.ErrorCode {
+	switch {
+	case errors.Is(err, store.ErrNotMember), errors.Is(err, store.ErrKnotMismatch):
+		return protocol.ErrNotMember
+	case errors.Is(err, store.ErrMemberRevoked):
+		return protocol.ErrRevoked
+	case errors.Is(err, store.ErrInvalidEnvelope):
+		return protocol.ErrInvalidContent
+	default:
+		return protocol.ErrInternal
+	}
+}
+
+func (wc *wsConn) pushQueued(ctx context.Context, deviceID []byte) error {
+	items, err := wc.server.cfg.Runtime.Store.ListQueuedEnvelopes(
+		ctx, deviceID, wc.server.now().UnixMilli(), wc.server.queueBatch)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if err := wc.sendMessage(frame.Message{
+			Kind: frame.SealedEnvelope, Payload: item.EnvelopeBytes,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (wc *wsConn) sendControl(ctx context.Context, typ protocol.MessageType, fields map[uint8]any) error {
+	_ = ctx
+	c := frame.Control{Type: typ, Msg: fields}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	payload, err := c.Encode()
+	if err != nil {
+		return err
+	}
+	return wc.sendMessage(frame.Message{Kind: frame.SealedControl, Payload: payload})
+}
+
+func (wc *wsConn) sendEnvelopeReject(ctx context.Context, msgID []byte, code protocol.ErrorCode, reason string) error {
+	_ = ctx
+	return wc.sendControl(ctx, protocol.MsgEnvelopeReject, map[uint8]any{
+		1: append([]byte(nil), msgID...), 2: uint16(code), 3: reason,
+	})
+}
+
+func (wc *wsConn) sendError(ctx context.Context, code protocol.ErrorCode, message string) error {
+	_ = ctx
+	return wc.sendControl(ctx, protocol.MsgError, map[uint8]any{
+		1: uint16(code), 2: message, 3: any(nil), 4: any(nil),
+	})
+}
+
+func (wc *wsConn) sendMessage(m frame.Message) error {
+	wc.writeMu.Lock()
+	defer wc.writeMu.Unlock()
+	if wc.closed || wc.sess == nil {
+		return errConnClosed
+	}
+	f, err := wc.sess.Seal(m, 0, wc.server.random)
+	if err != nil {
+		return err
+	}
+	return wc.writeFrameLocked(f)
+}
+
+func (wc *wsConn) readFrame() (frame.Frame, error) {
+	typ, data, err := wc.c.ReadMessage()
+	if err != nil {
+		return frame.Frame{}, err
+	}
+	if typ != websocket.BinaryMessage {
+		_ = wc.c.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseUnsupportedData, "binary necto frames only"),
+			time.Now().Add(time.Second))
+		return frame.Frame{}, ErrUnsupportedMessage
+	}
+	f, err := frame.DecodeFrame(data)
+	if err != nil {
+		return frame.Frame{}, err
+	}
+	return f, nil
+}
+
+func (wc *wsConn) writeFrame(f frame.Frame) error {
+	wc.writeMu.Lock()
+	defer wc.writeMu.Unlock()
+	if wc.closed {
+		return errConnClosed
+	}
+	return wc.writeFrameLocked(f)
+}
+
+func (wc *wsConn) writeFrameLocked(f frame.Frame) error {
+	data, err := frame.EncodeFrame(f)
+	if err != nil {
+		return err
+	}
+	_ = wc.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return wc.c.WriteMessage(websocket.BinaryMessage, data)
+}
+
+func (wc *wsConn) closeSession() {
+	wc.writeMu.Lock()
+	defer wc.writeMu.Unlock()
+	if wc.closed {
+		return
+	}
+	wc.closed = true
+	if wc.sess != nil {
+		wc.sess.Close()
+		wc.sess = nil
+	}
+}
+
+func (s *Server) addOnline(deviceID []byte, c *wsConn) {
+	key := string(deviceID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.online[key]
+	if set == nil {
+		set = make(map[*wsConn]struct{})
+		s.online[key] = set
+	}
+	set[c] = struct{}{}
+}
+
+func (s *Server) removeOnline(deviceID []byte, c *wsConn) {
+	key := string(deviceID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.online[key]
+	if set == nil {
+		return
+	}
+	delete(set, c)
+	if len(set) == 0 {
+		delete(s.online, key)
+	}
+}
+
+// pushEnvelopeToOnline performs best-effort immediate delivery to recipients
+// that are connected right now. Persistence already happened in the store, so
+// a slow or broken recipient can never lose the envelope: it remains queued
+// for the next handshake (or is still queued if this write fails before the
+// peer's DeliveredAck).
+func (s *Server) pushEnvelopeToOnline(recipients [][]byte, payload []byte) {
+	s.mu.Lock()
+	targets := make([]*wsConn, 0)
+	seen := make(map[*wsConn]struct{})
+	for _, recipient := range recipients {
+		for c := range s.online[string(recipient)] {
+			if _, ok := seen[c]; !ok {
+				seen[c] = struct{}{}
+				targets = append(targets, c)
+			}
+		}
+	}
+	s.mu.Unlock()
+	m := frame.Message{Kind: frame.SealedEnvelope, Payload: payload}
+	for _, c := range targets {
+		if err := c.sendMessage(m); err != nil {
+			// Wake the reader so the handler removes this connection. The
+			// envelope remains queued and will be retried on the next connect.
+			_ = c.c.Close()
+		}
+	}
+}
+
+func (wc *wsConn) failHandshake(code protocol.ErrorCode, reason string) error {
+	_ = wc.sendHandshakeError(code, reason)
+	return &handshake.RemoteError{Code: code, Reason: reason}
+}
+
+func (wc *wsConn) handshakeError(err error) error {
+	code := handshakeErrorCode(err)
+	reason := shortReason(code, err)
+	_ = wc.sendHandshakeError(code, reason)
+	// Do not echo signatures, keys or arbitrary internal error text to the
+	// peer; log details locally only.
+	return err
+}
+
+func (wc *wsConn) sendHandshakeError(code protocol.ErrorCode, reason string) error {
+	payload, err := handshake.EncodeErrorMessage(code, reason, nil)
+	if err != nil {
+		return err
+	}
+	return wc.writeFrame(frame.Frame{Type: frame.TypeHandshake, Payload: payload})
+}
+
+func handshakeErrorCode(err error) protocol.ErrorCode {
+	switch {
+	case errors.Is(err, hub.ErrPeerRevoked), errors.Is(err, store.ErrMemberRevoked):
+		return protocol.ErrRevoked
+	case errors.Is(err, handshake.ErrUnknownPeer):
+		return protocol.ErrNotPaired
+	case errors.Is(err, handshake.ErrBadSignature):
+		return protocol.ErrBadSig
+	case errors.Is(err, handshake.ErrUnexpectedState):
+		return protocol.ErrBadHS
+	case errors.Is(err, handshake.ErrBadHandshake):
+		// state.go wraps the version mismatch in ErrBadHandshake without a
+		// dedicated sentinel. This string check is only for the wire error
+		// code; the security decision was already made by handshake.
+		if strings.Contains(err.Error(), "no common protocol version") {
+			return protocol.ErrBadVersion
+		}
+		return protocol.ErrBadHS
+	default:
+		return protocol.ErrInternal
+	}
+}
+
+func shortReason(code protocol.ErrorCode, err error) string {
+	switch code {
+	case protocol.ErrBadVersion:
+		return "protocol version mismatch"
+	case protocol.ErrBadSig:
+		return "signature verification failed"
+	case protocol.ErrRevoked:
+		return "device is revoked"
+	case protocol.ErrNotPaired:
+		return "device is not paired"
+	case protocol.ErrBadHS:
+		return "invalid handshake message or binding"
+	default:
+		return "handshake failed"
+	}
+}
+
+func sameBytes(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

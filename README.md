@@ -57,7 +57,7 @@ necto/
 
 - **NAS 数据层**：`hub.db` 的 v1 迁移（成员、信封队列、块、审计、管理员、会话），WAL + `synchronous=FULL`，以及查询/分页层。`core/store` 已有成员创建/查询/活跃公钥查找/在线时间/撤销接口，以及事务化的信封入队（广播展开、显式收件人校验、`(sender,msg_id)` 幂等、TTL）、队列取件、`DeliveredAck` 与过期清理接口。`nectod` 启动时用 `--keyfile`（默认 `<storage.root>/master.key`）打开 `keys.db`，首次生成并持久化 NAS 设备身份、knot id 与 epoch 元数据，后续启动复用同一身份。
 - **管理员账号与会话**：Argon2id 口令哈希、无默认账号、随机 Bearer token（服务端只存 SHA-256）、30 分钟滑动 / 12 小时绝对过期、登录失败退避；改密或禁用账号立即吊销全部会话。
-- **NAS HTTP 面**：`/healthz`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`/api/status`、`/api/devices`、`/api/queue`、`/api/audit`；JSON 无 cookie、严格 CSP、无凭据 CORS 白名单。
+- **NAS HTTP 面**：`/healthz`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`、`/api/status`、`/api/devices`、`/api/queue`、`/api/audit`；JSON 无 cookie、严格 CSP、无凭据 CORS 白名单。`web.enabled=true` 时 `/ws/v1` 由 `core/wss` 提供 necto/1 WSS 绑定（握手、信封入队/推送、`DeliveredAck`）。
 - **Admin Web**：React + TypeScript + Vite + **Tailwind CSS v4**（`@tailwindcss/vite`、`@theme` 设计 token）；中文登录页 + 总览、设备、队列、存储、审计页面；响应式布局；登录 token 只放 `sessionStorage`。
 - **`necto admin`**：`add` / `passwd` / `disable` / `enable` / `list`，从终端（或管道）读取口令，不接受命令行口令。
 - **Wails 桌面端（`apps/desktop`）**：Windows 2.11 生产构建可用；本机 SQLite 文本剪贴板历史（搜索、置顶、放回、删除、清理）、暂停/恢复与暂停 60 分钟、托盘与关窗驻留、单实例、开机自启、设置写回 `necto.toml`；详见 [docs/desktop.md](docs/desktop.md)。
@@ -66,7 +66,7 @@ necto/
 
 **明确尚未实现**（没有用假数据或绕过路径冒充）：
 
-- `/ws/v1` 目前返回 `501 not_implemented`；`core-ts`、OS 平台 keystore 适配器、SAS 配对路径、配对后的成员表/KeyGrant 接线、同步/传输的传输层与持久化状态机、QUIC、CAS GC 还未接入。核心层已有首次接入与 QR 配对状态机、keystore 与轮换/撤销的状态/计划，以及文件 drop 的本地分块/校验/续传管线（`core/transfer` + `core/cas`），但还没有可用的端到端连接流程。桌面端目前只有本机历史，**不会同步到其他设备**。
+- `core-ts`、OS 平台 keystore 适配器、SAS/QR 配对接线、KeyGrant 投递与存储、NAS `ChunkFetch`/CAS 队列/GC、QUIC 还未接入。`/ws/v1` 已有 WSS 握手与已知成员的信封队列链路，但还没有可用的配对入口与设备客户端，因此普通用户仍无法完成端到端同步。核心层已有首次接入与 QR 配对状态机、keystore 与轮换/撤销的状态/计划，以及文件 drop 的本地分块/校验/续传管线（`core/transfer` + `core/cas`）。桌面端目前只有本机历史，**不会同步到其他设备**。
 - 管理台的「发送」页展示权限边界和锁定状态，**没有发送 API 或可绕过的表单**；登录只解锁只读面板。
 - `GET /api/devices` / `/api/queue` 已可用真实数据，只是在设备协议接入前通常为空；`necto` 的设备/IPC 命令尚未实现。
 

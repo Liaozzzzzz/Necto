@@ -125,6 +125,8 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
+> 实现现状：Go 侧 `/ws/v1` 服务端已实现所述子协议/单帧规则、WSS 绑定握手、已知成员的信封入队与 `DeliveredAck`；`core-ts` 客户端、Pair* 业务、KeyGrant 与 `ChunkFetch` 尚待接线。
+
 ---
 
 ## 3. 帧

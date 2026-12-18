@@ -32,6 +32,9 @@ type Options struct {
 	StartedAtMs    int64
 	Version        string
 	Logger         *slog.Logger
+	// WebSocket, when non-nil, serves GET /ws/v1 (necto/1 WSS binding).
+	// Without it the route keeps returning 501 not_implemented.
+	WebSocket http.Handler
 }
 
 // Handler owns routing, CORS, authentication middleware, and static serving.
@@ -44,6 +47,7 @@ type Handler struct {
 	startedAtMs    int64
 	version        string
 	logger         *slog.Logger
+	webSocket      http.Handler
 	mux            *http.ServeMux
 	static         *staticSite
 }

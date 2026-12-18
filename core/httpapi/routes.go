@@ -29,7 +29,8 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 		allowedOrigins: make(map[string]struct{}, len(opts.AllowedOrigins)),
 		quotaBytes:     opts.QuotaBytes, onlineTTLMs: opts.OnlineTTL.Milliseconds(),
 		startedAtMs: opts.StartedAtMs, version: opts.Version, logger: opts.Logger,
-		mux: http.NewServeMux(),
+		webSocket: opts.WebSocket,
+		mux:       http.NewServeMux(),
 	}
 	for _, origin := range opts.AllowedOrigins {
 		h.allowedOrigins[origin] = struct{}{}
@@ -58,7 +59,7 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 	h.mux.HandleFunc("GET /api/devices", h.requireAuth(h.handleDevices))
 	h.mux.HandleFunc("GET /api/queue", h.requireAuth(h.handleQueue))
 	h.mux.HandleFunc("GET /api/audit", h.requireAuth(h.handleAudit))
-	h.mux.HandleFunc("/ws/v1", h.handleWebSocketUnavailable)
+	h.mux.HandleFunc("/ws/v1", h.handleWebSocket)
 	h.mux.HandleFunc("/", h.handleStaticOrNotFound)
 	return h, nil
 }
@@ -190,7 +191,11 @@ func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, page)
 }
 
-func (h *Handler) handleWebSocketUnavailable(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	if h.webSocket != nil {
+		h.webSocket.ServeHTTP(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use GET with a WebSocket upgrade.")
 		return

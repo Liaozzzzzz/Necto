@@ -405,3 +405,36 @@ func TestAdminOffStillServesAPIAndHealth(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+func TestWebSocketRouteDelegatesWhenHandlerExists(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc, err := auth.New(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	h, err := NewHandler(Options{
+		Store: st, Auth: svc, AdminMode: "off",
+		WebSocket: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			if r.URL.Path != "/ws/v1" {
+				t.Errorf("WebSocket handler path = %q", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws/v1", nil)
+	h.ServeHTTP(rec, req)
+	if !called || rec.Code != http.StatusNoContent {
+		t.Fatalf("WebSocket delegation: called=%v status=%d", called, rec.Code)
+	}
+}

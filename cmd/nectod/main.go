@@ -29,6 +29,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/version"
+	"github.com/liaozzzzzz/necto/core/wss"
 )
 
 func main() {
@@ -186,9 +187,18 @@ func run(args []string) error {
 	if err == nil && len(admins) == 0 {
 		logger.Warn("no admin accounts exist yet; create one locally with `necto admin add <username>`")
 	}
+	wsHandler, err := wss.New(wss.Config{
+		Runtime: rt, AllowedOrigins: cfg.Web.AllowedOrigins, Logger: logger,
+		// First-time devices may finish a needs_pairing handshake; the session
+		// policy still blocks Envelope/KeyGrant traffic until pairing succeeds.
+		AllowPairing: true,
+	})
+	if err != nil {
+		return err
+	}
 
 	if cfg.Web.Enabled {
-		if err := serveWeb(ctx, logger, cfg, st, authService); err != nil {
+		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler); err != nil {
 			return err
 		}
 	} else {
@@ -199,7 +209,7 @@ func run(args []string) error {
 	return nil
 }
 
-func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service) error {
+func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket http.Handler) error {
 	serverCtx, cancelServer := context.WithCancel(ctx)
 	defer cancelServer()
 	var adminFS fs.FS
@@ -219,7 +229,7 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 		Store: st, Auth: authService, AdminMode: cfg.Web.Admin,
 		AllowedOrigins: cfg.Web.AllowedOrigins, QuotaBytes: cfg.Storage.QuotaBytes,
 		OnlineTTL:   time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second,
-		StartedAtMs: startedAt, Version: version.Version, Logger: logger,
+		StartedAtMs: startedAt, Version: version.Version, Logger: logger, WebSocket: webSocket,
 	}, adminFS)
 	if err != nil {
 		return err

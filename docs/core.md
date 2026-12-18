@@ -27,6 +27,7 @@
 | `core/localstore` | 迁移 v0002：`applied_fingerprints` / `seen_messages` 的 upsert、未过期查询与按时间清理（已由 `sync.DurableGuard` 使用）。迁移 v0003：`peers` 本地成员表与 `UpsertPeer` / `GetPeer` / `ListPeers` / `RevokePeer`（公钥/knot 冲突与已撤销成员不可被静默复活）。`BindDeviceID` 把本地 `device_id` 绑定为派生 DeviceId，已有不同值时拒绝覆盖。 |
 | `core/store` | hub.db 的管理员账号/会话与只读面板查询之外，新增成员 API（`CreateMember` / `GetMember` / `ListMembers` / `LookupActiveMemberKey` / `TouchMember` / `RevokeMember`）与 NAS 存储转发 API（`EnqueueEnvelope` 广播/显式收件人解析、`(sender,msg_id)` 幂等、TTL 过期、`ListQueuedEnvelopes` 按 `sent_at_ms,envelope_id` 取件、`AckDelivered` 批量确认、`ExpireEnvelopes` 清理收件人行）。信封完整 CBOR 原样落库，NAS 不验签/不解密。 |
 | `core/hub` | NAS 运行时引导：`Open` 通过 `keystore.LoadOrCreateIdentity` 取得持久身份，首次启动生成随机 knot_id 并初始化 `epoch.current` / `epoch.min_accepted`；已有成员时采纳并校验成员所属 knot；`PeerLookup` 把活跃成员映射为 Ed25519 公钥，未知 → `handshake.ErrUnknownPeer`，已撤销 → `hub.ErrPeerRevoked`；`Identity` / `KnotID` / `Epoch` 供后续握手与传输使用。NAS 不获取/保存 `knot_key`。 |
+| `core/wss` | `necto/1` WebSocket 服务端 handler：只接受 `Sec-WebSocket-Protocol: necto/1` 与“一条二进制 WS 消息 = 一个完整帧”（≤ 1 MiB），同源/精确 `allowed_origins` 校验；四消息握手（BindingWSS、ephemeral X25519、5 s 超时、HandshakeError 映射，含 ErrRevoked / ErrNotPaired / ErrBadSig / ERR_BAD_HS）；SEALED 策略与信封校验、持久入队、`EnvelopeAck`、在线收件人即时推送、断线/重连取件、`DeliveredAck` 批量确认后继续推下一批、PING/PONG。配对、KeyGrant 与 BLOB_CHUNK/ChunkFetch 尚未接线。 |
 | `core/protocol` | 消息类型号、错误码、能力位、平台号、剪贴板 kind、256 KiB inline 阈值等常量。 |
 | `tests/vectors` | 内容 ID、SAS、握手 transcript/会话密钥、首次接入握手（`id_pub`）、SEALED 帧、ClipPut、Envelope、pairing transcript、配对 QR URI、64 KiB chunk、KeyRotate/Revoke 的 JSON/文本/二进制 golden vectors 及回放测试。 |
 
@@ -52,7 +53,7 @@
 
 - `core/clipboard` 剩余的 P1/P2 消息体（ClipPin / ClipDelete 等）与 CF_HTML 旧 charset 转码。
 - OS keystore 的平台适配器（macOS Keychain、Windows DPAPI、Android Keystore）与桌面/守护进程启动接线；目前只有 `KeyProvider` 接口和 Linux/NAS 的 `KeyfileProvider`。
-- 配对 SAS 路径、把 QR URI/配对状态机接到传输与本地成员表、配对成功后广播 KeyGrant；当前 QR 状态机覆盖直接连接上的 PairHello/Accept/Confirm 三步，未覆盖经 NAS relay 的配对路径。握手/配对的限速、重放窗口与超时也未接入传输状态机。
+- 配对 SAS 路径、把 QR URI/配对状态机接到传输与本地成员表、配对成功后广播 KeyGrant；当前 QR 状态机覆盖直接连接上的 PairHello/Accept/Confirm 三步，未覆盖经 NAS relay 的配对路径。握手/配对的限速、重放窗口与超时也未接入传输状态机。WSS handler 已支持 needs_pairing 握手，但 Pair* 目前返回 unsupported。
 - KeyRotate / Revoke 的成员表 / CRL 联动、KeyGrant 投递与 KeyAck 跟踪、NAS 队列删除和 30 天旧 key 到期清理接线；`core/rotation` 与 `localstore.peers` 已有基础，但尚未接传输/存储服务。
 - `core/transfer` 的本地文件 drop 管线已就绪，但信封包装、传输/IPC/本地 SQLite 状态与 NAS 的 CAS/队列/GC 接线尚未完成；`core/sync` 仍只有 ClipPut 管道与 DurableGuard。`core/ipc` 尚未实现。`localstore.BindDeviceID` 与 `peers` 表已就位，但桌面/守护进程的启动接线仍未完成；旧库里既有的随机 `device_id` 需要显式迁移。
 - `core-ts`（TS 对等实现）与跨语言 golden 互操作。
