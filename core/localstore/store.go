@@ -9,7 +9,6 @@ package localstore
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"embed"
 	"encoding/hex"
@@ -26,6 +25,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	_ "modernc.org/sqlite"
 )
 
@@ -179,6 +181,12 @@ func (s *Store) migrate(ctx context.Context) error {
 			_ = tx.Rollback()
 			return fmt.Errorf("localstore: migration %s: %w", m.name, err)
 		}
+		if m.version == 4 {
+			if err := migrateProtocolContentIDs(ctx, tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("localstore: migration %s data rewrite: %w", m.name, err)
+			}
+		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("localstore: set schema version %d: %w", m.version, err)
@@ -260,10 +268,12 @@ func (s *Store) EnsureDeviceID(ctx context.Context) (string, error) {
 }
 
 func contentID(kind int, inline []byte) []byte {
-	h := sha256.New()
-	h.Write([]byte{byte(kind), 0})
-	h.Write(inline)
-	return h.Sum(nil)
+	return ids.ContentID(uint8(kind), inline)
+}
+
+// TextContentID returns the necto/1 protocol ContentId for UTF-8 text.
+func TextContentID(text string) []byte {
+	return ids.ContentID(uint8(protocol.KindText), []byte(text))
 }
 
 // Preview returns a compact, single-line excerpt. Full content is never logged

@@ -96,8 +96,8 @@ Wails 配置在 `apps/desktop/wails.json`；`frontend:build` 为 `pnpm run build
 - 本地库：`<root>/necto.db`
 - 设置页只改 `[device] name`、`[clipboard] enabled`、`[clipboard] poll_interval_ms`；其余键/注释不动。
 - 历史文本**以明文存于本机用户目录**（与设计中的本地 `inline` 一致），权限依赖当前用户目录 ACL；尚未做本地加密。
-- `core/localstore` 的 v1 schema 目前只有 `meta` / `clip_contents` / `clip_events`，与 docs/storage.md 的完整设备库（peers/outbox/deliveries/transfers）不同；等协议接入时用后续迁移补齐，不改 hub schema。
-- 本机 `content_id` 当前是 `SHA-256(kind ‖ 0x00 ‖ inline)`，只作本机去重；它不是协议里的 BLAKE3 `content_id`，协议接入时需要迁移/重算。
+- `core/localstore` 当前 schema 到 v0004：`meta` / `clip_contents` / `clip_events` / `applied_fingerprints` / `seen_messages` / `peers`；仍缺 `outbox`、`deliveries`、`transfers`，等同步引擎接入时用后续迁移补齐，不改 hub schema。
+- 本机 `content_id` 已切到协议 necto/1 BLAKE3 派生（`TextContentID`）；v0004 迁移会把旧 `SHA-256(kind ‖ 0x00 ‖ inline)` 内容地址连同事件引用一并重写，清理基于旧 content_id 的 `applied_fingerprints`，不改变 `seen_messages`。
 - 保留策略：捕获时按 `[retention] clip_max_age_days` / `clip_max_items` 清理**未置顶**条目；置顶条目保留。
 
 ## 6. 测试覆盖

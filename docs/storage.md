@@ -186,6 +186,7 @@ CREATE TABLE audit_ring (
 > 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
 > 已经写入随机值的库需要显式迁移/重建。
 > `core/transfer` 的 drop 续传目前靠 `cas.Store` 中已收到的密文块与调用方重新投递的 `FileOffer`；`localstore` 尚未加入 `transfers`、`outbox`、`deliveries` 等表。
+> 迁移 v0004 会把旧的本机 `SHA-256(kind‖0‖inline)` 地址重写为 necto/1 的 BLAKE3 `ContentId`（Go 迁移钩子在同一事务内执行）；`InsertRemoteText` 写入远端事件但不改本地 `seq.next`，重复 `event_id` 或 `(origin,seq)` 返回 `ErrDuplicateEvent`。
 
 ### 3.2 索引与查询
 
