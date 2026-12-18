@@ -371,6 +371,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		Platform:           runtime.GOOS,
 		Paired:             syncInfo.paired,
 		Online:             syncInfo.online,
+		Transport:          syncInfo.transport,
 		SyncAvailable:      syncInfo.available,
 		Paused:             paused,
 		PausedUntilMs:      pausedUntil,

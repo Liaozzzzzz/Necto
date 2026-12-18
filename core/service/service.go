@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/protocol"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	clipsync "github.com/liaozzzzzz/necto/core/sync"
 	"github.com/liaozzzzzz/necto/core/transfer"
 	"github.com/liaozzzzzz/necto/core/wss"
@@ -87,9 +89,26 @@ type keyInstaller interface {
 	InstallKnotKeys(entries []keygrant.KeyEntry) error
 }
 
-// HubConfig pins the NAS identity and WSS address a device connects to.
+// hubClient is the common API of the WSS and QUIC device transports.
+type hubClient interface {
+	Result() *handshake.Result
+	Close() error
+	SendMessage(frame.Message) error
+	SendEnvelope([]byte) error
+	SendControl(protocol.MessageType, map[uint8]any) error
+	SendDeliveredAck([][]byte) error
+	SetChunkHandler(func([]byte) error)
+	SendChunkFrame([]byte) error
+	ReadMessage() (frame.Message, error)
+	SetReadDeadline(time.Time) error
+}
+
+// HubConfig pins the NAS identity and its transport addresses. URL is the
+// WSS fallback; QUICURL, when set, is tried first. A quic:// URL in URL is
+// also accepted for direct-QUIC-only configurations.
 type HubConfig struct {
 	URL           string
+	QUICURL       string
 	DeviceID      []byte
 	Ed25519Public ed25519.PublicKey
 	KnotID        []byte
@@ -151,7 +170,8 @@ type Service struct {
 	retryMax       time.Duration
 
 	mu            sync.Mutex
-	client        *wss.Client
+	client        hubClient
+	transport     string
 	connected     bool
 	epoch         uint32
 	lastErr       string
@@ -173,6 +193,7 @@ type Service struct {
 // Status is the safe-to-display connection state.
 type Status struct {
 	Connected bool
+	Transport string
 	LastError string
 	Epoch     uint32
 }
@@ -186,11 +207,19 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if err := opts.Identity.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: identity: %v", ErrInvalidConfig, err)
 	}
-	if opts.Hub.URL == "" || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
+	wssURL, quicURL := opts.Hub.URL, opts.Hub.QUICURL
+	if strings.HasPrefix(wssURL, "quic://") {
+		if quicURL == "" {
+			quicURL = wssURL
+		}
+		wssURL = ""
+	}
+	if (wssURL == "" && quicURL == "") || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
 		len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
 		len(opts.Hub.KnotID) != ids.KnotIDSize {
 		return nil, fmt.Errorf("%w: malformed hub config", ErrInvalidConfig)
 	}
+	opts.Hub.URL, opts.Hub.QUICURL = wssURL, quicURL
 	derived, err := ids.DeviceID(opts.Hub.Ed25519Public)
 	if err != nil || !bytes.Equal(derived, opts.Hub.DeviceID) {
 		return nil, fmt.Errorf("%w: hub device_id does not derive from its Ed25519 key", ErrInvalidConfig)
@@ -246,7 +275,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Status{Connected: s.connected, LastError: s.lastErr, Epoch: s.epoch}
+	return Status{Connected: s.connected, Transport: s.transport, LastError: s.lastErr, Epoch: s.epoch}
 }
 
 // DeviceID returns a copy of this device's protocol DeviceId.
@@ -435,12 +464,41 @@ func (s *Service) isClosed() bool {
 	return s.closed
 }
 
+// dialHub prefers the QUIC binding when available and falls back to WSS.
+// The 2 second per-transport attempt matches the endpoint ordering in
+// docs/protocol.md §2.1; the outer Run loop supplies reconnect backoff.
+func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
+	var lastErr error
+	if s.hub.QUICURL != "" {
+		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+		client, err := quictransport.Dial(attempt, s.hub.QUICURL, quictransport.ClientConfig{
+			Identity: s.identity, PeerLookup: s.peerLookup(),
+			ExpectedServerID: append([]byte(nil), s.hub.DeviceID...),
+			AllowUnpaired:    false, Rand: s.random,
+		})
+		cancel()
+		if err == nil {
+			return client, "quic", nil
+		}
+		lastErr = err
+		s.logger.Debug("QUIC dial failed; trying WSS fallback", "error", err)
+	}
+	if s.hub.URL != "" {
+		client, err := wss.Dial(ctx, s.hub.URL, wss.ClientConfig{
+			Identity: s.identity, PeerLookup: s.peerLookup(),
+			ExpectedServerID: append([]byte(nil), s.hub.DeviceID...),
+			AllowUnpaired:    false, Rand: s.random,
+		})
+		if err == nil {
+			return client, "wss", nil
+		}
+		lastErr = err
+	}
+	return nil, "", lastErr
+}
+
 func (s *Service) runOnce(ctx context.Context) error {
-	client, err := wss.Dial(ctx, s.hub.URL, wss.ClientConfig{
-		Identity: s.identity, PeerLookup: s.peerLookup(),
-		ExpectedServerID: append([]byte(nil), s.hub.DeviceID...),
-		AllowUnpaired:    false, Rand: s.random,
-	})
+	client, transport, err := s.dialHub(ctx)
 	if err != nil {
 		return err
 	}
@@ -460,6 +518,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 		return nil
 	}
 	s.client = client
+	s.transport = transport
 	s.connected = true
 	s.membersSynced = false
 	// A KeyGrant may already have advanced this device beyond the epoch the
@@ -483,6 +542,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 		s.mu.Lock()
 		if s.client == client {
 			s.client = nil
+			s.transport = ""
 			s.connected = false
 			clear(s.onlinePeers)
 		}
@@ -522,7 +582,7 @@ func (s *Service) peerLookup() handshake.PeerLookup {
 	}
 }
 
-func (s *Service) handleMessage(ctx context.Context, client *wss.Client, m frame.Message) error {
+func (s *Service) handleMessage(ctx context.Context, client hubClient, m frame.Message) error {
 	switch m.Kind {
 	case frame.SealedEnvelope:
 		return s.handleEnvelope(ctx, client, m.Payload)
@@ -543,7 +603,7 @@ func (s *Service) handleMessage(ctx context.Context, client *wss.Client, m frame
 // handleKeyGrant opens a KeyGrant addressed to this device, persists/installs
 // its epoch key(s), advances the local current epoch when newer, and sends the
 // protocol KeyAck. A grant with a wrong knot or recipient is ignored.
-func (s *Service) handleKeyGrant(ctx context.Context, client *wss.Client, payload []byte) error {
+func (s *Service) handleKeyGrant(ctx context.Context, client hubClient, payload []byte) error {
 	g, err := keygrant.Decode(payload)
 	if err != nil {
 		return nil
@@ -585,7 +645,7 @@ func (s *Service) handleKeyGrant(ctx context.Context, client *wss.Client, payloa
 	return client.SendControl(protocol.MsgKeyAck, map[uint8]any{1: g.Epoch, 2: grantID})
 }
 
-func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame.Control) error {
+func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.Control) error {
 	switch c.Type {
 	case protocol.MsgEnvelopeAck:
 		msgID, err := codec.GetBytes(c.Msg, 1)
@@ -734,7 +794,7 @@ func (s *Service) notifyPeersChanged() {
 // handleEnvelope verifies and stores one remote ClipPut. It always settles the
 // hub delivery row once the message is either accepted or proven unusable, so
 // one poisoned message cannot block the rest of the queue forever.
-func (s *Service) handleEnvelope(ctx context.Context, client *wss.Client, payload []byte) error {
+func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload []byte) error {
 	env, err := envelope.Decode(payload)
 	if err != nil {
 		return err
@@ -820,12 +880,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client *wss.Client, payloa
 	return s.sendDeliveredAck(ctx, client, env.MsgID)
 }
 
-func (s *Service) settleUnusable(ctx context.Context, client *wss.Client, msgID []byte, reason string) error {
+func (s *Service) settleUnusable(ctx context.Context, client hubClient, msgID []byte, reason string) error {
 	s.logger.Warn("discarding unusable envelope", "reason", reason)
 	return s.sendDeliveredAck(ctx, client, msgID)
 }
 
-func (s *Service) sendDeliveredAck(ctx context.Context, client *wss.Client, msgID []byte) error {
+func (s *Service) sendDeliveredAck(ctx context.Context, client hubClient, msgID []byte) error {
 	if err := client.SendDeliveredAck([][]byte{msgID}); err != nil {
 		return err
 	}

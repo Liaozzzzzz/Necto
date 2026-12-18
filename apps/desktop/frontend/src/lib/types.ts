@@ -5,6 +5,7 @@ export interface DesktopStatus {
   platform: string;
   paired: boolean;
   online: boolean;
+  transport: string;
   sync_available: boolean;
   paused: boolean;
   paused_until_ms: number;

@@ -187,7 +187,7 @@ func Default() Config {
 		Device: DeviceConfig{Name: host},
 		Hub:    HubConfig{Enabled: true},
 		Network: NetworkConfig{
-			MDNS: true, ListenPort: 0, MaxBlockStreams: 16,
+			MDNS: true, ListenPort: 4433, MaxBlockStreams: 16,
 			ConnectTimeoutMs: 2000, IdleTimeoutS: 60, HeartbeatS: 20,
 		},
 		Clipboard: ClipboardConfig{
@@ -302,6 +302,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Storage.QuotaBytes < 0 {
 		return errors.New("storage.quota_bytes must not be negative")
+	}
+	if c.Network.ListenPort < 0 || c.Network.ListenPort > 65535 {
+		return fmt.Errorf("network.listen_port must be 0..65535 (got %d)", c.Network.ListenPort)
 	}
 	if c.Clipboard.PollIntervalMs < 300 || c.Clipboard.PollIntervalMs > 2000 {
 		return fmt.Errorf("clipboard.poll_interval_ms must be between 300 and 2000 (got %d)", c.Clipboard.PollIntervalMs)

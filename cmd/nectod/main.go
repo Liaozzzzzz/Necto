@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,10 +25,12 @@ import (
 	"github.com/liaozzzzzz/necto/core/auth"
 	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/httpapi"
 	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/instance"
 	"github.com/liaozzzzzz/necto/core/keystore"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/version"
 	"github.com/liaozzzzzz/necto/core/wss"
@@ -200,6 +203,39 @@ func run(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	quicServer, quicAddr, err := quictransport.Listen(quictransport.ServerConfig{
+		ListenAddr: fmt.Sprintf(":%d", cfg.Network.ListenPort), Handler: wsHandler, Logger: logger,
+		IdleTimeout: time.Duration(cfg.Network.IdleTimeoutS) * time.Second,
+		Heartbeat:   time.Duration(cfg.Network.HeartbeatS) * time.Second,
+	})
+	if err != nil {
+		return err
+	}
+	quicCtx, cancelQuic := context.WithCancel(ctx)
+	defer cancelQuic()
+	go func() {
+		if serveErr := quicServer.Serve(quicCtx); serveErr != nil {
+			logger.Error("QUIC listener stopped", "error", serveErr)
+			stop()
+		}
+	}()
+	defer func() { _ = quicServer.Close() }()
+	logger.Info("QUIC listener ready", "address", quicAddr)
+	if cfg.Network.MDNS {
+		_, portText, splitErr := net.SplitHostPort(quicAddr)
+		port, parseErr := strconv.Atoi(portText)
+		if splitErr != nil || parseErr != nil || port <= 0 || port > 65535 {
+			logger.Warn("cannot advertise mDNS: invalid QUIC address", "address", quicAddr)
+		} else if advertised, advertiseErr := discovery.Advertise(discovery.AdvertiseOptions{
+			Port: port, DeviceID: rt.DeviceID(), Fingerprint: rt.Identity().Fingerprint(),
+		}); advertiseErr != nil {
+			logger.Warn("mDNS advertisement failed; explicit hub addresses still work", "error", advertiseErr)
+		} else {
+			defer advertised.Shutdown()
+			logger.Info("mDNS advertised", "service", discovery.Service, "port", port)
+		}
 	}
 
 	if cfg.Web.Enabled {

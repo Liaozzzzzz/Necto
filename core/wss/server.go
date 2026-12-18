@@ -227,7 +227,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	conn.SetReadLimit(frame.HeaderSize + frame.MaxPayload)
 	ctx := r.Context()
-	if err := s.serveConn(ctx, conn); err != nil {
+	if err := s.serveTransport(ctx, newWebsocketFrameTransport(conn), handshake.BindingWSS, nil); err != nil {
 		s.logger.Debug("wss connection ended", "error", err)
 	}
 }
@@ -250,7 +250,7 @@ func (s *Server) ConnCount() int {
 
 type wsConn struct {
 	server *Server
-	c      *websocket.Conn
+	c      FrameTransport
 	ctx    context.Context
 
 	writeMu sync.Mutex
@@ -258,11 +258,32 @@ type wsConn struct {
 	sess    *session.Session
 }
 
-func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
+// ServeFrameTransport runs the authenticated necto/1 session loop over an
+// already established ordered frame transport. The QUIC transport uses this
+// hook with handshake.BindingQUIC and the TLS exporter; WebSocket calls it
+// internally with BindingWSS. The server keeps one shared online map so
+// broadcasts, revocation and pairing work across both transports.
+func (s *Server) ServeFrameTransport(ctx context.Context, tr FrameTransport, binding handshake.BindingMethod, bindingData []byte) error {
+	if tr == nil {
+		return errors.New("wss: nil frame transport")
+	}
+	s.mu.Lock()
+	s.conns++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.conns--
+		s.mu.Unlock()
+		_ = tr.Close()
+	}()
+	return s.serveTransport(ctx, tr, binding, bindingData)
+}
+
+func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding handshake.BindingMethod, bindingData []byte) error {
 	wc := &wsConn{server: s, c: c, ctx: ctx}
 	rt := s.cfg.Runtime
 	hs, err := handshake.NewServer(handshake.ServerConfig{
-		Identity: rt.Identity(), Binding: handshake.BindingWSS,
+		Identity: rt.Identity(), Binding: binding, BindingData: bindingData,
 		Capabilities: s.cfg.Capabilities, KnotID: rt.KnotID(),
 		KeyEpoch: rt.Epoch(), PeerLookup: rt.PeerLookup(ctx),
 		AllowPairing: s.cfg.AllowPairing, Rand: s.random, Now: s.now,
@@ -337,9 +358,6 @@ func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
 	for {
 		f, err := wc.readFrame()
 		if err != nil {
-			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
-				return nil
-			}
 			return err
 		}
 		if !f.Type.Known() {
@@ -877,21 +895,7 @@ func (wc *wsConn) sendMessage(m frame.Message) error {
 }
 
 func (wc *wsConn) readFrame() (frame.Frame, error) {
-	typ, data, err := wc.c.ReadMessage()
-	if err != nil {
-		return frame.Frame{}, err
-	}
-	if typ != websocket.BinaryMessage {
-		_ = wc.c.WriteControl(websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseUnsupportedData, "binary necto frames only"),
-			time.Now().Add(time.Second))
-		return frame.Frame{}, ErrUnsupportedMessage
-	}
-	f, err := frame.DecodeFrame(data)
-	if err != nil {
-		return frame.Frame{}, err
-	}
-	return f, nil
+	return wc.c.ReadFrame()
 }
 
 func (wc *wsConn) writeFrame(f frame.Frame) error {
@@ -904,12 +908,8 @@ func (wc *wsConn) writeFrame(f frame.Frame) error {
 }
 
 func (wc *wsConn) writeFrameLocked(f frame.Frame) error {
-	data, err := frame.EncodeFrame(f)
-	if err != nil {
-		return err
-	}
 	_ = wc.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return wc.c.WriteMessage(websocket.BinaryMessage, data)
+	return wc.c.WriteFrame(f)
 }
 
 func (wc *wsConn) closeSession() {

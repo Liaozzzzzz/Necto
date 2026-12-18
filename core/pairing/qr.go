@@ -40,6 +40,7 @@ type URI struct {
 	ExpiresAtMs     int64
 	Host            string // optional host:port (for example NAS QUIC address)
 	WebPort         uint16 // 0 means omitted; use WebPortOrDefault
+	QUICPort        uint16 // optional UDP port of the NAS QUIC binding
 	Fingerprint     []byte // optional 8-byte visual fingerprint of the inviter id_pub
 }
 
@@ -47,6 +48,7 @@ type URI struct {
 type URIOptions struct {
 	Host        string
 	WebPort     uint16
+	QUICPort    uint16
 	Fingerprint []byte
 }
 
@@ -77,7 +79,7 @@ func (i *Invitation) URI(token []byte, opts URIOptions) (string, error) {
 	}
 	u := URI{
 		KnotID: knotID, InviterDeviceID: inviterID, Token: append([]byte(nil), token...),
-		ExpiresAtMs: expiresAt, Host: opts.Host, WebPort: opts.WebPort,
+		ExpiresAtMs: expiresAt, Host: opts.Host, WebPort: opts.WebPort, QUICPort: opts.QUICPort,
 		Fingerprint: append([]byte(nil), opts.Fingerprint...),
 	}
 	return u.Encode()
@@ -111,6 +113,9 @@ func (u URI) Encode() (string, error) {
 	}
 	if u.WebPort != 0 {
 		q.Set("w", strconv.FormatUint(uint64(u.WebPort), 10))
+	}
+	if u.QUICPort != 0 {
+		q.Set("q", strconv.FormatUint(uint64(u.QUICPort), 10))
 	}
 	if len(u.Fingerprint) != 0 {
 		q.Set("fp", hex.EncodeToString(u.Fingerprint))
@@ -164,7 +169,7 @@ func ParseURI(raw string) (URI, error) {
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrBadURI, err)
 	}
-	for _, key := range []string{"v", "knot", "inv", "t", "exp", "h", "w", "fp"} {
+	for _, key := range []string{"v", "knot", "inv", "t", "exp", "h", "w", "q", "fp"} {
 		if len(q[key]) > 1 {
 			return out, fmt.Errorf("%w: duplicate %s parameter", ErrBadURI, key)
 		}
@@ -214,6 +219,17 @@ func ParseURI(raw string) (URI, error) {
 			return out, fmt.Errorf("%w: w is not a valid TCP port", ErrBadURI)
 		}
 		out.WebPort = uint16(p)
+	}
+	if vals, ok := q["q"]; ok {
+		qs := vals[0]
+		if qs == "" {
+			return out, fmt.Errorf("%w: q must not be empty", ErrBadURI)
+		}
+		p, err := strconv.ParseUint(qs, 10, 16)
+		if err != nil || p == 0 {
+			return out, fmt.Errorf("%w: q is not a valid UDP port", ErrBadURI)
+		}
+		out.QUICPort = uint16(p)
 	}
 	if vals, ok := q["fp"]; ok {
 		fp := vals[0]

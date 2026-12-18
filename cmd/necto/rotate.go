@@ -82,7 +82,7 @@ func runRotate(configPath string, explicit bool, keyfile string, revoked []byte)
 	svc, err := service.New(ctx, service.Options{
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
 		Hub: service.HubConfig{
-			URL: binding.URL, DeviceID: binding.DeviceID,
+			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
 		},
 	})

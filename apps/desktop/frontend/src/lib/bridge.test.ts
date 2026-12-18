@@ -8,6 +8,7 @@ const statusFixture = {
   platform: "windows",
   paired: false,
   online: false,
+  transport: "",
   sync_available: false,
   paused: false,
   paused_until_ms: 0,

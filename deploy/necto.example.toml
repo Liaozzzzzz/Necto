@@ -12,7 +12,7 @@ enabled = true
 
 [network]
 mdns = true
-listen_port = 0
+listen_port = 4433
 max_block_streams = 16
 connect_timeout_ms = 2000
 idle_timeout_s = 60

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/cas"
+	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
@@ -71,6 +73,19 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
+	// LAN discovery is the P0 zero-config path: if this binding predates the
+	// QUIC endpoint (or nectod moved address), look the hub up by its pinned
+	// device id before dialing. Discovery is only a hint; the QUIC handshake
+	// still pins the expected Ed25519 identity.
+	if binding.QUICURL == "" && a.cfg.Network.MDNS {
+		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 900*time.Millisecond)
+		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(binding.DeviceID), 900*time.Millisecond)
+		cancelDiscover()
+		if discoverErr == nil && entry.Address != "" {
+			binding.QUICURL = "quic://" + entry.Address
+			_ = a.store.SaveHubBinding(ctx, binding)
+		}
+	}
 	root := a.cfg.Storage.Root
 	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
 		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
@@ -128,7 +143,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
 		Hub: service.HubConfig{
-			URL: binding.URL, DeviceID: binding.DeviceID,
+			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
 		},
 		ApplyText: a.applyRemoteText,
@@ -244,6 +259,7 @@ type syncStatus struct {
 	available bool
 	paired    bool
 	online    bool
+	transport string
 	note      string
 	lastError string
 	hubURL    string
@@ -259,7 +275,7 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	}
 	st := rt.service.Status()
 	out := syncStatus{
-		available: true, paired: true, online: st.Connected,
+		available: true, paired: true, online: st.Connected, transport: st.Transport,
 		lastError: st.LastError, hubURL: rt.binding.URL,
 	}
 	if st.Connected {

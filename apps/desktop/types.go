@@ -12,6 +12,7 @@ type DesktopStatus struct {
 	Platform           string `json:"platform"`
 	Paired             bool   `json:"paired"`
 	Online             bool   `json:"online"`
+	Transport          string `json:"transport"`
 	SyncAvailable      bool   `json:"sync_available"`
 	Paused             bool   `json:"paused"`
 	PausedUntilMs      int64  `json:"paused_until_ms"`

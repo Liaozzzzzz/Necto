@@ -7,6 +7,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
+      - "4433:4433/udp"
     volumes:
       - necto-data:/var/lib/necto
 

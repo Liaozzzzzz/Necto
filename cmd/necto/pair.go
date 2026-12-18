@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -53,6 +55,21 @@ func runPair(configPath string, explicit bool, keyfile string, args []string) in
 		pairUsage()
 		return 2
 	}
+}
+
+// localQUICURL derives the NAS QUIC address for the bootstrap flow, which is
+// run on the NAS itself. The CLI has no binding yet, so this is the only way
+// the first QR can advertise the QUIC listener. An ephemeral port (0) cannot
+// be advertised safely here; discovery will fill it in later.
+func localQUICURL(cfg config.Config, hubURL string) string {
+	if cfg.Network.ListenPort <= 0 || cfg.Network.ListenPort > 65535 {
+		return ""
+	}
+	u, err := url.Parse(hubURL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	return "quic://" + net.JoinHostPort(u.Hostname(), strconv.Itoa(cfg.Network.ListenPort))
 }
 
 func pairKeyfile(cfg config.Config, keyfile string) string {
@@ -98,7 +115,7 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 	svc, err := service.New(ctx, service.Options{
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
 		Hub: service.HubConfig{
-			URL: binding.URL, DeviceID: binding.DeviceID,
+			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
 		},
 	})
@@ -513,7 +530,8 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 	svc, err := service.New(ctx, service.Options{
 		Store: tmpStore, Identity: bootstrapID, Keys: keys, KeyStore: ks,
 		Hub: service.HubConfig{
-			URL: hubURL, DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,
+			URL: hubURL, QUICURL: localQUICURL(cfg, hubURL),
+			DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,
 			KnotID: rt.KnotID(), Epoch: rt.Epoch(),
 		},
 	})

@@ -20,16 +20,18 @@ import (
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/wss"
 )
 
 type testHub struct {
-	http   *httptest.Server
-	wsURL  string
-	st     *store.Store
-	rt     *hub.Runtime
-	chunks *cas.Store
+	http     *httptest.Server
+	wsURL    string
+	quicAddr string
+	st       *store.Store
+	rt       *hub.Runtime
+	chunks   *cas.Store
 }
 
 func newTestHub(t *testing.T) *testHub {
@@ -53,21 +55,37 @@ func newTestHub(t *testing.T) *testHub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := wss.New(wss.Config{
+	wsHandler, err := wss.New(wss.Config{
 		Runtime: rt, Chunks: chunks, AllowPairing: true,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := httptest.NewServer(srv)
+	quicServer, quicAddr, err := quictransport.Listen(quictransport.ServerConfig{
+		ListenAddr: "127.0.0.1:0", Handler: wsHandler,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancelQUIC := context.WithCancel(context.Background())
+	quicDone := make(chan error, 1)
+	go func() { quicDone <- quicServer.Serve(runCtx) }()
+	s := httptest.NewServer(wsHandler)
 	t.Cleanup(func() {
+		cancelQUIC()
+		_ = quicServer.Close()
+		select {
+		case <-quicDone:
+		case <-time.After(2 * time.Second):
+		}
 		s.Close()
 		_ = rt.Close()
 		_ = st.Close()
 	})
 	return &testHub{
-		http: s, wsURL: "ws" + strings.TrimPrefix(s.URL, "http") + "/ws/v1",
+		http: s, wsURL: "ws" + strings.TrimPrefix(s.URL, "http") + "/ws/v1", quicAddr: quicAddr,
 		st: st, rt: rt, chunks: chunks,
 	}
 }
@@ -135,7 +153,8 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		Store: ls, Identity: id, Keys: keys,
 		ChunkStore: chunks, DownloadDir: downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
-			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
+			URL: h.wsURL, QUICURL: "quic://" + h.quicAddr,
+			DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
 			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
 		},
 		ApplyText: func(ctx context.Context, text string) error {
@@ -319,4 +338,29 @@ func TestDevListPopulatesNewPeerRows(t *testing.T) {
 		return err == nil && p.State == localstore.PeerActive &&
 			bytes.Equal(p.IDPub, bID.Ed25519Public) && bytes.Equal(p.XPub, bID.X25519Public)
 	}, "DevList to populate the new member peer")
+}
+
+func TestServiceUsesQUICAndFallsBackToWSS(t *testing.T) {
+	h := newTestHub(t)
+	aID := newIdentity(t)
+	addHubMember(t, h, aID, "QUIC device")
+	key := bytes.Repeat([]byte{0x31}, 32)
+	a := newDevice(t, h, aID, nil, key)
+	stopA := startService(t, a.svc)
+	waitConnected(t, a.svc)
+	if st := a.svc.Status(); st.Transport != "quic" {
+		t.Fatalf("transport = %q, want quic", st.Transport)
+	}
+	stopA()
+
+	// Use an unreachable QUIC endpoint but the valid WSS URL. The service must
+	// fall back and report the actual transport rather than claiming QUIC.
+	b := newDevice(t, h, aID, nil, key)
+	b.svc.hub.QUICURL = "quic://127.0.0.1:1"
+	stopB := startService(t, b.svc)
+	defer stopB()
+	waitFor(t, func() bool {
+		st := b.svc.Status()
+		return st.Connected && st.Transport == "wss"
+	}, "service to fall back to WSS")
 }

@@ -375,7 +375,13 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
               <dt className="text-muted">传输状态</dt>
               <dd className={cn("inline-flex items-center gap-1.5 font-medium", status.online ? "text-moss" : "text-faint")}>
                 <span className={cn("size-1.5 rounded-full", status.online ? "bg-moss" : "bg-faint")} />
-                {status.online ? "同步中" : status.paired ? "离线重连中" : "未接入"}
+                {status.online
+                  ? status.transport === "quic"
+                    ? "QUIC · 同步中"
+                    : "WSS 回退 · 同步中"
+                  : status.paired
+                    ? "离线重连中"
+                    : "未接入"}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"strconv"
 	"sync"
@@ -47,6 +48,7 @@ type InvitationOptions struct {
 	TTL         time.Duration
 	Host        string // host:port; defaults to the configured hub URL host
 	WebPort     uint16 // defaults to the hub URL port or 8080
+	QUICPort    uint16 // optional NAS UDP port; defaults from hub.QUICURL
 	Fingerprint []byte // 8 bytes; defaults to this device's key fingerprint
 }
 
@@ -91,6 +93,14 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 	if webPort == 0 {
 		webPort = pairing.DefaultWebPort
 	}
+	quicPort := opts.QUICPort
+	if quicPort == 0 && s.hub.QUICURL != "" {
+		if u, err := url.Parse(s.hub.QUICURL); err == nil {
+			if p, err := strconv.ParseUint(u.Port(), 10, 16); err == nil && p > 0 && p <= 65535 {
+				quicPort = uint16(p)
+			}
+		}
+	}
 	fingerprint := opts.Fingerprint
 	if len(fingerprint) == 0 {
 		fingerprint = s.identity.Fingerprint()
@@ -104,7 +114,7 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 	}
 	defer corecrypto.Wipe(token)
 	uri, err := inv.URI(token, pairing.URIOptions{
-		Host: host, WebPort: webPort, Fingerprint: fingerprint,
+		Host: host, WebPort: webPort, QUICPort: quicPort, Fingerprint: fingerprint,
 	})
 	if err != nil {
 		return InvitationView{}, err
@@ -164,7 +174,7 @@ func (s *Service) PendingPairings() []PendingPairing {
 	return out
 }
 
-func (s *Service) handlePairHello(ctx context.Context, client *wss.Client, c frame.Control) error {
+func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame.Control) error {
 	_ = ctx
 	body, err := codec.Encode(c.Msg)
 	if err != nil {
@@ -207,7 +217,7 @@ func (s *Service) handlePairHello(ctx context.Context, client *wss.Client, c fra
 	return nil
 }
 
-func (s *Service) handlePairConfirm(ctx context.Context, client *wss.Client, c frame.Control) error {
+func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c frame.Control) error {
 	var result *pairing.Result
 	s.pair.mu.Lock()
 	for key, srv := range s.pair.servers {
@@ -229,7 +239,7 @@ func (s *Service) handlePairConfirm(ctx context.Context, client *wss.Client, c f
 	return s.finishPairAdmission(ctx, client, result)
 }
 
-func (s *Service) finishPairAdmission(ctx context.Context, client *wss.Client, result *pairing.Result) error {
+func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, result *pairing.Result) error {
 	if !bytesEqual(result.KnotID, s.hub.KnotID) {
 		result.Wipe()
 		return errors.New("service: paired knot does not match configured hub knot")
@@ -270,7 +280,7 @@ func (s *Service) finishPairAdmission(ctx context.Context, client *wss.Client, r
 	return s.flushPendingAdmits(ctx, client)
 }
 
-func (s *Service) flushPendingAdmits(ctx context.Context, client *wss.Client) error {
+func (s *Service) flushPendingAdmits(ctx context.Context, client hubClient) error {
 	if client == nil {
 		return nil
 	}
@@ -463,6 +473,16 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 	binding := localstore.HubBinding{
 		URL: hubURL, DeviceID: append([]byte(nil), hubRes.PeerDeviceID...),
 		IDPub: append([]byte(nil), hubRes.PeerEd25519Public...), KnotID: append([]byte(nil), uri.KnotID...),
+	}
+	if uri.QUICPort != 0 {
+		hostOnly := uri.Host
+		if h, _, err := net.SplitHostPort(uri.Host); err == nil {
+			hostOnly = h
+		}
+		if hostOnly == "" {
+			hostOnly = "127.0.0.1"
+		}
+		binding.QUICURL = "quic://" + net.JoinHostPort(hostOnly, strconv.Itoa(int(uri.QUICPort)))
 	}
 	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
 		return out, fmt.Errorf("service: persist hub binding: %w", err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -15,7 +16,10 @@ const metaHubBinding = "hub.binding"
 // It is populated by pairing and used by the device sync service to pin the
 // hub's Ed25519 identity. Secrets (knot_key) stay in keys.db.
 type HubBinding struct {
-	URL      string `json:"url"`
+	URL string `json:"url"`
+	// QUICURL is the preferred device/relay QUIC endpoint. URL remains the
+	// WSS fallback (and is still required for compatibility with old rows).
+	QUICURL  string `json:"quic_url,omitempty"`
 	DeviceID []byte `json:"device_id"`
 	IDPub    []byte `json:"id_pub"`
 	KnotID   []byte `json:"knot_id"`
@@ -25,6 +29,12 @@ type HubBinding struct {
 func (b HubBinding) Validate() error {
 	if b.URL == "" {
 		return errors.New("localstore: hub binding needs a URL")
+	}
+	if b.QUICURL != "" {
+		u, err := url.Parse(b.QUICURL)
+		if err != nil || u.Scheme != "quic" || u.Host == "" {
+			return errors.New("localstore: hub binding quic_url must be a quic://host:port endpoint")
+		}
 	}
 	if len(b.DeviceID) != ids.DeviceIDSize {
 		return fmt.Errorf("localstore: hub device_id is %d bytes", len(b.DeviceID))
