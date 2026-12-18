@@ -13,3 +13,4 @@ export * from "./wss_client";
 export * from "./pairing_uri";
 export * from "./pairing";
 export * from "./pairwrap";
+export * from "./pairing_state";
