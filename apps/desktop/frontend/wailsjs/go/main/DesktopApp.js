@@ -10,12 +10,24 @@ export function CaptureCurrentClipboard() {
   return window['go']['main']['DesktopApp']['CaptureCurrentClipboard']();
 }
 
+export function ChooseFilesToSend() {
+  return window['go']['main']['DesktopApp']['ChooseFilesToSend']();
+}
+
 export function ClearHistory() {
   return window['go']['main']['DesktopApp']['ClearHistory']();
 }
 
+export function CreatePairingInvitation() {
+  return window['go']['main']['DesktopApp']['CreatePairingInvitation']();
+}
+
 export function DeleteEvent(arg1) {
   return window['go']['main']['DesktopApp']['DeleteEvent'](arg1);
+}
+
+export function GetDevices() {
+  return window['go']['main']['DesktopApp']['GetDevices']();
 }
 
 export function GetEvent(arg1) {
@@ -34,8 +46,20 @@ export function GetStatus() {
   return window['go']['main']['DesktopApp']['GetStatus']();
 }
 
+export function JoinHub(arg1) {
+  return window['go']['main']['DesktopApp']['JoinHub'](arg1);
+}
+
 export function PauseFor(arg1) {
   return window['go']['main']['DesktopApp']['PauseFor'](arg1);
+}
+
+export function PendingPairings() {
+  return window['go']['main']['DesktopApp']['PendingPairings']();
+}
+
+export function SendFiles(arg1) {
+  return window['go']['main']['DesktopApp']['SendFiles'](arg1);
 }
 
 export function SetPaused(arg1) {

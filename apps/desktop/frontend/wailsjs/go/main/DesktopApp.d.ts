@@ -6,9 +6,15 @@ export function ApplyEvent(arg1:string):Promise<main.HistoryEvent>;
 
 export function CaptureCurrentClipboard():Promise<main.CaptureResult>;
 
+export function ChooseFilesToSend():Promise<Array<main.desktopTransferResult>>;
+
 export function ClearHistory():Promise<main.ClearResult>;
 
+export function CreatePairingInvitation():Promise<main.desktopInvitation>;
+
 export function DeleteEvent(arg1:string):Promise<boolean>;
+
+export function GetDevices():Promise<Array<main.desktopDevice>>;
 
 export function GetEvent(arg1:string):Promise<main.HistoryDetail>;
 
@@ -18,7 +24,13 @@ export function GetSettings():Promise<main.DesktopSettings>;
 
 export function GetStatus():Promise<main.DesktopStatus>;
 
+export function JoinHub(arg1:string):Promise<main.desktopPairingView>;
+
 export function PauseFor(arg1:number):Promise<main.DesktopStatus>;
+
+export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
+
+export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransferResult>>;
 
 export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;
 

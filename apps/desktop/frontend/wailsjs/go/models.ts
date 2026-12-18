@@ -119,6 +119,7 @@ export namespace main {
 	    platform: string;
 	    paired: boolean;
 	    online: boolean;
+	    transport: string;
 	    sync_available: boolean;
 	    paused: boolean;
 	    paused_until_ms: number;
@@ -153,6 +154,7 @@ export namespace main {
 	        this.platform = source["platform"];
 	        this.paired = source["paired"];
 	        this.online = source["online"];
+	        this.transport = source["transport"];
 	        this.sync_available = source["sync_available"];
 	        this.paused = source["paused"];
 	        this.paused_until_ms = source["paused_until_ms"];
@@ -247,6 +249,94 @@ export namespace main {
 	        this.clipboard_enabled = source["clipboard_enabled"];
 	        this.poll_interval_ms = source["poll_interval_ms"];
 	        this.autostart_enabled = source["autostart_enabled"];
+	    }
+	}
+	export class desktopDevice {
+	    device_id: string;
+	    name: string;
+	    platform: number;
+	    online: boolean;
+	    local: boolean;
+	    joined_at_ms: number;
+	    last_seen_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopDevice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device_id = source["device_id"];
+	        this.name = source["name"];
+	        this.platform = source["platform"];
+	        this.online = source["online"];
+	        this.local = source["local"];
+	        this.joined_at_ms = source["joined_at_ms"];
+	        this.last_seen_ms = source["last_seen_ms"];
+	    }
+	}
+	export class desktopInvitation {
+	    uri: string;
+	    qr_data_url: string;
+	    expires_at_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopInvitation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uri = source["uri"];
+	        this.qr_data_url = source["qr_data_url"];
+	        this.expires_at_ms = source["expires_at_ms"];
+	    }
+	}
+	export class desktopPairingPending {
+	    device_id: string;
+	    sas: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopPairingPending(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device_id = source["device_id"];
+	        this.sas = source["sas"];
+	    }
+	}
+	export class desktopPairingView {
+	    device_id: string;
+	    hub_url: string;
+	    sas: string;
+	    epoch: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopPairingView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.device_id = source["device_id"];
+	        this.hub_url = source["hub_url"];
+	        this.sas = source["sas"];
+	        this.epoch = source["epoch"];
+	    }
+	}
+	export class desktopTransferResult {
+	    path: string;
+	    name: string;
+	    transfer_id: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopTransferResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.transfer_id = source["transfer_id"];
 	    }
 	}
 
