@@ -208,7 +208,12 @@ func (c *Client) SendMessage(m frame.Message) error {
 		return errConnClosed
 	}
 	c.sessMu.RLock()
-	f, err := c.sess.Seal(m, 0, c.random)
+	sess := c.sess
+	if sess == nil {
+		c.sessMu.RUnlock()
+		return errConnClosed
+	}
+	f, err := sess.Seal(m, 0, c.random)
 	c.sessMu.RUnlock()
 	if err != nil {
 		return err
@@ -251,7 +256,12 @@ func (c *Client) SendChunkFrame(payload []byte) error {
 		return errConnClosed
 	}
 	c.sessMu.RLock()
-	f, err := c.sess.SealPayload(frame.TypeBlobChunk, 0, payload, c.random)
+	sess := c.sess
+	if sess == nil {
+		c.sessMu.RUnlock()
+		return errConnClosed
+	}
+	f, err := sess.SealPayload(frame.TypeBlobChunk, 0, payload, c.random)
 	c.sessMu.RUnlock()
 	if err != nil {
 		return err
@@ -303,7 +313,12 @@ func (c *Client) ReadMessage() (frame.Message, error) {
 			return frame.Message{}, io.EOF
 		case frame.TypeSealed:
 			c.sessMu.RLock()
-			m, err := c.sess.Open(f)
+			sess := c.sess
+			if sess == nil {
+				c.sessMu.RUnlock()
+				return frame.Message{}, io.EOF
+			}
+			m, err := sess.Open(f)
 			c.sessMu.RUnlock()
 			if err != nil {
 				return frame.Message{}, err
@@ -316,7 +331,12 @@ func (c *Client) ReadMessage() (frame.Message, error) {
 			return frame.Message{}, fmt.Errorf("%w: unexpected HANDSHAKE after ready", ErrUnexpectedFrame)
 		case frame.TypeBlobChunk:
 			c.sessMu.RLock()
-			plain, err := c.sess.OpenPayload(f)
+			sess := c.sess
+			if sess == nil {
+				c.sessMu.RUnlock()
+				return frame.Message{}, io.EOF
+			}
+			plain, err := sess.OpenPayload(f)
 			c.sessMu.RUnlock()
 			if err != nil {
 				return frame.Message{}, err
