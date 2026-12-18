@@ -114,7 +114,7 @@ WM_CLIPBOARDUPDATE (hwnd, message)
 - **Wails 在 macOS 上用 WKWebView** 承载 `apps/desktop/frontend` 前端；后端 Go 与 core 同进程。
 - **Go 没有 AppKit 绑定**：`NSPasteboard` / `NSWorkspace` / 睡眠通知这些走 **cgo + 一小段 Objective-C**（`core/platform/clipboard_darwin.go` + `clipboard_darwin.m`，只做剪贴板和前台应用名），不把 ObjC 扩散到 core。
 
-> 实现现状：`clipboard_darwin.go/.m` 已提供纯文本 `ClipboardBackend` + `ClipboardRevisioner`：通过 `NSPasteboard generalPasteboard` 读 `NSPasteboardTypeString`，先检查 `org.nspasteboard.ConcealedType`；写入使用 `clearContents` + `setString`；`changeCount` 作为轮询修订号。NSPasteboard 调用经 `dispatch_sync` 留在主线程（在 Go 测试进程里没有 pumping 的 NSApplication 主循环，因此不做改动真实用户剪贴板的自动测试；需要 Wails 进程做手工验收）。非文本类型与前台应用名尚未实现。
+> 实现现状：`clipboard_darwin.go/.m` 已提供纯文本 `ClipboardBackend` + `ClipboardRevisioner`：通过 `NSPasteboard generalPasteboard` 读 `NSPasteboardTypeString`，先检查 `org.nspasteboard.ConcealedType`；写入使用 `clearContents` + `setString`；`changeCount` 作为轮询修订号。NSPasteboard 调用经 `dispatch_sync` 留在主线程（在 Go 测试进程里没有 pumping 的 NSApplication 主循环，因此不做改动真实用户剪贴板的自动测试；需要 Wails 进程做手工验收）。非文本类型与前台应用名尚未实现。`build/darwin/Info.plist` 已声明 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices[_necto._udp]`；QUIC/mDNS 实现在 `core/quic` 与 `core/discovery`。
 
 ### 2.2 剪贴板监听（轮询）
 
@@ -308,6 +308,8 @@ packages/core-ts/
 - 将来接入路径：**同一份 `core-ts`**（TS 在 RN 上跨平台）+ iOS 原生模块（剪贴板 / Keystore / 后台）+ **iOS 版 QUIC 桥**（与 Android 同构，待实现）。**不需要 gomobile**。现在不实现。
 - 不做 iOS 专属系统集成（分享扩展、后台模式、`UIPasteboard` 监听）；界面上显示"iOS 尚未实现"或隐藏 iOS 入口。
 - **CI**：只保证 iOS 壳能过编译（可选，P1 之后）；**不进 P0/P1 验收**。
+
+> 实现现状（2026-12-18）：仓库当前没有 `apps/mobile/`（Android 与 iOS 壳均未落地），也没有 `cmd/quicbridge`。桌面端已实现 `core/quic` + `_necto._udp` mDNS + 桌面配对/设备/文件拖放（落在主窗口设备页，不是托盘图标）；Windows 仍为剪贴板序号轮询而非 `WM_CLIPBOARDUPDATE`，macOS/Linux 的富格式剪贴板未实现。上表中的 Android/iOS 行是 P1 目标，不是当前现状。
 
 ---
 

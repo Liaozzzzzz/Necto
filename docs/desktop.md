@@ -1,6 +1,6 @@
 # 桌面端（Wails 2）· 当前实现
 
-> 状态：2026-12-18。`apps/desktop` 已可启动：默认是**本机剪贴板历史桌面壳**；当本地库中有 `hub.binding` 且 hub 启用时，会打开 `keys.db` 并启动 `core/service` 的 WSS 文本同步链路。配对入口尚未接线，因此普通桌面用户还无法从界面建立 binding。本文只描述已经实现并验证过的行为，避免把路线当成现状。
+> 状态：2026-12-18（P0 实现完成，真实双机手工验收待做）。`apps/desktop` 可在设备页粘贴 `necto://pair` 配对码加入 hub，也可生成带二维码与 SAS 的 5 分钟一次性邀请；配对成功后原地启动 `core/service`，无需重启。同步优先 QUIC，失败时回退 WSS；启动时会加载派生设备身份，并用设备 ID 的 `_necto._udp` mDNS 记录补齐旧的 binding。
 
 ## 1. 已实现
 
@@ -17,7 +17,9 @@
 - **托盘与窗口**：关闭窗口只隐藏到托盘；托盘提供打开、暂停/恢复、暂停 60 分钟、退出；单实例锁，再次启动会唤出已有窗口；`--autostart` 启动时只进托盘。
 - **开机自启动**：Windows HKCU Run 键 / macOS LaunchAgent / Linux XDG autostart，可在设置页开关（当前平台不支持时禁用）。
 - **设置写入**：设备名称、剪贴板监听开关、轮询间隔（300–2000 ms）写回本机 `necto.toml`；定向更新，保留注释、键顺序和其他配置。
-- **可选设备同步**：`NewDesktopApp` 读取 `localstore` 的 `hub.binding`（URL、Hub DeviceId、Ed25519 公钥、KnotId）；有绑定且 `hub.enabled` 时，用 `<root>/master.key` 打开 `keys.db`，加载设备身份/knot keys，绑定派生 device_id 并启动 `core/service.Run`。本机捕获经 `captureText` 先写历史再进 outbox；远端 ClipPut 经 `ApplyText` 用与 `ApplyEvent` 相同的 `clipMu` + revision 基线写入，不产生回环；文件 offer 在 `file.auto_accept=true` 时自动接受到 `file.download_dir`（默认 ~/Downloads/necto），chunk cache 在 `<root>/chunks`。`GetStatus` 的 `paired/online/sync_available`、`hub_url`、`sync_note` 来自真实 service 状态，而非假数据。
+- **配对与设备页**：`NewDesktopApp` 先创建/加载设备身份并把派生 DeviceId 绑定到 `necto.db`（不会先写随机 id 导致之后配对失败）。未配对时，`GetDevices`/JoinHub 背后调用 `core/service.Join`；成功持久化 keys.db、HubBinding、inviter peer 后立即 `initSync` + `startSync`。已配对设备可调用 `CreatePairingInvitation`（返回 URI、二维码 data URL、过期时间）并在页面轮询 `PendingPairings` 展示 SAS；`GetDevices` 合并本机与 peer 表，在线状态只取当前已认证 DevList 的结果，不根据 last-seen 猜测。
+- **可选设备同步**：`NewDesktopApp` 读取 `localstore` 的 `hub.binding`（WSS URL、可选 QUICURL、Hub DeviceId、Ed25519 公钥、KnotId）；有绑定且 `hub.enabled` 时，用 `<root>/master.key` 打开 `keys.db`，加载设备身份/knot keys，启动 `core/service.Run`。没有显式 QUICURL 但启用了 mDNS 时，启动阶段用 hub DeviceId 查找 `_necto._udp` 并补写 binding。`GetStatus.Transport` 报告实际使用的 `quic`/`wss`。本机捕获经 `captureText` 先写历史再进 outbox；远端 ClipPut 经 `ApplyText` 用与 `ApplyEvent` 相同的 `clipMu` + revision 基线写入，不产生回环；文件 offer 在 `file.auto_accept=true` 时自动接受到 `file.download_dir`（默认 ~/Downloads/necto），chunk cache 在 `<root>/chunks`；进行中的文件传输存 `transfers` 表，重启后会从 CAS 续传。
+- **主动文件投递**：设备页提供 Wails 原生文件选择器和拖放区（`OnFileDrop`，带 `--wails-drop-target` 限制范围）。`SendFiles` 调用 `core/service.SendFile`：FastCDC + 收敛加密 + 上传 hub CAS + 签名 FileOffer；返回 transfer_id 并触发 `transfer:changed` 事件。接收端完成文件、续传和落盘后，发送端收到 FileDone 才会把 transfer 标记 done。
 - **Wails 绑定**：`GetStatus` / `GetHistory` / `GetEvent` / `SetPinned` / `DeleteEvent` / `ClearHistory` / `ApplyEvent` / `CaptureCurrentClipboard` / `SetPaused` / `PauseFor` / `GetSettings` / `UpdateSettings`。前端只通过生成的 `window.go` 调用，不伪造设备/在线状态。
 - **前端错误与空态**：没有 Wails 后端、没有历史、没有设备时都显示诚实的空态/错误，不展示虚构数据。
 
@@ -25,13 +27,13 @@
 
 | 项 | 现状 |
 |---|---|
-| 跨端同步 | 有 `hub.binding` 时已接入 `core/service`（WSS、outbox、ClipPut 收发、应用回调）；没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false`。尚未接真实 pair 流程，故普通用户无法通过 UI 生成 binding |
-| 配对 / 设备发现 / 密钥 | 配对 UI/CLI 与自动写入 binding 未实现；设备页只显示当前本机，远端设备列表为空。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
-| 文件投递 / 拖放 | 在有 hub binding 且启用文件待收时，FileOffer 自动接受/ChunkFetch/校验并收到 `file.download_dir`（默认 `~/Downloads/necto`）；没有主动发送文件的 UI、拖放区与进度界面，`DragAndDrop` 仍禁用 WebView 默认 drop |
+| 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
+| 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
+| 文件投递 / 拖放 | 支持拖放区、原生多选文件、主动发送以及接收自动落到 `file.download_dir`（默认 `~/Downloads/necto`）。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；仍没有逐块进度条/取消 UI，也没有按收件人筛选 |
 | 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
 | macOS / Linux 剪贴板后端 | macOS 已有 NSPasteboard 文本后端（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）；Linux 仍返回 `ErrClipboardUnsupported`。macOS 侧本次仅完成编译验证，尚无真机手工验收记录 |
-| 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前只有 `admin` 命令 |
+| 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前有 `admin`、`pair`、`send`、`key rotate`、`revoke`，均直接访问本地库 |
 | 通知 / 托盘气泡 | 未实现 |
 
 没有 `hub.binding` 时，当前只在本机采集并保存剪贴板历史，不会把历史发送到任何地方；有 binding 时会经已配置的 Hub 发送加密信封。
@@ -42,6 +44,7 @@
 apps/desktop/
   main.go         Wails options、单实例、生命周期、窗口显示/隐藏、CLI flags
   service.go      DesktopApp：Wails Bind 的唯一门面、设置/历史/暂停操作
+  hub.go          JoinHub / 配对邀请与二维码 / GetDevices / SendFiles / 原生文件选择器
   watcher.go      剪贴板轮询、基线、序号、敏感跳过、入库/清理
   tray.go          fyne.io/systray 托盘（Wails 2 无内置托盘 API）
   types.go         前后端 JSON 类型（snake_case）
@@ -97,14 +100,15 @@ Wails 配置在 `apps/desktop/wails.json`；`frontend:build` 为 `pnpm run build
 - 本地库：`<root>/necto.db`
 - 设置页只改 `[device] name`、`[clipboard] enabled`、`[clipboard] poll_interval_ms`；其余键/注释不动。
 - 历史文本**以明文存于本机用户目录**（与设计中的本地 `inline` 一致），权限依赖当前用户目录 ACL；尚未做本地加密。
-- `core/localstore` 当前 schema 到 v0005：`meta` / `clip_contents` / `clip_events` / `applied_fingerprints` / `seen_messages` / `peers` / `outbox`；仍缺 `deliveries`、`transfers`，等同步引擎接入时用后续迁移补齐，不改 hub schema。
+- `core/localstore` 当前 schema 到 v0006：`meta` / `clip_contents` / `clip_events` / `applied_fingerprints` / `seen_messages` / `peers` / `outbox` / `transfers`；仍缺 `deliveries`。v0006 的 transfers 保存 FileOffer、manifest、方向/状态、落盘路径与错误，重启后 `Service.resumeTransfers` 用 CAS 重建 Receiver 并只拉缺失块。
 - 本机 `content_id` 已切到协议 necto/1 BLAKE3 派生（`TextContentID`）；v0004 迁移会把旧 `SHA-256(kind ‖ 0x00 ‖ inline)` 内容地址连同事件引用一并重写，清理基于旧 content_id 的 `applied_fingerprints`，不改变 `seen_messages`。
 - 保留策略：捕获时按 `[retention] clip_max_age_days` / `clip_max_items` 清理**未置顶**条目；置顶条目保留。
 
 ## 6. 测试覆盖
 
 - Go：`core/localstore`（插入、原文保留、重复复制、搜索、置顶、删除、清理、schema 版本）、`apps/desktop`（基线、重复复制、敏感跳过、暂停不回放、定时暂停持久化、apply 防回环、设置校验/写入/保留注释）、`core/config`。
-- 前端 Vitest：格式化工具、Wails bridge（缺失后端时明确报错、默认参数、事件取消）、设置页（保存/错误/平台禁用）、App 流程（加载/暂停/历史/放回/搜索/设置）。
+- 前端 Vitest：格式化工具、Wails bridge（缺失后端时明确报错、默认参数、事件取消）、设置页（保存/错误/平台禁用）、App 流程、设备页（粘贴配对码、真实设备/在线状态、邀请、文件选择与 Wails 拖放回调）。
+- Go 新增：桌面首次启动使用派生 DeviceId、JoinHub 在 WSS/QUIC hub 上完成配对并原地启动同步、文件发送/接收/重启续传、QUIC 优先/WSS 回退实际 Transport。
 - 实机（Windows 11，`wails build` 后）检查过：总览、历史空态、设备页、设置保存（写临时配置）、暂停/恢复按钮、真实 Wails 绑定；把 exe 放到普通用户目录后，托盘初始化成功、关闭窗口只隐藏且进程继续存活。
 
 ```sh
@@ -115,4 +119,4 @@ pnpm test:desktop
 
 ## 7. 下一步
 
-桌面壳已经就位；下一步仍是共享 Go 核心：`core.Service`、设备身份/配对、QUIC 传输与同步引擎。接入后 Wails Bind 与本地 IPC 调同一组 Service 方法，再把设备页/发送/拖放接到真实数据上，不改变现在“未接入就不显示假状态”的约定。
+下一步是真实 Windows + macOS 双机验收（含拖放与系统敏感标记），然后补 OS keystore、IPC、富格式剪贴板与更细的传输进度；P1 移动端尚未开始。P0 的自动验收与验证命令见 [testing.md](./testing.md)。

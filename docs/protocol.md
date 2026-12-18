@@ -125,7 +125,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
-> 实现现状：Go 侧 `/ws/v1` 服务端已实现所述子协议/单帧规则、WSS 绑定握手、已知成员的信封入队与 `DeliveredAck`，并中继 `Pair*`（候选↔在线可信成员）与处理 `MemberAdmit`；Go 设备侧 `core/service` 已能生成 QR 邀请、Join 与完成配对（`core/service` 集成测试）。`core-ts` 客户端与 `ChunkFetch` 尚未接线；`KeyGrant` 已经过 WSS 入 NAS 的离线队列并由收端安装/回 KeyAck。
+> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck 与手动轮换/撤销。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径；`ClipAck` 与每设备投递账本仍未接线。
 
 ---
 
@@ -327,8 +327,8 @@ k_s2c        = HKDF-Expand(prk, "necto/1/session/s2c" ‖ nonce_c ‖ nonce_s, 3
 
 ```
 前提：已信任设备 T 上生成邀请二维码（或 SAS 会话）
-  QR: necto://pair?v=1&knot=<KnotId b32>&inv=<T 的 DeviceId b32>&t=<join_token b64url>&exp=<unix_ms>&h=<host:port>&w=<web_port>
-      （`h` 仅在 T 不可直连时给 NAS 的 QUIC 地址；`w` 是 NAS 的 Web/WSS 端口，移动端用，缺省 8080）
+  QR: necto://pair?v=1&knot=<KnotId b32>&inv=<T 的 DeviceId b32>&t=<join_token b64url>&exp=<unix_ms>&h=<host:port>&w=<web_port>&q=<udp_port>
+      （`h` 是 inviter/NAS 的 host:port；`w` 是 NAS 的 Web/WSS 端口，缺省 8080；`q` 可选，是 NAS QUIC UDP 端口）
 
 C ── PairHello ──▶ T     {1: join_token, 2: C.device_id, 3: C.id_pub(32), 4: C.x_pub(32), 5: C.nonce(32)}
 T ── PairAccept ─▶ C     {1: T.id_pub, 2: T.x_pub(32), 3: T.nonce(32), 4: confirm = Ed25519(T, transcript), 5: wrap_C (见下)}

@@ -31,7 +31,7 @@
   - 将来若要桌面也能 CLI 独立跑，`cmd/nectod` 的 runtime 可被两种宿主调用（`runHeadless()`）。
 - **单实例**：`necto.lock` 用 `flock`/`LockFileEx`（Go：`golang.org/x/sys/unix.Flock` / `windows.LockFileEx`，或 `github.com/gofrs/flock`）。锁文件里写 `pid`。拿不到锁：读 pid → `necto status` 会报"已有实例 pid=…"；启动第二个的意图是 `necto ui`（唤出已有窗口）就退出。
 - **崩溃**：顶层 goroutine 里 `recover()` 并记日志（不吞）；致命错误 → 退出，由 systemd / 桌面启动器拉起。**core 里禁止 `panic` 处理输入**（用 error 返回）。`necto.db` 的 WAL 保证一致性；启动时做 recovery（[storage.md](./storage.md) §3）。
-- **实现现状**：`nectod` 在开库后先打开 `keys.db` / `core/hub`（`--keyfile`，默认 `<root>/master.key`），再进入 web/API 启动；`web.enabled=true` 时 `/ws/v1` 交给 `core/wss`，否则没有 web listener。设备侧已有 `core/service` 的 WSS 连接/重连、持久 outbox、ClipPut 收发与本地应用回调；桌面启动接线、IPC 与配对/KeyGrant 仍在后续增量。
+- **实现现状**：`nectod` 在开库后打开 `keys.db` / `core/hub`，总是启动 QUIC listener（`network.listen_port`，默认 4433；`web.enabled=true` 时再启动 `/ws/v1` 与 admin 页面），并按配置广告 `_necto._udp` mDNS。设备侧 `core/service` 优先 QUIC、失败回退 WSS，已有持久 outbox、transfers 续传、ClipPut 收发、配对/KeyGrant/手动轮换；桌面 Wails 已直接接线配对、设备状态与文件发送。`core/ipc` 与设备 CLI 命令仍待补。
 
 ### 1.1 启动顺序（必须按这个顺序）
 
@@ -81,7 +81,7 @@ enabled = true
 
 [network]
 mdns = true                   # 局域网发现
-listen_port = 0               # 0 = 临时端口（推荐）；固定值用于防火墙规则
+listen_port = 4433            # NAS QUIC UDP 监听端口；0 = 临时端口并由 mDNS 广告
 max_block_streams = 16
 connect_timeout_ms = 2000
 idle_timeout_s = 60
@@ -240,7 +240,7 @@ dir = ""                      # 默认 <root>/logs
 
 ## 4. `necto` CLI
 
-对应 design.md §2.2 的动词表。**当前已实现的 `necto admin` 与 `necto pair` 直接访问本地 SQLite/keystore；其余设备命令尚未实现，未来走 IPC**。
+对应 design.md §2.2 的动词表。**当前 `necto admin`、`pair`、`send`、`key rotate`、`revoke` 直接访问本地 SQLite/keystore；其余 `status`/`clip`/`history`/`doctor` 等设备命令尚未实现，未来走 IPC（`core/ipc` 仍未建）**。
 
 | 命令 | 行为 | 备注 |
 |---|---|---|

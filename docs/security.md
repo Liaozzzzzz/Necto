@@ -136,11 +136,12 @@ necto://pair?v=1
   &exp=<unix 毫秒>
   &h=<host:port>            // 可选：inviter 不可直连时指向 NAS
   &w=<web_port>             // 可选：NAS 的 Web/WSS 端口（移动端用；缺省 8080）
+  &q=<udp_port>             // 可选：NAS 的 QUIC UDP 端口（加入后优先走 QUIC）
   &fp=<inviter 公钥指纹前 8 字节 hex>   // 视觉校验，可选
 ```
 
 - 解析必须**精确**：未知参数忽略，但 `v != 1`、必需参数缺失、已知参数重复、base32/base64url/hex 非规范或长度不对都直接拒绝。
-  `knot`/`inv` 为无 padding 小写 base32；`t` 为无 padding base64url；`w` 省略时按 8080；`exp` 必须为正的 Unix 毫秒；`fp` 为 8 字节 hex。
+  `knot`/`inv` 为无 padding 小写 base32；`t` 为无 padding base64url；`w` 省略时按 8080；`q` 省略时只走 WSS/发现；`exp` 必须为正的 Unix 毫秒；`fp` 为 8 字节 hex。
 - `join_token` 只在创建它的设备内存里留 `BLAKE3(token)`；**不落盘**。用完即焚。
 - 二维码内容**不要**打进日志（`Debug` 实现要脱敏）。`necto pair --json` 的输出里 token 默认打码（除非 `--show-token`）。
 
@@ -260,7 +261,8 @@ sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_
   生成 epoch+1 的新 knot_key、给剩余其他成员逐份 `KeyGrant`、返回公告和可选的 Revoke；`EpochState` 受理 KeyGrant、安装本端发起的新 epoch、
   维护 `current` / `min_accepted_epoch`（`epoch < current-1` 拒收），并在同一 epoch 出现不同 key 时拒绝替换。
 - **已接线到设备侧**：`core/service.Rotate` 调 `rotation.PlanRotation` 生成 epoch+1 的每个剩余成员 KeyGrant/KeyRotate/Revoke，先持久化并安装新 key，再经 WSS 发送 grants 和公告；hub 将 KeyGrant 存入 `key_grants` 队列、收 `KeyAck` 后标记 acked，收到 KeyRotate/Revoke 时单步推进 `epoch.current`、撤销成员表记录、驱逐被撤销设备的在线连接并广播 DevList。设备收到 KeyGrant 后写 `keys.db` 并更新内存 KeyRing。
-- **仍未完成**：被撤销设备的未投递队列清理、发件方对每个收件人的 KeyAck 跟踪/重试、旧 epoch key 的 30 天自动清理，以及轮换/撤销的 CLI/桌面入口。`core/rotation` 的纯策略仍可独立测试。
+- **已补**：`necto key rotate` / `necto revoke` CLI 已可用；Revoke 会调用 `PurgeMemberQueues` 删除被移除成员的未投递信封收件人行与 KeyGrant 队列，并驱逐其在线连接。
+- **仍未完成**：发件方对每个收件人的 KeyAck 跟踪/重试、旧 epoch key 的 30 天自动清理、自动轮换调度以及桌面端轮换/撤销入口。`core/rotation` 的纯策略仍可独立测试。
 
 ---
 

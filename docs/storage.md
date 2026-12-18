@@ -34,7 +34,7 @@ chunks/<2 hex>/<2 hex>/<chunk_id 的 hex(64)>
 - **内容 = 密文块**（不是明文）：`chunk_id = BLAKE3(ciphertext)`。读出来先按 AAD 解密。
 - 文件权限 `0600`。**不要** `chmod 0644`。
 
-> **实现现状**：`core/cas` 已实现上述目录与地址规则。`Put` 先验证 `BLAKE3(ciphertext) == id`，在目标分片目录创建 0600 临时文件、fsync 后原子 rename；相同地址重复写幂等，地址处已有不同字节时报 `ErrCorrupt`。`Get` 重新校验地址并拒绝损坏内容，`Has` 只用于便宜的存在性查询；`Delete` 幂等。目录 0700/文件 0600 在 POSIX 上由测试覆盖。引用计数、配额、GC 与孤儿文件扫描仍未接入 `cas`（见 §5）。`nectod` 启动时以 `core/cas` 打开 `<storage.root>/chunks`，WSS `BLOB_CHUNK` 上传和 `ChunkFetch` 回包都使用这个实例；NAS 仍只看到密文。
+> **实现现状**：`core/cas` 已实现上述目录与地址规则。`Put` 先验证 `BLAKE3(ciphertext) == id`，在目标分片目录创建 0600 临时文件、fsync 后原子 rename；相同地址重复写幂等，地址处已有不同字节时报 `ErrCorrupt`。`Get` 重新校验地址并拒绝损坏内容，`Has` 只用于便宜的存在性查询；`Delete` 幂等。目录 0700/文件 0600 在 POSIX 上由测试覆盖。`Get` 刷新 mtime 作为“最后使用”信号；`Sweep(cutoff)` 删除最后上传/读取早于 cut-off 的发布块，`UsageBytes` 提供用量；**按引用计数的 GC、配额强校验和孤儿文件扫描仍未接入**（见 §5）。`nectod` 以 `core/cas` 打开 `<storage.root>/chunks`，QUIC 与 WSS `BLOB_CHUNK` 上传和 `ChunkFetch` 回包共用这个实例；后台按 `file_ttl_hours` 调用 `Sweep`；NAS 仍只看到密文。
 
 ---
 
@@ -185,7 +185,7 @@ CREATE TABLE audit_ring (
 > `knot_id` 存在后不可改，`UpsertPeer` 不会复活已撤销成员，撤销只经 `RevokePeer`。`online`、`is_self`、`removed_at`
 > 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
 > 已经写入随机值的库需要显式迁移/重建。
-> `core/transfer` 的 drop 续传目前靠 `cas.Store` 中已收到的密文块与调用方重新投递的 `FileOffer`；`localstore` 尚未加入 `transfers`、`deliveries` 等表。
+> `core/localstore` 迁移 v0006 已加入 `transfers`（方向/状态、FileOffer/manifest、blob/path/error）；`core/service.resumeTransfers` 重启后从 CAS 重建可用块并只拉缺口。`deliveries` 每设备投递明细仍未建。
 > 迁移 v0004 会把旧的本机 `SHA-256(kind‖0‖inline)` 地址重写为 necto/1 的 BLAKE3 `ContentId`（Go 迁移钩子在同一事务内执行）；`InsertRemoteText` 写入远端事件但不改本地 `seq.next`，重复 `event_id` 或 `(origin,seq)` 返回 `ErrDuplicateEvent`。迁移 v0005 新增 `outbox` 及待发/退避/ack/fail 接口，供同步引擎在收到 NAS 的 EnvelopeAck 前保留完整信封。
 
 ### 3.2 索引与查询
@@ -395,7 +395,7 @@ CREATE INDEX idx_admin_sessions_user ON admin_sessions(username);
 > `body` 是完整的 KeyGrant CBOR，NAS 不解封。`EnqueueKeyGrant` 按 `grant_id = Grant.ID()` 幂等，默认
 > TTL 30 天；`ListPendingKeyGrants` 按 `grant_to` 取未 ack 未过期的队列；`AckKeyGrant` 将对应
 > recipient 的行置 `state=2`；`ExpireKeyGrants` 删除过期 queued 行。在线收件人由 WSS 连接即时推送，
-> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。尚未接线的是自动轮换/CRL 对成员表的联动。
+> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。手动 `Service.Rotate`/Revoke 与成员表/队列清理已接线；自动轮换、按发送方 KeyAck 跟踪和 30 天旧 epoch 清理仍未接线。
 
 ### 4.2 队列查询（最主要的一条 SQL）
 

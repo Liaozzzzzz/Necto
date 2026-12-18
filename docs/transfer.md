@@ -264,7 +264,7 @@ NAS 回 `BLOB_CHUNK`（`ChunkFrame`，§5.3 of protocol）：`transfer_id/index/
 
 ## 10. 实现现状（2026-12-18）
 
-共享 Go 核心已具备 P0 drop 的**本地文件管线**，但传输/队列尚未接线：
+共享 Go 核心与设备同步引擎已具备 P0 drop 的完整文件管线：
 
 - `core/chunk` 的流式 FastCDC 与收敛块加密、`core/manifest` 的清单/五字段 `ChunkRef`、`core/transfer` 的
   `FileOffer` / `FileAccept` / `FileDone` / `FileCancel` / `ChunkFetch` / `ChunkFrame` 编解码均已实现并有单测。
@@ -280,9 +280,10 @@ NAS 回 `BLOB_CHUNK`（`ChunkFrame`，§5.3 of protocol）：`transfer_id/index/
   产出 `FileDone{ok:true,blob_id}`，最后以 `name (n).ext` 永不覆盖已有文件落盘；任何校验失败删除临时文件，
   `CancelReasonFor` 映射到 `checksum_mismatch`。这些检查把协议 §4.2 的完整性与路径安全放在接收侧唯一出口。
 - 断点续传：接收端重建 `Receiver` 后再次 `HandleOffer`，ChunkStore 中已收到的块会出现在 `Have`，发送端只发缺口。
-  续传不依赖内存中的旧 `Receiver`，但目前依赖调用方重新投递 offer；`localstore.transfers`、入站 `.part` 扫描、
-  NAS `manifests`/`drops`/`chunk_refs` 与 `ChunkFetch` 服务端、`upload_policy=eager|lazy` 与 GC 尚未接线。
+  `localstore.transfers`（v0006）保存方向/状态、FileOffer/manifest、sender/blob/path；`core/service.resumeTransfers`
+  在每次认证连接后重建 sender seed / Receiver 并从 CAS 计算 missing，因此进程重启与网络断开都能续传；接收端
+  `Receiver.HandleOffer` 的 `Have` 会跳过已有块。终态 transfer 行 30 天后清理。
 - zstd 压缩（`compress=1`）仍未实现：`PrepareDrop` 只生成 `compress=0`，接收端对压缩 offer 回
   `FileAccept{accept:false, reason:"unsupported"}`。
-- **WSS 传输已接线（2026-12-18）**：`core/service.SendFile` 做 eager drop：`transfer.PrepareFile` 分块入 CAS，逐块以会话层加密 BLOB_CHUNK 上传到 NAS `core/cas`，再发签名 FileOffer（>512 块时等 FileAccept.need_manifest 后补清单）；收端验信封/清单、回 FileAccept，按缺失块发 `ChunkFetch`，逐块 `HandleChunk` 后 `Finalize`，成功回 FileDone、失败回 FileCancel。WSS server 将 BLOB_CHUNK 写入 CAS、按 ChunkFetch 的 want 从 CAS 读密文原样回帧。桌面已配置本地 chunks 与 Downloads/necto 自动接收。
-- **仍未接线**：`localstore.transfers` 持久化/重启恢复、`necto send`/文件进度 UI、分块上传的配额/引用计数与 CAS GC、eager 上传失败的撤回/重试、跨设备多收件人 drop 的 `sent_to` 跟踪。
+- **QUIC / WSS 传输已接线（2026-12-18）**：`core/service.SendFile` 做 eager drop：`transfer.PrepareFile` 分块入 CAS，逐块以会话层加密 BLOB_CHUNK 上传到 NAS `core/cas`，再发签名 FileOffer（>512 块时等 FileAccept.need_manifest 后补清单）；收端验信封/清单、回 FileAccept，按缺失块发 `ChunkFetch`，逐块 `HandleChunk` 后 `Finalize`，成功回 FileDone、失败回 FileCancel。QUIC 服务端与 WSS `/ws/v1` 复用同一 session/queue 逻辑，`BLOB_CHUNK` 写入 CAS、按 `ChunkFetch` 的 want 以 `BLOB_CHUNK`/`ChunkFrame` 回密文；`SendFile` 返回 transfer_id 并持久化状态。桌面已配置本地 chunks 与 Downloads/necto 自动接收，设备页可拖放/选择文件发送。
+- **仍未接线**：`upload_policy=lazy`、按收件人的 `sent_to`/投递明细、每个 drop 的精确引用计数与配额强校验、eager 上传失败后的撤回/重试、逐块进度/取消 UI、入站 `.part` 扫描（接收重组仍使用系统临时目录）；Hub 目前仅按最后上传/ChunkFetch 读取时间对 CAS 做 TTL 清扫（`file_ttl_hours`），不引用 drop 表。

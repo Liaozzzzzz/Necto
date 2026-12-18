@@ -193,6 +193,7 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 - CI 里 admin 的 build 与 Vitest 一起跑：`pnpm install --frozen-lockfile && pnpm test:admin && pnpm build:admin`。
 - 单独部署（`T45` / ADR-0024）：`necto-admin` 静态镜像 + 同源反代的路由（`/`、`/api/*`、`/ws/v1`）；`[web] admin = "off"` 时 `nectod` 不返回页面但 API 正常；不同 origin 时 `allowed_origins` 的 CORS 与 WS `Origin` 校验；两端版本不一致时 UI 提示。
 - **已实现（2026-12-18）**：admin 的 IndexedDB 成员态（只存身份私钥 + 加密 `wrap_C`，加载时解封进内存）、`SendPage` 粘贴 pairing URI 解锁并用 `confirmSAS` 确认、恢复已保存成员、发送 ClipPut 并持久化 `nextSeq`、文件选择器经 `MemberSession.sendFile` 上传 FastCDC 块并发 FileOffer；`core-ts` 已回放 FastCDC/manifest/transfer 消息测试。仍未完成：真实浏览器 Playwright E2E、admin web 多选收件人/大文件进度体验、`platform=web` 成员元数据（当前 MemberAdmit 仍写 platform=0）与 `T40` / `T41` 的自动验收。
+- **P0 自动化覆盖（2026-12-18）**：`go test ./...` 包含 `core/quic` 握手/TLS exporter/ExpectedServerID、QUIC 与 WSS 共享会话逻辑、`core/service` 真实 hub 上 QUIC 优先与 WSS 回退、两台设备双向文本、离线队列、文件 CAS/ChunkFetch、重启后的 sender seed 和 incoming partial-chunk 续传、撤销队列清理、CAS TTL 清扫、`core/discovery` mDNS 注册/解析（无组播环境会 skip）；`apps/desktop` 覆盖首次启动派生 DeviceId、桌面 UI 配对后原地启动同步、设备在线列表；`pnpm test:desktop` 覆盖设备页 JoinHub、真实状态/邀请、选择文件与 Wails 文件拖放回调。真实 Windows↔macOS 手工清单仍未勾选，不能以单元/集成测试替代。
 
 ---
 
