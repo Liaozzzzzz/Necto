@@ -260,6 +260,18 @@ func run(args []string) error {
 				} else if n > 0 {
 					logger.Info("expired key grants", "count", n)
 				}
+				// CAS entries are encrypted blobs; their last upload or
+				// ChunkFetch read refreshes mtime. After file TTL with no
+				// reader the hub can reclaim them without knowing the key or
+				// decrypting the filename.
+				if cfg.Retention.FileTTLHours > 0 {
+					cutoff := time.Now().Add(-time.Duration(cfg.Retention.FileTTLHours) * time.Hour)
+					if n, cleanupErr := chunkStore.Sweep(cutoff); cleanupErr != nil {
+						logger.Warn("sweep chunk store failed", "error", cleanupErr)
+					} else if n > 0 {
+						logger.Info("swept expired chunks", "count", n)
+					}
+				}
 			}
 		}
 	}()

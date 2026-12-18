@@ -11,8 +11,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -148,6 +151,10 @@ func (s *Store) Get(id []byte) ([]byte, error) {
 	if !bytes.Equal(ids.ChunkID(data), id) {
 		return nil, fmt.Errorf("%w: stored bytes do not hash to their address", ErrCorrupt)
 	}
+	// Reading is the hub's "last used" signal for TTL-based garbage collection.
+	// Best effort: an atime/c-time failure must not reject valid ciphertext.
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
 	return data, nil
 }
 
@@ -178,6 +185,90 @@ func (s *Store) Delete(id []byte) error {
 		return fmt.Errorf("cas: delete chunk: %w", err)
 	}
 	return nil
+}
+
+// Sweep deletes published chunk files whose last upload/read time is strictly
+// before cutoff and returns the number removed. Temporary files in progress
+// are never touched. Clock skew or a zero cutoff is handled by returning 0.
+func (s *Store) Sweep(cutoff time.Time) (int64, error) {
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	var removed int64
+	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, os.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") || len(name) != ids.ChunkIDSize*2 {
+			return nil
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			return nil
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		removed++
+		return nil
+	})
+	if err != nil {
+		return removed, fmt.Errorf("cas: sweep: %w", err)
+	}
+	return removed, nil
+}
+
+// UsageBytes reports the total size of published chunk files. It is used for
+// diagnostics and quota checks; temporary in-progress files are excluded.
+func (s *Store) UsageBytes() (int64, error) {
+	var total int64
+	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, os.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") || len(name) != ids.ChunkIDSize*2 {
+			return nil
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("cas: usage: %w", err)
+	}
+	return total, nil
 }
 
 // syncDir makes the rename durable on filesystems that support directory

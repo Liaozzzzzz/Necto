@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -170,4 +171,48 @@ func mustPath(t *testing.T, s *Store, id []byte) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestSweepRemovesOnlyExpiredPublishedChunks(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "chunks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID, oldData := testChunk(21, 100)
+	liveID, liveData := testChunk(22, 200)
+	for id, data := range map[string][]byte{string(oldID): oldData, string(liveID): liveData} {
+		if err := s.Put([]byte(id), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldPath, _ := s.Path(oldID)
+	oldTime := time.Now().Add(-72 * time.Hour)
+	if err := os.Chtimes(oldPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if usage, err := s.UsageBytes(); err != nil || usage != int64(len(oldData)+len(liveData)) {
+		t.Fatalf("UsageBytes = %d, %v", usage, err)
+	}
+	removed, err := s.Sweep(time.Now().Add(-24 * time.Hour))
+	if err != nil || removed != 1 {
+		t.Fatalf("Sweep = %d, %v, want 1", removed, err)
+	}
+	if ok, _ := s.Has(oldID); ok {
+		t.Fatal("expired chunk survived sweep")
+	}
+	if ok, _ := s.Has(liveID); !ok {
+		t.Fatal("fresh chunk was swept")
+	}
+	// Get is the hub's last-used signal: after reading an old chunk it must
+	// survive the same cutoff that previously removed it.
+	livePath, _ := s.Path(liveID)
+	if err := os.Chtimes(livePath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(liveID); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := s.Sweep(time.Now().Add(-24 * time.Hour)); err != nil || removed != 0 {
+		t.Fatalf("Sweep after Get = %d, %v, want 0", removed, err)
+	}
 }
