@@ -1,0 +1,278 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/hub"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/store"
+	"github.com/liaozzzzzz/necto/core/wss"
+)
+
+type testHub struct {
+	http  *httptest.Server
+	wsURL string
+	st    *store.Store
+	rt    *hub.Runtime
+}
+
+func newTestHub(t *testing.T) *testHub {
+	t.Helper()
+	ctx := context.Background()
+	root := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(root, "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := hub.Open(ctx, hub.Options{Store: st, KeyStore: ks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := wss.New(wss.Config{
+		Runtime: rt, AllowPairing: true,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(srv)
+	t.Cleanup(func() {
+		s.Close()
+		_ = rt.Close()
+		_ = st.Close()
+	})
+	return &testHub{
+		http: s, wsURL: "ws" + strings.TrimPrefix(s.URL, "http") + "/ws/v1",
+		st: st, rt: rt,
+	}
+}
+
+func newIdentity(t *testing.T) *identity.Identity {
+	t.Helper()
+	id, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func addHubMember(t *testing.T, h *testHub, id *identity.Identity, name string) {
+	t.Helper()
+	err := h.st.CreateMember(context.Background(), store.Member{
+		DeviceID: id.DeviceID, KnotID: h.rt.KnotID(), Name: name, Platform: 2,
+		IDPub: id.Ed25519Public, XPub: id.X25519Public,
+		Capabilities: wss.DefaultCapabilities, JoinedAtMs: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type device struct {
+	id      *identity.Identity
+	ls      *localstore.Store
+	svc     *Service
+	applied chan string
+}
+
+func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, knotKey []byte) *device {
+	t.Helper()
+	ctx := context.Background()
+	ls, err := localstore.Open(ctx, filepath.Join(t.TempDir(), "necto.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, peer := range peers {
+		err := ls.UpsertPeer(ctx, localstore.Peer{
+			DeviceID: peer.DeviceID, KnotID: h.rt.KnotID(), Name: "peer",
+			Platform: 2, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
+			Capabilities: wss.DefaultCapabilities, JoinedAtMs: int64(1000 + i),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	applied := make(chan string, 16)
+	svc, err := New(ctx, Options{
+		Store: ls, Identity: id, Keys: MapKeyRing{h.rt.Epoch(): knotKey},
+		Hub: HubConfig{
+			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
+			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
+		},
+		ApplyText: func(ctx context.Context, text string) error {
+			applied <- text
+			return nil
+		},
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		RetryMin: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = svc.Close()
+		_ = ls.Close()
+	})
+	return &device{id: id, ls: ls, svc: svc, applied: applied}
+}
+
+func startService(t *testing.T, svc *Service) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- svc.Run(ctx) }()
+	return func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run returned error after cancellation: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("Run did not stop after cancellation")
+		}
+	}
+}
+
+func waitConnected(t *testing.T, svc *Service) {
+	t.Helper()
+	waitFor(t, func() bool { return svc.Status().Connected }, "service to connect")
+}
+
+func waitApplied(t *testing.T, ch <-chan string, want string) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case got := <-ch:
+			if got == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for applied text %q", want)
+		}
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestServiceSyncsTextBothDirections(t *testing.T) {
+	h := newTestHub(t)
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "Laptop")
+	addHubMember(t, h, bID, "Phone")
+	key := bytes.Repeat([]byte{0x5a}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, key)
+	stopA := startService(t, a.svc)
+	defer stopA()
+	stopB := startService(t, b.svc)
+	defer stopB()
+	waitConnected(t, a.svc)
+	waitConnected(t, b.svc)
+
+	ev, err := a.svc.PublishText(context.Background(), "hello from A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitApplied(t, b.applied, "hello from A")
+	list, err := b.ls.List(context.Background(), localstore.HistoryQuery{})
+	if err != nil || len(list) != 1 || list[0].Origin != hex.EncodeToString(aID.DeviceID) {
+		t.Fatalf("B history after remote text = %+v, %v", list, err)
+	}
+	_ = ev
+	waitFor(t, func() bool {
+		items, err := a.ls.PendingOutbox(context.Background(), time.Now().UnixMilli(), 10)
+		return err == nil && len(items) == 0
+	}, "A outbox to be acknowledged")
+
+	if _, err := b.svc.PublishText(context.Background(), "hello from B"); err != nil {
+		t.Fatal(err)
+	}
+	waitApplied(t, a.applied, "hello from B")
+}
+
+func TestServiceQueuesWhileRecipientOffline(t *testing.T) {
+	h := newTestHub(t)
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "Laptop")
+	addHubMember(t, h, bID, "Phone")
+	key := bytes.Repeat([]byte{0x33}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, key)
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	if _, err := a.svc.PublishText(context.Background(), "while B was offline"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		items, err := a.ls.PendingOutbox(context.Background(), time.Now().UnixMilli(), 10)
+		return err == nil && len(items) == 0
+	}, "offline envelope to be accepted by hub")
+	if list, _ := b.ls.List(context.Background(), localstore.HistoryQuery{}); len(list) != 0 {
+		t.Fatalf("offline B already has events: %+v", list)
+	}
+	stopB := startService(t, b.svc)
+	defer stopB()
+	waitConnected(t, b.svc)
+	waitApplied(t, b.applied, "while B was offline")
+}
+
+func TestServiceFlushesOutboxQueuedBeforeConnect(t *testing.T) {
+	h := newTestHub(t)
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "Laptop")
+	addHubMember(t, h, bID, "Phone")
+	key := bytes.Repeat([]byte{0x44}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, key)
+	stopB := startService(t, b.svc)
+	defer stopB()
+	waitConnected(t, b.svc)
+
+	// A is not connected yet. PublishText must still persist the local event
+	// and outbox row without needing the network.
+	if _, err := a.svc.PublishText(context.Background(), "queued before connect"); err != nil {
+		t.Fatal(err)
+	}
+	items, err := a.ls.PendingOutbox(context.Background(), time.Now().UnixMilli(), 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("outbox before connect = %d, %v", len(items), err)
+	}
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	waitApplied(t, b.applied, "queued before connect")
+	waitFor(t, func() bool {
+		items, err := a.ls.PendingOutbox(context.Background(), time.Now().UnixMilli(), 10)
+		return err == nil && len(items) == 0
+	}, "outbox flush to complete after connect")
+}

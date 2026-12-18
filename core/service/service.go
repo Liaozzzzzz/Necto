@@ -1,0 +1,575 @@
+// Package service is the device-side sync engine: it owns a device identity,
+// persists clipboard events and outbox envelopes locally, connects to the hub
+// over the necto/1 WSS binding, and applies decrypted text clips.
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/liaozzzzzz/necto/core/clipboard"
+	"github.com/liaozzzzzz/necto/core/codec"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/handshake"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	clipsync "github.com/liaozzzzzz/necto/core/sync"
+	"github.com/liaozzzzzz/necto/core/wss"
+)
+
+var (
+	// ErrMissingKey means the KeyRing has no key for the requested epoch.
+	ErrMissingKey = errors.New("service: knot key for epoch is not available")
+	// ErrNeedsPairing means the hub accepted the handshake but this device is
+	// not yet a member and must complete pairing before syncing.
+	ErrNeedsPairing = errors.New("service: device needs pairing before sync")
+	// ErrInvalidConfig means required service options are malformed.
+	ErrInvalidConfig = errors.New("service: invalid configuration")
+)
+
+// KeyRing returns knot_key[epoch]. core/keystore is the production source.
+type KeyRing interface {
+	KnotKey(epoch uint32) ([]byte, error)
+}
+
+// MapKeyRing is an in-memory KeyRing used by tests and temporary callers. The
+// returned key is a copy; callers should wipe it after use.
+type MapKeyRing map[uint32][]byte
+
+// KnotKey implements KeyRing.
+func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
+	key, ok := m[epoch]
+	if !ok || len(key) != 32 {
+		return nil, fmt.Errorf("%w: epoch %d", ErrMissingKey, epoch)
+	}
+	return append([]byte(nil), key...), nil
+}
+
+// HubConfig pins the NAS identity and WSS address a device connects to.
+type HubConfig struct {
+	URL           string
+	DeviceID      []byte
+	Ed25519Public ed25519.PublicKey
+	KnotID        []byte
+	// Epoch is the epoch used before the first successful handshake. After a
+	// handshake the authenticated AuthOk.KeyEpoch becomes authoritative.
+	Epoch uint32
+}
+
+// Options configures New.
+type Options struct {
+	Store    *localstore.Store
+	Identity *identity.Identity
+	Keys     KeyRing
+	Hub      HubConfig
+	// ApplyText writes a remote text to the local system clipboard. On error
+	// the event is stored with apply_state=new and can be retried manually.
+	ApplyText func(ctx context.Context, text string) error
+	// OnEvent is invoked after a newly accepted remote event is stored (and
+	// applied, when ApplyText succeeded). It runs on the sync goroutine.
+	OnEvent func(localstore.Event)
+	Now     func() time.Time
+	Rand    io.Reader
+	Logger  *slog.Logger
+	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
+	RetryMin time.Duration
+	RetryMax time.Duration
+}
+
+// Service is one device's persistent sync runtime.
+type Service struct {
+	store    *localstore.Store
+	identity *identity.Identity
+	keys     KeyRing
+	hub      HubConfig
+	apply    func(context.Context, string) error
+	onEvent  func(localstore.Event)
+	now      func() time.Time
+	random   io.Reader
+	logger   *slog.Logger
+	guard    *clipsync.DurableGuard
+	retryMin time.Duration
+	retryMax time.Duration
+
+	mu        sync.Mutex
+	client    *wss.Client
+	connected bool
+	epoch     uint32
+	lastErr   string
+	closed    bool
+
+	flushMu sync.Mutex
+}
+
+// Status is the safe-to-display connection state.
+type Status struct {
+	Connected bool
+	LastError string
+	Epoch     uint32
+}
+
+// New validates options, binds the derived device id into localstore and
+// constructs the durable loop guard. It does not connect until Run is called.
+func New(ctx context.Context, opts Options) (*Service, error) {
+	if opts.Store == nil || opts.Identity == nil || opts.Keys == nil {
+		return nil, fmt.Errorf("%w: store, identity and keys are required", ErrInvalidConfig)
+	}
+	if err := opts.Identity.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: identity: %v", ErrInvalidConfig, err)
+	}
+	if opts.Hub.URL == "" || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
+		len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
+		len(opts.Hub.KnotID) != ids.KnotIDSize {
+		return nil, fmt.Errorf("%w: malformed hub config", ErrInvalidConfig)
+	}
+	derived, err := ids.DeviceID(opts.Hub.Ed25519Public)
+	if err != nil || !bytes.Equal(derived, opts.Hub.DeviceID) {
+		return nil, fmt.Errorf("%w: hub device_id does not derive from its Ed25519 key", ErrInvalidConfig)
+	}
+	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
+		return nil, fmt.Errorf("service: bind local device id: %w", err)
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	random := opts.Rand
+	if random == nil {
+		random = rand.Reader
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	retryMin := opts.RetryMin
+	if retryMin <= 0 {
+		retryMin = time.Second
+	}
+	retryMax := opts.RetryMax
+	if retryMax <= 0 {
+		retryMax = 30 * time.Second
+	}
+	if retryMax < retryMin {
+		retryMax = retryMin
+	}
+	guard, err := clipsync.NewDurableGuard(clipsync.DurableGuardOptions{
+		SelfDeviceID: opts.Identity.DeviceID,
+		Store:        opts.Store,
+		Now:          func() int64 { return now().UnixMilli() },
+	})
+	if err != nil {
+		return nil, fmt.Errorf("service: create durable guard: %w", err)
+	}
+	return &Service{
+		store: opts.Store, identity: opts.Identity, keys: opts.Keys,
+		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
+		now: now, random: random, logger: logger, guard: guard,
+		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
+	}, nil
+}
+
+// Status returns a snapshot of the connection state.
+func (s *Service) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Status{Connected: s.connected, LastError: s.lastErr, Epoch: s.epoch}
+}
+
+// DeviceID returns a copy of this device's protocol DeviceId.
+func (s *Service) DeviceID() []byte { return append([]byte(nil), s.identity.DeviceID...) }
+
+// PublishText stores a local clipboard capture and a durable outbox envelope.
+// If the hub is reachable the envelope is sent immediately; otherwise it stays
+// queued until Run connects. A nil return with a queued envelope is not a
+// network error.
+func (s *Service) PublishText(ctx context.Context, text string) (localstore.Event, error) {
+	var out localstore.Event
+	if text == "" {
+		return out, errors.New("service: empty clipboard text")
+	}
+	epoch, key, err := s.keyForSend()
+	if err != nil {
+		return out, err
+	}
+	nowMs := s.now().UnixMilli()
+	ev, err := s.store.InsertText(ctx, text, nowMs)
+	if err != nil {
+		return out, err
+	}
+	u, err := uuid.Parse(ev.ID)
+	if err != nil {
+		return ev, fmt.Errorf("service: parse local event id: %w", err)
+	}
+	clip, err := clipsync.NewTextClipPut(s.identity.DeviceID, u[:], []byte(text), nowMs,
+		clipsync.TextClipOptions{Seq: ev.Seq})
+	if err != nil {
+		return ev, err
+	}
+	msgID, err := ids.NewMsgID(nowMs)
+	if err != nil {
+		return ev, fmt.Errorf("service: generate message id: %w", err)
+	}
+	env, err := clipsync.SealClipPut(envelope.Header{
+		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
+		Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
+		SentAtMs: nowMs, TTLMs: 0, BodyType: protocol.MsgClipPut,
+	}, key, s.identity.Ed25519Private, clip, s.random)
+	if err != nil {
+		return ev, err
+	}
+	payload, err := env.Encode()
+	if err != nil {
+		return ev, err
+	}
+	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
+		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: nowMs,
+	}); err != nil {
+		return ev, err
+	}
+	// A failed immediate send leaves the durable row pending; Run will flush it
+	// on the next connection. PublishText only fails if local storage failed.
+	if err := s.flushOutbox(ctx); err != nil {
+		s.logger.Debug("clip queued; immediate send deferred", "error", err)
+	}
+	return ev, nil
+}
+
+func (s *Service) keyForSend() (uint32, []byte, error) {
+	s.mu.Lock()
+	epoch := s.epoch
+	s.mu.Unlock()
+	key, err := s.keys.KnotKey(epoch)
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(key) != 32 {
+		return 0, nil, fmt.Errorf("service: knot key for epoch %d is %d bytes", epoch, len(key))
+	}
+	return epoch, key, nil
+}
+
+// flushOutbox serializes the pending sends. The row stays pending until the
+// hub's EnvelopeAck arrives; a reconnect can therefore safely resend it.
+func (s *Service) flushOutbox(ctx context.Context) error {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+	if client == nil {
+		return nil
+	}
+	items, err := s.store.PendingOutbox(ctx, s.now().UnixMilli(), 64)
+	if err != nil {
+		return err
+	}
+	for _, entry := range items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := client.SendEnvelope(entry.Payload); err != nil {
+			next := s.now().Add(s.retryMin).UnixMilli()
+			_ = s.store.DeferOutbox(context.Background(), entry.MsgID, next, err.Error())
+			return err
+		}
+	}
+	return nil
+}
+
+// Run connects, serves the hub stream and reconnects with bounded backoff
+// until ctx is cancelled. It returns nil after a normal cancellation.
+func (s *Service) Run(ctx context.Context) error {
+	delay := s.retryMin
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil
+		}
+		if s.isClosed() {
+			return nil
+		}
+		err := s.runOnce(ctx)
+		if ctx.Err() != nil || s.isClosed() {
+			return nil
+		}
+		s.mu.Lock()
+		s.lastErr = ""
+		if err != nil {
+			s.lastErr = err.Error()
+		}
+		s.mu.Unlock()
+		if err == nil {
+			return nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+			return nil
+		case <-timer.C:
+		}
+		delay *= 2
+		if delay > s.retryMax {
+			delay = s.retryMax
+		}
+	}
+}
+
+func (s *Service) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
+}
+
+func (s *Service) runOnce(ctx context.Context) error {
+	client, err := wss.Dial(ctx, s.hub.URL, wss.ClientConfig{
+		Identity: s.identity, PeerLookup: s.peerLookup(),
+		ExpectedServerID: append([]byte(nil), s.hub.DeviceID...),
+		AllowUnpaired:    false, Rand: s.random,
+	})
+	if err != nil {
+		return err
+	}
+	res := client.Result()
+	if res.NeedsPairing {
+		_ = client.Close()
+		return ErrNeedsPairing
+	}
+	if _, err := s.keys.KnotKey(res.KeyEpoch); err != nil {
+		_ = client.Close()
+		return err
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = client.Close()
+		return nil
+	}
+	s.client = client
+	s.connected = true
+	s.epoch = res.KeyEpoch
+	s.lastErr = ""
+	s.mu.Unlock()
+	stopWatch := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = client.Close()
+		case <-stopWatch:
+		}
+	}()
+	defer close(stopWatch)
+	defer func() {
+		s.mu.Lock()
+		if s.client == client {
+			s.client = nil
+			s.connected = false
+		}
+		s.mu.Unlock()
+		_ = client.Close()
+	}()
+	if err := s.flushOutbox(ctx); err != nil {
+		s.logger.Debug("flush outbox after connect failed", "error", err)
+	}
+	for {
+		m, err := client.ReadMessage()
+		if err != nil {
+			return err
+		}
+		if err := s.handleMessage(ctx, client, m); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *Service) peerLookup() handshake.PeerLookup {
+	return func(deviceID []byte) (ed25519.PublicKey, error) {
+		if bytes.Equal(deviceID, s.hub.DeviceID) {
+			return ed25519.PublicKey(append([]byte(nil), s.hub.Ed25519Public...)), nil
+		}
+		return nil, handshake.ErrUnknownPeer
+	}
+}
+
+func (s *Service) handleMessage(ctx context.Context, client *wss.Client, m frame.Message) error {
+	switch m.Kind {
+	case frame.SealedEnvelope:
+		return s.handleEnvelope(ctx, client, m.Payload)
+	case frame.SealedControl:
+		c, err := frame.DecodeControl(m.Payload)
+		if err != nil {
+			return err
+		}
+		return s.handleControl(ctx, client, c)
+	default:
+		// KeyGrant is handled by the key-management increment; unknown kinds
+		// are ignored for forward compatibility.
+		return nil
+	}
+}
+
+func (s *Service) handleControl(ctx context.Context, client *wss.Client, c frame.Control) error {
+	switch c.Type {
+	case protocol.MsgEnvelopeAck:
+		msgID, err := codec.GetBytes(c.Msg, 1)
+		if err != nil {
+			return nil
+		}
+		if err := s.store.AckOutbox(ctx, msgID); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
+			return err
+		}
+		// The ack frees space in the current batch; drain another batch if the
+		// outbox has more than 64 rows.
+		return s.flushOutbox(ctx)
+	case protocol.MsgEnvelopeReject:
+		msgID, err := codec.GetBytes(c.Msg, 1)
+		if err != nil {
+			return nil
+		}
+		reason, _ := codec.GetText(c.Msg, 3)
+		if err := s.store.FailOutbox(ctx, msgID, reason); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
+			return err
+		}
+		return nil
+	case protocol.MsgPing:
+		nonce, err := codec.GetBytes(c.Msg, 1)
+		if err != nil || len(nonce) != 8 {
+			return nil
+		}
+		sentAt, _ := codec.GetInt(c.Msg, 2)
+		return client.SendControl(protocol.MsgPong, map[uint8]any{1: nonce, 2: sentAt})
+	case protocol.MsgPong, protocol.MsgDevList, protocol.MsgKeyAck:
+		return nil
+	default:
+		s.logger.Debug("ignoring control message", "type", c.Type.String())
+		return nil
+	}
+}
+
+// handleEnvelope verifies and stores one remote ClipPut. It always settles the
+// hub delivery row once the message is either accepted or proven unusable, so
+// one poisoned message cannot block the rest of the queue forever.
+func (s *Service) handleEnvelope(ctx context.Context, client *wss.Client, payload []byte) error {
+	env, err := envelope.Decode(payload)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(env.KnotID, s.hub.KnotID) {
+		return s.settleUnusable(ctx, client, env.MsgID, "knot does not match hub")
+	}
+	key, err := s.keys.KnotKey(env.Epoch)
+	if err != nil {
+		return s.settleUnusable(ctx, client, env.MsgID, "unknown epoch")
+	}
+	peer, err := s.store.GetPeer(ctx, env.Sender)
+	if err != nil || peer.State != localstore.PeerActive {
+		return s.settleUnusable(ctx, client, env.MsgID, "sender is not an active local peer")
+	}
+	if env.Sender == nil || bytes.Equal(env.Sender, s.identity.DeviceID) {
+		return s.settleUnusable(ctx, client, env.MsgID, "envelope origin is self")
+	}
+	clip, err := clipsync.OpenClipPut(env, key, ed25519.PublicKey(peer.IDPub))
+	if err != nil {
+		return s.settleUnusable(ctx, client, env.MsgID, "envelope verification failed")
+	}
+	if clip.Kind != protocol.KindText || clip.Payload.Inline == nil {
+		return s.settleUnusable(ctx, client, env.MsgID, "unsupported clip kind or payload")
+	}
+	text := string(clip.Payload.Inline)
+	decision, err := s.guard.Evaluate(ctx, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
+	if err != nil {
+		return err
+	}
+	switch decision {
+	case clipboard.DecisionSelfOrigin:
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
+	case clipboard.DecisionDuplicate:
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
+	case clipboard.DecisionRecentlyApplied:
+		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
+	}
+	if clip.Sensitive {
+		// Sensitive content is stored nowhere until a dedicated sensitive-content
+		// store/UI exists; settle it so the hub stops retrying.
+		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
+	}
+	nowMs := s.now().UnixMilli()
+	ev, err := s.store.InsertRemoteText(ctx, localstore.RemoteText{
+		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq,
+		ContentID: clip.ContentID, Text: text,
+		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+	})
+	if errors.Is(err, localstore.ErrDuplicateEvent) {
+		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
+		return err
+	}
+	if s.apply != nil {
+		if err := s.apply(ctx, text); err != nil {
+			s.logger.Warn("apply remote text failed", "error", err)
+		} else {
+			if err := s.store.MarkApplied(ctx, ev.ID, nowMs); err != nil {
+				return err
+			}
+			_ = s.guard.RecordApplied(ctx, clip.ContentID)
+			ev.ApplyState = 1
+			ev.AppliedAtMs = nowMs
+		}
+	}
+	if s.onEvent != nil {
+		s.onEvent(ev)
+	}
+	return s.sendDeliveredAck(ctx, client, env.MsgID)
+}
+
+func (s *Service) settleUnusable(ctx context.Context, client *wss.Client, msgID []byte, reason string) error {
+	s.logger.Warn("discarding unusable envelope", "reason", reason)
+	return s.sendDeliveredAck(ctx, client, msgID)
+}
+
+func (s *Service) sendDeliveredAck(ctx context.Context, client *wss.Client, msgID []byte) error {
+	if err := client.SendDeliveredAck([][]byte{msgID}); err != nil {
+		return err
+	}
+	_ = ctx
+	return nil
+}
+
+// Close disconnects and prevents further Run reconnects. Local data remains.
+func (s *Service) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	client := s.client
+	s.client = nil
+	s.connected = false
+	s.mu.Unlock()
+	if client != nil {
+		return client.Close()
+	}
+	return nil
+}
+
+// DeviceIDHex is a convenience for logging.
+func (s *Service) DeviceIDHex() string { return hex.EncodeToString(s.identity.DeviceID) }

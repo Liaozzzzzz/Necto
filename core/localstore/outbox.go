@@ -172,9 +172,30 @@ func (s *Store) DeferOutbox(ctx context.Context, msgID []byte, nextTryMs int64, 
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE outbox SET attempts = attempts + 1,
 		       next_try_ms = NULLIF(?, 0), last_error = NULLIF(?, '')
-		 WHERE msg_id = ?`, nextTryMs, lastError, msgID)
+		 WHERE msg_id = ? AND state = 0`, nextTryMs, lastError, msgID)
 	if err != nil {
 		return fmt.Errorf("localstore: defer outbox: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrOutboxNotFound
+	}
+	return nil
+}
+
+// FailOutbox marks a row as permanently failed (for example an EnvelopeReject
+// for not_member or an unsupported content type). It will no longer be sent.
+func (s *Store) FailOutbox(ctx context.Context, msgID []byte, lastError string) error {
+	if len(msgID) != ids.MsgIDSize {
+		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox SET state = 3, next_try_ms = NULL, last_error = NULLIF(?, '')
+		 WHERE msg_id = ? AND state = 0`, lastError, msgID)
+	if err != nil {
+		return fmt.Errorf("localstore: fail outbox: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {

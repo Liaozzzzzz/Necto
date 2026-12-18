@@ -69,6 +69,13 @@ func TestOutboxEnqueueDeferAndAck(t *testing.T) {
 	if got.State != OutboxAcked {
 		t.Fatalf("acked state = %d", got.State)
 	}
+	if err := st.DeferOutbox(ctx, first.MsgID, 7000, "late failure"); !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("defer after ack error = %v", err)
+	}
+	got, _ = st.GetOutbox(ctx, first.MsgID)
+	if got.State != OutboxAcked {
+		t.Fatalf("defer resurrected acked outbox row: %+v", got)
+	}
 	pending, _ = st.PendingOutbox(ctx, 6000, 10)
 	if len(pending) != 1 || !bytes.Equal(pending[0].MsgID, second.MsgID) {
 		t.Fatalf("pending after ack = %+v", pending)

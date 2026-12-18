@@ -31,7 +31,7 @@
   - 将来若要桌面也能 CLI 独立跑，`cmd/nectod` 的 runtime 可被两种宿主调用（`runHeadless()`）。
 - **单实例**：`necto.lock` 用 `flock`/`LockFileEx`（Go：`golang.org/x/sys/unix.Flock` / `windows.LockFileEx`，或 `github.com/gofrs/flock`）。锁文件里写 `pid`。拿不到锁：读 pid → `necto status` 会报"已有实例 pid=…"；启动第二个的意图是 `necto ui`（唤出已有窗口）就退出。
 - **崩溃**：顶层 goroutine 里 `recover()` 并记日志（不吞）；致命错误 → 退出，由 systemd / 桌面启动器拉起。**core 里禁止 `panic` 处理输入**（用 error 返回）。`necto.db` 的 WAL 保证一致性；启动时做 recovery（[storage.md](./storage.md) §3）。
-- **实现现状**：`nectod` 在开库后先打开 `keys.db` / `core/hub`（`--keyfile`，默认 `<root>/master.key`），再进入 web/API 启动；传输重连、outbox 恢复与 IPC 仍在后续增量。`web.enabled=true` 时 `/ws/v1` 交给 `core/wss`，否则没有 web listener。
+- **实现现状**：`nectod` 在开库后先打开 `keys.db` / `core/hub`（`--keyfile`，默认 `<root>/master.key`），再进入 web/API 启动；`web.enabled=true` 时 `/ws/v1` 交给 `core/wss`，否则没有 web listener。设备侧已有 `core/service` 的 WSS 连接/重连、持久 outbox、ClipPut 收发与本地应用回调；桌面启动接线、IPC 与配对/KeyGrant 仍在后续增量。
 
 ### 1.1 启动顺序（必须按这个顺序）
 
