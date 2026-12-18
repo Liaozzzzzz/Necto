@@ -4,6 +4,7 @@ import type {
   DevicesResponse,
   LoginResponse,
   MeResponse,
+  QueueDetail,
   QueueResponse,
   StatusResponse,
 } from "@necto/web-shared";
@@ -134,6 +135,10 @@ export function fetchQueue(
   if (options.beforeId) params.set("before_id", String(options.beforeId));
   const suffix = params.size > 0 ? `?${params.toString()}` : "";
   return request<QueueResponse>(`/api/queue${suffix}`, { signal });
+}
+
+export function fetchQueueDetail(envelopeId: number, signal?: AbortSignal): Promise<QueueDetail> {
+  return request<QueueDetail>(`/api/queue/${envelopeId}`, { signal });
 }
 
 export function fetchAudit(

@@ -1,8 +1,19 @@
-import type { QueueItem } from "@necto/web-shared";
-import { describe, expect, it } from "vitest";
+import type { QueueDetail, QueueItem } from "@necto/web-shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { DashboardData } from "../lib/types";
+import { fetchQueueDetail } from "../lib/api";
 import { QueuePage } from "./QueuePage";
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return { ...actual, fetchQueueDetail: vi.fn() };
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
 function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
   return {
@@ -104,5 +115,71 @@ describe("QueuePage", () => {
     render(<QueuePage data={makeData([makeItem({ sender_name: "" })])} />);
     expect(screen.getByText("未命名设备")).toBeInTheDocument();
     expect(screen.getByTitle("bb".repeat(16))).toHaveTextContent("设备 bbbbbbbbbb…");
+  });
+
+  it("opens per-device progress and its detailed log from the progress cell", async () => {
+    const item = makeItem({
+      envelope_id: 42,
+      msg_id: "cc".repeat(16),
+      queued: 1,
+      delivered: 1,
+    });
+    const detail: QueueDetail = {
+      envelope: item,
+      recipients: [
+        {
+          device_id: "dd".repeat(16),
+          name: "Bob Mac",
+          platform: 1,
+          state: 1,
+          delivered_at_ms: 1_766_000_001_000,
+          acked_at_ms: null,
+        },
+        {
+          device_id: "ee".repeat(16),
+          name: "Carol Phone",
+          platform: 3,
+          state: 0,
+          delivered_at_ms: null,
+          acked_at_ms: null,
+        },
+      ],
+      events: [
+        {
+          at_ms: 1_766_000_000_000,
+          kind: "queued",
+          detail: "已写入 NAS 持久队列，等待收件设备领取",
+        },
+        {
+          at_ms: 1_766_000_001_000,
+          kind: "delivered",
+          device_id: "dd".repeat(16),
+          device_name: "Bob Mac",
+          detail: "设备通过 DeliveredAck 确认收到并持久化",
+        },
+      ],
+    };
+    vi.mocked(fetchQueueDetail).mockResolvedValueOnce(detail);
+    const user = userEvent.setup();
+    render(<QueuePage data={makeData([item])} />);
+
+    await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
+    expect(fetchQueueDetail).toHaveBeenCalledWith(42, expect.any(AbortSignal));
+
+    const dialog = await screen.findByRole("dialog", { name: /剪贴板片段/ });
+    expect(within(dialog).getByText("Bob Mac")).toBeInTheDocument();
+    expect(within(dialog).getByText("Carol Phone")).toBeInTheDocument();
+    expect(within(dialog).getByText("投递中")).toBeInTheDocument();
+    expect(within(dialog).getByText(/^送达 /)).toBeInTheDocument();
+
+    const logButton = within(dialog).getByRole("button", { name: /详细日志/ });
+    expect(logButton).toHaveAttribute("aria-expanded", "false");
+    await user.click(logButton);
+    expect(logButton).toHaveAttribute("aria-expanded", "true");
+    expect(within(dialog).getByText("设备通过 DeliveredAck 确认收到并持久化")).toBeInTheDocument();
+    expect(within(dialog).getByText("入队")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "关闭收件进度" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

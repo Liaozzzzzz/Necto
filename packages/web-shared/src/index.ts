@@ -84,6 +84,31 @@ export interface QueueResponse {
   next_before_id: number | null;
 }
 
+export interface QueueRecipient {
+  device_id: string;
+  name: string;
+  platform: number;
+  state: number;
+  delivered_at_ms: number | null;
+  acked_at_ms: number | null;
+}
+
+export type QueueEventKind = "queued" | "delivered" | "acked" | "rejected" | "expired";
+
+export interface QueueEvent {
+  at_ms: number;
+  kind: QueueEventKind;
+  device_id?: string;
+  device_name?: string;
+  detail: string;
+}
+
+export interface QueueDetail {
+  envelope: QueueItem;
+  recipients: QueueRecipient[];
+  events: QueueEvent[];
+}
+
 export interface AuditEntry {
   id: number;
   ts_ms: number;

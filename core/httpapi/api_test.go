@@ -10,12 +10,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/auth"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/store"
 )
 
@@ -140,6 +143,84 @@ func errorCode(t *testing.T, data []byte) string {
 		t.Fatalf("invalid error JSON %q: %v", data, err)
 	}
 	return envelope.Error.Code
+}
+
+func TestQueueDetailEndpoint(t *testing.T) {
+	f := newAPIFixture(t, "embed", nil)
+	resp, result := f.login(t, "admin", "testing password 123")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d: %s", resp.StatusCode, readBody(t, resp))
+	}
+	resp.Body.Close()
+
+	ctx := context.Background()
+	memberID := func(v byte) []byte {
+		id := make([]byte, 16)
+		id[0], id[15] = v, 0xaa
+		return id
+	}
+	memberKey := func(v byte) []byte {
+		key := make([]byte, 32)
+		for i := range key {
+			key[i] = v + byte(i)
+		}
+		return key
+	}
+	knot := memberID(1)
+	sender := memberID(2)
+	recipient := memberID(3)
+	for i, id := range [][]byte{sender, recipient} {
+		name := "Sender Laptop"
+		if i == 1 {
+			name = "Recipient Phone"
+		}
+		if err := f.store.CreateMember(ctx, store.Member{
+			DeviceID: id, KnotID: knot, Name: name, Platform: uint8(i + 1),
+			IDPub: memberKey(byte(0x10 + i*0x10)), XPub: memberKey(byte(0x18 + i*0x10)),
+			JoinedAtMs: *f.now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := envelope.Envelope{
+		Header: envelope.Header{
+			Version: envelope.Version, KnotID: knot, Epoch: 1, Sender: sender,
+			MsgID: memberID(0x77), SentAtMs: *f.now, TTLMs: 60_000,
+			BodyType: protocol.MsgClipPut,
+		},
+		Nonce: make([]byte, 24),
+		Body:  bytes.Repeat([]byte{0x42}, 24),
+	}
+	enqueued, err := f.store.EnqueueEnvelope(ctx, env, *f.now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp = f.do(t, http.MethodGet, "/api/queue/"+strconv.FormatInt(enqueued.EnvelopeID, 10),
+		result.Token, "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("queue detail = %d: %s", resp.StatusCode, readBody(t, resp))
+	}
+	var detail store.QueueDetail
+	if err := json.NewDecoder(resp.Body).Decode(&detail); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if detail.Envelope.EnvelopeID != enqueued.EnvelopeID ||
+		detail.Envelope.SenderName != "Sender Laptop" ||
+		len(detail.Recipients) != 1 || detail.Recipients[0].Name != "Recipient Phone" ||
+		len(detail.Events) != 1 || detail.Events[0].Kind != "queued" {
+		t.Fatalf("queue detail payload = %+v", detail)
+	}
+
+	resp = f.do(t, http.MethodGet, "/api/queue/not-a-number", result.Token, "", nil)
+	if resp.StatusCode != http.StatusBadRequest || errorCode(t, readBody(t, resp)) != "invalid_request" {
+		t.Fatalf("invalid queue detail id status = %d", resp.StatusCode)
+	}
+	resp = f.do(t, http.MethodGet, "/api/queue/999999", result.Token, "", nil)
+	if resp.StatusCode != http.StatusNotFound || errorCode(t, readBody(t, resp)) != "not_found" {
+		t.Fatalf("missing queue detail status = %d", resp.StatusCode)
+	}
 }
 
 func TestLoginBearerNoCookieAndLogout(t *testing.T) {

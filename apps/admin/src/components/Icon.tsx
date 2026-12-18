@@ -21,7 +21,9 @@ export type IconName =
   | "alert"
   | "search"
   | "link"
-  | "spinner";
+  | "spinner"
+  | "close"
+  | "chevronDown";
 
 const paths: Record<IconName, ReactNode> = {
   overview: (
@@ -143,6 +145,8 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   spinner: <path d="M21 12a9 9 0 1 1-6.2-8.6" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
 };
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {

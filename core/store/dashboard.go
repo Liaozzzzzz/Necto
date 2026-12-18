@@ -176,10 +176,7 @@ type QueuePage struct {
 	NextBeforeID *int64      `json:"next_before_id"`
 }
 
-// ListQueue returns envelopes newest first and supports a simple before-ID
-// cursor. limit is clamped by the caller.
-func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (QueuePage, error) {
-	query := `SELECT e.envelope_id, e.msg_id, e.sender, COALESCE(m.name, ''), e.epoch, e.body_type, e.state,
+const queueItemSelect = `SELECT e.envelope_id, e.msg_id, e.sender, COALESCE(m.name, ''), e.epoch, e.body_type, e.state,
 	                 e.sent_at_ms, e.expires_at_ms, e.received_at_ms, e.body_len,
 	                 COUNT(r.device_id),
 	                 COALESCE(SUM(CASE WHEN r.state = 0 THEN 1 ELSE 0 END), 0),
@@ -189,6 +186,30 @@ func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (Queue
 	            FROM envelopes e
 	            LEFT JOIN members m ON m.device_id = e.sender
 	            LEFT JOIN envelope_recipients r ON r.envelope_id = e.envelope_id`
+
+func scanQueueItem(row rowScanner) (QueueItem, error) {
+	var item QueueItem
+	var msgID, sender []byte
+	var expires sql.NullInt64
+	if err := row.Scan(&item.EnvelopeID, &msgID, &sender, &item.SenderName, &item.Epoch,
+		&item.BodyType, &item.State, &item.SentAtMs, &expires, &item.ReceivedAtMs,
+		&item.BodyLen, &item.RecipientCount, &item.Queued, &item.Delivered,
+		&item.Acked, &item.Rejected); err != nil {
+		return QueueItem{}, err
+	}
+	item.MsgID = hex.EncodeToString(msgID)
+	item.Sender = hex.EncodeToString(sender)
+	if expires.Valid {
+		v := expires.Int64
+		item.ExpiresAtMs = &v
+	}
+	return item, nil
+}
+
+// ListQueue returns envelopes newest first and supports a simple before-ID
+// cursor. limit is clamped by the caller.
+func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (QueuePage, error) {
+	query := queueItemSelect
 	args := make([]any, 0, 2)
 	if beforeID > 0 {
 		query += " WHERE e.envelope_id < ?"
@@ -205,19 +226,9 @@ func (s *Store) ListQueue(ctx context.Context, limit int, beforeID int64) (Queue
 	defer rows.Close()
 	page := QueuePage{Items: make([]QueueItem, 0, limit)}
 	for rows.Next() {
-		var item QueueItem
-		var msgID, sender []byte
-		var expires sql.NullInt64
-		if err := rows.Scan(&item.EnvelopeID, &msgID, &sender, &item.SenderName, &item.Epoch, &item.BodyType, &item.State,
-			&item.SentAtMs, &expires, &item.ReceivedAtMs, &item.BodyLen, &item.RecipientCount,
-			&item.Queued, &item.Delivered, &item.Acked, &item.Rejected); err != nil {
+		item, err := scanQueueItem(rows)
+		if err != nil {
 			return QueuePage{}, fmt.Errorf("store: scan queue: %w", err)
-		}
-		item.MsgID = hex.EncodeToString(msgID)
-		item.Sender = hex.EncodeToString(sender)
-		if expires.Valid {
-			v := expires.Int64
-			item.ExpiresAtMs = &v
 		}
 		if len(page.Items) >= limit {
 			cursor := page.Items[len(page.Items)-1].EnvelopeID

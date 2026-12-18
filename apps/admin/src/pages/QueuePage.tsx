@@ -1,36 +1,12 @@
+import { useState } from "react";
 import type { QueueItem } from "@necto/web-shared";
 import type { DashboardData } from "../lib/types";
 import { bodyTypeLabel, formatBytes, formatDateTime, shortId } from "../lib/format";
+import { presentQueueItem } from "../lib/queue";
 import { PageHeader, PanelHeading, EmptyState, StatusBadge } from "../components/Ui";
 import { panel } from "../components/uiStyles";
 import { Icon } from "../components/Icon";
-
-type QueueTone = "success" | "neutral" | "warning";
-
-interface QueuePresentation {
-  label: string;
-  tone: QueueTone;
-  /** Recipients that have received and persisted the envelope (delivered + acked). */
-  received: number;
-}
-
-// The envelope row's own state only tracks expiry/all-acked. An envelope whose
-// recipients all sent DeliveredAck is still state=0 until TTL, so the visible
-// status has to be derived from the per-recipient delivery counts as well.
-function presentQueueItem(item: QueueItem): QueuePresentation {
-  const received = Math.min(item.recipient_count, item.delivered + item.acked);
-  if (item.state === 1) return { label: "已过期", tone: "warning", received };
-  if (item.state === 2) return { label: "全部确认", tone: "success", received };
-  if (item.recipient_count === 0) return { label: "无收件成员", tone: "neutral", received: 0 };
-  const handled = received + item.rejected;
-  if (handled < item.recipient_count) {
-    if (handled === 0) return { label: "等待投递", tone: "neutral", received };
-    return { label: "投递中", tone: "neutral", received };
-  }
-  if (item.rejected > 0) return { label: "部分拒收", tone: "warning", received };
-  if (item.acked === item.recipient_count) return { label: "全部确认", tone: "success", received };
-  return { label: "全部送达", tone: "success", received };
-}
+import { QueueProgressDialog } from "./QueueProgressDialog";
 
 const tableHead =
   "border-b border-line px-3 pb-2.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted";
@@ -43,6 +19,7 @@ const summaryItem =
 
 export function QueuePage({ data }: { data: DashboardData }) {
   const { queue, status } = data;
+  const [selected, setSelected] = useState<QueueItem | null>(null);
   const counts = status.queue;
   const summaries = [
     { label: "等待投递", value: counts.pending },
@@ -79,7 +56,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
         />
         <div className="mb-3.5 flex items-center gap-2 rounded-[10px] border border-[#d7e0dd] bg-[#eef4f2] px-3 py-2.5 text-[11px] leading-[1.5] text-pine-700">
           <Icon name="lock" size={16} className="shrink-0" />
-          <span>这一页只见信封元数据：发件人、类型、状态、密文长度与时间。收件进度以设备回传的“已送达”（DeliveredAck）为准；应用层“已确认”（ClipAck）尚未接入，当前保持为 0。</span>
+          <span>这一页只见信封元数据：发件人、类型、状态、密文长度与时间。点击某行的收件进度，可查看各设备明细与详细日志。收件进度以设备回传的“已送达”（DeliveredAck）为准；应用层“已确认”（ClipAck）尚未接入，当前保持为 0。</span>
         </div>
         {queue.length === 0 ? (
           <EmptyState
@@ -139,8 +116,17 @@ export function QueuePage({ data }: { data: DashboardData }) {
                         </code>
                       </td>
                       <td className={tableCell}>
-                        <div className="flex min-w-[115px] flex-col gap-[5px] text-[10px] text-muted">
-                          <span>{presentation.received} / {item.recipient_count} 已送达</span>
+                        <button
+                          type="button"
+                          className="group flex min-w-[135px] cursor-pointer flex-col gap-[5px] rounded-[10px] px-2 py-1.5 text-left text-[10px] text-muted transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/40"
+                          aria-label={`查看 ${bodyTypeLabel(item.body_type)} ${shortId(item.msg_id, 16)} 的收件进度与详细日志`}
+                          title="查看各设备收件进度与详细日志"
+                          onClick={() => setSelected(item)}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span>{presentation.received} / {item.recipient_count} 已送达</span>
+                            <Icon name="arrowRight" size={12} className="opacity-55 transition group-hover:translate-x-0.5" />
+                          </span>
                           <progress
                             className="h-1 [--progress-fill:var(--color-moss)]"
                             max={counted ? item.recipient_count : 1}
@@ -153,7 +139,10 @@ export function QueuePage({ data }: { data: DashboardData }) {
                               {item.rejected} 个拒收
                             </small>
                           )}
-                        </div>
+                          <small className="text-[9px] font-semibold text-pine-700">
+                            查看各设备进度
+                          </small>
+                        </button>
                       </td>
                       <td className={tableCell}>
                         <StatusBadge tone={presentation.tone}>{presentation.label}</StatusBadge>
@@ -171,6 +160,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
           </div>
         )}
       </section>
+      {selected && <QueueProgressDialog item={selected} onClose={() => setSelected(null)} />}
     </>
   );
 }

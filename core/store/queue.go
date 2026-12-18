@@ -340,8 +340,10 @@ func (s *Store) AckDelivered(ctx context.Context, deviceID []byte, msgIDs [][]by
 }
 
 // ExpireEnvelopes marks active envelopes whose expires_at_ms has passed as
-// expired and removes their recipient rows so they leave every inbox. The body
-// row is retained for the idempotency tombstone; a later GC may compact it.
+// expired and records their still-queued recipient rows as expired (state 4)
+// so the admin console keeps the per-device delivery history. Expired
+// recipients leave every inbox because all delivery queries require
+// envelopes.state=0; the body row is retained for the idempotency tombstone.
 func (s *Store) ExpireEnvelopes(ctx context.Context, nowMs int64) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -349,11 +351,11 @@ func (s *Store) ExpireEnvelopes(ctx context.Context, nowMs int64) (int64, error)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM envelope_recipients
-		  WHERE envelope_id IN (
+		`UPDATE envelope_recipients SET state = 4
+		  WHERE state = 0 AND envelope_id IN (
 		    SELECT envelope_id FROM envelopes
 		     WHERE state = 0 AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?)`, nowMs); err != nil {
-		return 0, fmt.Errorf("store: delete expired recipients: %w", err)
+		return 0, fmt.Errorf("store: expire recipient rows: %w", err)
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE envelopes SET state = 1

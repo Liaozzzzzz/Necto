@@ -290,7 +290,7 @@ CREATE INDEX idx_envelopes_expiry ON envelopes(state, expires_at_ms);
 CREATE TABLE envelope_recipients (
   envelope_id    INTEGER NOT NULL REFERENCES envelopes(envelope_id) ON DELETE CASCADE,
   device_id      BLOB NOT NULL,
-  state          INTEGER NOT NULL DEFAULT 0, -- 0=queued 1=delivered 2=acked 3=rejected
+  state          INTEGER NOT NULL DEFAULT 0, -- 0=queued 1=delivered 2=acked 3=rejected 4=expired
   delivered_at_ms INTEGER,
   acked_at_ms    INTEGER,
   PRIMARY KEY (envelope_id, device_id)
@@ -420,12 +420,15 @@ LIMIT ?3;
 > `(sender,msg_id)` 幂等；`ttl_ms=0` 时使用调用方默认 TTL，永久项才使用 `NULL` expiry。`ListQueuedEnvelopes`
 > 只返回 `r.state=0 AND e.state=0` 且未过期的行，按 `(sent_at_ms, envelope_id)` 排序并限制批量；
 > `AckDelivered` 把对应 recipient 行置为 `state=1`（已有 `delivered_at_ms` 保留），每批最多 64 个 msg_id；
-> `ExpireEnvelopes` 标记过期信封并删除其 recipient 行。NAS 不验签/不解内容。应用层 `ClipAck` 的 ack 关联、
+> `ExpireEnvelopes` 标记过期信封，并把仍未送达的 recipient 行置为 `state=4`（已送达/已确认的历史保留，供管理台查看）。
+> NAS 不验签/不解内容。应用层 `ClipAck` 的 ack 关联、
 > 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。因此管理台队列页的“收件进度”按
 > `delivered + acked`（设备已通过 `DeliveredAck` 确认收到并持久化）展示，全部收件人送达后显示
 > “全部送达”；信封行 `envelopes.state` 仍只在过期或全部 acked 时变化，不能单独作为页面状态。
 > 管理台 `GET /api/queue` 的每条信封还带 `sender_name`（按 `members.device_id = envelopes.sender` 左连接取成员名），
 > 页面发件人列同时展示该名称与短设备 ID；成员行不存在时名称为空串，页面回退显示“未命名设备”。
+> 队列每行仍是一封信封一条记录；`GET /api/queue/{envelope_id}` 返回该信封的逐设备进度 `recipients`（成员名、平台、
+> state、delivered_at_ms、acked_at_ms）以及按时间排序的投递日志 `events`（queued / delivered / acked / rejected / expired）。
 
 ### 4.3 关于"文件名明文"的口径修正
 
@@ -444,7 +447,7 @@ design §8.4 说 NAS 存内容地址 + 引用计数；本文明确：**文件名
 ### 5.2 GC 步骤（NAS 后台，每 10 min 一次）
 
 ```
-1. 过期信封：envelopes.expires_at_ms < now → state=1；删除其 envelope_recipients；
+1. 过期信封：envelopes.expires_at_ms < now → state=1；未送达的 envelope_recipients 置 state=4（保留逐端历史）；
    其 body 引用的内容（如果信封带 inline 内容）无额外块，直接删 body。
 2. acked 全齐：envelope_recipients 全部 state=2 → envelopes.state=2 → 删 body（保留 msg_id 行到 24h 供去重）。
 3. 过期 drops：drops.expires_at_ms < now 且 state=0 → state=2，删其 chunk_refs；

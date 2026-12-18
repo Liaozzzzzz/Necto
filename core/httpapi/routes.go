@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/auth"
@@ -60,6 +61,7 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 	h.mux.HandleFunc("GET /api/status", h.requireAuth(h.handleStatus))
 	h.mux.HandleFunc("GET /api/devices", h.requireAuth(h.handleDevices))
 	h.mux.HandleFunc("GET /api/queue", h.requireAuth(h.handleQueue))
+	h.mux.HandleFunc("GET /api/queue/{id}", h.requireAuth(h.handleQueueDetail))
 	h.mux.HandleFunc("GET /api/audit", h.requireAuth(h.handleAudit))
 	h.mux.HandleFunc("/ws/v1", h.handleWebSocket)
 	h.mux.HandleFunc("/", h.handleStaticOrNotFound)
@@ -199,6 +201,24 @@ func (h *Handler) handleQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeJSON(w, http.StatusOK, page)
+}
+
+func (h *Handler) handleQueueDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "envelope_id must be a positive integer")
+		return
+	}
+	detail, err := h.store.GetQueueDetail(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Envelope not found.")
+		return
+	}
+	if err != nil {
+		h.internalError(w, r, "queue detail", err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, detail)
 }
 
 func (h *Handler) handleAudit(w http.ResponseWriter, r *http.Request) {

@@ -374,8 +374,19 @@ func TestDeliveredAckExpiryAndBatches(t *testing.T) {
 	if err != nil || expired != 0 {
 		t.Fatalf("second ExpireEnvelopes = %d, %v", expired, err)
 	}
-	var recipientRows int
-	if err := st.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM envelope_recipients").Scan(&recipientRows); err != nil || recipientRows != 0 {
-		t.Fatalf("expired recipient rows = %d, %v", recipientRows, err)
+	// Expiry keeps recipient history for the admin console: queued rows become
+	// state 4, while already-delivered rows keep their state and timestamps.
+	var queuedRows, deliveredRows, expiredRows int
+	if err := st.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM envelope_recipients WHERE state = 0").Scan(&queuedRows); err != nil || queuedRows != 0 {
+		t.Fatalf("queued rows after expiry = %d, %v", queuedRows, err)
+	}
+	if err := st.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM envelope_recipients WHERE state = 1").Scan(&deliveredRows); err != nil || deliveredRows != 1 {
+		t.Fatalf("delivered rows after expiry = %d, %v", deliveredRows, err)
+	}
+	if err := st.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM envelope_recipients WHERE state = 4").Scan(&expiredRows); err != nil || expiredRows != 5 {
+		t.Fatalf("expired recipient rows = %d, %v", expiredRows, err)
 	}
 }
