@@ -18,7 +18,8 @@
 | `core/pairing` | PairHello / PairAccept / PairConfirm 消息体与 `frame.Control` 包装；配对 transcript（`necto/1/pair`，包含双方 Ed25519 与 X25519 公钥）；6 位 SAS；`Confirm` / `VerifyConfirm`；256 位 join token 生成与哈希；`PairWrap`（`wrap_C`）：静态 X25519 包装/解包 key_material、AAD、epoch 集合与 `key_epochs` 一致性校验。QR 配对状态机：`NewInvitation`（一次性 token 哈希、默认/最长 5 分钟 TTL、当前 epoch 校验）、`Server`（token 常量时间比较、握手 peer 公钥绑定、PairAccept / PairConfirm 状态）、`Client`（验证邀请中的 T device_id、`confirm_T`、`wrap_C`、解封密钥）。 |
 | `core/chunk` | 流式 FastCDC（min/avg/max 64/256/512 KiB、归一化 mask、确定性 Gear 表）、`AAD`、固定 nonce 的收敛块加密 `Seal` 与 `Open`（校验 cid/plain_len/密文长度）。 |
 | `core/manifest` | Manifest 与五字段 `ChunkRef` 的规范 CBOR、名称安全校验（路径分隔符、NUL、Windows 保留名）、offset/长度/总大小一致性校验、`manifest_id`。 |
-| `core/transfer` | `FileOffer`、`FileAccept`、`FileDone`、`FileCancel`、`ChunkFetch` / `ChunkWant`、`ChunkFrame` 的规范 CBOR 与字段校验（文件名安全、内联 manifest 摘要/大小/压缩一致性、offset/size 一致、have ≤ 256、并发 ≤ 16）。 |
+| `core/transfer` | `FileOffer`、`FileAccept`、`FileDone`、`FileCancel`、`ChunkFetch` / `ChunkWant`、`ChunkFrame` 的规范 CBOR 与字段校验（文件名安全、内联 manifest 摘要/大小/压缩一致性、offset/size 一致、have ≤ 256、并发 ≤ 16）。文件 drop 的本地管线：`PrepareDrop` / `PrepareFile` 流式分块、收敛加密后写入 ChunkStore（超过 512 块先只发摘要），`ManifestOffer` 回应 `need_manifest`，`FramesFor` 按 `FileAccept.Have` 只取缺口；`Receiver` 校验 manifest 与每个块的 ChunkID/cid/AEAD，`Finalize` 重组、校验总长/BLAKE3、产出 `FileDone`，并以 `name (n).ext` 永不覆盖已有文件；`CancelReasonFor` 把校验失败映射为 `checksum_mismatch`。 |
+| `core/cas` | 设备/NAS 共用的加密块内容寻址存储：`chunks/<2 hex>/<2 hex>/<64 hex>` 分片、按 `ChunkID = BLAKE3(ciphertext)` 校验、0600 临时文件 + fsync + 原子 rename、重复写幂等、读取时复验地址、删除幂等。由 `transfer.ChunkStore` 直接使用。 |
 | `core/keygrant` | KeyGrant 规范 CBOR；`key_material` 数组；AAD；用临时 X25519 + 收件人 X25519 公钥封装密钥的 `Seal` 与 `Open`；epoch 集合和 `key_epochs` 一致性校验；`Grant.ID()` / `Ack()` / `KeyAck` 编解码；`NewKnotKey` 与 `SealForRecipients` 轮换辅助。 |
 | `core/rotation` | P1 `KeyRotate` / `Revoke` Control 字段、reason 枚举与规范 CBOR（epoch 必须为 previous+1）；`PlanRotation` 生成新 epoch key、按剩余成员生成 KeyGrant、撤销目标校验；`EpochState` 受理 KeyGrant/安装发起者计划、维护 `current` / `min_accepted_epoch`（epoch < current-1 拒绝）、同 epoch key 冲突拒绝。 |
 | `core/session` | 按客户端/服务端角色持有 c2s/s2c 与方向标签；`Seal` / `Open` 把 `frame.Message` 封成一个 SEALED 帧；`SealControl` / `OpenControl`；`CheckPairingPolicy` 在 `needs_pairing` 会话只放行 Pair*/DevList Control；Close 清空密钥。 |
@@ -36,6 +37,8 @@
 - `clipboard.Normalize` 不 trim / 不改换行；只有 HTML 的 CF_HTML 容器会被剥成 fragment。`LoopGuard` 是内存快路径；`sync.DurableGuard` 额外查询/写入 `localstore` 的 `seen_messages` / `applied_fingerprints` 表。
 - `chunk.Seal` 是唯一允许全零 24 字节 nonce 的地方（密钥由明文 cid 派生）；chunk AAD 为 `transfer_id ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4)`。FastCDC 固定参数见 transfer.md §2.1。
 - Manifest 的 `ChunkRef` 采用五字段（offset / len / chunk_id / plain_len / cid），与 transfer.md §4.1 一致；protocol.md §7.4 已对齐到 v0.6。
+- `ChunkRef.Len` 是压缩后、AEAD 前的明文长度（P0 `compress=0` 时等于 `PlainLen`），而 `ChunkFrame.ChunkLen` 是含 16 字节 tag 的密文长度；`transfer` 的收发两端都显式检查 `chunk_len == len + 16`。`FileOffer.chunks` 只在 ≤512 块时内联，清单超过 512 KiB 直接拒绝而不能伪装成可发送 offer；收到无清单 offer 时接收方的 `FileAccept.need_manifest=true`，发送方用 `ManifestOffer` 发送清单。
+- 文件 drop 的“状态”目前由调用方持有：发送方的 `PreparedDrop` + `cas.Store`，接收方的 `Receiver` + 同一 `cas.Store`。重建 `Receiver` 后再次 `HandleOffer` 会从 `ChunkStore` 计算 `Have`，所以断线续传可用；尚无 `localstore.transfers` 行、入站 .part 文件或 NAS 队列的持久化/GC 接线。
 - `frame.Message` 的最大 payload 为保守上限（帧 1 MiB − nonce 24 − tag 16 − 16 字节 CBOR 包装开销），消息一旦通过校验就能被 `SealPayload` 装入单帧。
 - `Hello.id_pub` / `HelloAck.id_pub` 是 v0.12 新增的**可选键**：不需要时省略（不是编码成 null），因此已知成员的旧 Hello/HelloAck 向量字节不变；未配对首次接入必带。S 一旦在成员表查到已信任公钥，Hello 里自带的 `id_pub` 必须与它相等。
 - `pairing` 的 QR 状态机只接受握手已认证的 peer 公钥（`ServerConfig.PeerEd25519Public`）；邀请一旦被合法 PairHello 消费就作废（即使后续 confirm 失败）。`Pair*` 走 `SEALED kind=2` 的 Control，`session.CheckPairingPolicy` 是调用方必须执行的收发策略检查。
@@ -49,7 +52,7 @@
 - OS keystore 的平台适配器（macOS Keychain、Windows DPAPI、Android Keystore）与桌面/守护进程启动接线；目前只有 `KeyProvider` 接口和 Linux/NAS 的 `KeyfileProvider`。
 - 配对 SAS 路径、把 QR URI/配对状态机接到传输与本地成员表、配对成功后广播 KeyGrant；当前 QR 状态机覆盖直接连接上的 PairHello/Accept/Confirm 三步，未覆盖经 NAS relay 的配对路径。握手/配对的限速、重放窗口与超时也未接入传输状态机。
 - KeyRotate / Revoke 的成员表 / CRL 联动、KeyGrant 投递与 KeyAck 跟踪、NAS 队列删除和 30 天旧 key 到期清理接线；`core/rotation` 与 `localstore.peers` 已有基础，但尚未接传输/存储服务。
-- `core/transfer` 的文件投递状态机与存储/传输对接、完整的 `core/sync` 引擎（当前有 ClipPut 管道与 DurableGuard）、`core/ipc`（chunk / manifest / 消息体的纯逻辑已就位，尚未接状态机/存储/传输）。`localstore.BindDeviceID` 与 `peers` 表已就位，但桌面/守护进程的启动接线仍未完成；旧库里既有的随机 `device_id` 需要显式迁移。
+- `core/transfer` 的本地文件 drop 管线已就绪，但信封包装、传输/IPC/本地 SQLite 状态与 NAS 的 CAS/队列/GC 接线尚未完成；`core/sync` 仍只有 ClipPut 管道与 DurableGuard。`core/ipc` 尚未实现。`localstore.BindDeviceID` 与 `peers` 表已就位，但桌面/守护进程的启动接线仍未完成；旧库里既有的随机 `device_id` 需要显式迁移。
 - `core-ts`（TS 对等实现）与跨语言 golden 互操作。
 
 ## 3. 验证

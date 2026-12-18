@@ -259,3 +259,28 @@ NAS 回 `BLOB_CHUNK`（`ChunkFrame`，§5.3 of protocol）：`transfer_id/index/
 - NAS 不验证这些字段、不解密——它只搬字节。正确性由 B 负责：B 用清单重算 AAD 解密，tag 不过就丢。
 - NAS 不认识 → 回 `Error(ERR_NOT_MEMBER / ERR_TRANSFER_UNKNOWN)`，B 退化为 `FileAccept` 让 A 直发。
 - 这样 NAS 依然不需要 `chunk_id ↔ index` 映射，也就无需解密任何内容。
+
+---
+
+## 10. 实现现状（2026-12-18）
+
+共享 Go 核心已具备 P0 drop 的**本地文件管线**，但传输/队列尚未接线：
+
+- `core/chunk` 的流式 FastCDC 与收敛块加密、`core/manifest` 的清单/五字段 `ChunkRef`、`core/transfer` 的
+  `FileOffer` / `FileAccept` / `FileDone` / `FileCancel` / `ChunkFetch` / `ChunkFrame` 编解码均已实现并有单测。
+- `core/cas` 实现 §1.1 的密文块目录：分片路径、`ChunkID = BLAKE3(ciphertext)` 校验、0600 临时文件 + fsync +
+  原子发布、重复写幂等、读取复验、幂等删除。`transfer.ChunkStore` 由它直接实现。
+- 发送：`transfer.PrepareDrop` / `PrepareFile` 从 reader / 文件流式切块，逐块加密后放进 `ChunkStore`，同时构建清单与
+  `FileOffer`（≤512 块内联 chunks + manifest；>512 块首包只带 digest/count）。`PrepareFile` 比对读前读后的 inode(同文件)、
+  大小与 mtime，被改写的输入返回 `ErrDropFileChanged`。`ManifestOffer` 生成回应 `need_manifest=true` 的仅清单 offer；
+  `FramesFor(FileAccept)` 按 `Have` 跳过已收到块，只给出缺口 `ChunkFrame`。
+- 接收：`transfer.NewReceiver` + `HandleOffer` 验证 offer、清单摘要/内容与已给 chunks 的一致性，并从 ChunkStore 生成
+  `Have`；清单缺失时先回 `need_manifest=true`。`HandleChunk` 校验 transfer/index/offset/chunk_len、`ChunkID`、收敛 `cid`
+  和 AEAD，再写入 ChunkStore（重复到达幂等）。`Finalize` 顺序解密、对每块复验、流式重组到临时文件、比对称量与总长、
+  产出 `FileDone{ok:true,blob_id}`，最后以 `name (n).ext` 永不覆盖已有文件落盘；任何校验失败删除临时文件，
+  `CancelReasonFor` 映射到 `checksum_mismatch`。这些检查把协议 §4.2 的完整性与路径安全放在接收侧唯一出口。
+- 断点续传：接收端重建 `Receiver` 后再次 `HandleOffer`，ChunkStore 中已收到的块会出现在 `Have`，发送端只发缺口。
+  续传不依赖内存中的旧 `Receiver`，但目前依赖调用方重新投递 offer；`localstore.transfers`、入站 `.part` 扫描、
+  NAS `manifests`/`drops`/`chunk_refs` 与 `ChunkFetch` 服务端、`upload_policy=eager|lazy` 与 GC 尚未接线。
+- zstd 压缩（`compress=1`）仍未实现：`PrepareDrop` 只生成 `compress=0`，接收端对压缩 offer 回
+  `FileAccept{accept:false, reason:"unsupported"}`。文件消息的 Envelope 包装、传输层与 IPC 也未接入。

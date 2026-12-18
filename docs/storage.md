@@ -34,6 +34,8 @@ chunks/<2 hex>/<2 hex>/<chunk_id 的 hex(64)>
 - **内容 = 密文块**（不是明文）：`chunk_id = BLAKE3(ciphertext)`。读出来先按 AAD 解密。
 - 文件权限 `0600`。**不要** `chmod 0644`。
 
+> **实现现状**：`core/cas` 已实现上述目录与地址规则。`Put` 先验证 `BLAKE3(ciphertext) == id`，在目标分片目录创建 0600 临时文件、fsync 后原子 rename；相同地址重复写幂等，地址处已有不同字节时报 `ErrCorrupt`。`Get` 重新校验地址并拒绝损坏内容，`Has` 只用于便宜的存在性查询；`Delete` 幂等。目录 0700/文件 0600 在 POSIX 上由测试覆盖。引用计数、配额、GC 与孤儿文件扫描仍未接入 `cas`（见 §5）。
+
 ---
 
 ## 2. SQLite 通用约定
@@ -183,6 +185,7 @@ CREATE TABLE audit_ring (
 > `knot_id` 存在后不可改，`UpsertPeer` 不会复活已撤销成员，撤销只经 `RevokePeer`。`online`、`is_self`、`removed_at`
 > 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
 > 已经写入随机值的库需要显式迁移/重建。
+> `core/transfer` 的 drop 续传目前靠 `cas.Store` 中已收到的密文块与调用方重新投递的 `FileOffer`；`localstore` 尚未加入 `transfers`、`outbox`、`deliveries` 等表。
 
 ### 3.2 索引与查询
 
