@@ -57,3 +57,4 @@ keys.db
 
 # --- Generated test temp ---
 tests/tmp/
+.tmp/
