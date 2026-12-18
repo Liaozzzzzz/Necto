@@ -17,3 +17,6 @@ export * from "./pairing_state";
 export * from "./keygrant";
 export * from "./pairing_session";
 export * from "./member_session";
+export * from "./chunker";
+export * from "./manifest";
+export * from "./transfer";

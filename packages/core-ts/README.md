@@ -34,6 +34,10 @@ Current slice (2026-12-18):
   X25519/HKDF wrap key, XChaCha20-Poly1305 wrap_C seal/open;
 - pairing state (`src/pairing_state.ts`) — one-time Invitation with TTL/token hash,
   PairingClient and PairingServer state machines returning PairingResult;
+- chunker/manifest (`src/chunker.ts`, `src/manifest.ts`) — normalized FastCDC
+  (Go length/SHA-256 golden) and validated plaintext manifest codec;
+- transfer messages (`src/transfer.ts`) — FileOffer/FileAccept/FileDone/FileCancel,
+  ChunkFetch and ChunkFrame codecs;
 - key grant (`src/keygrant.ts`) — KeyGrant/KeyAck codec, grant_id, X25519
   wrapping and key_material open;
 - pairing session (`src/pairing_session.ts`) — PairHello/PairAccept/PairConfirm over a WSS transport, SAS callback, hub/join result assembly;
@@ -42,7 +46,7 @@ Current slice (2026-12-18):
 Tests replay the Go golden vectors in `../../tests/vectors` (CBOR, ContentId,
 SAS, 64 KiB CID/ciphertext, frame-sealed-01, both handshake transcript/key vectors,
 a first-time handshake driven through the client state machine,
-envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, pairing-01 hello/transcript/SAS/confirmation, pairwrap-01, keygrant-01, and pairing-uri-01 invitation state). Cryptographic dependencies are limited to
+envelope-01, ClipPut cbor-01, the pairing-uri-01 QR vector, pairing-01 hello/transcript/SAS/confirmation, pairwrap-01, keygrant-01, pairing-uri-01 invitation state, and FastCDC cut lengths). Cryptographic dependencies are limited to
 `@noble/hashes`, `@noble/ciphers` and `@noble/curves`.
 
 Still pending: server handshake state, manifest/transfer message codecs, browser

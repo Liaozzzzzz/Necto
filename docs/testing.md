@@ -50,7 +50,7 @@ design.md §12 的 P0 验收标准（4 条），逐条展开：
 | `T32-large-inline-reject` | 伪造 inline > 256 KiB 的 ClipPut → 按 `ERR_TOO_LARGE` 拒 |
 | `T33-wss-binding` | **WSS 回退**：`core-ts` ↔ `nectod` 经 `/ws/v1`，绑定 0x02（带 `eph_pub`）握手成功；一条 WS 二进制消息 = 一帧；`ClipPut` 往返；缺 `eph_pub` → `ERR_BAD_HS`；QUIC 多带 `eph_pub` → 拒 |
 | `T34-ts-go-vectors` | Go 与 `core-ts` 对同一批 golden inputs 输出**逐字节相同**（content_id / cid / 密文 / 帧 / transcript） |
-| **已实现的第一片（2026-12-18）** | `packages/core-ts` 的规范 CBOR、ContentId、SAS、CID/块密钥/密文、frame-sealed 与 handshake transcript/key 多套 `tests/vectors` 已回放；Envelope、Clipboard ClipPut、Pairing URI/messages/wrap 向量已接，并新增 TS session/WSS 客户端真实 WebSocket 集成、配对双方状态机、WSS 配对会话、Web 成员 ClipPut 发送、KeyGrant 向量与 admin IndexedDB 成员态测试 |
+| **已实现的第一片（2026-12-18）** | `packages/core-ts` 的规范 CBOR、ContentId、SAS、CID/块密钥/密文、frame-sealed 与 handshake transcript/key 多套 `tests/vectors` 已回放；Envelope、Clipboard ClipPut、Pairing URI/messages/wrap 向量已接，并新增 TS session/WSS 客户端真实 WebSocket 集成、配对双方状态机、WSS 配对会话、Web 成员 ClipPut 发送、KeyGrant 向量与 admin IndexedDB 成员态测试、TS FastCDC 分块与 manifest/file 消息测试 |
 | `T35-mobile-quic` | Android：`core-ts` 经 `quicbridge`（c-shared + JNI）拨 NAS 的 QUIC；绑定 0x01 + **TLS exporter** 握手；`ClipPut` 往返；WSS 关掉也能同步 |
 | `T36-mobile-lan-direct` | 同一 Wi‑Fi：`NsdManager` register/browse `_necto._udp` → 桌面发现移动端（或反过来）；QUIC 直连 `ClipPut` 成功，**不经过 NAS**（关 NAS 也通）。含 WifiManager `MulticastLock` 开启/未开时的对照 |
 | `T37-mobile-relay` | 移动端走 NAS 的 QUIC `relay`：LAN 直连被防火墙挡住时仍能同步；移动端不转发他人流量 |
