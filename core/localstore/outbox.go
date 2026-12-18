@@ -1,0 +1,207 @@
+package localstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/ids"
+)
+
+// Outbox states use the numeric values from docs/storage.md §3.1.
+const (
+	OutboxPending int = 0
+	OutboxSent    int = 1
+	OutboxAcked   int = 2
+	OutboxFailed  int = 3
+)
+
+// ErrOutboxNotFound means no outbox row exists for the requested message id.
+var ErrOutboxNotFound = errors.New("localstore: outbox message not found")
+
+// OutboxEntry is one durable pending Envelope. Payload is the complete,
+// canonical Envelope CBOR; the local store never tries to decrypt it.
+type OutboxEntry struct {
+	MsgID       []byte
+	Kind        string
+	Recipients  int
+	Payload     []byte
+	CreatedAtMs int64
+	State       int
+	Attempts    int
+	NextTryMs   *int64
+	LastError   string
+}
+
+// EnqueueOutbox inserts a pending outbox row. A duplicate msg_id is rejected
+// so callers cannot silently replace an unsent envelope.
+func (s *Store) EnqueueOutbox(ctx context.Context, e OutboxEntry) error {
+	if len(e.MsgID) != ids.MsgIDSize {
+		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(e.MsgID))
+	}
+	if e.Kind == "" || len(e.Payload) == 0 {
+		return errors.New("localstore: outbox kind and payload are required")
+	}
+	if e.CreatedAtMs <= 0 {
+		e.CreatedAtMs = time.Now().UnixMilli()
+	}
+	if e.State < 0 || e.State > 3 {
+		return fmt.Errorf("localstore: invalid outbox state %d", e.State)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO outbox(msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms, last_error)
+		VALUES (?,?,?,?,?,?,?,?,?)`,
+		e.MsgID, e.Kind, e.Recipients, e.Payload, e.CreatedAtMs, e.State, e.Attempts,
+		nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError))
+	if err != nil {
+		if isUniqueConstraint(err) {
+			return fmt.Errorf("localstore: outbox message %x already exists", e.MsgID)
+		}
+		return fmt.Errorf("localstore: enqueue outbox: %w", err)
+	}
+	return nil
+}
+
+// PendingOutbox returns pending rows whose retry time has arrived, oldest
+// first. limit <= 0 selects 64.
+func (s *Store) PendingOutbox(ctx context.Context, nowMs int64, limit int) ([]OutboxEntry, error) {
+	if limit <= 0 {
+		limit = 64
+	}
+	if nowMs <= 0 {
+		nowMs = time.Now().UnixMilli()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms,
+		       COALESCE(last_error, '')
+		  FROM outbox
+		 WHERE state = 0 AND (next_try_ms IS NULL OR next_try_ms <= ?)
+		 ORDER BY created_at_ms, msg_id
+		 LIMIT ?`, nowMs, limit)
+	if err != nil {
+		return nil, fmt.Errorf("localstore: list pending outbox: %w", err)
+	}
+	defer rows.Close()
+	out := make([]OutboxEntry, 0)
+	for rows.Next() {
+		var e OutboxEntry
+		var next sql.NullInt64
+		if err := rows.Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs,
+			&e.State, &e.Attempts, &next, &e.LastError); err != nil {
+			return nil, fmt.Errorf("localstore: scan outbox: %w", err)
+		}
+		if next.Valid {
+			v := next.Int64
+			e.NextTryMs = &v
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("localstore: read outbox: %w", err)
+	}
+	return out, nil
+}
+
+// GetOutbox returns one row for diagnostics/tests.
+func (s *Store) GetOutbox(ctx context.Context, msgID []byte) (OutboxEntry, error) {
+	var e OutboxEntry
+	if len(msgID) != ids.MsgIDSize {
+		return e, fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var next sql.NullInt64
+	var last sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms, last_error
+		  FROM outbox WHERE msg_id = ?`, msgID).
+		Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.State,
+			&e.Attempts, &next, &last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, ErrOutboxNotFound
+	}
+	if err != nil {
+		return e, fmt.Errorf("localstore: get outbox: %w", err)
+	}
+	if next.Valid {
+		v := next.Int64
+		e.NextTryMs = &v
+	}
+	if last.Valid {
+		e.LastError = last.String
+	}
+	return e, nil
+}
+
+// AckOutbox marks one row as acknowledged so it is never resent after the
+// hub's durable EnvelopeAck.
+func (s *Store) AckOutbox(ctx context.Context, msgID []byte) error {
+	if len(msgID) != ids.MsgIDSize {
+		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE outbox SET state = 2, last_error = NULL WHERE msg_id = ?`, msgID)
+	if err != nil {
+		return fmt.Errorf("localstore: ack outbox: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrOutboxNotFound
+	}
+	return nil
+}
+
+// DeferOutbox increments attempts and schedules the next send attempt after a
+// send failure or an unacknowledged successful write. nextTryMs <= 0 makes the
+// row immediately eligible again.
+func (s *Store) DeferOutbox(ctx context.Context, msgID []byte, nextTryMs int64, lastError string) error {
+	if len(msgID) != ids.MsgIDSize {
+		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox SET attempts = attempts + 1,
+		       next_try_ms = NULLIF(?, 0), last_error = NULLIF(?, '')
+		 WHERE msg_id = ?`, nextTryMs, lastError, msgID)
+	if err != nil {
+		return fmt.Errorf("localstore: defer outbox: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrOutboxNotFound
+	}
+	return nil
+}
+
+func nullablePositive(v *int64) any {
+	if v == nil || *v <= 0 {
+		return nil
+	}
+	return *v
+}
+
+func nullIfEmpty(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
+}
+
+func isUniqueConstraint(err error) bool {
+	if err == nil {
+		return false
+	}
+	// modernc.org/sqlite reports the standard SQLite message. Avoid coupling
+	// to driver-specific error types for this local queue.
+	return strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
