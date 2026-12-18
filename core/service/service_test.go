@@ -8,12 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
@@ -23,10 +25,11 @@ import (
 )
 
 type testHub struct {
-	http  *httptest.Server
-	wsURL string
-	st    *store.Store
-	rt    *hub.Runtime
+	http   *httptest.Server
+	wsURL  string
+	st     *store.Store
+	rt     *hub.Runtime
+	chunks *cas.Store
 }
 
 func newTestHub(t *testing.T) *testHub {
@@ -46,8 +49,12 @@ func newTestHub(t *testing.T) *testHub {
 	if err != nil {
 		t.Fatal(err)
 	}
+	chunks, err := cas.Open(filepath.Join(root, "chunks"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv, err := wss.New(wss.Config{
-		Runtime: rt, AllowPairing: true,
+		Runtime: rt, Chunks: chunks, AllowPairing: true,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -61,7 +68,7 @@ func newTestHub(t *testing.T) *testHub {
 	})
 	return &testHub{
 		http: s, wsURL: "ws" + strings.TrimPrefix(s.URL, "http") + "/ws/v1",
-		st: st, rt: rt,
+		st: st, rt: rt, chunks: chunks,
 	}
 }
 
@@ -87,18 +94,29 @@ func addHubMember(t *testing.T, h *testHub, id *identity.Identity, name string) 
 }
 
 type device struct {
-	id      *identity.Identity
-	ls      *localstore.Store
-	svc     *Service
-	keys    MapKeyRing
-	applied chan string
+	id        *identity.Identity
+	ls        *localstore.Store
+	svc       *Service
+	keys      MapKeyRing
+	applied   chan string
+	chunks    *cas.Store
+	downloads string
 }
 
 func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, knotKey []byte) *device {
 	t.Helper()
 	ctx := context.Background()
-	ls, err := localstore.Open(ctx, filepath.Join(t.TempDir(), "necto.db"))
+	root := t.TempDir()
+	ls, err := localstore.Open(ctx, filepath.Join(root, "necto.db"))
 	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, err := cas.Open(filepath.Join(root, "chunks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloads := filepath.Join(root, "downloads")
+	if err := os.MkdirAll(downloads, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for i, peer := range peers {
@@ -115,6 +133,7 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	keys := MapKeyRing{h.rt.Epoch(): knotKey}
 	svc, err := New(ctx, Options{
 		Store: ls, Identity: id, Keys: keys,
+		ChunkStore: chunks, DownloadDir: downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
 			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
 			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
@@ -133,7 +152,7 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		_ = svc.Close()
 		_ = ls.Close()
 	})
-	return &device{id: id, ls: ls, svc: svc, keys: keys, applied: applied}
+	return &device{id: id, ls: ls, svc: svc, keys: keys, applied: applied, chunks: chunks, downloads: downloads}
 }
 
 func startService(t *testing.T, svc *Service) func() {

@@ -283,4 +283,6 @@ NAS 回 `BLOB_CHUNK`（`ChunkFrame`，§5.3 of protocol）：`transfer_id/index/
   续传不依赖内存中的旧 `Receiver`，但目前依赖调用方重新投递 offer；`localstore.transfers`、入站 `.part` 扫描、
   NAS `manifests`/`drops`/`chunk_refs` 与 `ChunkFetch` 服务端、`upload_policy=eager|lazy` 与 GC 尚未接线。
 - zstd 压缩（`compress=1`）仍未实现：`PrepareDrop` 只生成 `compress=0`，接收端对压缩 offer 回
-  `FileAccept{accept:false, reason:"unsupported"}`。文件消息的 Envelope 包装、传输层与 IPC 也未接入。
+  `FileAccept{accept:false, reason:"unsupported"}`。
+- **WSS 传输已接线（2026-12-18）**：`core/service.SendFile` 做 eager drop：`transfer.PrepareFile` 分块入 CAS，逐块以会话层加密 BLOB_CHUNK 上传到 NAS `core/cas`，再发签名 FileOffer（>512 块时等 FileAccept.need_manifest 后补清单）；收端验信封/清单、回 FileAccept，按缺失块发 `ChunkFetch`，逐块 `HandleChunk` 后 `Finalize`，成功回 FileDone、失败回 FileCancel。WSS server 将 BLOB_CHUNK 写入 CAS、按 ChunkFetch 的 want 从 CAS 读密文原样回帧。桌面已配置本地 chunks 与 Downloads/necto 自动接收。
+- **仍未接线**：`localstore.transfers` 持久化/重启恢复、`necto send`/文件进度 UI、分块上传的配额/引用计数与 CAS GC、eager 上传失败的撤回/重试、跨设备多收件人 drop 的 `sent_to` 跟踪。

@@ -19,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/frame"
@@ -30,6 +31,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/rotation"
 	"github.com/liaozzzzzz/necto/core/session"
 	"github.com/liaozzzzzz/necto/core/store"
+	"github.com/liaozzzzzz/necto/core/transfer"
 	"github.com/liaozzzzzz/necto/core/version"
 )
 
@@ -60,6 +62,9 @@ var (
 type Config struct {
 	// Runtime supplies the NAS identity, knot/epoch metadata and PeerLookup.
 	Runtime *hub.Runtime
+	// Chunks is the NAS content-addressed store for encrypted file chunks.
+	// Nil disables BLOB_CHUNK/ChunkFetch handling.
+	Chunks *cas.Store
 	// Capabilities is sent in HelloAck and advertised to clients.
 	Capabilities uint64
 	// AllowPairing allows a first-time client to finish a needs_pairing
@@ -361,10 +366,24 @@ func (s *Server) serveConn(ctx context.Context, c *websocket.Conn) error {
 				return nil
 			}
 		case frame.TypeBlobChunk:
-			// File transfer frames are added with the file-drop transport
-			// increment. Until then reject the frame rather than silently
-			// treating it as an envelope.
-			return errors.New("wss: BLOB_CHUNK handling is not implemented yet")
+			if s.cfg.Chunks == nil {
+				return errors.New("wss: chunk storage is not configured")
+			}
+			plain, err := sess.OpenPayload(f)
+			if err != nil {
+				return err
+			}
+			cf, err := transfer.DecodeChunkFrame(plain)
+			if err != nil {
+				return fmt.Errorf("wss: decode chunk frame: %w", err)
+			}
+			id := ids.ChunkID(cf.Chunk)
+			if err := s.cfg.Chunks.Put(id, cf.Chunk); err != nil {
+				return fmt.Errorf("wss: store uploaded chunk: %w", err)
+			}
+			// No response is defined for an uploaded chunk. Frames on one
+			// WebSocket message stream are ordered, so a following FileOffer
+			// can rely on the bytes being durable.
 		default:
 			// TypeError/RELAY_* are not valid in the NAS WebSocket binding.
 			// Known-but-unsupported frames are ignored where the protocol says
@@ -577,8 +596,40 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				return false, err
 			}
 		case protocol.MsgChunkFetch:
-			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "ChunkFetch is not available yet"); err != nil {
-				return false, err
+			if s.cfg.Chunks == nil {
+				if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "chunk storage is not configured"); err != nil {
+					return false, err
+				}
+				return true, nil
+			}
+			body, err := codec.Encode(c.Msg)
+			if err != nil {
+				return false, fmt.Errorf("%w: ChunkFetch body", ErrBadControl)
+			}
+			fetch, err := transfer.DecodeChunkFetch(body)
+			if err != nil {
+				return false, fmt.Errorf("wss: decode ChunkFetch: %w", err)
+			}
+			for _, want := range fetch.Want {
+				ct, err := s.cfg.Chunks.Get(want.ChunkID)
+				if err != nil {
+					s.logger.Debug("ChunkFetch misses CAS entry", "chunk_id", fmt.Sprintf("%x", want.ChunkID))
+					continue
+				}
+				if uint32(len(ct)) != want.ChunkLen {
+					continue
+				}
+				cf := transfer.ChunkFrame{
+					TransferID: fetch.TransferID, Index: want.Index, Offset: want.Offset,
+					ChunkLen: want.ChunkLen, Chunk: ct,
+				}
+				plain, err := cf.Encode()
+				if err != nil {
+					return false, err
+				}
+				if err := wc.sendChunk(plain); err != nil {
+					return false, err
+				}
 			}
 		default:
 			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "unsupported control type"); err != nil {
@@ -792,6 +843,19 @@ func (wc *wsConn) sendError(ctx context.Context, code protocol.ErrorCode, messag
 	return wc.sendControl(ctx, protocol.MsgError, map[uint8]any{
 		1: uint16(code), 2: message, 3: any(nil), 4: any(nil),
 	})
+}
+
+func (wc *wsConn) sendChunk(plaintext []byte) error {
+	wc.writeMu.Lock()
+	defer wc.writeMu.Unlock()
+	if wc.closed || wc.sess == nil {
+		return errConnClosed
+	}
+	f, err := wc.sess.SealPayload(frame.TypeBlobChunk, 0, plaintext, wc.server.random)
+	if err != nil {
+		return err
+	}
+	return wc.writeFrameLocked(f)
 }
 
 func (wc *wsConn) sendMessage(m frame.Message) error {

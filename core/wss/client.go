@@ -52,6 +52,9 @@ type Client struct {
 	readMu  sync.Mutex
 	sessMu  sync.RWMutex
 	closed  bool
+
+	chunkMu      sync.RWMutex
+	chunkHandler func([]byte) error
 }
 
 // Dial connects to wsURL (ws:// or wss://), performs the four-message WSS
@@ -224,6 +227,33 @@ func (c *Client) SendDeliveredAck(msgIDs [][]byte) error {
 	})
 }
 
+// SetChunkHandler installs the callback invoked for each decrypted BLOB_CHUNK
+// payload while ReadMessage is reading. The handler runs on the reader
+// goroutine and may send control frames through other Client methods.
+func (c *Client) SetChunkHandler(handler func(payload []byte) error) {
+	c.chunkMu.Lock()
+	c.chunkHandler = handler
+	c.chunkMu.Unlock()
+}
+
+// SendChunkFrame seals one BLOB_CHUNK payload with the current session and
+// sends it as a binary WebSocket message. The payload is usually encoded
+// transfer.ChunkFrame CBOR (not a frame.Message).
+func (c *Client) SendChunkFrame(payload []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.closed {
+		return errConnClosed
+	}
+	c.sessMu.RLock()
+	f, err := c.sess.SealPayload(frame.TypeBlobChunk, 0, payload, c.random)
+	c.sessMu.RUnlock()
+	if err != nil {
+		return err
+	}
+	return writeClientFrame(c.conn, f)
+}
+
 // SendTransportPing sends a plain PING frame with an 8-byte payload. The
 // matching PONG is consumed by ReadMessage's housekeeping loop. Use a Control
 // Ping when the application needs the Pong delivered to its reader.
@@ -279,7 +309,24 @@ func (c *Client) ReadMessage() (frame.Message, error) {
 		case frame.TypeHandshake:
 			return frame.Message{}, fmt.Errorf("%w: unexpected HANDSHAKE after ready", ErrUnexpectedFrame)
 		case frame.TypeBlobChunk:
-			return frame.Message{}, fmt.Errorf("%w: BLOB_CHUNK handling is not wired yet", ErrUnexpectedFrame)
+			c.sessMu.RLock()
+			plain, err := c.sess.OpenPayload(f)
+			c.sessMu.RUnlock()
+			if err != nil {
+				return frame.Message{}, err
+			}
+			c.chunkMu.RLock()
+			handler := c.chunkHandler
+			c.chunkMu.RUnlock()
+			if handler == nil {
+				return frame.Message{}, fmt.Errorf("%w: BLOB_CHUNK requires a handler", ErrUnexpectedFrame)
+			}
+			if err := handler(plain); err != nil {
+				return frame.Message{}, err
+			}
+			// A chunk is a transport-level event, not a Message; keep reading
+			// until the next SEALED Message is available to the caller.
+			continue
 		default:
 			return frame.Message{}, fmt.Errorf("%w: %s", ErrUnexpectedFrame, f.Type)
 		}

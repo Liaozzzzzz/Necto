@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
@@ -86,8 +88,21 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			epoch = entry.Epoch
 		}
 	}
+	chunks, err := cas.Open(filepath.Join(root, "chunks"))
+	if err != nil {
+		return fmt.Errorf("open desktop chunk store: %w", err)
+	}
+	downloadDir := a.cfg.File.DownloadDir
+	if downloadDir == "" {
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			return fmt.Errorf("resolve desktop download dir: %w", homeErr)
+		}
+		downloadDir = filepath.Join(home, "Downloads", "necto")
+	}
 	svc, err := service.New(ctx, service.Options{
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
+		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
 		Hub: service.HubConfig{
 			URL: binding.URL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,

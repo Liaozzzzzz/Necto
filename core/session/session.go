@@ -89,6 +89,29 @@ func (s *Session) Open(f frame.Frame) (frame.Message, error) {
 	return m, nil
 }
 
+// SealPayload encrypts an arbitrary frame payload with this session's send
+// key and direction. It is used for BLOB_CHUNK frames whose plaintext is a
+// transfer.ChunkFrame CBOR body rather than a Message wrapper.
+func (s *Session) SealPayload(typ frame.Type, flags uint16, plaintext []byte, r io.Reader) (frame.Frame, error) {
+	if s.closed {
+		return frame.Frame{}, fmt.Errorf("%w: session is closed", ErrBadSession)
+	}
+	return frame.SealPayload(s.sendKey, typ, flags, plaintext, s.sendDir, r)
+}
+
+// OpenPayload authenticates and decrypts a frame payload from this session's
+// peer without decoding a Message wrapper. Callers dispatch by frame type.
+func (s *Session) OpenPayload(f frame.Frame) ([]byte, error) {
+	if s.closed {
+		return nil, fmt.Errorf("%w: session is closed", ErrBadSession)
+	}
+	plain, err := frame.OpenPayload(s.recvKey, f, s.recvDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadSession, err)
+	}
+	return plain, nil
+}
+
 // SealControl wraps a Control payload in Message{kind:Control} and seals it.
 func (s *Session) SealControl(c frame.Control, flags uint16, r io.Reader) (frame.Frame, error) {
 	payload, err := c.Encode()

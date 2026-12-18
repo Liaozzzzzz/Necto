@@ -22,6 +22,7 @@ import (
 
 	adminassets "github.com/liaozzzzzz/necto/apps/admin"
 	"github.com/liaozzzzzz/necto/core/auth"
+	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/httpapi"
 	"github.com/liaozzzzzz/necto/core/hub"
@@ -187,8 +188,12 @@ func run(args []string) error {
 	if err == nil && len(admins) == 0 {
 		logger.Warn("no admin accounts exist yet; create one locally with `necto admin add <username>`")
 	}
+	chunkStore, err := cas.Open(filepath.Join(cfg.Storage.Root, "chunks"))
+	if err != nil {
+		return err
+	}
 	wsHandler, err := wss.New(wss.Config{
-		Runtime: rt, AllowedOrigins: cfg.Web.AllowedOrigins, Logger: logger,
+		Runtime: rt, Chunks: chunkStore, AllowedOrigins: cfg.Web.AllowedOrigins, Logger: logger,
 		// First-time devices may finish a needs_pairing handshake; the session
 		// policy still blocks Envelope/KeyGrant traffic until pairing succeeds.
 		AllowPairing: true,

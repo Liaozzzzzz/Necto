@@ -30,6 +30,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	clipsync "github.com/liaozzzzzz/necto/core/sync"
+	"github.com/liaozzzzzz/necto/core/transfer"
 	"github.com/liaozzzzzz/necto/core/wss"
 )
 
@@ -105,7 +106,16 @@ type Options struct {
 	// KeyStore, when non-nil, persists keys received in KeyGrants to keys.db
 	// in addition to updating Keys.
 	KeyStore *keystore.Store
-	Hub      HubConfig
+	// ChunkStore is the local CAS used for eager file uploads and receiver
+	// chunk cache. Nil disables file transfer handling.
+	ChunkStore transfer.ChunkStore
+	// DownloadDir is where completed incoming files are finalized. Empty
+	// disables file transfer handling.
+	DownloadDir string
+	// AutoAcceptFiles accepts FileOffers immediately. Desktop callers usually
+	// pass file.auto_accept from config.
+	AutoAcceptFiles bool
+	Hub             HubConfig
 	// ApplyText writes a remote text to the local system clipboard. On error
 	// the event is stored with apply_state=new and can be retried manually.
 	ApplyText func(ctx context.Context, text string) error
@@ -144,6 +154,13 @@ type Service struct {
 	closed        bool
 	membersSynced bool
 	pair          *pairState
+
+	chunks          transfer.ChunkStore
+	downloadDir     string
+	autoAcceptFiles bool
+	filesMu         sync.Mutex
+	incomingFiles   map[string]*incomingFile
+	outgoingFiles   map[string]*outgoingFile
 
 	flushMu sync.Mutex
 }
@@ -209,6 +226,8 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	}
 	return &Service{
 		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
+		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
+		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
@@ -455,6 +474,9 @@ func (s *Service) runOnce(ctx context.Context) error {
 	if err := s.flushPendingAdmits(ctx, client); err != nil {
 		s.logger.Debug("flush pending MemberAdmit after connect failed", "error", err)
 	}
+	client.SetChunkHandler(func(payload []byte) error {
+		return s.handleChunkFrame(ctx, payload)
+	})
 	for {
 		m, err := client.ReadMessage()
 		if err != nil {
@@ -687,6 +709,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client *wss.Client, payloa
 	}
 	if env.Sender == nil || bytes.Equal(env.Sender, s.identity.DeviceID) {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope origin is self")
+	}
+	if env.BodyType != protocol.MsgClipPut {
+		if err := s.handleFileEnvelope(ctx, env, key, ed25519.PublicKey(peer.IDPub)); err != nil {
+			return s.settleUnusable(ctx, client, env.MsgID, "file envelope processing failed")
+		}
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
 	}
 	clip, err := clipsync.OpenClipPut(env, key, ed25519.PublicKey(peer.IDPub))
 	if err != nil {
