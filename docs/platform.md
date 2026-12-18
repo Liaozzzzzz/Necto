@@ -114,6 +114,8 @@ WM_CLIPBOARDUPDATE (hwnd, message)
 - **Wails 在 macOS 上用 WKWebView** 承载 `apps/desktop/frontend` 前端；后端 Go 与 core 同进程。
 - **Go 没有 AppKit 绑定**：`NSPasteboard` / `NSWorkspace` / 睡眠通知这些走 **cgo + 一小段 Objective-C**（`core/platform/clipboard_darwin.go` + `clipboard_darwin.m`，只做剪贴板和前台应用名），不把 ObjC 扩散到 core。
 
+> 实现现状：`clipboard_darwin.go/.m` 已提供纯文本 `ClipboardBackend` + `ClipboardRevisioner`：通过 `NSPasteboard generalPasteboard` 读 `NSPasteboardTypeString`，先检查 `org.nspasteboard.ConcealedType`；写入使用 `clearContents` + `setString`；`changeCount` 作为轮询修订号。NSPasteboard 调用经 `dispatch_sync` 留在主线程（在 Go 测试进程里没有 pumping 的 NSApplication 主循环，因此不做改动真实用户剪贴板的自动测试；需要 Wails 进程做手工验收）。非文本类型与前台应用名尚未实现。
+
 ### 2.2 剪贴板监听（轮询）
 
 ```

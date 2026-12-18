@@ -7,7 +7,7 @@
 - **Wails 2.11 桌面应用**：Go 后端 + 内嵌 React 19 / TypeScript / Vite 前端，单个 `necto-desktop.exe`。
 - **四个页面**：总览、剪贴板历史、设备、设置；界面与 NAS 管理台共享 `packages/web-shared` 的暖纸/松绿/朱砂设计 token。
 - **真实的本机剪贴板历史**：
-  - Windows 文本剪贴板读取/写入（`core/platform/clipboard_windows.go`，Win32 `OpenClipboard` 等）；
+  - Windows 文本剪贴板读取/写入（`core/platform/clipboard_windows.go`，Win32 `OpenClipboard` 等）；macOS 新增 `clipboard_darwin.go/.m`（cgo + AppKit `NSPasteboard`，主线程 `changeCount`/读写，先检查 `org.nspasteboard.ConcealedType`），文本以外/其他平台仍跳过或返回 `ErrClipboardUnsupported`；
   - `GetClipboardSequenceNumber` 轮询：同一文本再次复制会产生新的 event；
   - 系统 `ExcludeClipboardContentFromMonitorProcessing` 标记存在时丢弃内容，不写历史、不写日志；
   - 历史保存在用户目录的 `necto.db`（SQLite，WAL + `synchronous=FULL`）；
@@ -29,7 +29,7 @@
 | 文件投递 / 拖放 | 未实现；`DragAndDrop` 当前禁用 WebView 默认 drop |
 | 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
-| macOS / Linux 剪贴板后端 | 自启动有平台实现；剪贴板目前只有 Windows 实现，其他平台返回 `ErrClipboardUnsupported`，仅 Windows 实机验证 |
+| macOS / Linux 剪贴板后端 | macOS 已有 NSPasteboard 文本后端（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）；Linux 仍返回 `ErrClipboardUnsupported`。macOS 侧本次仅完成编译验证，尚无真机手工验收记录 |
 | 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前只有 `admin` 命令 |
 | 通知 / 托盘气泡 | 未实现 |
 
