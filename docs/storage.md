@@ -117,7 +117,7 @@ CREATE TABLE clip_contents (
 
 -- 防回环：本端刚刚应用过的内容指纹
 CREATE TABLE applied_fingerprints (
-  fingerprint    BLOB PRIMARY KEY,          -- BLAKE3(kind ‖ 0x00 ‖ content_id) 或系统 changeCount 关联
+  fingerprint    BLOB PRIMARY KEY,          -- BLAKE3("necto/1/applied" ‖ content_id)（protocol.md §7.1）
   content_id     BLOB NOT NULL,
   expires_at_ms  INTEGER NOT NULL
 );
@@ -178,6 +178,12 @@ CREATE TABLE audit_ring (
 );
 ```
 
+> **实现现状（v0.3）**：`core/localstore` 目前实现的是运行所需的最小子集。迁移 v0003 的 `peers` 使用
+> `joined_at_ms`、`last_seen_ms`（可空）、`state`（0=active、1=revoked）、`revoked_at_ms`；公钥（`id_pub` / `x_pub`）与
+> `knot_id` 存在后不可改，`UpsertPeer` 不会复活已撤销成员，撤销只经 `RevokePeer`。`online`、`is_self`、`removed_at`
+> 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
+> 已经写入随机值的库需要显式迁移/重建。
+
 ### 3.2 索引与查询
 
 FTS5（design §7.6）：**内容寻址表不直接做 FTS**，单独建影子表：
@@ -201,6 +207,39 @@ CREATE TABLE clip_fts_content (
 - "最近" = `ORDER BY received_at_ms DESC, event_id DESC`。**不要**用 `created_at_ms`（时钟不可靠，design §8.3）。
 - 同一 origin 的 `seq` 单调；用 `(origin, seq)` 做唯一键防重复插入。
 - 归档/清理：`expires_at_ms < now` → 删 `clip_events` 行 → 若无其他 event 引用该 content 且 content 已超 `last_used_ms + retention` → 删 `clip_contents`（先删 FTS 行）。
+
+### 3.4 设备密钥库 `keys.db`（v1）
+
+`keys.db` 与 `necto.db` 分开（[security.md](./security.md) §5.4）：只有密文，不存 KEK。表：
+
+```sql
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE device_identity (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  device_id     BLOB NOT NULL,              -- 16 B；明文派生值，用来核对
+  nonce         BLOB NOT NULL,              -- 24 B 随机
+  ciphertext    BLOB NOT NULL,              -- XChaCha20-Poly1305(KEK, ...)
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE knot_keys (
+  knot_id      BLOB NOT NULL,               -- 16 B
+  epoch        INTEGER NOT NULL,
+  nonce        BLOB NOT NULL,               -- 24 B 随机
+  ciphertext   BLOB NOT NULL,
+  stored_at_ms INTEGER NOT NULL,
+  PRIMARY KEY (knot_id, epoch)
+);
+```
+
+- `device_identity` 明文是规范 CBOR `{1: version=1, 2: ed25519_seed(32), 3: x25519_private(32), 4: device_id(16)}`；
+  AAD = `"necto/1/keys/identity" ‖ device_id`。`knot_keys` 明文是 32 字节 epoch key；AAD = `"necto/1/keys/knot" ‖ knot_id ‖ epoch(u32 BE)`。
+  每个记录独立随机 nonce，KEK 直接作 XChaCha20-Poly1305 密钥（KEK 由 OS keystore / 显式 keyfile 提供，长度 32 B）。
+- 同一 `(knot_id, epoch)` 只能对应一个 key：重复写入相同 key 幂等；不同 key 必须报错（不得静默替换）。删除旧 epoch 由调用方按 30 天保留策略显式执行。
+- `keys.db` 文件模式 0600（目录 0700）；`user_version = 1`。KEK 无法取到时必须失败，不能生成明文替代。`core/keystore` 的
+  `LoadIdentity`/`LoadKnotKeys` 在 KEK 不对或密文/AAD 被改时返回错误；`LoadOrCreateIdentity` 绝不在已有（哪怕已损坏的）身份上覆盖。
 
 ---
 
