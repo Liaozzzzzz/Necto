@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,16 +141,19 @@ func startService(t *testing.T, svc *Service) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- svc.Run(ctx) }()
+	var once sync.Once
 	return func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("Run returned error after cancellation: %v", err)
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Run returned error after cancellation: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("Run did not stop after cancellation")
 			}
-		case <-time.After(5 * time.Second):
-			t.Error("Run did not stop after cancellation")
-		}
+		})
 	}
 }
 

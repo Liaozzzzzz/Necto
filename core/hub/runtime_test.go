@@ -197,3 +197,37 @@ func TestPeerLookupMapsUnknownAndRevokedDistinctly(t *testing.T) {
 		t.Fatalf("revoked lookup changed on repeated call: %v", err)
 	}
 }
+
+func TestAdvanceEpochIsSingleStepAndIdempotent(t *testing.T) {
+	st, ks, _ := openHubFixture(t)
+	ctx := context.Background()
+	r, err := Open(ctx, Options{Store: st, KeyStore: ks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AdvanceEpoch(ctx, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if r.Epoch() != 2 || r.MinAcceptedEpoch() != 1 {
+		t.Fatalf("epoch after rotate = %d, min=%d", r.Epoch(), r.MinAcceptedEpoch())
+	}
+	value, found, err := st.GetKV(ctx, kvEpochCurrent)
+	if err != nil || !found || value != "2" {
+		t.Fatalf("persisted epoch = %q found=%v err=%v", value, found, err)
+	}
+	if err := r.AdvanceEpoch(ctx, 1, 2); err != nil {
+		t.Fatalf("idempotent replay: %v", err)
+	}
+	if err := r.AdvanceEpoch(ctx, 2, 4); !errors.Is(err, ErrEpochConflict) {
+		t.Fatalf("epoch skip error = %v, want ErrEpochConflict", err)
+	}
+	if err := r.AdvanceEpoch(ctx, 1, 2); err != nil {
+		t.Fatalf("idempotent replay after conflict: %v", err)
+	}
+	if err := r.AdvanceEpoch(ctx, 1, 3); !errors.Is(err, ErrEpochConflict) {
+		t.Fatalf("stale transition error = %v, want ErrEpochConflict", err)
+	}
+	if r.Epoch() != 2 {
+		t.Fatalf("epoch changed after conflicts: %d", r.Epoch())
+	}
+}

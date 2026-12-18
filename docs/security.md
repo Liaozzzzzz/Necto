@@ -259,8 +259,8 @@ sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_
 - `core/rotation` 定义 `KeyRotate` / `Revoke` Control 字段（epoch 必须为 previous+1，reason 枚举见 protocol §7.11）与 `PlanRotation`：
   生成 epoch+1 的新 knot_key、给剩余其他成员逐份 `KeyGrant`、返回公告和可选的 Revoke；`EpochState` 受理 KeyGrant、安装本端发起的新 epoch、
   维护 `current` / `min_accepted_epoch`（`epoch < current-1` 拒收），并在同一 epoch 出现不同 key 时拒绝替换。
-- **尚未完成**：把计划写入成员表/CRL、实际给每个剩余成员投递 KeyGrant 并跟踪 KeyAck、NAS 的队列删除与 CRL 同步、30 天到期清理接线。
-  这些仍由未来的存储/传输状态机实现；当前 `core/rotation` 是纯内存、可测试的策略与状态层。
+- **已接线到设备侧**：`core/service.Rotate` 调 `rotation.PlanRotation` 生成 epoch+1 的每个剩余成员 KeyGrant/KeyRotate/Revoke，先持久化并安装新 key，再经 WSS 发送 grants 和公告；hub 将 KeyGrant 存入 `key_grants` 队列、收 `KeyAck` 后标记 acked，收到 KeyRotate/Revoke 时单步推进 `epoch.current`、撤销成员表记录、驱逐被撤销设备的在线连接并广播 DevList。设备收到 KeyGrant 后写 `keys.db` 并更新内存 KeyRing。
+- **仍未完成**：被撤销设备的未投递队列清理、发件方对每个收件人的 KeyAck 跟踪/重试、旧 epoch key 的 30 天自动清理，以及轮换/撤销的 CLI/桌面入口。`core/rotation` 的纯策略仍可独立测试。
 
 ---
 

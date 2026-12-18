@@ -15,6 +15,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/identity"
@@ -34,6 +35,9 @@ var (
 	// ErrInvalidRuntime means required hub dependencies or stored metadata are
 	// malformed.
 	ErrInvalidRuntime = errors.New("hub: invalid runtime state")
+	// ErrEpochConflict means a peer announced an epoch that does not follow the
+	// hub's current epoch.
+	ErrEpochConflict = errors.New("hub: epoch does not follow the current epoch")
 	// ErrPeerRevoked is returned by PeerLookup for a member that exists but is
 	// no longer trusted. Transports must reject this handshake (unlike an
 	// unknown peer, which may be allowed to enter the pairing flow).
@@ -57,6 +61,7 @@ type Runtime struct {
 
 	identity *identity.Identity
 	knotID   []byte
+	mu       sync.RWMutex
 	epoch    uint32
 	minEpoch uint32
 }
@@ -193,10 +198,44 @@ func (r *Runtime) KnotID() []byte { return append([]byte(nil), r.knotID...) }
 
 // Epoch returns the current key epoch metadata. The NAS uses it in
 // HelloAck/AuthOk but does not receive the corresponding knot_key.
-func (r *Runtime) Epoch() uint32 { return r.epoch }
+func (r *Runtime) Epoch() uint32 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.epoch
+}
 
 // MinAcceptedEpoch returns the lower bound announced to transports.
-func (r *Runtime) MinAcceptedEpoch() uint32 { return r.minEpoch }
+func (r *Runtime) MinAcceptedEpoch() uint32 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.minEpoch
+}
+
+// AdvanceEpoch applies a KeyRotate/Revoke epoch transition announced by an
+// authenticated member. It is idempotent when the hub is already at next and
+// refuses skips or stale transitions. The in-memory mirror and hub.db kv are
+// updated under one lock.
+func (r *Runtime) AdvanceEpoch(ctx context.Context, previous, next uint32) error {
+	if previous == ^uint32(0) || next != previous+1 {
+		return fmt.Errorf("%w: %d -> %d is not a single step", ErrEpochConflict, previous, next)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.epoch == next {
+		return nil
+	}
+	if r.epoch != previous {
+		return fmt.Errorf("%w: current %d, announced %d -> %d", ErrEpochConflict, r.epoch, previous, next)
+	}
+	if err := r.Store.SetKV(ctx, kvEpochCurrent, strconv.FormatUint(uint64(next), 10)); err != nil {
+		return fmt.Errorf("hub: persist epoch: %w", err)
+	}
+	r.epoch = next
+	if next > 0 && next-1 > r.minEpoch {
+		r.minEpoch = next - 1
+	}
+	return nil
+}
 
 // PeerLookup adapts the hub member table to handshake.ServerConfig.PeerLookup.
 // Unknown device ids map to handshake.ErrUnknownPeer so AllowPairing can admit

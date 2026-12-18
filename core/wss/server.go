@@ -27,6 +27,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/protocol"
+	"github.com/liaozzzzzz/necto/core/rotation"
 	"github.com/liaozzzzzz/necto/core/session"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/version"
@@ -471,6 +472,55 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 					return false, err
 				}
 			}
+		case protocol.MsgKeyRotate:
+			body, err := codec.Encode(c.Msg)
+			if err != nil {
+				return false, fmt.Errorf("%w: KeyRotate body", ErrBadControl)
+			}
+			rotate, err := rotation.DecodeRotate(body)
+			if err != nil || !bytes.Equal(rotate.KnotID, s.cfg.Runtime.KnotID()) {
+				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "invalid KeyRotate"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if err := s.cfg.Runtime.AdvanceEpoch(ctx, rotate.PreviousEpoch, rotate.Epoch); err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrUnknownEpoch, "KeyRotate epoch does not follow current epoch"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			s.broadcastControlExcept(ctx, c, wc)
+			return true, nil
+		case protocol.MsgRevoke:
+			body, err := codec.Encode(c.Msg)
+			if err != nil {
+				return false, fmt.Errorf("%w: Revoke body", ErrBadControl)
+			}
+			revoke, err := rotation.DecodeRevoke(body)
+			if err != nil || !bytes.Equal(revoke.KnotID, s.cfg.Runtime.KnotID()) ||
+				bytes.Equal(revoke.DeviceID, s.cfg.Runtime.DeviceID()) {
+				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "invalid Revoke"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if err := s.cfg.Runtime.AdvanceEpoch(ctx, revoke.PreviousEpoch, revoke.Epoch); err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrUnknownEpoch, "Revoke epoch does not follow current epoch"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if err := s.cfg.Runtime.Store.RevokeMember(ctx, revoke.DeviceID, s.now().UnixMilli(), peerID); err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrNotMember, "cannot revoke member"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			s.evictOnline(revoke.DeviceID)
+			s.broadcastDevList(ctx)
+			s.broadcastControlExcept(ctx, c, wc)
+			return true, nil
 		case protocol.MsgPing:
 			nonce, err := codec.GetBytes(c.Msg, 1)
 			if err != nil || len(nonce) != 8 {
@@ -650,6 +700,34 @@ func (wc *wsConn) sendDevList(ctx context.Context) error {
 	return wc.sendControl(ctx, protocol.MsgDevList, map[uint8]any{
 		1: items, 2: true, 3: wc.server.now().UnixMilli(),
 	})
+}
+
+func (s *Server) broadcastControlExcept(ctx context.Context, c frame.Control, except *wsConn) {
+	for _, target := range s.snapshotOnline() {
+		if target == except {
+			continue
+		}
+		if err := target.sendControl(ctx, c.Type, c.Msg); err != nil {
+			_ = target.c.Close()
+		}
+	}
+}
+
+// evictOnline closes every live trusted connection for a revoked device and
+// removes it from the online map immediately. Its handlers will still run their
+// deferred cleanup, which is harmless.
+func (s *Server) evictOnline(deviceID []byte) {
+	key := string(deviceID)
+	s.mu.Lock()
+	targets := make([]*wsConn, 0)
+	for c := range s.online[key] {
+		targets = append(targets, c)
+	}
+	delete(s.online, key)
+	s.mu.Unlock()
+	for _, c := range targets {
+		_ = c.c.Close()
+	}
 }
 
 func (s *Server) broadcastDevList(ctx context.Context) {
