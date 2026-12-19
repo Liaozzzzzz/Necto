@@ -124,6 +124,7 @@ export namespace main {
 	    paired: boolean;
 	    online: boolean;
 	    transport: string;
+	    epoch: number;
 	    sync_available: boolean;
 	    paused: boolean;
 	    paused_until_ms: number;
@@ -159,6 +160,7 @@ export namespace main {
 	        this.paired = source["paired"];
 	        this.online = source["online"];
 	        this.transport = source["transport"];
+	        this.epoch = source["epoch"];
 	        this.sync_available = source["sync_available"];
 	        this.paused = source["paused"];
 	        this.paused_until_ms = source["paused_until_ms"];
@@ -196,11 +198,11 @@ export namespace main {
 	    error: string;
 	    created_at_ms: number;
 	    updated_at_ms: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FileHistoryItem(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.transfer_id = source["transfer_id"];
@@ -225,11 +227,11 @@ export namespace main {
 	    time_range: string;
 	    limit: number;
 	    offset: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FileHistoryQuery(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.query = source["query"];
@@ -245,11 +247,11 @@ export namespace main {
 	    received: number;
 	    active: number;
 	    failed: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FileHistorySummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sent = source["sent"];
@@ -263,11 +265,11 @@ export namespace main {
 	    total: number;
 	    has_more: boolean;
 	    summary: FileHistorySummary;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FileHistoryResult(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.items = this.convertValues(source["items"], FileHistoryItem);
@@ -275,7 +277,7 @@ export namespace main {
 	        this.has_more = source["has_more"];
 	        this.summary = this.convertValues(source["summary"], FileHistorySummary);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -294,7 +296,23 @@ export namespace main {
 		    return a;
 		}
 	}
-
+	
+	export class HistoryFile {
+	    name: string;
+	    size: number;
+	    available: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.size = source["size"];
+	        this.available = source["available"];
+	    }
+	}
 	export class HistoryDetail {
 	    id: string;
 	    kind: number;
@@ -310,7 +328,7 @@ export namespace main {
 	    local: boolean;
 	    text: string;
 	    content_base64?: string;
-	    files?: { name: string; size: number; available: boolean }[];
+	    files?: HistoryFile[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoryDetail(source);
@@ -332,41 +350,29 @@ export namespace main {
 	        this.local = source["local"];
 	        this.text = source["text"];
 	        this.content_base64 = source["content_base64"];
-	        this.files = source["files"];
+	        this.files = this.convertValues(source["files"], HistoryFile);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	
-	export class desktopDelivery {
-	    peer_id: string;
-	    peer_name: string;
-	    state: string;
-	    state_code: number;
-	    attempts: number;
-	    next_try_ms: number;
-	    acked_at_ms: number;
-	    reason?: string;
-	    last_error?: string;
-	    expires_at_ms: number;
-
-	    static createFrom(source: any = {}) {
-	        return new desktopDelivery(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.peer_id = source["peer_id"];
-	        this.peer_name = source["peer_name"];
-	        this.state = source["state"];
-	        this.state_code = source["state_code"];
-	        this.attempts = source["attempts"];
-	        this.next_try_ms = source["next_try_ms"];
-	        this.acked_at_ms = source["acked_at_ms"];
-	        this.reason = source["reason"];
-	        this.last_error = source["last_error"];
-	        this.expires_at_ms = source["expires_at_ms"];
-	    }
-	}
-
+	
 	export class HistoryQuery {
 	    query: string;
 	    limit: number;
@@ -405,6 +411,36 @@ export namespace main {
 	        this.download_dir = source["download_dir"];
 	    }
 	}
+	export class desktopDelivery {
+	    peer_id: string;
+	    peer_name: string;
+	    state: string;
+	    state_code: number;
+	    attempts: number;
+	    next_try_ms: number;
+	    acked_at_ms: number;
+	    reason?: string;
+	    last_error?: string;
+	    expires_at_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopDelivery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.peer_id = source["peer_id"];
+	        this.peer_name = source["peer_name"];
+	        this.state = source["state"];
+	        this.state_code = source["state_code"];
+	        this.attempts = source["attempts"];
+	        this.next_try_ms = source["next_try_ms"];
+	        this.acked_at_ms = source["acked_at_ms"];
+	        this.reason = source["reason"];
+	        this.last_error = source["last_error"];
+	        this.expires_at_ms = source["expires_at_ms"];
+	    }
+	}
 	export class desktopDevice {
 	    device_id: string;
 	    name: string;
@@ -431,6 +467,60 @@ export namespace main {
 	        this.last_seen_ms = source["last_seen_ms"];
 	        this.lan_address = source["lan_address"];
 	        this.lan_last_success_ms = source["lan_last_success_ms"];
+	    }
+	}
+	export class desktopFileVersion {
+	    id: string;
+	    path: string;
+	    size_bytes: number;
+	    hash: string;
+	    reason: string;
+	    created_at_ms: number;
+	    trashed: boolean;
+	    expires_at_ms: number;
+	    restored_at_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopFileVersion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.path = source["path"];
+	        this.size_bytes = source["size_bytes"];
+	        this.hash = source["hash"];
+	        this.reason = source["reason"];
+	        this.created_at_ms = source["created_at_ms"];
+	        this.trashed = source["trashed"];
+	        this.expires_at_ms = source["expires_at_ms"];
+	        this.restored_at_ms = source["restored_at_ms"];
+	    }
+	}
+	export class desktopFolder {
+	    folder_id: string;
+	    name: string;
+	    path: string;
+	    mode: string;
+	    role: string;
+	    file_count: number;
+	    sync_bytes: number;
+	    peer_count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopFolder(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.folder_id = source["folder_id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.mode = source["mode"];
+	        this.role = source["role"];
+	        this.file_count = source["file_count"];
+	        this.sync_bytes = source["sync_bytes"];
+	        this.peer_count = source["peer_count"];
 	    }
 	}
 	export class desktopInvitation {
@@ -529,3 +619,4 @@ export namespace main {
 	}
 
 }
+

@@ -20,6 +20,7 @@ import { WindowChromeOverlay, WindowControls } from "./components/WindowChrome";
 import { OverviewPage } from "./pages/OverviewPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { FileHistoryPage } from "./pages/FileHistoryPage";
+import { FoldersPage } from "./pages/FoldersPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -30,6 +31,7 @@ const pageTitles: Record<PageKey, string> = {
   overview: "本机总览",
   history: "剪贴板历史",
   files: "文件历史",
+  folders: "文件夹同步",
   devices: "设备",
   settings: "设置",
 };
@@ -726,6 +728,8 @@ export default function App() {
           onToast={showToast}
         />
       );
+    } else if (page === "folders") {
+      content = <FoldersPage onToast={showToast} />;
     } else if (page === "devices") {
       content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} />;
     } else {

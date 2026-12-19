@@ -26,13 +26,17 @@ export function GetEventDeliveries(arg1:string):Promise<Array<main.desktopDelive
 
 export function GetFileHistory(arg1:main.FileHistoryQuery):Promise<main.FileHistoryResult>;
 
+export function GetFolderVersions(arg1:string,arg2:string,arg3:boolean,arg4:number):Promise<Array<main.desktopFileVersion>>;
+
+export function GetFolders():Promise<Array<main.desktopFolder>>;
+
 export function GetHistory(arg1:main.HistoryQuery):Promise<Array<main.HistoryEvent>>;
 
 export function GetHistorySentTo(arg1:string,arg2:number):Promise<Array<main.HistoryEvent>>;
 
-export function GetSettings():Promise<main.DesktopSettings>;
-
 export function GetPendingNotifications():Promise<Array<main.desktopNotification>>;
+
+export function GetSettings():Promise<main.DesktopSettings>;
 
 export function GetStatus():Promise<main.DesktopStatus>;
 
@@ -44,7 +48,11 @@ export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
 
 export function ProbeLanPeer(arg1:string):Promise<boolean>;
 
+export function PurgeFolderVersion(arg1:string):Promise<void>;
+
 export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
+
+export function RestoreFolderVersion(arg1:string):Promise<string>;
 
 export function RetryEventDelivery(arg1:string,arg2:string):Promise<void>;
 
@@ -57,5 +65,7 @@ export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransfer
 export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;
 
 export function SetPinned(arg1:string,arg2:boolean):Promise<main.HistoryEvent>;
+
+export function SyncFoldersNow():Promise<void>;
 
 export function UpdateSettings(arg1:main.SettingsUpdate):Promise<main.DesktopSettings>;

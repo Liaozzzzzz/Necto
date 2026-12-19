@@ -2,6 +2,8 @@ import type {
   CaptureResult,
   ClearResult,
   DesktopDelivery,
+  DesktopFileVersion,
+  DesktopFolder,
   DesktopDevice,
   DesktopInvitation,
   DesktopNotification,
@@ -46,6 +48,11 @@ export interface WailsDesktopBindings {
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
   CancelTransfer(transferID: string): Promise<boolean>;
+  GetFolders(): Promise<DesktopFolder[]>;
+  GetFolderVersions(folderName: string, path: string, trashedOnly: boolean, limit: number): Promise<DesktopFileVersion[]>;
+  RestoreFolderVersion(id: string): Promise<string>;
+  PurgeFolderVersion(id: string): Promise<void>;
+  SyncFoldersNow(): Promise<void>;
   RotateKey(): Promise<number>;
   RevokeDevice(deviceID: string): Promise<number>;
   GetPendingNotifications(): Promise<DesktopNotification[]>;
@@ -199,6 +206,21 @@ export const desktop = {
   },
   cancelTransfer(transferID: string): Promise<boolean> {
     return bindings().CancelTransfer(transferID);
+  },
+  getFolders(): Promise<DesktopFolder[]> {
+    return bindings().GetFolders();
+  },
+  getFolderVersions(folderName: string, path: string, trashedOnly: boolean, limit = 100): Promise<DesktopFileVersion[]> {
+    return bindings().GetFolderVersions(folderName, path, trashedOnly, limit);
+  },
+  restoreFolderVersion(id: string): Promise<string> {
+    return bindings().RestoreFolderVersion(id);
+  },
+  purgeFolderVersion(id: string): Promise<void> {
+    return bindings().PurgeFolderVersion(id);
+  },
+  syncFoldersNow(): Promise<void> {
+    return bindings().SyncFoldersNow();
   },
   rotateKey(): Promise<number> {
     return bindings().RotateKey();

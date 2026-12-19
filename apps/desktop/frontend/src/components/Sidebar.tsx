@@ -9,6 +9,7 @@ const navItems: Array<{ key: PageKey; label: string; description: string; icon: 
   { key: "overview", label: "总览", description: "今日与最近捕获", icon: "overview" },
   { key: "history", label: "剪贴板历史", description: "本机保存的全部条目", icon: "history" },
   { key: "files", label: "文件历史", description: "发出的文件与收到的文件", icon: "files" },
+  { key: "folders", label: "文件夹同步", description: "增量同步、版本与回收站", icon: "files" },
   { key: "devices", label: "设备", description: "身份、配对与在线状态", icon: "devices" },
   { key: "settings", label: "设置", description: "监听、启动与配置文件", icon: "settings" },
 ];

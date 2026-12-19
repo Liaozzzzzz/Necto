@@ -50,6 +50,14 @@ export function GetFileHistory(arg1) {
   return window['go']['main']['DesktopApp']['GetFileHistory'](arg1);
 }
 
+export function GetFolderVersions(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['DesktopApp']['GetFolderVersions'](arg1, arg2, arg3, arg4);
+}
+
+export function GetFolders() {
+  return window['go']['main']['DesktopApp']['GetFolders']();
+}
+
 export function GetHistory(arg1) {
   return window['go']['main']['DesktopApp']['GetHistory'](arg1);
 }
@@ -58,12 +66,12 @@ export function GetHistorySentTo(arg1, arg2) {
   return window['go']['main']['DesktopApp']['GetHistorySentTo'](arg1, arg2);
 }
 
-export function GetSettings() {
-  return window['go']['main']['DesktopApp']['GetSettings']();
-}
-
 export function GetPendingNotifications() {
   return window['go']['main']['DesktopApp']['GetPendingNotifications']();
+}
+
+export function GetSettings() {
+  return window['go']['main']['DesktopApp']['GetSettings']();
 }
 
 export function GetStatus() {
@@ -86,8 +94,16 @@ export function ProbeLanPeer(arg1) {
   return window['go']['main']['DesktopApp']['ProbeLanPeer'](arg1);
 }
 
+export function PurgeFolderVersion(arg1) {
+  return window['go']['main']['DesktopApp']['PurgeFolderVersion'](arg1);
+}
+
 export function ReplyNotification(arg1, arg2, arg3) {
   return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
+}
+
+export function RestoreFolderVersion(arg1) {
+  return window['go']['main']['DesktopApp']['RestoreFolderVersion'](arg1);
 }
 
 export function RetryEventDelivery(arg1, arg2) {
@@ -112,6 +128,10 @@ export function SetPaused(arg1) {
 
 export function SetPinned(arg1, arg2) {
   return window['go']['main']['DesktopApp']['SetPinned'](arg1, arg2);
+}
+
+export function SyncFoldersNow() {
+  return window['go']['main']['DesktopApp']['SyncFoldersNow']();
 }
 
 export function UpdateSettings(arg1) {

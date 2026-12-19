@@ -184,7 +184,30 @@ export interface DesktopTransferResult {
   transfer_id: string;
 }
 
-export type PageKey = "overview" | "history" | "files" | "devices" | "settings";
+export type PageKey = "overview" | "history" | "files" | "folders" | "devices" | "settings";
+
+export interface DesktopFolder {
+  folder_id: string;
+  name: string;
+  path: string;
+  mode: "sync" | "backup" | string;
+  role: string;
+  file_count: number;
+  sync_bytes: number;
+  peer_count: number;
+}
+
+export interface DesktopFileVersion {
+  id: string;
+  path: string;
+  size_bytes: number;
+  hash: string;
+  reason: string;
+  created_at_ms: number;
+  trashed: boolean;
+  expires_at_ms: number;
+  restored_at_ms: number;
+}
 
 export type ToastTone = "success" | "info" | "danger";
 
