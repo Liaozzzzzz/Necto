@@ -19,7 +19,7 @@ import {
 } from '@necto/core-ts';
 import {nectoNative, quicBridge} from './native';
 import {
-  parseBinding, parseHistory, serializeIdentity, serializeSyncState,
+  bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState,
   storedToHub, toHex, fromHex, deserializeIdentity, deserializeSyncState,
   type HistoryEntry, type StoredBinding,
 } from './serialization';
@@ -238,13 +238,7 @@ export class MobileRuntime {
       const result = await joinPairingViaWss(uriText.trim(), this.identity, {
         confirmSAS, capabilities: CAPABILITIES, timeoutMs: 60_000,
       });
-      this.binding = {
-        url: result.hub.url,
-        quicUrl: quicUrlFromURI(result.uri),
-        deviceId: toHex(result.hub.deviceId),
-        ed25519Public: toHex(result.hub.ed25519Public),
-        knotId: toHex(result.knotId),
-      };
+      this.binding = bindingFromJoinResult(result, quicUrlFromURI(result.uri));
       this.state = {
         nextSeq: 1,
         keys: result.keys.map(entry => ({epoch: entry.epoch, key: entry.key.slice()})),
@@ -309,7 +303,7 @@ export class MobileRuntime {
     }
     if (quicBridge && nectoNative && typeof nectoNative.discoverHubQuic === 'function') {
       try {
-        const found = await nectoNative.discoverHubQuic(this.binding.deviceId, 2000);
+        const found = await nectoNative.discoverHubQuic(toHex(storedToHub(this.binding).deviceId), 2000);
         if (found) {
           const endpoint = `quic://${found.address}`;
           try {

@@ -6,6 +6,7 @@ import {
   type DevicePeerRecord,
   type DeviceSessionState,
   type HubBindingInfo,
+  type PairingJoinResult,
 } from '@necto/core-ts';
 
 export interface StoredBinding {
@@ -86,6 +87,19 @@ export function storedToHub(binding: StoredBinding): HubBindingInfo {
     deviceId: decodeBase64(binding.deviceId),
     ed25519Public: decodeBase64(binding.ed25519Public),
     knotId: decodeBase64(binding.knotId),
+  };
+}
+
+/** Persist the hub identity returned by pairing in the same base64 form storedToHub decodes. */
+export function bindingFromJoinResult(
+  result: PairingJoinResult, quicUrl?: string,
+): StoredBinding {
+  return {
+    url: result.hub.url,
+    quicUrl,
+    deviceId: encodeBase64(result.hub.deviceId),
+    ed25519Public: encodeBase64(result.hub.ed25519Public),
+    knotId: encodeBase64(result.knotId),
   };
 }
 

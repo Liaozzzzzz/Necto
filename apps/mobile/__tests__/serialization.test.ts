@@ -1,8 +1,10 @@
 import {
-  deserializeIdentity, deserializeSyncState, parseHistory, parseBinding,
+  bindingFromJoinResult, deserializeIdentity, deserializeSyncState, parseHistory, parseBinding,
   serializeIdentity, serializeSyncState, storedToHub, toHex,
 } from '../src/serialization';
-import {generateIdentity, type DeviceSessionState} from '@necto/core-ts';
+import {
+  encodeBase64, generateIdentity, type DeviceSessionState, type PairingJoinResult,
+} from '@necto/core-ts';
 
 describe('mobile state serialization', () => {
   it('round-trips identity secrets and rebinds their derived public keys', () => {
@@ -44,5 +46,24 @@ describe('mobile state serialization', () => {
     expect(parseHistory('[{"id":"1","direction":"in","kind":"text","atMs":1,"text":"a"},{"bad":1}]'))
       .toHaveLength(1);
     expect(toHex(Uint8Array.from([0, 15, 255]))).toBe('000fff');
+  });
+
+  it('stores the hub identity from pairing in the base64 form storedToHub decodes', () => {
+    const deviceId = Uint8Array.from({length: 16}, (_, i) => i + 1);
+    const ed25519Public = Uint8Array.from({length: 32}, (_, i) => i + 33);
+    const knotId = Uint8Array.from({length: 16}, (_, i) => i + 100);
+    const result = {
+      hub: {url: 'ws://nas.local:8080/ws/v1', deviceId, ed25519Public},
+      knotId,
+    } as PairingJoinResult;
+
+    const binding = bindingFromJoinResult(result, 'quic://nas.local:4433');
+    const hub = storedToHub(binding);
+
+    expect(binding.deviceId).toBe(encodeBase64(deviceId));
+    expect(binding.deviceId).not.toBe(toHex(deviceId));
+    expect(hub.deviceId).toEqual(deviceId);
+    expect(hub.ed25519Public).toEqual(ed25519Public);
+    expect(hub.knotId).toEqual(knotId);
   });
 });

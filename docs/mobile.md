@@ -1,8 +1,9 @@
 # 移动端（Android）· 当前实现
 
 > 状态：2026-12-19，设计 §12 的 P1 功能范围已实现：Android 已有可构建的 React Native 0.77
-> 应用与原生集成（分享/磁贴/通知镜像/文件收发/Headless JS）。真机手工验收（分享/磁贴/
-> 断网补收/息屏 30 分钟）尚未记录；剩余增强与未验证项见 §3。iOS 只有可编译空壳，没有业务。
+> 应用与原生集成（分享/磁贴/通知镜像/文件收发/Headless JS）。2026-12-19 在 vivo V2509A
+>（Android 16）上以 release APK 跑通安装、配对（SAS 一致）、WSS 在线和强停后重开；
+> 分享/磁贴/通知镜像/文件/断网补收/息屏 30 分钟的真机验收尚未记录；其余见 §3。iOS 只有可编译空壳，没有业务。
 
 ## 1. 已实现
 
@@ -62,11 +63,18 @@ cd android && ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
 
-本次已执行：`go test ./...`、`pnpm test:core-ts`（58 个测试）、`pnpm test:desktop`（28 个测试）、
-移动端 `tsc`、Jest（5 个测试）、Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
+本次已执行：`go test ./...`、`pnpm test:core-ts`（65 个测试）、`pnpm test:desktop`（28 个测试）、
+移动端 `tsc`、Jest（6 个测试）、Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
 （release APK 含 Hermes bundle 和四个 ABI 的 `libquicbridge.so`）。
 通知镜像新增了 Go `core/notify` codec + `notify-01.json` golden vector、
-`core/service` 真实 hub 往返测试与桌面 App 通知卡片测试。真机/模拟器运行与仪器测试尚未执行。
+`core/service` 真实 hub 往返测试与桌面 App 通知卡片测试。
+
+2026-12-19 真机（vivo V2509A / Android 16，release APK）：经临时 `nectod` 用 `necto://pair`
+文本 + SAS 一致完成首次配对，界面显示“在线 · WSS”；强停后重新打开仍在线，`NectoService`
+与 `NectoHeadlessTaskService` 均存活。扫码 `CaptureActivity` 的打开与取消返回已验证；
+扫码成功后回填内容、入站剪贴板/文件收发、分享、磁贴、通知镜像、断网补收与息屏保活仍未做真机验收。
+真机也验证了 `WAKE_LOCK` 权限、release 的 LAN `ws://` 明文策略以及 Hermes 所需的
+`getRandomValues`、`TextDecoder`（含 fatal 模式）补全。仪器化测试尚未执行。
 
 ## 3. 未完成 / 未验证的缺口
 

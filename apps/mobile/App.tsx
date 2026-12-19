@@ -2,6 +2,7 @@ import React, {useEffect, useState, useSyncExternalStore} from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Keyboard,
   Modal,
   Pressable,
   SafeAreaView,
@@ -151,6 +152,20 @@ function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired:
     setBusy(true);
     setError(null);
     try {
+      // Let the IME finish hiding before the SAS dialog opens; otherwise its
+      // back/cancel handling can dismiss the dialog and abort the pairing.
+      await new Promise<void>(resolve => {
+        const subscription = Keyboard.addListener('keyboardDidHide', () => {
+          clearTimeout(timer);
+          subscription.remove();
+          resolve();
+        });
+        const timer = setTimeout(() => {
+          subscription.remove();
+          resolve();
+        }, 500);
+        Keyboard.dismiss();
+      });
       await runtime.pair(uri, confirmSAS);
       setUri('');
       onPaired();

@@ -221,6 +221,9 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
             try {
                 val integrator = IntentIntegrator(activity)
                 integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                // IntentIntegrator defaults to its own request code, which the
+                // listener above would ignore and leave scanQrCode pending.
+                integrator.setRequestCode(SCAN_REQUEST)
                 integrator.setPrompt("对准 Necto 配对二维码")
                 integrator.setBeepEnabled(false)
                 integrator.setOrientationLocked(false)
