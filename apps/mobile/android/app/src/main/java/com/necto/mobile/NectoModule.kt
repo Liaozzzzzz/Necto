@@ -24,6 +24,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.google.zxing.integration.android.IntentIntegrator
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -93,12 +94,49 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
         val html = item?.htmlText
         val sensitive = clip.description?.extras
             ?.getBoolean("android.content.extra.IS_SENSITIVE", false) ?: false
+        val mime = clip.description?.getMimeType(0)?.lowercase()
+        val rtf = if (!sensitive && mime == "text/rtf") text else null
+        var pngBase64: String? = null
+        if (!sensitive && mime?.startsWith("image/") == true && item?.uri != null) {
+            try {
+                val bytes = readClipboardUri(item.uri, 262144)
+                if (bytes != null && isPng(bytes)) {
+                    pngBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                }
+            } catch (_: Throwable) { /* inaccessible or non-PNG image: fall back */ }
+        }
         Arguments.createMap().apply {
             putBoolean("sensitive", sensitive)
             putString("text", if (sensitive) null else text)
             putBoolean("hasText", text != null)
             putString("html", if (sensitive) null else html)
+            putString("rtf", rtf)
+            putString("pngBase64", pngBase64)
         }
+    }
+
+    private fun readClipboardUri(uri: android.net.Uri, maxBytes: Int): ByteArray? {
+        val input = reactApplicationContext.contentResolver.openInputStream(uri) ?: return null
+        input.use { source ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = source.read(buffer)
+                if (read < 0) break
+                if (output.size() + read > maxBytes) return null
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
+    }
+
+    private fun isPng(bytes: ByteArray): Boolean {
+        val signature = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        )
+        if (bytes.size < signature.size) return false
+        for (i in signature.indices) if (bytes[i] != signature[i]) return false
+        return true
     }
 
     @ReactMethod

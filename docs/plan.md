@@ -121,7 +121,8 @@ pnpm --filter @necto/desktop-frontend test
 - [x] Android 接收内联 PNG：`writeClipboardRich('png', ...)` 写缓存 `necto-clipboard/*.png`，用 `FileProvider`（`<package>.necto.fileprovider`，`cache-path necto_clipboard`）取 content URI 写 `ClipData.newUri`；新增 manifest provider 与 `res/xml/necto_clip_paths.xml`。
 - [x] Android 接收内联 RTF：`writeClipboardRich('rtf', ...)` 用 `ClipDescription("Necto RTF", ["text/rtf"])` + `ClipData(description, Item(rtf))` 写系统剪贴板；新增 core-ts 声明接受 RTF 的测试。
 - [x] Android HTML 剪贴板采集/发送：`ClipboardRead.html`（敏感时 null）+ `DeviceSession.sendClip(kind,payload,mime,preview)` 通用 API + `MobileRuntime.sendClipboardRich`（256 KiB 内联上限、敏感跳过、无 HTML 时回退文本）+ 总览“发送剪贴板原文”按钮；`sendClip` 有 core-ts 单测。
-- [ ] macOS/Linux/Android 富文本采集与往返真机验收；Linux 后端仍 unsupported；手机 PNG/RTF 采集/发送尚未做。
+- [x] Android PNG/RTF 剪贴板采集/发送：`ClipboardRead` 增加 `rtf` 与 `pngBase64`（PNG content URI 按 PNG 签名校验并限制 256 KiB）；`chooseClipboardContent` 按 HTML→RTF→PNG→text 选择并逐级回退，新增 Jest 测试；已接入“发送剪贴板原文”按钮。
+- [ ] macOS/Linux/Android 富文本往返真机验收；Linux 后端仍 unsupported。
 
 - [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
 - [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。

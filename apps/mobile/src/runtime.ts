@@ -21,6 +21,7 @@ import {
   type PairingURI,
 } from '@necto/core-ts';
 import {nectoNative, quicBridge} from './native';
+import {chooseClipboardContent} from './clipboard_choice';
 import {
   bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState,
   storedToHub, toHex, fromHex, deserializeIdentity, deserializeSyncState,
@@ -680,32 +681,27 @@ export class MobileRuntime {
     });
   }
 
-  /** Send the current clipboard in its rich HTML form (falls back to text). */
+  /** Send the current clipboard in its richest inline form (falls back to text). */
   async sendClipboardRich(): Promise<void> {
     if (!this.session || this.phase !== 'online') throw new Error('尚未连接，请稍候重试');
     if (!nectoNative) throw new Error('Necto 原生模块不可用');
     const clip = await nectoNative.readClipboard();
     if (!clip) throw new Error('剪贴板为空');
     if (clip.sensitive) throw new Error('系统把这个剪贴板条目标记为敏感，已跳过');
+    const choice = chooseClipboardContent(clip);
+    if (!choice) throw new Error('剪贴板里没有可发送的内联内容');
+    if (choice.kind === ClipKind.Text) {
+      await this.sendText(clip.text ?? '');
+      return;
+    }
     const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
-    if (clip.html) {
-      const payload = new TextEncoder().encode(clip.html);
-      if (payload.length === 0) throw new Error('HTML 剪贴板内容为空');
-      if (payload.length > 262144) throw new Error('HTML 剪贴板超过 256 KiB 内联上限');
-      const result = await this.session.sendClip(ClipKind.HTML, payload, {
-        mime: 'text/html', preview, timeoutMs: 15_000,
-      });
-      this.appendHistory({
-        id: toHex(result.eventId), direction: 'out', kind: 'text',
-        text: preview || 'HTML 剪贴板', atMs: Date.now(),
-      });
-      return;
-    }
-    if (clip.text) {
-      await this.sendText(clip.text);
-      return;
-    }
-    throw new Error('剪贴板里没有 HTML 或文本');
+    const result = await this.session.sendClip(choice.kind, choice.payload, {
+      mime: choice.mime, preview, timeoutMs: 15_000,
+    });
+    this.appendHistory({
+      id: toHex(result.eventId), direction: 'out', kind: 'text',
+      text: choice.historyText, atMs: Date.now(),
+    });
   }
 
   /** Put a locally stored history entry back on the system clipboard. */

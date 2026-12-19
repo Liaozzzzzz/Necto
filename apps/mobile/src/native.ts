@@ -10,6 +10,8 @@ export interface ClipboardRead {
   sensitive: boolean;
   text: string | null;
   html?: string | null;
+  rtf?: string | null;
+  pngBase64?: string | null;
 }
 
 export interface PendingShare {
