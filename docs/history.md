@@ -8,6 +8,7 @@
 - 查询 ≥ 3 个字符走 FTS5 phrase 查询（用户输入作为整体短语，不解释 FTS 运算符）；1–2 个字符退回大小写不敏感的 `instr` 子串匹配，索引范围与 FTS 一致（text/html 且非敏感）。
 - `localstore.HistoryQuery` 及桌面 API 新增：`kind`、`origin`（32 位设备 id）、`since_ms` / `until_ms`、`exclude_sensitive`。
 - 桌面「剪贴板历史」新增类型、时间、来源设备、排除敏感筛选；原有全文搜索与仅置顶可叠加。由其他收件人过滤（`GetHistorySentTo`）仍沿用原路径。
+- 桌面筛选控件使用应用内 `Select`（不再使用原生下拉框）；来源设备选项保留已见过的全部设备并以设备名展示，列表和详情按实际 `origin` 区分「本机」与远端设备，不再固定写成「仅本机」。
 
 ## 敏感内容与黑名单
 
