@@ -2,14 +2,17 @@ package com.necto.mobile
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import com.facebook.react.bridge.ActivityEventListener
@@ -19,6 +22,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.google.zxing.integration.android.IntentIntegrator
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -225,6 +229,56 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                 promise.reject("E_QR_SCAN", error.message ?: "无法打开扫码界面", error)
             }
         }
+    }
+
+    @ReactMethod
+    fun saveReceivedFile(name: String, base64: String, mime: String?, promise: Promise) = onIo(promise) {
+        val bytes = Base64.decode(base64, Base64.DEFAULT)
+        val safeName = safeReceiveName(name)
+        val mediaMime = mime?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, mediaMime)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Necto")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = reactApplicationContext.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法创建下载文件")
+            try {
+                resolver.openOutputStream(uri)?.use { stream -> stream.write(bytes) }
+                    ?: throw IllegalStateException("无法打开下载文件")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (error: Throwable) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+            "Downloads/Necto/$safeName"
+        } else {
+            val root = reactApplicationContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: reactApplicationContext.filesDir
+            val directory = File(root, "Necto").apply { mkdirs() }
+            var target = File(directory, safeName)
+            var counter = 1
+            while (target.exists()) {
+                val dot = safeName.lastIndexOf('.')
+                val base = if (dot > 0) safeName.substring(0, dot) else safeName
+                val ext = if (dot > 0) safeName.substring(dot) else ""
+                target = File(directory, "$base ($counter)$ext")
+                counter++
+            }
+            target.writeBytes(bytes)
+            target.absolutePath
+        }
+    }
+
+    private fun safeReceiveName(name: String): String {
+        val cleaned = name.replace('\\', '/').substringAfterLast('/').replace("\u0000", "").trim().trimEnd('.')
+        if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") return "received-file"
+        return cleaned.take(180)
     }
 
     override fun invalidate() {

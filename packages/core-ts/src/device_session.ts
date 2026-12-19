@@ -1,16 +1,17 @@
-import { asMap, getBool, getBytes, getText, getUint } from "./cbor";
+import { asMap, decodeCbor, getBool, getBytes, getText, getUint } from "./cbor";
 import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./message";
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipKind, decodeClipPut, encodeClipPut, type ClipPut } from "./clipboard";
 import { fastCdcSplit } from "./chunker";
-import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, encodeManifest, type ChunkRef } from "./manifest";
-import { sealChunk } from "./crypto";
+import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
+import { openChunk, sealChunk } from "./crypto";
 import {
-  decodeFileAccept, decodeFileCancel, decodeFileDone, encodeChunkFrame, encodeFileOffer,
-  type FileAccept, type FileCancel, type FileDone, type FileOffer,
+  CancelReason, decodeChunkFrame, decodeFileAccept, decodeFileCancel, decodeFileDone, decodeFileOffer,
+  encodeChunkFetch, encodeChunkFrame, encodeFileAccept, encodeFileCancel, encodeFileDone, encodeFileOffer,
+  type ChunkFetch, type ChunkWant, type FileAccept, type FileCancel, type FileDone, type FileOffer,
 } from "./transfer";
-import { contentId, uuidV7 } from "./ids";
+import { blobId, contentId, uuidV7 } from "./ids";
 import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
 import { decodeNotifyPut, decodeNotifyReply, encodeNotifyPut, encodeNotifyReply, type NotifyPut, type NotifyReply } from "./notify";
 import type { KeyEntry } from "./pairwrap";
@@ -79,6 +80,17 @@ export interface DeviceNotificationReply extends NotifyReply {
   sender: Uint8Array;
 }
 
+/** A completed incoming file (already decrypted and size/hash verified). */
+export interface DeviceFileRecord {
+  transferId: Uint8Array;
+  sender: Uint8Array;
+  name: string;
+  mime?: string;
+  size: number;
+  blobId: Uint8Array;
+  data: Uint8Array;
+}
+
 export interface DeviceSendNotificationOptions {
   recipients?: Uint8Array[];
   envelopeTtlMs?: number;
@@ -128,6 +140,10 @@ export interface DeviceSessionConfig {
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
+  /** Called after an incoming FileOffer's bytes are fully verified. Defaults to dropping the data. */
+  onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
+  /** Upper bound for one incoming file (default 128 MiB). */
+  maxIncomingFileBytes?: number;
   onStateChange?: (state: DeviceSessionState) => void;
   onError?: (error: Error) => void;
 }
@@ -142,6 +158,17 @@ interface PendingFile {
   resolve: (done: FileDone) => void;
   reject: (err: Error) => void;
 }
+
+interface IncomingFile {
+  transferId: Uint8Array;
+  sender: Uint8Array;
+  offer: FileOffer;
+  manifest?: Manifest;
+  chunks: Map<number, Uint8Array>;
+  finalizing: boolean;
+}
+
+const DEFAULT_MAX_INCOMING_FILE_BYTES = 128 * 1024 * 1024;
 
 const MAX_SEEN = 5000;
 
@@ -210,6 +237,8 @@ export class DeviceSession {
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
+  private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
+  private readonly maxIncomingFileBytes: number;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onError?: (error: Error) => void;
 
@@ -221,6 +250,7 @@ export class DeviceSession {
   private seenEvents: string[];
   private readonly pendingAcks = new Map<string, PendingAck>();
   private readonly pendingFiles = new Map<string, PendingFile>();
+  private readonly incomingFiles = new Map<string, IncomingFile>();
 
   private nextSeq: number;
   private running = false;
@@ -244,6 +274,8 @@ export class DeviceSession {
     this.onClip = config.onClip;
     this.onNotification = config.onNotification;
     this.onNotificationReply = config.onNotificationReply;
+    this.onFileReceived = config.onFileReceived;
+    this.maxIncomingFileBytes = config.maxIncomingFileBytes ?? DEFAULT_MAX_INCOMING_FILE_BYTES;
     this.onStateChange = config.onStateChange;
     this.onError = config.onError;
     this.nextSeq = config.nextSeq ?? 1;
@@ -283,6 +315,7 @@ export class DeviceSession {
       throw new DeviceSessionError("device: transport peer device_id does not match the saved binding");
     }
     const session = new DeviceSession(config, transport, random, now);
+    transport.setChunkHandler((payload) => session.receiveChunkFrame(payload));
     if (config.deviceName) session.announceProfile(config.deviceName);
     return session;
   }
@@ -621,6 +654,9 @@ export class DeviceSession {
       case MessageTypes.ClipPut:
         await this.acceptClipPut(env, opened.msgBytes);
         return;
+      case MessageTypes.FileOffer:
+        await this.handleFileOffer(env, opened.msgBytes);
+        return;
       case MessageTypes.FileAccept:
         this.handleFileAccept(opened.msgBytes);
         return;
@@ -659,6 +695,168 @@ export class DeviceSession {
       pinned: clip.pinned,
     };
     try { await this.onClip?.(record); } catch (err) { this.noteError(err); }
+  }
+
+  private async sendFileBody(
+    recipient: Uint8Array, bodyType: number, body: Uint8Array, threadId: Uint8Array,
+  ): Promise<void> {
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const msgId = uuidV7(now, this.random(10));
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType,
+      threadId: threadId.length === 16 ? threadId.slice() : undefined,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+  }
+
+  private async rejectIncoming(state: IncomingFile, reason: string): Promise<void> {
+    this.incomingFiles.delete(hexBytes(state.transferId));
+    const accept: FileAccept = {
+      transferId: state.transferId.slice(), accept: false, needManifest: false,
+      have: [], reason, concurrency: 1,
+    };
+    await this.sendFileBody(state.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId);
+  }
+
+  private async failIncoming(state: IncomingFile, reason: CancelReason): Promise<void> {
+    this.incomingFiles.delete(hexBytes(state.transferId));
+    const cancel: FileCancel = {transferId: state.transferId.slice(), reason};
+    await this.sendFileBody(state.sender, MessageTypes.FileCancel, encodeFileCancel(cancel), state.transferId);
+  }
+
+  private sendChunkFetch(fetch: ChunkFetch): void {
+    const body = encodeChunkFetch(fetch);
+    const fields = asMap(decodeCbor(body)) as Map<number, any>;
+    this.transport.sendControl(MessageTypes.ChunkFetch, fields);
+  }
+
+  private async handleFileOffer(env: Envelope, msgBytes: Uint8Array): Promise<void> {
+    let offer: FileOffer;
+    try { offer = decodeFileOffer(msgBytes); } catch (err) { this.noteError(err); return; }
+    const keyHex = hexBytes(offer.transferId);
+    let state = this.incomingFiles.get(keyHex);
+    if (state && !equalBytes(state.sender, env.sender)) return;
+    if (!state) {
+      if (!this.keys.has(env.epoch)) return;
+      state = {
+        transferId: offer.transferId.slice(), sender: env.sender.slice(), offer,
+        chunks: new Map(), finalizing: false,
+      };
+      this.incomingFiles.set(keyHex, state);
+    } else {
+      state.offer = offer;
+    }
+    if (offer.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
+    if (offer.size > this.maxIncomingFileBytes) { await this.rejectIncoming(state, "too large"); return; }
+
+    if (!offer.manifest) {
+      const accept: FileAccept = {
+        transferId: state.transferId.slice(), accept: true, needManifest: true,
+        have: [], concurrency: 4,
+      };
+      await this.sendFileBody(env.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId);
+      return;
+    }
+    let manifest: Manifest;
+    try { manifest = decodeManifest(offer.manifest); } catch (err) { await this.rejectIncoming(state, "invalid manifest"); return; }
+    if (manifest.epoch !== env.epoch) { await this.rejectIncoming(state, "epoch mismatch"); return; }
+    if (manifest.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
+    state.manifest = manifest;
+
+    const have: Uint8Array[] = [];
+    for (let i = 0; i < manifest.chunks.length; i++) {
+      if (state.chunks.has(i)) have.push(manifest.chunks[i].chunkId.slice());
+    }
+    const accept: FileAccept = {
+      transferId: state.transferId.slice(), accept: true, needManifest: false,
+      have, concurrency: 4,
+    };
+    await this.sendFileBody(env.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId);
+    const missing: ChunkWant[] = [];
+    manifest.chunks.forEach((ref, index) => {
+      if (!state!.chunks.has(index)) {
+        missing.push({
+          chunkId: ref.chunkId.slice(), index, offset: ref.offset, chunkLen: ref.len + 16,
+        });
+      }
+    });
+    for (let i = 0; i < missing.length; i += 256) {
+      this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
+    }
+    await this.finalizeIncomingIfComplete(keyHex);
+  }
+
+  /** Transport callback for BLOB_CHUNK frames returned by ChunkFetch. */
+  async receiveChunkFrame(payload: Uint8Array): Promise<void> {
+    let frame;
+    try { frame = decodeChunkFrame(payload); } catch (err) { this.noteError(err); return; }
+    const keyHex = hexBytes(frame.transferId);
+    const state = this.incomingFiles.get(keyHex);
+    if (!state || !state.manifest) return;
+    const ref = state.manifest.chunks[frame.index];
+    if (!ref) return;
+    if (frame.offset !== ref.offset || frame.chunkLen !== ref.len + 16 || frame.chunk.length !== frame.chunkLen) return;
+    if (state.chunks.has(frame.index)) {
+      await this.finalizeIncomingIfComplete(keyHex);
+      return;
+    }
+    const key = this.keys.get(state.manifest.epoch);
+    if (!key) return;
+    try {
+      const plain = openChunk(key, frame.transferId, frame.index, frame.offset, frame.chunk, ref.cid, ref.plainLen);
+      state.chunks.set(frame.index, plain);
+    } catch (err) {
+      this.noteError(err);
+      await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
+      return;
+    }
+    await this.finalizeIncomingIfComplete(keyHex);
+  }
+
+  private async finalizeIncomingIfComplete(keyHex: string): Promise<void> {
+    const state = this.incomingFiles.get(keyHex);
+    if (!state || !state.manifest || state.finalizing) return;
+    const manifest = state.manifest;
+    if (state.chunks.size < manifest.chunks.length) return;
+    state.finalizing = true;
+    try {
+      const data = new Uint8Array(manifest.size);
+      let offset = 0;
+      for (let i = 0; i < manifest.chunks.length; i++) {
+        const ref = manifest.chunks[i];
+        const chunk = state.chunks.get(i);
+        if (!chunk || chunk.length !== ref.plainLen) throw new DeviceSessionError("device: incomplete or malformed incoming chunk");
+        data.set(chunk, offset);
+        offset += chunk.length;
+      }
+      if (offset !== manifest.size) throw new DeviceSessionError("device: incoming file size does not match manifest");
+      const digest = blobId(data);
+      const record: DeviceFileRecord = {
+        transferId: state.transferId.slice(), sender: state.sender.slice(), name: manifest.name,
+        mime: manifest.mime ?? state.offer.mime, size: manifest.size, blobId: digest, data,
+      };
+      try {
+        await this.onFileReceived?.(record);
+      } catch (err) {
+        this.noteError(err);
+        await this.failIncoming(state, CancelReason.StorageFull).catch((failure) => this.noteError(failure));
+        return;
+      }
+      const done: FileDone = {
+        transferId: state.transferId.slice(), blobId: digest, size: manifest.size,
+        chunkCount: manifest.chunks.length, ok: true,
+      };
+      await this.sendFileBody(state.sender, MessageTypes.FileDone, encodeFileDone(done), state.transferId);
+      this.incomingFiles.delete(keyHex);
+    } catch (err) {
+      if (this.incomingFiles.has(keyHex)) {
+        this.noteError(err);
+        await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
+      }
+    }
   }
 
   private handleFileAccept(msgBytes: Uint8Array): void {
@@ -788,6 +986,7 @@ export class DeviceSession {
     if (this.loopPromise) {
       try { await this.loopPromise; } catch { /* already reported */ }
     }
+    this.incomingFiles.clear();
     for (const key of this.keys.values()) key.fill(0);
     this.keys.clear();
   }

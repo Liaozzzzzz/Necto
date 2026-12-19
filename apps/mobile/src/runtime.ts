@@ -5,9 +5,11 @@ import {
   QuicClient,
   WssClient,
   decodeBase64,
+  encodeBase64,
   generateIdentity,
   joinPairingViaWss,
   type DeviceClipRecord,
+  type DeviceFileRecord,
   type DeviceIdentity,
   type DeviceNotificationReply,
   type DevicePeerRecord,
@@ -340,6 +342,7 @@ export class MobileRuntime {
         transport: opened.client,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
+        onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
         onStateChange: (state: DeviceSessionState) => this.handleStateChange(state),
         onError: (error: Error) => this.handleSessionError(attached, error),
       });
@@ -449,6 +452,17 @@ export class MobileRuntime {
     this.appendHistory({
       id: toHex(record.eventId), direction: 'in', kind: 'text', text: record.text,
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
+    });
+  }
+
+  private async handleIncomingFile(record: DeviceFileRecord): Promise<void> {
+    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    const path = await nectoNative.saveReceivedFile(
+      record.name, encodeBase64(record.data), record.mime ?? null,
+    );
+    this.appendHistory({
+      id: toHex(record.transferId), direction: 'in', kind: 'file', name: record.name,
+      size: record.size, path, atMs: Date.now(), from: toHex(record.sender).slice(0, 8),
     });
   }
 

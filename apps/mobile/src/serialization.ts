@@ -23,6 +23,7 @@ export interface HistoryEntry {
   text?: string;
   name?: string;
   size?: number;
+  path?: string;
   atMs: number;
   from?: string;
 }

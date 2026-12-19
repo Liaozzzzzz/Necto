@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
-  decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeClipPut, encodeControl, encodeEnvelope,
+  decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
+  encodeClipPut, encodeControl, encodeEnvelope,
   encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
@@ -47,6 +48,10 @@ class FakeTransport implements MemberTransport {
 
   setChunkHandler(handler: ((payload: Uint8Array) => void | Promise<void>) | undefined): void {
     this.chunkHandler = handler;
+  }
+
+  async deliverChunk(payload: Uint8Array): Promise<void> {
+    await this.chunkHandler?.(payload);
   }
 
   receiveMessage(): Promise<SealedMessage> {
@@ -318,5 +323,61 @@ describe("DeviceSession notification mirror", () => {
     expect(replies[0].sender).toEqual(laptop.deviceId);
     expect(replies[0].text).toBe("On my way too");
     await session.stop();
+  });
+});
+
+describe("DeviceSession inbound files", () => {
+  it("accepts a FileOffer, pulls missing chunks via ChunkFetch and reports FileDone", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const senderTransport = new FakeTransport();
+    const receiverTransport = new FakeTransport();
+    const received: any[] = [];
+    const senderSession = await baseSession(sender, senderTransport);
+    const receiverSession = await baseSession(receiver, receiverTransport, {
+      onFileReceived: record => { received.push(record); },
+      maxIncomingFileBytes: 4 * 1024 * 1024,
+    });
+    senderSession.start();
+    receiverSession.start();
+    senderTransport.push(devList([receiver]));
+    receiverTransport.push(devList([sender]));
+    await waitFor(() => senderSession.devices().length === 1 && receiverSession.devices().length === 1, "DevLists");
+
+    const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 31 + Math.floor(i / 251)) & 0xff);
+    const sendPromise = senderSession.sendFile(data, "photo.bin", {
+      mime: "image/png", timeoutMs: 5000,
+    });
+    await waitFor(() => senderTransport.sentEnvelopes.some(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerBytes = senderTransport.sentEnvelopes.find(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer)!;
+    receiverTransport.push({ kind: SealedKind.Envelope, payload: offerBytes });
+
+    await waitFor(() => receiverTransport.controls.some(c => c.type === MessageTypes.ChunkFetch), "ChunkFetch");
+    const fetchControl = receiverTransport.controls.find(c => c.type === MessageTypes.ChunkFetch)!;
+    const fetch = decodeChunkFetch(encodeCbor(fetchControl.msg as any));
+    expect(fetch.want.length).toBeGreaterThan(0);
+    const framesByIndex = new Map(senderTransport.chunks.map(encoded => {
+      const frame = decodeChunkFrame(encoded);
+      return [frame.index, encoded] as const;
+    }));
+    for (const want of fetch.want) {
+      const encoded = framesByIndex.get(want.index);
+      expect(encoded).toBeTruthy();
+      await receiverTransport.deliverChunk(encoded!);
+    }
+    await waitFor(() => received.length === 1, "onFileReceived");
+    expect(received[0].name).toBe("photo.bin");
+    expect(received[0].size).toBe(data.length);
+    expect(received[0].sender).toEqual(sender.deviceId);
+    expect(received[0].data).toEqual(data);
+
+    await waitFor(() => receiverTransport.sentEnvelopes.some(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileDone), "FileDone");
+    const doneBytes = receiverTransport.sentEnvelopes.find(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileDone)!;
+    senderTransport.push({ kind: SealedKind.Envelope, payload: doneBytes });
+    const result = await sendPromise;
+    expect(result.size).toBe(data.length);
+    expect(result.blobId).toEqual(received[0].blobId);
+    await senderSession.stop();
+    await receiverSession.stop();
   });
 });

@@ -34,6 +34,11 @@
   桌面 Go `service` 的 `OnNotification` / `SendNotificationReply` 经 Wails 应用内卡片展示并回复；
   手机收到回复后 `NectoNotificationListener.reply` 通过 `RemoteInput.addResultsToIntent` 注入原通知 action。
   通知正文不写 NAS 日志；桌面只在内存中暂存。当前“弹出”是应用内卡片，不是 OS 级通知。
+- **手机接收文件**：`DeviceSession` 接受 `FileOffer`（缺清单时回 `FileAccept.needManifest`），按清单
+  用 `ChunkFetch` 拉 `BLOB_CHUNK`，逐块校验 `ChunkID`/`cid`/AEAD，完成后再校验总大小与 `blob_id`，
+  回 `FileDone`；`onFileReceived` 交给 `MobileRuntime`，由 `NectoModule.saveReceivedFile` 写入
+  系统 `Downloads/Necto`（Android 10+ MediaStore）或应用下载目录，并记入本机文件历史。
+  上限默认 128 MiB，超过则拒绝；接收状态在内存中，进程重启后需要发送方重新 offer。
 - **QUIC 桥**：见 `cmd/quicbridge/README.md`。Android `QuicBridgeModule` 把
   `read/write/exportKeyingMaterial` 以 base64 跨 RN bridge；`scripts/build-quicbridge.sh`
   构建四个 ABI 的 `.so`（16 KB 页对齐）；`QuicClient` 用 0x01 绑定四消息握手。
@@ -51,7 +56,7 @@ cd android && ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
 
-本次已执行：`go test ./...`、`pnpm test:core-ts`（57 个测试）、`pnpm test:desktop`（28 个测试）、
+本次已执行：`go test ./...`、`pnpm test:core-ts`（58 个测试）、`pnpm test:desktop`（28 个测试）、
 移动端 `tsc`、Jest（5 个测试）、Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
 （release APK 含 Hermes bundle 和四个 ABI 的 `libquicbridge.so`）。
 通知镜像新增了 Go `core/notify` codec + `notify-01.json` golden vector、
@@ -64,8 +69,6 @@ cd android && ./gradlew assembleDebug
 - **后台 JS 生命周期**：`NectoService` 保前台进程，但没有 Headless JS task；进程被系统
   杀掉后，`BootReceiver` 只启动原生 Service，不会拉起 RN JS 运行时。真机“息屏 30 分钟”
   与“断网 1 小时后上线补收”还需要验证并补 Headless/重连策略。
-- **手机接收文件**：`DeviceSession` 目前只把 ClipPut 文本写入剪贴板并 ack；收到
-  FileOffer 没有接受/保存/ChunkFetch 流程（P1 验收只要求手机→PC 文件，PC→手机文件仍缺）。
 - **分享大文件**：`readSharedFile` 以 base64 整块跨 bridge 读入 JS 内存；未做边读边分块。
 - **通知镜像的 OS 级弹窗/通知中心与真机验证**：当前为应用内卡片；通知撤回、点击跳转、
   多个 action 的选择与通知权限引导仍可补强。

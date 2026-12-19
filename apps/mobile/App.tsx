@@ -265,6 +265,7 @@ function HistoryRow({entry}: {entry: HistoryEntry}) {
         <Text style={styles.historyMeta}>
           {formatTime(entry.atMs)}{entry.kind === 'file' && entry.size ? ` · ${entry.size} 字节` : ''}
           {entry.from ? ` · 来自 ${entry.from}` : ''}
+          {entry.kind === 'file' && entry.path ? ` · 已保存到 ${entry.path}` : ''}
         </Text>
       </View>
     </View>
