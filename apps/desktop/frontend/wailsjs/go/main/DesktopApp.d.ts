@@ -28,6 +28,8 @@ export function GetFileHistory(arg1:main.FileHistoryQuery):Promise<main.FileHist
 
 export function GetHistory(arg1:main.HistoryQuery):Promise<Array<main.HistoryEvent>>;
 
+export function GetHistorySentTo(arg1:string,arg2:number):Promise<Array<main.HistoryEvent>>;
+
 export function GetSettings():Promise<main.DesktopSettings>;
 
 export function GetPendingNotifications():Promise<Array<main.desktopNotification>>;

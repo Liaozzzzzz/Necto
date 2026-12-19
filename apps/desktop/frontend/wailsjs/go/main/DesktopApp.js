@@ -54,6 +54,10 @@ export function GetHistory(arg1) {
   return window['go']['main']['DesktopApp']['GetHistory'](arg1);
 }
 
+export function GetHistorySentTo(arg1, arg2) {
+  return window['go']['main']['DesktopApp']['GetHistorySentTo'](arg1, arg2);
+}
+
 export function GetSettings() {
   return window['go']['main']['DesktopApp']['GetSettings']();
 }
