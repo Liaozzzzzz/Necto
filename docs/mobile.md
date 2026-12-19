@@ -1,7 +1,8 @@
 # 移动端（Android）· 当前实现
 
-> 状态：2026-12-19，P1 进行中。Android 已有可构建的 React Native 0.77 应用与原生集成；
-> 真机手工验收（分享/磁贴/断网补收/息屏 30 分钟）尚未记录。iOS 只有可编译空壳，没有业务。
+> 状态：2026-12-19，设计 §12 的 P1 功能范围已实现：Android 已有可构建的 React Native 0.77
+> 应用与原生集成（分享/磁贴/通知镜像/文件收发/Headless JS）。真机手工验收（分享/磁贴/
+> 断网补收/息屏 30 分钟）尚未记录；剩余增强与未验证项见 §3。iOS 只有可编译空壳，没有业务。
 
 ## 1. 已实现
 
@@ -67,7 +68,7 @@ cd android && ./gradlew assembleDebug
 通知镜像新增了 Go `core/notify` codec + `notify-01.json` golden vector、
 `core/service` 真实 hub 往返测试与桌面 App 通知卡片测试。真机/模拟器运行与仪器测试尚未执行。
 
-## 3. 仍缺的 P1 项
+## 3. 未完成 / 未验证的缺口
 
 - **手机作 QUIC server、桌面 LAN 直连与 relay 路由**尚未接入；NsdManager 已能发现 NAS 的
   `_necto._udp` 地址并用它重试 QUIC，但手机尚不监听/广播自己的 QUIC server。

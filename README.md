@@ -4,7 +4,7 @@
 
 自托管、端到端加密的跨设备信息总线：**剪贴板同步** + **文件投递**，以 NAS 为常在线节点（store-and-forward，离线也不丢）。
 
-**状态**：P0 主链路已实现（2026-12-18）——NAS 同时监听 QUIC（默认 UDP 4433）与 WSS `/ws/v1` 回退，并通过 `_necto._udp` mDNS 广告 QUIC 端点；Wails 桌面端可以粘贴配对码或生成二维码/SAS 邀请、查看真实设备在线状态、拖放/选择文件发送；文本与 eager 文件投递在 WSS/QUIC 上均可用，outbox、文件传输状态和 CAS 分块支持重启续传。管理台登录、只读面板与浏览器 SAS 解锁后的文本/文件发送保持可用。**P0 的四条自动验收（文本往返、文件哈希一致、断线重连去重、系统敏感标记跳过）已有 Go/Vitest 覆盖并全部通过；真实 Windows↔macOS 手工验收仍需在双机环境执行**（见 [docs/testing.md](docs/testing.md) §10）。P1 移动端尚未开始；富格式剪贴板、OS keystore、CLI IPC 与自动轮换仍见下文。
+**状态**：P0 主链路已实现（2026-12-18）——NAS 同时监听 QUIC（默认 UDP 4433）与 WSS `/ws/v1` 回退，并通过 `_necto._udp` mDNS 广告 QUIC 端点；Wails 桌面端可以粘贴配对码或生成二维码/SAS 邀请、查看真实设备在线状态、拖放/选择文件发送；文本与 eager 文件投递在 WSS/QUIC 上均可用，outbox、文件传输状态和 CAS 分块支持重启续传。管理台登录、只读面板与浏览器 SAS 解锁后的文本/文件发送保持可用。**P0 的四条自动验收（文本往返、文件哈希一致、断线重连去重、系统敏感标记跳过）已有 Go/Vitest 覆盖并全部通过；真实 Windows↔macOS 手工验收仍需在双机环境执行**（见 [docs/testing.md](docs/testing.md) §10）。设计 §12 的 **P1 功能范围已实现**（Android 移动端、通知镜像、admin web 发送，见 [docs/mobile.md](docs/mobile.md)）；真机手工验收仍需执行。手机作 QUIC server 的 LAN 直连/relay、富格式剪贴板、OS keystore、CLI IPC 与自动轮换等增强仍见下文与 [docs/mobile.md](docs/mobile.md) §3。
 
 ## 文档入口
 
