@@ -37,6 +37,8 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	fs := flag.NewFlagSet("necto send", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	timeout := fs.Duration("timeout", 15*time.Second, "how long to wait for the hub connection")
+	wait := fs.Bool("wait", false, "wait for the transfer to reach done, failed or cancelled")
+	waitTimeout := fs.Duration("wait-timeout", 10*time.Minute, "maximum wait for --wait")
 	var to recipientFlags
 	fs.Var(&to, "to", "recipient device id (hex, unique prefix) or display name; repeatable or comma-separated (default: all other members)")
 	path := ""
@@ -49,7 +51,7 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	}
 	if path == "" {
 		if fs.NArg() != 1 {
-			fmt.Fprintln(os.Stderr, "Usage: necto [--config path] [--keyfile path] send <file> [--to <device>]... [--timeout 15s]")
+			fmt.Fprintln(os.Stderr, "Usage: necto [--config path] [--keyfile path] send <file> [--to <device>]... [--wait] [--timeout 15s]")
 			return 2
 		}
 		path = fs.Arg(0)
@@ -120,12 +122,77 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 		return 1
 	}
 	fmt.Printf("File drop %x announced: %s\n", transferID, filepath.Base(path))
+	if *wait {
+		state, waitErr := waitForTransfer(ctx, st, transferID, *waitTimeout)
+		if waitErr != nil {
+			cancel()
+			<-runDone
+			fmt.Fprintln(os.Stderr, "necto:", waitErr)
+			return 1
+		}
+		if state != localstore.TransferDone {
+			cancel()
+			<-runDone
+			fmt.Fprintf(os.Stderr, "necto send: transfer ended in state %s\n", transferStateName(state))
+			return 1
+		}
+	}
 	// The frames and FileOffer are already written; allow the hub to read the
 	// final WebSocket messages and durably queue the offer before closing.
 	time.Sleep(300 * time.Millisecond)
 	cancel()
 	<-runDone
 	return 0
+}
+
+func transferStateName(state localstore.TransferState) string {
+	switch state {
+	case localstore.TransferOffer:
+		return "waiting"
+	case localstore.TransferActive:
+		return "active"
+	case localstore.TransferDone:
+		return "done"
+	case localstore.TransferFailed:
+		return "failed"
+	case localstore.TransferCancelled:
+		return "cancelled"
+	default:
+		return fmt.Sprintf("unknown(%d)", state)
+	}
+}
+
+// waitForTransfer polls the durable transfer row while svc.Run keeps the
+// connection alive. It prints state/progress changes and returns as soon as
+// the transfer reaches a terminal state or the timeout/context expires.
+func waitForTransfer(ctx context.Context, st *localstore.Store, transferID []byte, timeout time.Duration) (localstore.TransferState, error) {
+	deadline := time.Now().Add(timeout)
+	lastState := localstore.TransferState(255)
+	lastDone := int64(-1)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		row, err := st.GetTransfer(ctx, transferID)
+		if err != nil {
+			return 0, fmt.Errorf("read transfer state: %w", err)
+		}
+		if row.State != lastState || row.BytesDone != lastDone {
+			fmt.Printf("Transfer %x: %s (%d/%d bytes)\n", transferID, transferStateName(row.State), row.BytesDone, row.Size)
+			lastState, lastDone = row.State, row.BytesDone
+		}
+		switch row.State {
+		case localstore.TransferDone, localstore.TransferFailed, localstore.TransferCancelled:
+			return row.State, nil
+		}
+		if !time.Now().Before(deadline) {
+			return row.State, fmt.Errorf("timed out after %s waiting for transfer completion", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return row.State, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // resolveSendRecipients maps --to values (device id, unique hex prefix or
