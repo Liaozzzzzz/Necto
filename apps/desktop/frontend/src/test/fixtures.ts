@@ -14,6 +14,7 @@ export function makeStatus(overrides: Partial<DesktopStatus> = {}): DesktopStatu
     device_name: "书房电脑",
     platform: "windows",
     paired: false,
+    revoked: false,
     online: false,
     transport: "",
     epoch: 1,

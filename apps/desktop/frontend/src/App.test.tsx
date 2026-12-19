@@ -210,6 +210,20 @@ describe("Necto desktop App", () => {
     expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
   });
 
+  it("shows a revocation notice on the connection entry", async () => {
+    const bindings = installFakeWails({
+      initialStatus: {
+        paired: false, revoked: true, online: false, sync_available: false, hub_url: "",
+      },
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/已被移出 knot（已撤销）/);
+    expect(screen.getByText("已被撤销 · 等待重新配对")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
+    expect(bindings.GetHistory).not.toHaveBeenCalled();
+  });
+
   it("uses named source devices in history filters and can return to all sources", async () => {
     const user = userEvent.setup();
     const localId = makeStatus().device_id;

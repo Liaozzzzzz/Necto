@@ -4,6 +4,7 @@ export interface DesktopStatus {
   device_name: string;
   platform: string;
   paired: boolean;
+  revoked: boolean;
   online: boolean;
   transport: string;
   epoch: number;

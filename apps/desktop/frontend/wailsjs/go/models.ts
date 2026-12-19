@@ -128,6 +128,7 @@ export namespace main {
 	    device_name: string;
 	    platform: string;
 	    paired: boolean;
+	    revoked: boolean;
 	    online: boolean;
 	    transport: string;
 	    epoch: number;
@@ -164,6 +165,7 @@ export namespace main {
 	        this.device_name = source["device_name"];
 	        this.platform = source["platform"];
 	        this.paired = source["paired"];
+	        this.revoked = source["revoked"];
 	        this.online = source["online"];
 	        this.transport = source["transport"];
 	        this.epoch = source["epoch"];

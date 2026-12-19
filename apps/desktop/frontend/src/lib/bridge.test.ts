@@ -7,6 +7,7 @@ const statusFixture = {
   device_name: "Desk",
   platform: "windows",
   paired: false,
+  revoked: false,
   online: false,
   transport: "",
   epoch: 1,

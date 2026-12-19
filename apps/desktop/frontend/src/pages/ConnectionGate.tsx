@@ -73,9 +73,20 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 py-12">
         <div className="mx-auto flex min-h-full w-full max-w-[620px] flex-col justify-center">
+          {status.revoked && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12px] leading-relaxed text-danger"
+            >
+              <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+              <span>
+                这台设备已被移出 knot（已撤销），与 NAS 的连接已断开。请向管理员重新获取配对码后再连接。
+              </span>
+            </div>
+          )}
           <div className="mb-5 flex items-center gap-2 text-[11px] text-muted">
-            <span className="size-2 rounded-full bg-gold" />
-            未连接 NAS · 未开始监听
+            <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
+            {status.revoked ? "已被撤销 · 等待重新配对" : "未连接 NAS · 未开始监听"}
           </div>
 
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
