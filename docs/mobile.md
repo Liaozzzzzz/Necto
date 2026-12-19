@@ -41,11 +41,13 @@ sh scripts/build-quicbridge.sh          # 需要 Android NDK；.so 不入库
 npx tsc --noEmit
 npm test -- --runInBand
 cd android && ./gradlew assembleDebug
+# 已验证 release 打包（Hermes bundle + 四 ABI .so）：
+./gradlew assembleRelease
 ```
 
-本次已执行：`go test ./cmd/quicbridge`、`pnpm test:core-ts`、移动端 `tsc`、Jest
-（serialization / runtime / App 渲染）、Metro 生产 bundle、`assembleDebug`
-（含 Kotlin 原生模块与 `libquicbridge.so`）。真机/模拟器运行与仪器测试尚未执行。
+本次已执行：`go test ./...`、`pnpm test:core-ts`（53 个测试）、移动端 `tsc`、Jest（5 个测试）、
+Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`（release APK 含 Hermes bundle 和
+四个 ABI 的 `libquicbridge.so`）。真机/模拟器运行与仪器测试尚未执行。
 
 ## 3. 仍缺的 P1 项
 
