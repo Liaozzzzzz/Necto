@@ -692,3 +692,5 @@ necto/
 *v0.8（2026-12-18）：admin 可单独 Docker 部署（静态 SPA 镜像 + 同源反代；`[web] admin` / `allowed_origins`）——ADR-0024。*
 
 *实现备注（2026-12-19）：§12 P2 的文件夹增量同步、备份模式、冲突副本、版本/回收站与 macOS 惰性文件剪贴板已落地；配置与边界见 [docs/p2.md](docs/p2.md)。WebDAV/SMB 不在本次范围。*
+
+*实现备注（2026-12-19，续）：§7.4–§7.6 的 FTS5 检索与筛选、敏感启发式/黑名单/手动发送、置顶与删除跨端同步、降级可见、Windows 剪贴板事件监听及移动端 SQLite 历史已落地，见 [docs/history.md](docs/history.md)。*
