@@ -48,6 +48,30 @@ interface SasRequest {
   resolve: (ok: boolean) => void;
 }
 
+/** Keep protocol errors out of the pairing screen's user-facing copy. */
+function pairingErrorText(caught: unknown): string {
+  const message = errorText(caught);
+  if (message.includes('aborted by SAS confirmation')) {
+    return '已取消配对。这个配对码已经失效，请在桌面端重新生成后再试。';
+  }
+  if (message.includes('invitation expired')) {
+    return '这个配对码已过期，请在桌面端重新生成后再试。';
+  }
+  if (
+    message.includes('invitation already used') ||
+    message.includes('invitation canceled')
+  ) {
+    return '这个配对码已失效（已使用或已取消），请在桌面端重新生成后再试。';
+  }
+  if (message.includes('timed out waiting for PairAccept')) {
+    return '桌面端没有响应。请确认桌面端在线，并重新生成配对码后再试。';
+  }
+  if (message.includes('hub rejected pairing')) {
+    return '配对被拒绝，请在桌面端重新生成配对码后再试。';
+  }
+  return message;
+}
+
 function PairingCard({onPaired}: {onPaired: () => void}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
@@ -123,7 +147,7 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
       setUri('');
       onPaired();
     } catch (caught) {
-      setError(errorText(caught));
+      setError(pairingErrorText(caught));
     } finally {
       setBusy(false);
     }

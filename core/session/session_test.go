@@ -140,7 +140,7 @@ func controlMessage(t *testing.T, typ protocol.MessageType, msg map[uint8]any) f
 
 func TestCheckPairingPolicy(t *testing.T) {
 	msg := map[uint8]any{1: []byte("x")}
-	for _, typ := range []protocol.MessageType{protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgDevList} {
+	for _, typ := range []protocol.MessageType{protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgPairReject, protocol.MsgDevList} {
 		if err := CheckPairingPolicy(controlMessage(t, typ, msg), true); err != nil {
 			t.Errorf("allowed pairing control %s rejected: %v", typ, err)
 		}

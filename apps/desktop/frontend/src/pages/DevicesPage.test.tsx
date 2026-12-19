@@ -70,6 +70,30 @@ describe("DevicesPage", () => {
     expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
   });
 
+  it("clears and explains an invitation after the phone loses or cancels the pairing", async () => {
+    const user = userEvent.setup();
+    let poll = 0;
+    const PendingPairings = vi.fn(async () => {
+      poll += 1;
+      return poll === 1 ? [{ device_id: "candidate-id", sas: "123456" }] : [];
+    });
+    installBindings({ PendingPairings });
+    render(<DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} />);
+
+    await screen.findByText("2 台设备");
+    await user.click(screen.getByRole("button", { name: /生成配对码/ }));
+    await waitFor(
+      () => expect(screen.getByText("123456")).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+
+    await waitFor(
+      () => expect(screen.getByText(/新设备未完成配对，这个配对码已失效/)).toBeInTheDocument(),
+      { timeout: 8000 },
+    );
+    expect(screen.queryByDisplayValue("necto://pair?v=1&knot=test")).not.toBeInTheDocument();
+  });
+
   it("rotates the knot key only after confirmation", async () => {
     const user = userEvent.setup();
     const bindings = installBindings();

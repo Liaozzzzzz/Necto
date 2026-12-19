@@ -169,6 +169,18 @@ func (i *Invitation) claim(now time.Time, tokenHash [32]byte) error {
 // ExpiresAtMs is the invitation's expiry as Unix milliseconds.
 func (i *Invitation) ExpiresAtMs() int64 { return i.expiresAtMs }
 
+// MatchesToken reports whether token belongs to this invitation. It keeps
+// working after PairHello consumed the invitation, so a retry of the same QR
+// can receive a precise "already used" rejection instead of waiting for the
+// PairAccept timeout.
+func (i *Invitation) MatchesToken(token []byte) bool {
+	if i == nil {
+		return false
+	}
+	hash := JoinTokenHash(token)
+	return subtle.ConstantTimeCompare(hash[:], i.tokenHash[:]) == 1
+}
+
 // IssuedAtMs is the invitation's creation time as Unix milliseconds.
 func (i *Invitation) IssuedAtMs() int64 { return i.issuedAtMs }
 
@@ -400,6 +412,21 @@ func (s *Server) SAS() (string, error) {
 	}
 	return SAS(s.transcript), nil
 }
+
+// PendingSAS also keeps the code visible after PairConfirm while the service
+// persists the new peer and sends MemberAdmit. The service removes that
+// transition entry once admission has been handed to the hub, so callers do
+// not observe an empty pending list before the device list catches up.
+func (s *Server) PendingSAS() (string, error) {
+	if s.state != serverWaitConfirm && s.state != serverDone {
+		return "", ErrUnexpectedPairingState
+	}
+	return SAS(s.transcript), nil
+}
+
+// InvitationExpiresAtMs is the expiry of the invitation this pairing attempt
+// consumed. The service uses it to drop stale pending codes.
+func (s *Server) InvitationExpiresAtMs() int64 { return s.invite.ExpiresAtMs() }
 
 // ClientConfig configures the new device (C) side.
 type ClientConfig struct {

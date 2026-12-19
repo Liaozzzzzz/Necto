@@ -2,7 +2,13 @@ import { asMap, decodeCbor, encodeCbor, getText, getUint } from "./cbor";
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { MessageTypes, SealedKind, bytesEqual, decodeControl, type SealedMessage } from "./message";
 import { PairingClient, PairingInviterMismatchError, type PairingResult } from "./pairing_state";
-import { PairingError, pairingSAS } from "./pairing";
+import {
+  PairingError,
+  PairRejectReason,
+  decodePairReject,
+  encodePairReject,
+  pairingSAS,
+} from "./pairing";
 import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from "./pairing_uri";
 import type { DeviceIdentity, RandomBytes } from "./identity";
 
@@ -89,6 +95,23 @@ export async function performPairingOverTransport(
       try { reason = getText(c.msg, 2); } catch { /* optional */ }
       throw new PairingError(`pairing: hub rejected pairing (0x${code.toString(16)}): ${reason}`);
     }
+    if (c.type === MessageTypes.PairReject) {
+      let reject;
+      try {
+        reject = decodePairReject(encodeCbor(c.msg));
+      } catch {
+        continue;
+      }
+      if (!bytesEqual(reject.candidateDeviceId, identity.deviceId) ||
+          !bytesEqual(reject.inviterDeviceId, uri.inviterDeviceId)) continue;
+      if (reject.reason === PairRejectReason.InvitationExpired) {
+        throw new PairingError("pairing: invitation expired");
+      }
+      if (reject.reason === PairRejectReason.InvitationUsed) {
+        throw new PairingError("pairing: invitation already used");
+      }
+      throw new PairingError("pairing: invitation canceled");
+    }
     if (c.type !== MessageTypes.PairAccept) continue;
     let accepted;
     try {
@@ -99,11 +122,34 @@ export async function performPairingOverTransport(
     }
     const sas = pairingSAS(accepted.result.transcript);
     if (options.confirmSAS) {
-      const ok = await options.confirmSAS(sas);
-      if (!ok) throw new PairingError("pairing: aborted by SAS confirmation");
+      let ok = false;
+      try {
+        ok = await options.confirmSAS(sas);
+      } catch (err) {
+        sendPairCancel(transport, uri, identity);
+        throw err;
+      }
+      if (!ok) {
+        sendPairCancel(transport, uri, identity);
+        throw new PairingError("pairing: aborted by SAS confirmation");
+      }
     }
     transport.sendControl(MessageTypes.PairConfirm, asMap(decodeCbor(accepted.confirm)));
     return accepted.result;
+  }
+}
+
+/** Tell the inviter that the candidate abandoned this one-time pairing. */
+function sendPairCancel(transport: PairingTransport, uri: PairingURI, identity: DeviceIdentity): void {
+  try {
+    const body = encodePairReject({
+      candidateDeviceId: identity.deviceId,
+      inviterDeviceId: uri.inviterDeviceId,
+      reason: PairRejectReason.Canceled,
+    });
+    transport.sendControl(MessageTypes.PairReject, asMap(decodeCbor(body)));
+  } catch {
+    // The transport may already be gone; the local cancellation still wins.
   }
 }
 

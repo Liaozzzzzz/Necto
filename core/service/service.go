@@ -1122,6 +1122,8 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		return s.handlePairHello(ctx, client, c)
 	case protocol.MsgPairConfirm:
 		return s.handlePairConfirm(ctx, client, c)
+	case protocol.MsgPairReject:
+		return s.handlePairReject(c)
 	case protocol.MsgPairAccept:
 		// PairAccept is only meaningful to a needs_pairing candidate; a
 		// trusted Service ignores unsolicited browser-visible pairing relays.

@@ -21,6 +21,7 @@ const (
 	MsgPairHello   MessageType = 0x0005
 	MsgPairAccept  MessageType = 0x0006
 	MsgPairConfirm MessageType = 0x0007
+	MsgPairReject  MessageType = 0x0008
 	MsgBye         MessageType = 0x0009
 
 	MsgClipPut         MessageType = 0x0010
@@ -79,7 +80,7 @@ const (
 func (t MessageType) Known() bool {
 	switch t {
 	case MsgHello, MsgHelloAck, MsgAuth, MsgAuthOk,
-		MsgPairHello, MsgPairAccept, MsgPairConfirm, MsgBye,
+		MsgPairHello, MsgPairAccept, MsgPairConfirm, MsgPairReject, MsgBye,
 		MsgClipPut, MsgClipAck, MsgClipFetch, MsgClipFetchResult, MsgChunkFetch,
 		MsgEnvelopeAck, MsgEnvelopeReject,
 		MsgFileOffer, MsgFileAccept, MsgFileChunk, MsgFileDone, MsgFileCancel,
@@ -110,6 +111,8 @@ func (t MessageType) String() string {
 		return "PairAccept"
 	case MsgPairConfirm:
 		return "PairConfirm"
+	case MsgPairReject:
+		return "PairReject"
 	case MsgBye:
 		return "Bye"
 	case MsgClipPut:

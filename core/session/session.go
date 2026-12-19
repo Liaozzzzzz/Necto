@@ -16,7 +16,7 @@ var ErrBadSession = errors.New("session: invalid session operation")
 
 // ErrPairingRequired means the caller tried to use a message that protocol.md
 // §4.3/§4.6 does not allow on a still-unpaired session. Only PairHello,
-// PairAccept, PairConfirm and DevList Control messages are permitted there.
+// PairAccept, PairConfirm, PairReject and DevList Control messages are permitted there.
 var ErrPairingRequired = errors.New("session: peer is not paired")
 
 // Session holds the directional keys for one connection. The client puts c2s
@@ -156,7 +156,7 @@ func CheckPairingPolicy(m frame.Message, needsPairing bool) error {
 		return fmt.Errorf("%w: %v", ErrBadSession, err)
 	}
 	switch c.Type {
-	case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgDevList:
+	case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgPairReject, protocol.MsgDevList:
 		return nil
 	default:
 		return fmt.Errorf("%w: control type %s is not allowed before pairing", ErrPairingRequired, c.Type)

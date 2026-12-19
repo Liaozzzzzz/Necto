@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
 	qrcode "github.com/skip2/go-qrcode"
@@ -87,6 +88,12 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 		Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
 	})
 	if err != nil {
+		switch {
+		case errors.Is(err, pairing.ErrInvitationUsed), errors.Is(err, pairing.ErrInvitationCanceled):
+			return out, errors.New("这个配对码已失效（已使用或已取消），请在另一台设备上重新生成")
+		case errors.Is(err, pairing.ErrInvitationExpired):
+			return out, errors.New("这个配对码已过期，请在另一台设备上重新生成")
+		}
 		return out, err
 	}
 	a.mu.Lock()

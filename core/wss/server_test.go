@@ -28,6 +28,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/session"
 	"github.com/liaozzzzzz/necto/core/store"
@@ -846,6 +847,50 @@ func TestWSSPairRelayAndMemberAdmit(t *testing.T) {
 	}
 	if _, err := f.st.GetMember(context.Background(), badID); !errors.Is(err, store.ErrNotMember) {
 		t.Fatalf("invalid MemberAdmit created a member: %v", err)
+	}
+}
+
+func TestWSSPairRejectRoutesByDirection(t *testing.T) {
+	f := newWSSFixture(t, func(c *Config) { c.AllowPairing = true })
+	trustedID := f.newIdentity()
+	candidateID := f.newIdentity()
+	f.addMember(t, trustedID, "Trusted Laptop")
+	trusted := f.connect(t, trustedID)
+
+	conn, _, err := f.dial(t, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := f.handshake(conn, candidateID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer candidate.close()
+
+	cancel, err := pairing.PairRejectControl(pairing.PairReject{
+		CandidateDeviceID: candidateID.DeviceID,
+		InviterDeviceID:   trustedID.DeviceID,
+		Reason:            pairing.PairRejectCanceled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate.sendControl(t, cancel.Type, cancel.Msg)
+	if got := trusted.readControl(t); got.Type != protocol.MsgPairReject {
+		t.Fatalf("candidate PairReject relay type = %s, want PairReject", got.Type)
+	}
+
+	used, err := pairing.PairRejectControl(pairing.PairReject{
+		CandidateDeviceID: candidateID.DeviceID,
+		InviterDeviceID:   trustedID.DeviceID,
+		Reason:            pairing.PairRejectInvitationUsed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted.sendControl(t, used.Type, used.Msg)
+	if got := candidate.readControl(t); got.Type != protocol.MsgPairReject {
+		t.Fatalf("inviter PairReject relay type = %s, want PairReject", got.Type)
 	}
 }
 

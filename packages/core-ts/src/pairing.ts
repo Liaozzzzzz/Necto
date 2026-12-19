@@ -1,6 +1,6 @@
 import { blake3 } from "@noble/hashes/blake3.js";
 import { blake3Parts } from "./ids";
-import { asMap, decodeCbor, encodeCbor, getBool, getBytes, type CborValue } from "./cbor";
+import { asMap, decodeCbor, encodeCbor, getBool, getBytes, getUint, type CborValue } from "./cbor";
 import { signEd25519, verifyEd25519, type DeviceIdentity } from "./identity";
 import { sas as computeSAS } from "./crypto";
 
@@ -30,6 +30,18 @@ export interface PairAccept {
 export interface PairConfirm {
   confirm: Uint8Array;
   ack: boolean;
+}
+
+export enum PairRejectReason {
+  Canceled = 1,
+  InvitationUsed = 2,
+  InvitationExpired = 3,
+}
+
+export interface PairReject {
+  candidateDeviceId: Uint8Array;
+  inviterDeviceId: Uint8Array;
+  reason: PairRejectReason;
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -100,6 +112,36 @@ export function decodePairConfirm(data: Uint8Array): PairConfirm {
   const m = asMap(decodeCbor(data));
   const p: PairConfirm = { confirm: getBytes(m, 1), ack: getBool(m, 2) };
   validatePairConfirm(p);
+  return p;
+}
+
+function validatePairReject(p: PairReject): void {
+  if (p.candidateDeviceId.length !== 16 || p.inviterDeviceId.length !== 16) {
+    throw new PairingError("pairing: PairReject device ids must be 16 bytes");
+  }
+  if (!Number.isInteger(p.reason) ||
+      (p.reason !== PairRejectReason.Canceled &&
+       p.reason !== PairRejectReason.InvitationUsed &&
+       p.reason !== PairRejectReason.InvitationExpired)) {
+    throw new PairingError("pairing: invalid PairReject reason");
+  }
+}
+
+export function encodePairReject(p: PairReject): Uint8Array {
+  validatePairReject(p);
+  return encodeCbor(new Map<number, any>([
+    [1, p.candidateDeviceId], [2, p.inviterDeviceId], [3, p.reason],
+  ]));
+}
+
+export function decodePairReject(data: Uint8Array): PairReject {
+  const m = asMap(decodeCbor(data));
+  const p: PairReject = {
+    candidateDeviceId: getBytes(m, 1),
+    inviterDeviceId: getBytes(m, 2),
+    reason: getUint(m, 3) as PairRejectReason,
+  };
+  validatePairReject(p);
   return p;
 }
 

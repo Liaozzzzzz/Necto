@@ -123,7 +123,10 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 	s.pair.mu.Lock()
 	kept := s.pair.invitations[:0]
 	for _, old := range s.pair.invitations {
-		if old.Eligible(now) == nil {
+		// Keep consumed invitations until their original expiry so a repeated
+		// PairHello can be rejected with "already used" instead of waiting for
+		// the PairAccept timeout. Only the token hash is retained.
+		if now.UnixMilli() < old.ExpiresAtMs() {
 			kept = append(kept, old)
 		}
 	}
@@ -164,8 +167,13 @@ func (s *Service) PendingPairings() []PendingPairing {
 	s.pair.mu.Lock()
 	defer s.pair.mu.Unlock()
 	out := make([]PendingPairing, 0, len(s.pair.servers))
+	nowMs := s.now().UnixMilli()
 	for id, srv := range s.pair.servers {
-		code, err := srv.SAS()
+		if nowMs >= srv.InvitationExpiresAtMs() {
+			delete(s.pair.servers, id)
+			continue
+		}
+		code, err := srv.PendingSAS()
 		if err != nil {
 			continue
 		}
@@ -188,15 +196,32 @@ func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame
 	s.pair.mu.Lock()
 	defer s.pair.mu.Unlock()
 	now := s.now()
-	kept := s.pair.invitations[:0]
+	kept := make([]*pairing.Invitation, 0, len(s.pair.invitations))
+	var expiredMatch *pairing.Invitation
+	// First drop expired invitations, remembering a matching one so an
+	// in-flight retry still gets an immediate "expired" response. Consumed
+	// invitations stay until expiry and are handled in the loop below.
 	for _, inv := range s.pair.invitations {
-		if inv.Eligible(now) == nil {
-			kept = append(kept, inv)
+		if now.UnixMilli() >= inv.ExpiresAtMs() {
+			if inv.MatchesToken(hello.JoinToken) {
+				expiredMatch = inv
+			}
+			continue
 		}
+		kept = append(kept, inv)
 	}
 	s.pair.invitations = kept
+	var usedMatch *pairing.Invitation
 	peerPub := ed25519.PublicKey(append([]byte(nil), hello.IDPub...))
-	for _, inv := range s.pair.invitations {
+	for _, inv := range kept {
+		if inv.Eligible(now) != nil {
+			// A consumed invitation stays in memory until expiry. If the
+			// repeated Hello uses its token, reject it immediately below.
+			if usedMatch == nil && inv.MatchesToken(hello.JoinToken) {
+				usedMatch = inv
+			}
+			continue
+		}
 		srv, err := pairing.NewServer(pairing.ServerConfig{
 			Identity: s.identity, Invite: inv, PeerEd25519Public: peerPub,
 			Rand: s.random, Now: s.now,
@@ -207,18 +232,60 @@ func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame
 		accept, err := srv.HandleHelloControl(c)
 		if err != nil {
 			// ErrBadToken simply means this invitation belongs to another
-			// candidate; other errors are also non-fatal for a relayed hello.
+			// candidate. A raced expiry drops the invitation at next prune.
 			continue
 		}
 		s.pair.servers[string(hello.DeviceID)] = srv
 		return client.SendControl(accept.Type, accept.Msg)
 	}
+	if usedMatch != nil || expiredMatch != nil {
+		// The candidate came back with a token whose invitation was already
+		// consumed (for example after cancelling the SAS dialog). The URL is
+		// unusable: answer at once and clear any stale SAS prompt on the PC.
+		delete(s.pair.servers, string(hello.DeviceID))
+		reason := pairing.PairRejectInvitationUsed
+		if usedMatch == nil {
+			reason = pairing.PairRejectInvitationExpired
+		}
+		ctrl, err := pairing.PairRejectControl(pairing.PairReject{
+			CandidateDeviceID: hello.DeviceID,
+			InviterDeviceID:   s.identity.DeviceID,
+			Reason:            reason,
+		})
+		if err != nil {
+			return err
+		}
+		return client.SendControl(ctrl.Type, ctrl.Msg)
+	}
 	s.logger.Debug("relayed PairHello matched no active invitation")
+	return nil
+}
+
+// handlePairReject consumes the candidate's explicit pairing cancellation. It
+// clears the SAS prompt on this inviter; the consumed invitation remains until
+// expiry so a retry of the same URL is rejected immediately.
+func (s *Service) handlePairReject(c frame.Control) error {
+	reject, err := pairing.DecodePairRejectControl(c)
+	if err != nil {
+		s.logger.Debug("ignoring malformed relayed PairReject", "error", err)
+		return nil
+	}
+	if !bytesEqual(reject.InviterDeviceID, s.identity.DeviceID) {
+		return nil
+	}
+	if reject.Reason != pairing.PairRejectCanceled {
+		return nil
+	}
+	s.pair.mu.Lock()
+	delete(s.pair.servers, string(reject.CandidateDeviceID))
+	s.pair.mu.Unlock()
 	return nil
 }
 
 func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c frame.Control) error {
 	var result *pairing.Result
+	var confirmedKey string
+	var confirmedServer *pairing.Server
 	s.pair.mu.Lock()
 	for key, srv := range s.pair.servers {
 		res, err := srv.HandleConfirmControl(c)
@@ -227,7 +294,8 @@ func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c fra
 			// transcript simply means this Server instance is not the inviter.
 			continue
 		}
-		delete(s.pair.servers, key)
+		confirmedKey = key
+		confirmedServer = srv
 		result = res
 		break
 	}
@@ -236,7 +304,16 @@ func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c fra
 		s.logger.Debug("relayed PairConfirm matched no pending invitation")
 		return nil
 	}
-	return s.finishPairAdmission(ctx, client, result)
+	err := s.finishPairAdmission(ctx, client, result)
+	// Keep the pending entry visible until the new peer has been persisted.
+	// This lets the desktop UI tell a successful confirmation from a cancel
+	// without seeing an empty pending list while devices are still old.
+	s.pair.mu.Lock()
+	if s.pair.servers[confirmedKey] == confirmedServer {
+		delete(s.pair.servers, confirmedKey)
+	}
+	s.pair.mu.Unlock()
+	return err
 }
 
 func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, result *pairing.Result) error {
@@ -442,6 +519,22 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 			}
 			return out, errors.New("service: pairing rejected")
 		}
+		if c.Type == protocol.MsgPairReject {
+			reject, rejectErr := pairing.DecodePairRejectControl(c)
+			if rejectErr == nil &&
+				bytesEqual(reject.CandidateDeviceID, opts.Identity.DeviceID) &&
+				bytesEqual(reject.InviterDeviceID, uri.InviterDeviceID) {
+				switch reject.Reason {
+				case pairing.PairRejectInvitationExpired:
+					return out, pairing.ErrInvitationExpired
+				case pairing.PairRejectInvitationUsed:
+					return out, pairing.ErrInvitationUsed
+				case pairing.PairRejectCanceled:
+					return out, pairing.ErrInvitationCanceled
+				}
+			}
+			continue
+		}
 		if c.Type != protocol.MsgPairAccept {
 			continue
 		}
@@ -459,10 +552,12 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 			ok, err := opts.ConfirmSAS(pairing.SAS(res.Transcript))
 			if err != nil {
 				res.Wipe()
+				sendPairCancel(client, opts.Identity, uri.InviterDeviceID)
 				return out, err
 			}
 			if !ok {
 				res.Wipe()
+				sendPairCancel(client, opts.Identity, uri.InviterDeviceID)
 				return out, errors.New("service: pairing aborted by SAS confirmation")
 			}
 		}
@@ -522,6 +617,21 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
 		SAS: pairing.SAS(pairResult.Transcript),
 	}, nil
+}
+
+// sendPairCancel tells the inviter to clear its pending SAS prompt. The
+// invitation is already consumed by PairHello; a retry is rejected by the
+// inviter with a precise invitation_used response.
+func sendPairCancel(client hubClient, identity *identity.Identity, inviterDeviceID []byte) {
+	ctrl, err := pairing.PairRejectControl(pairing.PairReject{
+		CandidateDeviceID: identity.DeviceID,
+		InviterDeviceID:   inviterDeviceID,
+		Reason:            pairing.PairRejectCanceled,
+	})
+	if err != nil {
+		return
+	}
+	_ = client.SendControl(ctrl.Type, ctrl.Msg)
 }
 
 func waitForHubAdmission(ctx context.Context, hubURL string, hub *handshake.Result, id *identity.Identity, random io.Reader, timeout time.Duration) {

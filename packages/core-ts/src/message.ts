@@ -72,6 +72,7 @@ export const MessageTypes = {
   PairHello: 0x0005,
   PairAccept: 0x0006,
   PairConfirm: 0x0007,
+  PairReject: 0x0008,
   Bye: 0x0009,
   ClipPut: 0x0010,
   ClipAck: 0x0011,

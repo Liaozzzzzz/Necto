@@ -28,6 +28,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/keygrant"
+	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/rotation"
 	"github.com/liaozzzzzz/necto/core/session"
@@ -660,6 +661,37 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 			s.broadcastControl(ctx, s.snapshotOnline(), c)
 			return true, nil
+		case protocol.MsgPairReject:
+			// PairReject is used in both directions. A candidate cancels a
+			// pair attempt for one URI's inviter; an inviter rejects a
+			// repeated/expired QR for one pending candidate. Route by the
+			// device IDs instead of broadcasting, and bind the claimed sender
+			// to the authenticated peer so another member cannot spoof it.
+			reject, err := pairing.DecodePairRejectControl(c)
+			if err != nil {
+				if sendErr := wc.sendError(ctx, protocol.ErrBadFrame, "invalid PairReject"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			if res.NeedsPairing {
+				if !sameBytes(reject.CandidateDeviceID, peerID) {
+					if sendErr := wc.sendError(ctx, protocol.ErrBadFrame, "PairReject candidate does not match session"); sendErr != nil {
+						return false, sendErr
+					}
+					return true, nil
+				}
+				s.broadcastControl(ctx, s.snapshotOnlineMember(reject.InviterDeviceID), c)
+				return true, nil
+			}
+			if !sameBytes(reject.InviterDeviceID, peerID) {
+				if sendErr := wc.sendError(ctx, protocol.ErrBadFrame, "PairReject inviter does not match session"); sendErr != nil {
+					return false, sendErr
+				}
+				return true, nil
+			}
+			s.broadcastControl(ctx, s.snapshotPendingMember(reject.CandidateDeviceID), c)
+			return true, nil
 		case protocol.MsgPairAccept:
 			// A trusted inviter answers the candidate. PairAccept has no
 			// explicit target, so relay it to all needs_pairing sessions; a
@@ -1171,6 +1203,16 @@ func (s *Server) snapshotOnline() []*wsConn {
 	return out
 }
 
+func (s *Server) snapshotOnlineMember(deviceID []byte) []*wsConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*wsConn, 0, len(s.online[string(deviceID)]))
+	for c := range s.online[string(deviceID)] {
+		out = append(out, c)
+	}
+	return out
+}
+
 func (s *Server) snapshotPending() []*wsConn {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1179,6 +1221,16 @@ func (s *Server) snapshotPending() []*wsConn {
 		for c := range set {
 			out = append(out, c)
 		}
+	}
+	return out
+}
+
+func (s *Server) snapshotPendingMember(deviceID []byte) []*wsConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*wsConn, 0, len(s.pending[string(deviceID)]))
+	for c := range s.pending[string(deviceID)] {
+		out = append(out, c)
 	}
 	return out
 }

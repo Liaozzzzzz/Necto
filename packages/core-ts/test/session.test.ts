@@ -29,5 +29,7 @@ describe("session layer", () => {
     const pairHello = { kind: SealedKind.Control, payload: encodeControl({ type: MessageTypes.PairHello, msg: new Map() }) };
     expect(() => checkPairingPolicy(pairHello, true)).not.toThrow();
     expect(() => checkPairingPolicy(pairHello, false)).not.toThrow();
+    const pairReject = { kind: SealedKind.Control, payload: encodeControl({ type: MessageTypes.PairReject, msg: new Map() }) };
+    expect(() => checkPairingPolicy(pairReject, true)).not.toThrow();
   });
 });

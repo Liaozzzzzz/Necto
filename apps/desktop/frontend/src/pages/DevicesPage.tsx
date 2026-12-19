@@ -158,6 +158,8 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [securityBusy, setSecurityBusy] = useState(false);
   const [lanProbing, setLanProbing] = useState<string | null>(null);
   const baselineCount = useRef(0);
+  const pendingSeen = useRef(false);
+  const emptyPendingPolls = useRef(0);
 
   const loadDevices = useCallback(async () => {
     try {
@@ -212,12 +214,31 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
             desktop.pendingPairings(),
           ]);
           setDevices(nextDevices);
-          setPending(nextPending);
           if (nextDevices.length > baselineCount.current) {
+            pendingSeen.current = false;
+            emptyPendingPolls.current = 0;
             setInvite(null);
             setPending([]);
             setNotice({ text: "新设备已加入并完成配对，现在可以给它发送剪贴板和文件。", tone: "success" });
             await onRefreshStatus();
+          } else if (pendingSeen.current && nextPending.length === 0) {
+            emptyPendingPolls.current += 1;
+            if (emptyPendingPolls.current >= 2) {
+              // The phone declined the SAS dialog, disconnected, or the
+              // invitation expired. Require two empty polls so the brief
+              // PairConfirm -> MemberAdmit transition cannot look like a cancel.
+              pendingSeen.current = false;
+              emptyPendingPolls.current = 0;
+              setInvite(null);
+              setPending([]);
+              setNotice({ text: "新设备未完成配对，这个配对码已失效。请重新生成配对码。", tone: "danger" });
+            } else {
+              setPending(nextPending);
+            }
+          } else {
+            pendingSeen.current = nextPending.length > 0;
+            emptyPendingPolls.current = 0;
+            setPending(nextPending);
           }
         } catch {
           // Keep the invitation visible; transient polling errors are not fatal.
@@ -258,6 +279,8 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     try {
       const next = await desktop.createPairingInvitation();
       baselineCount.current = devices.length;
+      pendingSeen.current = false;
+      emptyPendingPolls.current = 0;
       setPending([]);
       setInvite(next);
       setNow(Date.now());
