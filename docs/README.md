@@ -19,6 +19,7 @@
 | [testing.md](./testing.md) | P0 验收拆成用例（T01–T34）、golden vectors、CI 矩阵、手工清单 | §1 验收映射 / §4 向量 / §6 手工清单 |
 | [acceptance-p0.md](./acceptance-p0.md) | P0 真机验收：交付包、环境、逐项步骤、证据与判定 | §3 安装 / §4 配对 / §5 A1–A4 |
 | [ugreen-ugos-pro.md](./ugreen-ugos-pro.md) | 绿联 UGOS Pro：Docker 镜像导入、Compose 项目、首次配对与排错 | §2 镜像 / §4 Compose / §5 配对 |
+| [plan.md](./plan.md) | **剩余增强实现计划**：KeyAck、ClipAck/deliveries、lazy/上传进度、富格式剪贴板、手机 QUIC 的阶段清单与验收 | 进度总览 / 各阶段实现清单 |
 
 ## 阅读路径
 

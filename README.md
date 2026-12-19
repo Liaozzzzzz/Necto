@@ -21,6 +21,7 @@
 | 四端集成 | [docs/platform.md](docs/platform.md) |
 | 运行时 / 配置 / IPC / CLI | [docs/runtime.md](docs/runtime.md) |
 | 验收 / 测试 / CI | [docs/testing.md](docs/testing.md) · [P0 真机验收计划](docs/acceptance-p0.md) |
+| 剩余增强实现计划 | [docs/plan.md](docs/plan.md) |
 | 绿联 UGOS Pro 部署 | [docs/ugreen-ugos-pro.md](docs/ugreen-ugos-pro.md) |
 
 ## 技术栈（v0.5 一句话）
