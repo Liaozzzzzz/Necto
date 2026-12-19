@@ -88,13 +88,16 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
         val manager = reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = manager.primaryClip
         if (clip == null || clip.itemCount == 0) return@onMain null
-        val text = clip.getItemAt(0)?.text?.toString()
+        val item = clip.getItemAt(0)
+        val text = item?.text?.toString()
+        val html = item?.htmlText
         val sensitive = clip.description?.extras
             ?.getBoolean("android.content.extra.IS_SENSITIVE", false) ?: false
         Arguments.createMap().apply {
             putBoolean("sensitive", sensitive)
             putString("text", if (sensitive) null else text)
             putBoolean("hasText", text != null)
+            putString("html", if (sensitive) null else html)
         }
     }
 

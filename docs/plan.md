@@ -120,7 +120,8 @@ pnpm --filter @necto/desktop-frontend test
 - [x] Android 接收内联 HTML：`MobileRuntime` 声明 Text+HTML+RTF+PNG，`DeviceSession` 分发 `onClip` 后调用 `writeClipboardRich('html', base64, preview)`，Kotlin 用 `ClipData.newHtmlText` 写系统剪贴板。
 - [x] Android 接收内联 PNG：`writeClipboardRich('png', ...)` 写缓存 `necto-clipboard/*.png`，用 `FileProvider`（`<package>.necto.fileprovider`，`cache-path necto_clipboard`）取 content URI 写 `ClipData.newUri`；新增 manifest provider 与 `res/xml/necto_clip_paths.xml`。
 - [x] Android 接收内联 RTF：`writeClipboardRich('rtf', ...)` 用 `ClipDescription("Necto RTF", ["text/rtf"])` + `ClipData(description, Item(rtf))` 写系统剪贴板；新增 core-ts 声明接受 RTF 的测试。
-- [ ] macOS/Linux/Android 富文本采集与往返真机验收；Linux 后端仍 unsupported；手机富格式采集/发送尚未做。
+- [x] Android HTML 剪贴板采集/发送：`ClipboardRead.html`（敏感时 null）+ `DeviceSession.sendClip(kind,payload,mime,preview)` 通用 API + `MobileRuntime.sendClipboardRich`（256 KiB 内联上限、敏感跳过、无 HTML 时回退文本）+ 总览“发送剪贴板原文”按钮；`sendClip` 有 core-ts 单测。
+- [ ] macOS/Linux/Android 富文本采集与往返真机验收；Linux 后端仍 unsupported；手机 PNG/RTF 采集/发送尚未做。
 
 - [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
 - [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。
@@ -139,7 +140,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 80 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 81 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 

@@ -143,6 +143,7 @@ export function OverviewTab({
   onDraftChange: (text: string) => void;
 }) {
   const [sending, setSending] = useState(false);
+  const [sendingClipboard, setSendingClipboard] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -173,6 +174,21 @@ export function OverviewTab({
       setComposerError(errorText(caught));
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendClipboardRich = async () => {
+    if (!online || sendingClipboard) return;
+    setSendingClipboard(true);
+    setComposerError(null);
+    setComposerNotice(null);
+    try {
+      await runtime.sendClipboardRich();
+      setComposerNotice('已按剪贴板原格式发送。');
+    } catch (caught) {
+      setComposerError(errorText(caught));
+    } finally {
+      setSendingClipboard(false);
     }
   };
 
@@ -323,6 +339,13 @@ export function OverviewTab({
             style={styles.flexButton}
           />
         </View>
+        <Button
+          label={sendingClipboard ? '发送剪贴板中…' : '发送剪贴板原文'}
+          variant="ghost"
+          disabled={!online || sending || sendingClipboard}
+          onPress={() => void sendClipboardRich()}
+          style={styles.flexButton}
+        />
         <Text style={ui.footnote}>
           也可以从任意应用的分享菜单选择
           Necto；图片与文件会走加密文件投递，不会进入文字历史。

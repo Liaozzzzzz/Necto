@@ -115,6 +115,11 @@ export interface DeviceSendTextOptions {
   timeoutMs?: number;
 }
 
+export interface DeviceSendClipOptions extends DeviceSendTextOptions {
+  /** MIME hint stored in ClipPut (defaults to text/plain for sendText). */
+  mime?: string;
+}
+
 export interface DeviceSendFileOptions {
   recipients?: Uint8Array[];
   envelopeTtlMs?: number;
@@ -495,21 +500,30 @@ export class DeviceSession {
 
   /** Publish a text ClipPut and wait for the hub's EnvelopeAck. */
   async sendText(text: string, options: DeviceSendTextOptions = {}): Promise<SendClipResult> {
+    const textBytes = new TextEncoder().encode(text);
+    const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
+    return this.sendClip(ClipKind.Text, textBytes, { ...options, preview, mime: "text/plain" });
+  }
+
+  /**
+   * Send an arbitrary inline ClipPut. Callers must only use kinds the receiver
+   * announced acceptance for; the current Android app accepts Text/HTML/RTF/PNG
+   * and returns ClipAck Skipped for anything it cannot apply.
+   */
+  async sendClip(kind: number, payload: Uint8Array, options: DeviceSendClipOptions = {}): Promise<SendClipResult> {
     this.ensureRunning();
     const now = this.now();
-    const textBytes = new TextEncoder().encode(text);
     const seq = options.seq === undefined ? this.nextSeq : options.seq;
     if (!Number.isSafeInteger(seq) || seq < 0) {
       throw new DeviceSessionError("device: seq must be a non-negative safe integer");
     }
     const eventId = uuidV7(now, this.random(10));
     const msgId = uuidV7(now, this.random(10));
-    const cid = contentId(ClipKind.Text, textBytes);
-    const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
+    const cid = contentId(kind, payload);
     const clip: ClipPut = {
       eventId, origin: this.identity.deviceId.slice(), seq, createdAtMs: now, contentId: cid,
-      kind: ClipKind.Text, payload: { inline: textBytes, len: textBytes.length },
-      sensitive: options.sensitive ?? false, preview, mime: "text/plain",
+      kind, payload: { inline: payload.slice(), len: payload.length },
+      sensitive: options.sensitive ?? false, preview: options.preview, mime: options.mime,
       pinned: options.pinned ?? false, ttlMs: options.ttlMs ?? 0, ts: now, schema: 1,
     };
     const body = encodeClipPut(clip);

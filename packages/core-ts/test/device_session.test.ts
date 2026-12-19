@@ -560,3 +560,26 @@ describe("DeviceSession inline RTF ClipPut", () => {
     await session.stop();
   });
 });
+
+describe("DeviceSession rich send", () => {
+  it("sends an inline HTML ClipPut with caller MIME and preview", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(identity, transport);
+    session.start();
+    const html = new TextEncoder().encode("<p>send <b>rich</b></p>");
+    const result = await session.sendClip(ClipKind.HTML, html, {
+      mime: "text/html", preview: "send rich", timeoutMs: 1000,
+    });
+    expect(result.seq).toBe(1);
+    expect(transport.sentEnvelopes).toHaveLength(1);
+    const env = decodeEnvelope(transport.sentEnvelopes[0]);
+    expect(env.bodyType).toBe(MessageTypes.ClipPut);
+    const clip = openClipPut(env, k1, identity.ed25519Public);
+    expect(clip.kind).toBe(ClipKind.HTML);
+    expect(clip.mime).toBe("text/html");
+    expect(clip.preview).toBe("send rich");
+    expect(clip.payload.inline).toEqual(html);
+    await session.stop();
+  });
+});

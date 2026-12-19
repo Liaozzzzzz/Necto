@@ -9,6 +9,7 @@ export interface ClipboardRead {
   hasText: boolean;
   sensitive: boolean;
   text: string | null;
+  html?: string | null;
 }
 
 export interface PendingShare {
