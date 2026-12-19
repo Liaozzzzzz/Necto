@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
 import { formatBytes, formatDateTime, formatRelativeTime } from "../lib/format";
@@ -10,7 +10,7 @@ import type {
   FileTimeRange,
   ToastTone,
 } from "../lib/types";
-import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
+import { buttonGhost, buttonPrimary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { Select, type SelectOption } from "../components/Select";
@@ -18,10 +18,8 @@ import { Select, type SelectOption } from "../components/Select";
 const PAGE_SIZE = 50;
 
 interface FileHistoryPageProps {
-  downloadDir: string;
   canSend: boolean;
   refreshToken: number;
-  onOpenSettings: () => void;
   onToast: (message: string, tone?: ToastTone) => void;
 }
 
@@ -234,10 +232,8 @@ function FileRow({ item }: { item: FileHistoryItem }) {
 }
 
 export function FileHistoryPage({
-  downloadDir,
   canSend,
   refreshToken,
-  onOpenSettings,
   onToast,
 }: FileHistoryPageProps) {
   const [query, setQuery] = useState("");
@@ -247,10 +243,12 @@ export function FileHistoryPage({
   const [result, setResult] = useState<FileHistoryResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [resolvedQuery, setResolvedQuery] = useState("");
   const loadSequence = useRef(0);
+  const sendFilesRef = useRef<(paths: string[]) => void>(() => undefined);
 
   const filtersActive =
     query.trim().length > 0 ||
@@ -294,6 +292,10 @@ export function FileHistoryPage({
     return desktop.onTransferChanged(() => setVersion((value) => value + 1));
   }, []);
 
+  useEffect(() => {
+    return desktop.onFileDrop((paths) => sendFilesRef.current(paths));
+  }, []);
+
   async function loadMore() {
     if (!result || loadingMore || !result.has_more) return;
     setLoadingMore(true);
@@ -326,7 +328,9 @@ export function FileHistoryPage({
     setTimeRange("all");
   }
 
-  async function sendFiles() {
+  async function chooseFiles() {
+    if (!canSend || sending) return;
+    setSending(true);
     try {
       const sent = await desktop.chooseFilesToSend();
       if (sent.length > 0) {
@@ -335,8 +339,27 @@ export function FileHistoryPage({
       }
     } catch (caught) {
       onToast(errorText(caught), "danger");
+    } finally {
+      setSending(false);
     }
   }
+
+  async function sendDroppedFiles(paths: string[]) {
+    if (!canSend || sending || paths.length === 0) return;
+    setSending(true);
+    try {
+      const sent = await desktop.sendFiles(paths);
+      if (sent.length > 0) {
+        onToast(`已开始投递 ${sent.length} 个文件，进度会出现在下方。`, "success");
+        setVersion((value) => value + 1);
+      }
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setSending(false);
+    }
+  }
+  sendFilesRef.current = (paths) => void sendDroppedFiles(paths);
 
   const summary = result?.summary ?? { sent: 0, received: 0, active: 0, failed: 0 };
   const items = result?.items ?? [];
@@ -351,18 +374,6 @@ export function FileHistoryPage({
           </>
         }
         description="这里只记录本机真实发生的文件投递：发送了什么、收到了什么、落在哪里，以及失败时对端返回的原因。"
-        actions={
-          <button
-            type="button"
-            className={buttonSecondary}
-            disabled={!canSend}
-            title={canSend ? undefined : "请先在“设备”页完成配对"}
-            onClick={() => void sendFiles()}
-          >
-            <Icon name="upload" size={15} />
-            选择文件发送
-          </button>
-        }
       />
 
       <section className="mb-4 grid grid-cols-2 gap-3.5 xl:grid-cols-4" aria-label="文件历史摘要">
@@ -372,17 +383,37 @@ export function FileHistoryPage({
         <SummaryItem label="失败记录" value={summary.failed} icon="alert" tone="danger" />
       </section>
 
-      <section className="mb-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-paper-raised px-4 py-3 shadow-card">
-        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-pine-100 text-pine-700">
-          <Icon name="folder" size={16} />
+      <section
+        className={cn(
+          "mb-4 flex flex-wrap items-center gap-4 rounded-[22px] border px-5 py-4 shadow-card transition",
+          canSend
+            ? "border-pine-700/25 bg-pine-100/30"
+            : "border-line bg-paper-raised opacity-70",
+        )}
+        style={{ "--wails-drop-target": "drop" } as CSSProperties}
+        aria-labelledby="file-send-title"
+      >
+        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-paper-raised text-pine-700 shadow-card">
+          <Icon name="upload" size={19} />
         </span>
-        <div className="min-w-[180px] flex-1">
-          <p className="text-[10.5px] text-faint">新收到的文件保存到</p>
-          <p className="mt-0.5 break-all font-mono text-[11px] text-ink-soft">{downloadDir || "系统默认下载目录"}</p>
+        <div className="min-w-[220px] flex-1">
+          <h2 id="file-send-title" className="font-display text-[20px] font-semibold tracking-[-0.025em] text-ink">
+            {canSend ? "把文件拖到这里，或者直接选择" : "配对后才能发送文件"}
+          </h2>
+          <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-muted">
+            {canSend
+              ? "文件在设备上分块并端到端加密，由接收设备校验后落入其下载目录；重名会自动追加序号，不会覆盖原文件。"
+              : "请先在“设备”页完成配对并连接，文件投递才会出现在这里。"}
+          </p>
         </div>
-        <button type="button" className={buttonGhost} onClick={onOpenSettings}>
-          更改保存位置
-          <Icon name="arrowRight" size={13} />
+        <button
+          type="button"
+          className={buttonPrimary}
+          disabled={!canSend || sending}
+          onClick={() => void chooseFiles()}
+        >
+          <Icon name={sending ? "spinner" : "upload"} size={15} className={sending ? "animate-spin" : ""} />
+          {sending ? "正在发送…" : "选择文件"}
         </button>
       </section>
 

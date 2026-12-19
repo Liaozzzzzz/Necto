@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { formatDateTime, formatRelativeTime, shortDeviceId } from "../lib/format";
 import { cn } from "../lib/cn";
@@ -112,11 +112,9 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
-  const [sendBusy, setSendBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const baselineCount = useRef(0);
-  const sendFilesRef = useRef<(paths: string[]) => void>(() => undefined);
 
   const loadDevices = useCallback(async () => {
     try {
@@ -138,21 +136,8 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       void loadDevices();
       void onRefreshStatus();
     });
-    const offTransfer = desktop.onTransferChanged(() => {
-      void loadDevices();
-    });
-    return () => {
-      offDevices();
-      offTransfer();
-    };
+    return offDevices;
   }, [loadDevices, onRefreshStatus]);
-
-  useEffect(() => {
-    const offDrop = desktop.onFileDrop((paths) => {
-      sendFilesRef.current(paths);
-    });
-    return offDrop;
-  }, []);
 
   useEffect(() => {
     if (!invite) return;
@@ -232,53 +217,6 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     }
   }
 
-  async function sendFiles(paths: string[]) {
-    if (sendBusy || paths.length === 0) return;
-    if (!status.paired) {
-      setNotice({ text: "请先完成配对，再通过拖放或选择文件发送。", tone: "info" });
-      return;
-    }
-    setSendBusy(true);
-    setNotice(null);
-    try {
-      const results = await desktop.sendFiles(paths);
-      setNotice({
-        text: results.length > 0
-          ? `已发送 ${results.length} 个文件：${results.map((item) => item.name).join("、")}。接收设备会按需拉取加密分块。`
-          : "没有选择可发送的文件。",
-        tone: results.length > 0 ? "success" : "info",
-      });
-    } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
-    } finally {
-      setSendBusy(false);
-    }
-  }
-  sendFilesRef.current = (paths) => void sendFiles(paths);
-
-  async function chooseFiles() {
-    if (sendBusy) return;
-    if (!status.paired) {
-      setNotice({ text: "请先完成配对，再选择文件发送。", tone: "info" });
-      return;
-    }
-    setSendBusy(true);
-    setNotice(null);
-    try {
-      const results = await desktop.chooseFilesToSend();
-      if (results.length > 0) {
-        setNotice({
-          text: `已发送 ${results.length} 个文件：${results.map((item) => item.name).join("、")}。`,
-          tone: "success",
-        });
-      }
-    } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
-    } finally {
-      setSendBusy(false);
-    }
-  }
-
   const remaining = invite ? Math.max(0, invite.expires_at_ms - now) : 0;
   const remainingMinutes = Math.floor(remaining / 60000);
   const remainingSeconds = Math.floor((remaining % 60000) / 1000);
@@ -298,7 +236,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
         }
         description={
           status.paired
-            ? "在这里管理已加入的设备和配对邀请，也可以把文件拖进发送区投递给全部在线设备。"
+            ? "在这里管理已加入的设备和配对邀请；需要发送或追踪文件时，请到“文件历史”页使用文件投递。"
             : "这台设备还没有加入 knot。从一台已配对的设备生成配对码，在下面粘贴即可完成 SAS/二维码配对。"
         }
       />
@@ -514,39 +452,6 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
               {devices.map((device) => <DeviceRow key={device.device_id} device={device} />)}
             </ul>
           )}
-        </div>
-      </section>
-
-      <section className={cn(panel, "mt-5 p-6")} aria-labelledby="transfer-send-title">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className={eyebrow}>DROP · 文件投递</p>
-            <h2 id="transfer-send-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-              把文件拖进来，或者点这里选
-            </h2>
-            <p className="mt-2 max-w-[640px] text-[12px] leading-relaxed text-muted">
-              文件会先在设备上分块并端到端加密，再经 hub 的 CAS 等待接收端拉取。接收设备会把文件落在其下载目录里，重名时自动追加序号，不会覆盖原文件。
-            </p>
-          </div>
-          <button type="button" className={buttonPrimary} onClick={() => void chooseFiles()} disabled={!status.paired || sendBusy}>
-            <Icon name={sendBusy ? "spinner" : "arrowRight"} size={16} className={sendBusy ? "animate-spin" : ""} />
-            {sendBusy ? "正在发送…" : "选择文件"}
-          </button>
-        </div>
-        <div
-          className={cn(
-            "mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-9 text-center transition",
-            status.paired ? "border-pine-700/35 bg-pine-100/25" : "border-line-strong bg-paper/50 opacity-60",
-          )}
-          style={{ "--wails-drop-target": "drop" } as CSSProperties}
-        >
-          <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="arrowRight" size={22} /></span>
-          <p className="mt-3 text-[13px] font-semibold text-ink-soft">
-            {status.paired ? "把文件拖到这个区域" : "配对后才能发送文件"}
-          </p>
-          <p className="mt-1 max-w-[380px] text-[11px] leading-relaxed text-muted">
-            {status.paired ? "支持一次拖入多个文件；也可以点击右上角“选择文件”。" : "先在下方完成配对，同步引擎才会接收 FileOffer。"}
-          </p>
         </div>
       </section>
 

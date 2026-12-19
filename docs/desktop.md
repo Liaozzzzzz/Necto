@@ -14,12 +14,12 @@
   - 支持搜索、只看置顶、查看全文、放回系统剪贴板、置顶/取消置顶、删除、清空未置顶、加载更早记录；
   - 放回剪贴板与 watcher 串行化，不会把自己的写入循环记成新捕获。
 - **暂停/恢复**：手动暂停、暂停 60 分钟（到期自动恢复）；暂停状态写入 `meta`，重启后仍有效。暂停/恢复期间仍跟踪剪贴板序号，恢复后不会回放暂停期间的旧内容。
-- **托盘与窗口**：Windows 使用 `Frameless` 窗口和 React 自定义标题栏（整条可拖动区域、双击最大化/还原、最小化/最大化/关闭按钮）；macOS 使用 `TitleBarHiddenInset`，保留系统交通灯，其余标题区域由前端提供。关闭窗口只隐藏到托盘；托盘提供打开、暂停/恢复、暂停 60 分钟、退出；单实例锁，再次启动会唤出已有窗口；`--autostart` 启动时只进托盘。
+- **托盘与窗口**：Windows 使用 `Frameless` 窗口，但没有单独的标题栏行：侧栏顶部空出拖动区，主区顶栏本身可拖动并在右端嵌入最小化/最大化/关闭按钮（双击可最大化/还原）；macOS 使用 `TitleBarHiddenInset`，保留系统交通灯。关闭窗口只隐藏到托盘；托盘提供打开、暂停/恢复、暂停 60 分钟、退出；单实例锁，再次启动会唤出已有窗口；`--autostart` 启动时只进托盘。
 - **开机自启动**：Windows HKCU Run 键 / macOS LaunchAgent / Linux XDG autostart，可在设置页开关（当前平台不支持时禁用）。
 - **设置写入**：设备名称、剪贴板监听开关、轮询间隔（300–2000 ms）和接收文件下载目录写回本机 `necto.toml`；定向更新，保留注释、键顺序和其他配置。改名后运行中的同步服务会立即发送 `MemberProfile`，NAS 管理页与其他设备随之显示新名称。`file.download_dir` 留空时的默认值为系统“下载”目录（Windows Known Folder、macOS `~/Downloads`、Linux XDG `user-dirs`），不追加应用子目录；设置页可通过原生目录选择器修改，保存后调用 `Service.SetDownloadDir` 立即生效，无需重启。
 - **配对与设备页**：`NewDesktopApp` 先创建/加载设备身份并把派生 DeviceId 绑定到 `necto.db`（不会先写随机 id 导致之后配对失败）。未配对时，`GetDevices`/JoinHub 背后调用 `core/service.Join`；成功持久化 keys.db、HubBinding、inviter peer 后立即 `initSync` + `startSync`。已配对设备可调用 `CreatePairingInvitation`（返回 URI、二维码 data URL、过期时间）并在页面轮询 `PendingPairings` 展示 SAS；`GetDevices` 合并本机与 peer 表，在线状态只取当前已认证 DevList 的结果，不根据 last-seen 猜测。同步服务在每次连接建立时发送 `MemberProfile`（设备名、平台、能力位），NAS 成员表与其他端据此显示相同名称。
 - **可选设备同步**：`NewDesktopApp` 读取 `localstore` 的 `hub.binding`（WSS URL、可选 QUICURL、Hub DeviceId、Ed25519 公钥、KnotId）；有绑定且 `hub.enabled` 时，用 `<root>/master.key` 打开 `keys.db`，加载设备身份/knot keys，启动 `core/service.Run`。没有显式 QUICURL 但启用了 mDNS 时，启动阶段用 hub DeviceId 查找 `_necto._udp` 并补写 binding。`GetStatus.Transport` 报告实际使用的 `quic`/`wss`。本机捕获经 `captureText` 先写历史再进 outbox；远端 ClipPut 经 `ApplyText` 用与 `ApplyEvent` 相同的 `clipMu` + revision 基线写入，不产生回环；文件 offer 在 `file.auto_accept=true` 时自动接受到 `file.download_dir`（默认系统下载目录），chunk cache 在 `<root>/chunks`；进行中的文件传输存 `transfers` 表，重启后会从 CAS 续传。
-- **主动文件投递与文件历史**：设备页提供 Wails 原生文件选择器和拖放区（`OnFileDrop`，带 `--wails-drop-target` 限制范围）。`SendFiles` 调用 `core/service.SendFile`：FastCDC + 收敛加密 + 上传 hub CAS + 签名 FileOffer；返回 transfer_id 并触发 `transfer:changed` 事件。接收端完成文件、续传和落盘后，发送端收到 FileDone 才会把 transfer 标记 done。`Service` 在每次成功的 transfer 状态写入后调用 `OnTransferChanged`，桌面端广播 `transfer:changed`。文件历史页通过 `GetFileHistory` 读取本机 `transfers` 表的双向记录，支持按文件名/路径/失败原因搜索、方向（全部/发送/收到）、状态（进行中/完成/失败/取消）和时间范围筛选；收到且完成的记录显示落盘路径，失败记录显示对端返回的错误。
+- **主动文件投递与文件历史**：文件历史页统一提供 Wails 原生文件选择器、拖放区和文件历史（`OnFileDrop`，带 `--wails-drop-target` 限制范围）。`SendFiles` 调用 `core/service.SendFile`：FastCDC + 收敛加密 + 上传 hub CAS + 签名 FileOffer；返回 transfer_id 并触发 `transfer:changed` 事件。接收端完成文件、续传和落盘后，发送端收到 FileDone 才会把 transfer 标记 done。`Service` 在每次成功的 transfer 状态写入后调用 `OnTransferChanged`，桌面端广播 `transfer:changed`。文件历史页通过 `GetFileHistory` 读取本机 `transfers` 表的双向记录，支持按文件名/路径/失败原因搜索、方向（全部/发送/收到）、状态（进行中/完成/失败/取消）和时间范围筛选；收到且完成的记录显示落盘路径，失败记录显示对端返回的错误。保存目录卡片不放在文件历史页，修改入口留在设置页。
 - **Wails 绑定**：`GetStatus` / `GetHistory` / `GetEvent` / `GetFileHistory` / `SetPinned` / `DeleteEvent` / `ClearHistory` / `ApplyEvent` / `CaptureCurrentClipboard` / `SetPaused` / `PauseFor` / `GetSettings` / `UpdateSettings` / `ChooseDownloadDirectory`。前端只通过生成的 `window.go` 调用，不伪造设备/在线状态。
 - **前端错误与空态**：没有 Wails 后端、没有历史、没有设备时都显示诚实的空态/错误，不展示虚构数据。
 
@@ -29,7 +29,7 @@
 |---|---|
 | 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
 | 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
-| 文件投递 / 拖放 | 支持拖放区、原生多选文件、主动发送以及接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；仍没有逐块进度条/取消 UI，也没有按收件人筛选 |
+| 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；仍没有逐块进度条/取消 UI，也没有按收件人筛选 |
 | 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
 | macOS / Linux 剪贴板后端 | macOS 已有 NSPasteboard 文本后端（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）；Linux 仍返回 `ErrClipboardUnsupported`。macOS 侧本次仅完成编译验证，尚无真机手工验收记录 |
@@ -50,7 +50,7 @@ apps/desktop/
   tray.go          fyne.io/systray 托盘（Wails 2 无内置托盘 API）
   types.go         前后端 JSON 类型（snake_case）
   frontend/        React + TS + Vite；wailsjs/ 为生成的绑定
-  frontend/src/components/WindowTitleBar.tsx  自定义可拖拽标题栏与窗口按钮
+  frontend/src/components/WindowChrome.tsx  嵌入现有头部的拖拽区/窗口按钮
 core/localstore/   necto.db schema 与历史存取
 core/platform/     ClipboardBackend、开机自启动（build tags）
 core/config/       DesktopRoot / LoadDesktop / 保留注释的 UpdateFile / 系统下载目录探测
@@ -109,7 +109,7 @@ Wails 配置在 `apps/desktop/wails.json`；`frontend:build` 为 `pnpm run build
 ## 6. 测试覆盖
 
 - Go：`core/localstore`（插入、原文保留、重复复制、搜索、置顶、删除、清理、schema 版本）、`apps/desktop`（基线、重复复制、敏感跳过、暂停不回放、定时暂停持久化、apply 防回环、设置校验/写入/保留注释）、`core/config`。
-- 前端 Vitest：格式化工具、Wails bridge（缺失后端时明确报错、默认参数、事件取消）、设置页（保存/错误/平台禁用/下载目录选择与恢复默认）、App 流程（文件历史与改下载目录）、文件历史页（发送/接收/路径/错误与搜索、方向、状态、时间筛选）、自定义标题栏、设备页（粘贴配对码、真实设备/在线状态、邀请、文件选择与 Wails 拖放回调）。
+- 前端 Vitest：格式化工具、Wails bridge（缺失后端时明确报错、默认参数、事件取消）、设置页（保存/错误/平台禁用/下载目录选择与恢复默认）、App 流程（文件历史与改下载目录）、文件历史页（发送/接收/路径/错误与搜索、方向、状态、时间筛选、选择文件与 Wails 拖放回调）、内嵌窗口控件、设备页（粘贴配对码、真实设备/在线状态、邀请）。
 - Go 文件历史：`localstore.QueryTransfers` 过滤/分页/搜索/统计、`GetFileHistory` 方向/状态/时间过滤、`DownloadDir` 默认值/校验/热切换；管理台队列测试覆盖“文件投递”单行与逐设备受理/完成操作。
 - Go 新增：桌面首次启动使用派生 DeviceId、JoinHub 在 WSS/QUIC hub 上完成配对并原地启动同步、文件发送/接收/重启续传、QUIC 优先/WSS 回退实际 Transport。
 - 实机（Windows 11，`wails build` 后）检查过：总览、历史空态、设备页、设置保存（写临时配置）、暂停/恢复按钮、真实 Wails 绑定；把 exe 放到普通用户目录后，托盘初始化成功、关闭窗口只隐藏且进程继续存活。

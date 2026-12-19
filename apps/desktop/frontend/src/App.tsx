@@ -14,7 +14,7 @@ import { cn } from "./lib/cn";
 import { Icon } from "./components/Icon";
 import { Sidebar } from "./components/Sidebar";
 import { Toast, type ToastState } from "./components/Toast";
-import { WindowTitleBar } from "./components/WindowTitleBar";
+import { WindowChromeOverlay, WindowControls } from "./components/WindowChrome";
 import { OverviewPage } from "./pages/OverviewPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { FileHistoryPage } from "./pages/FileHistoryPage";
@@ -88,7 +88,13 @@ function TopBar({
     }
   }
   return (
-    <header className="flex h-[66px] shrink-0 items-center justify-between gap-5 border-b border-line/70 bg-paper/75 px-9 backdrop-blur-sm">
+    <header
+      className="drag-region flex h-[66px] shrink-0 select-none items-center justify-between gap-5 border-b border-line/70 bg-paper/75 px-9 backdrop-blur-sm"
+      onDoubleClick={(event) => {
+        if ((event.target as HTMLElement).closest("button")) return;
+        desktop.toggleMaximiseWindow();
+      }}
+    >
       <div className="flex min-w-0 items-center gap-2.5 text-[12px]">
         <span className="font-semibold tracking-[0.16em] text-ink-soft">NECTON</span>
         <span className="text-faint">/</span>
@@ -98,7 +104,7 @@ function TopBar({
           {label}
         </span>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="no-drag flex shrink-0 items-center gap-2">
         <button
           type="button"
           className={buttonSecondary}
@@ -119,6 +125,7 @@ function TopBar({
         >
           <Icon name="refresh" size={16} className={refreshing ? "animate-spin" : ""} />
         </button>
+        <WindowControls platform={status?.platform} trayAvailable={status?.tray_available} />
       </div>
     </header>
   );
@@ -521,40 +528,36 @@ export default function App() {
 
   if (bridgeMissing) {
     return (
-      <div className="relative z-10 flex h-full min-h-0 flex-col">
-        <WindowTitleBar />
-        <div className="min-h-0 flex-1">
-          <FullScreenState
-            title="需要在桌面应用中打开"
-            description="这是 Necto 的 Wails 前端。请使用 `wails dev` 或已构建的 necto-desktop 启动；在普通浏览器里没有可用的本机后端，因此不会显示任何虚构数据。"
-            action={{
-              label: "重新检测",
-              onClick: () => {
-                if (!hasDesktopBridge()) {
-                  showToast("仍然没有检测到 Wails 后端。", "danger");
-                  return;
-                }
-                setBridgeMissing(false);
-                reloadEverything();
-              },
-            }}
-          />
-        </div>
+      <div className="relative z-10 h-full min-h-0">
+        <WindowChromeOverlay />
+        <FullScreenState
+          title="需要在桌面应用中打开"
+          description="这是 Necto 的 Wails 前端。请使用 `wails dev` 或已构建的 necto-desktop 启动；在普通浏览器里没有可用的本机后端，因此不会显示任何虚构数据。"
+          action={{
+            label: "重新检测",
+            onClick: () => {
+              if (!hasDesktopBridge()) {
+                showToast("仍然没有检测到 Wails 后端。", "danger");
+                return;
+              }
+              setBridgeMissing(false);
+              reloadEverything();
+            },
+          }}
+        />
       </div>
     );
   }
 
   if (!loading && !status && fatalError) {
     return (
-      <div className="relative z-10 flex h-full min-h-0 flex-col">
-        <WindowTitleBar />
-        <div className="min-h-0 flex-1">
-          <FullScreenState
-            title="Necto 暂时没有回声"
-            description={fatalError}
-            action={{ label: "再试一次", onClick: handleRefresh }}
-          />
-        </div>
+      <div className="relative z-10 h-full min-h-0">
+        <WindowChromeOverlay />
+        <FullScreenState
+          title="Necto 暂时没有回声"
+          description={fatalError}
+          action={{ label: "再试一次", onClick: handleRefresh }}
+        />
       </div>
     );
   }
@@ -602,10 +605,8 @@ export default function App() {
     } else if (page === "files") {
       content = (
         <FileHistoryPage
-          downloadDir={settings.download_dir}
           canSend={status.paired}
           refreshToken={refreshNonce}
-          onOpenSettings={() => navigate("settings")}
           onToast={showToast}
         />
       );
@@ -624,51 +625,48 @@ export default function App() {
   }
 
   return (
-    <div className="relative z-10 flex h-full min-h-0 flex-col">
-      <WindowTitleBar platform={status?.platform} trayAvailable={status?.tray_available} />
-      <div className="flex min-h-0 flex-1">
-        <Sidebar page={page} onNavigate={navigate} status={status} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar
-            page={page}
-            status={status}
-            busy={busy}
-            refreshing={refreshing}
-            onTogglePause={() => void togglePause()}
-            onRefresh={handleRefresh}
-          />
-          <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto px-9 py-7">
-            <div className="mx-auto w-full max-w-[1130px]">
-              {globalError && (
-                <div
-                  role="alert"
-                  className="mb-5 flex items-start justify-between gap-4 rounded-2xl border border-danger/15 bg-danger-soft px-4 py-3 text-[12px] text-danger"
+    <div className="relative z-10 flex h-full min-h-0">
+      <Sidebar page={page} onNavigate={navigate} status={status} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          page={page}
+          status={status}
+          busy={busy}
+          refreshing={refreshing}
+          onTogglePause={() => void togglePause()}
+          onRefresh={handleRefresh}
+        />
+        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto px-9 py-7">
+          <div className="mx-auto w-full max-w-[1130px]">
+            {globalError && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start justify-between gap-4 rounded-2xl border border-danger/15 bg-danger-soft px-4 py-3 text-[12px] text-danger"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+                  <span className="break-words">{globalError}</span>
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold transition hover:bg-danger/10"
+                  onClick={handleRefresh}
                 >
-                  <div className="flex items-start gap-2.5">
-                    <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-                    <span className="break-words">{globalError}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold transition hover:bg-danger/10"
-                    onClick={handleRefresh}
-                  >
-                    重试
-                  </button>
-                </div>
-              )}
-              {contentReady ? (
-                content
-              ) : (
-                <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
-                  <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-                  <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在整理线头…</p>
-                  <p className="mt-1 text-[12px] text-muted">读取本机剪贴板历史与设置。</p>
-                </div>
-              )}
-            </div>
-          </main>
-        </div>
+                  重试
+                </button>
+              </div>
+            )}
+            {contentReady ? (
+              content
+            ) : (
+              <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
+                <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
+                <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在整理线头…</p>
+                <p className="mt-1 text-[12px] text-muted">读取本机剪贴板历史与设置。</p>
+              </div>
+            )}
+          </div>
+        </main>
       </div>
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DevicesPage } from "./DevicesPage";
 import { makeStatus } from "../test/fixtures";
@@ -42,7 +42,7 @@ describe("DevicesPage", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it("shows real devices, creates an invitation, and sends chosen files", async () => {
+  it("shows real devices and creates an invitation", async () => {
     const user = userEvent.setup();
     const bindings = installBindings();
     render(<DevicesPage status={makeStatus({ paired: true, online: true, hub_url: "ws://nas:8080/ws/v1" })} onRefreshStatus={vi.fn()} />);
@@ -54,21 +54,7 @@ describe("DevicesPage", () => {
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
     expect(await screen.findByDisplayValue("necto://pair?v=1&knot=test")).toBeInTheDocument();
     expect(screen.getByText(/等待新设备使用配对码连接/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /选择文件/ }));
-    await waitFor(() => expect(bindings.ChooseFilesToSend).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/已发送 1 个文件/)).toBeInTheDocument();
-  });
-
-  it("uses the Wails native file-drop callback", async () => {
-    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    const bindings = installBindings();
-    window.runtime!.OnFileDrop = vi.fn((callback) => { drop = callback; });
-    window.runtime!.OnFileDropOff = vi.fn();
-    render(<DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} />);
-    await screen.findByText("2 台设备");
-    await waitFor(() => expect(drop).toBeDefined());
-    act(() => drop?.(10, 20, ["/tmp/报告.pdf"]));
-    await waitFor(() => expect(bindings.SendFiles).toHaveBeenCalledWith(["/tmp/报告.pdf"]));
+    expect(screen.queryByRole("button", { name: /选择文件/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
   });
 });

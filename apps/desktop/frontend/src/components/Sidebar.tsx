@@ -1,5 +1,6 @@
 import { formatPauseRemaining } from "../lib/format";
 import type { DesktopStatus, PageKey } from "../lib/types";
+import { desktop } from "../lib/bridge";
 import { Brand } from "./Brand";
 import { Icon, type IconName } from "./Icon";
 import { cn } from "../lib/cn";
@@ -46,7 +47,11 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
   return (
     <aside className="relative flex h-full w-[238px] shrink-0 flex-col overflow-hidden bg-pine-950 text-paper">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(circle_at_15%_-5%,rgba(214,90,58,0.22),transparent_57%)]" />
-      <div className="relative px-6 pb-7 pt-7">
+      <div
+        className="drag-region relative z-10 h-10 shrink-0"
+        onDoubleClick={() => desktop.toggleMaximiseWindow()}
+      />
+      <div className="relative px-6 pb-7 pt-2">
         <Brand />
         <p className="mt-5 max-w-[150px] font-display text-[13px] italic leading-relaxed text-paper/45">
           Tie your devices into one knot.

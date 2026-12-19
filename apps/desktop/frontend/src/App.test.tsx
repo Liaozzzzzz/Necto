@@ -183,9 +183,9 @@ describe("Necto desktop App", () => {
     await user.click(screen.getByRole("button", { name: /文件历史/ }));
     expect(await screen.findByRole("heading", { name: /发出去的/ })).toBeInTheDocument();
     expect(await screen.findByText("季度报告.pdf")).toBeInTheDocument();
-    expect(screen.getByText("C:/Users/test/Downloads")).toBeInTheDocument();
+    expect(screen.queryByText("更改保存位置")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /更改保存位置/ }));
+    await user.click(screen.getByRole("button", { name: /设置/ }));
     expect(await screen.findByRole("heading", { name: /让 Necto/ })).toBeInTheDocument();
     const downloadDir = screen.getByLabelText("下载目录");
     expect(downloadDir).toHaveValue("C:/Users/test/Downloads");

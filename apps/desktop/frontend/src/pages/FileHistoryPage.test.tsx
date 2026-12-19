@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FileHistoryPage } from "./FileHistoryPage";
 import { makeFileHistoryResult, makeFileItem } from "../test/fixtures";
@@ -24,15 +24,27 @@ function installFileHistoryBridge(items: FileHistoryItem[]) {
       summary: { sent: 1, received: 2, active: 0, failed: 1 },
     });
   });
+  const SendFiles = vi.fn(async (paths: string[]) =>
+    paths.map((path, index) => ({
+      path,
+      name: path.split("/").pop() ?? path,
+      transfer_id: `drop-${index}`,
+    })),
+  );
+  const ChooseFilesToSend = vi.fn(async () => [
+    { path: "/tmp/季度报告.pdf", name: "季度报告.pdf", transfer_id: "chosen-0" },
+  ]);
+  const OnFileDrop = vi.fn();
+  const OnFileDropOff = vi.fn();
   Object.defineProperty(window, "go", {
     configurable: true,
-    value: { main: { DesktopApp: { GetFileHistory } } },
+    value: { main: { DesktopApp: { GetFileHistory, SendFiles, ChooseFilesToSend } } },
   });
   Object.defineProperty(window, "runtime", {
     configurable: true,
-    value: { EventsOn: vi.fn(() => vi.fn()) },
+    value: { EventsOn: vi.fn(() => vi.fn()), OnFileDrop, OnFileDropOff },
   });
-  return { GetFileHistory };
+  return { GetFileHistory, SendFiles, ChooseFilesToSend, OnFileDrop, OnFileDropOff };
 }
 
 afterEach(() => {
@@ -71,10 +83,8 @@ describe("FileHistoryPage", () => {
     installFileHistoryBridge([received, failed, sent]);
     render(
       <FileHistoryPage
-        downloadDir="/Users/me/Downloads"
         canSend
         refreshToken={0}
-        onOpenSettings={vi.fn()}
         onToast={vi.fn()}
       />,
     );
@@ -85,7 +95,8 @@ describe("FileHistoryPage", () => {
     expect(screen.getByText("失败原因")).toBeInTheDocument();
     expect(screen.getByText(/disk full/)).toBeInTheDocument();
     expect(screen.getByText("/Users/me/Downloads/设计稿.zip")).toBeInTheDocument();
-    expect(screen.getByText("/Users/me/Downloads")).toBeInTheDocument();
+    expect(screen.queryByText("更改保存位置")).not.toBeInTheDocument();
+    expect(screen.queryByText("新收到的文件保存到")).not.toBeInTheDocument();
     const summary = screen.getByLabelText("文件历史摘要");
     expect(within(summary).getByText("我发送的文件")).toBeInTheDocument();
     expect(within(summary).getByText("我收到的文件")).toBeInTheDocument();
@@ -97,10 +108,8 @@ describe("FileHistoryPage", () => {
     const user = userEvent.setup();
     render(
       <FileHistoryPage
-        downloadDir="/Users/me/Downloads"
         canSend
         refreshToken={0}
-        onOpenSettings={vi.fn()}
         onToast={vi.fn()}
       />,
     );
@@ -145,14 +154,41 @@ describe("FileHistoryPage", () => {
     installFileHistoryBridge([]);
     render(
       <FileHistoryPage
-        downloadDir=""
         canSend={false}
         refreshToken={0}
-        onOpenSettings={vi.fn()}
         onToast={vi.fn()}
       />,
     );
     expect(await screen.findByText("还没有文件投递记录。")).toBeInTheDocument();
-    expect(screen.getByText("系统默认下载目录")).toBeInTheDocument();
+    expect(screen.getByText("配对后才能发送文件")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "选择文件" })).toBeDisabled();
+  });
+
+  it("sends files from the file history page via chooser and native drop callback", async () => {
+    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
+    const bindings = installFileHistoryBridge([sent]);
+    bindings.OnFileDrop.mockImplementation((callback: (_x: number, _y: number, paths: string[]) => void) => {
+      drop = callback;
+    });
+    const onToast = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <FileHistoryPage
+        canSend
+        refreshToken={0}
+        onToast={onToast}
+      />,
+    );
+    await screen.findByText("季度报告.pdf");
+
+    await user.click(screen.getByRole("button", { name: "选择文件" }));
+    await waitFor(() => expect(bindings.ChooseFilesToSend).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(onToast).toHaveBeenCalledWith("已开始投递 1 个文件，进度会出现在下方。", "success"),
+    );
+
+    await waitFor(() => expect(drop).toBeDefined());
+    act(() => drop?.(10, 20, ["/tmp/设计稿.zip"]));
+    await waitFor(() => expect(bindings.SendFiles).toHaveBeenCalledWith(["/tmp/设计稿.zip"]));
   });
 });
