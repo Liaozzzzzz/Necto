@@ -166,7 +166,7 @@ ChunkRef = { 1: offset (u64), 2: len (u32), 3: chunk_id (bstr32),
 2. 若 `drop.mode=drop`：接受 → 建 `transfers(in)`，`state=active`；按 `have` 回 `FileAccept`。
    - **默认拒绝未配对的 / 不支持的**。用户可配 `file.auto_accept`（默认 true，来自 已配对 的 drop）。
 3. 逐块收 → 写 `tmp/<transfer_id>.part`（稀疏/顺序）→ 校验 cid → 入本地 chunk 缓存（可选，或直接拼）。
-4. 全部到 → 拼装到 `tmp/` → 校验全文件 → 移到 `downloads/necto/<name>`（默认 `~/Downloads/necto/`，可配）。
+4. 全部到 → 拼装到 `tmp/` → 校验全文件 → 移到配置的下载目录 `<name>`（桌面端默认是系统“下载”目录，可在设置页修改并立即生效）。
    - **文件名**：`name` 是单段；落盘时若存在同名 → 加 ` (1)`，不覆盖。
    - 路径穿越：拒绝 `name` 含 `/`、`\`、`..`、NUL、绝对路径、Windows 保留名（`CON`、`NUL`…）、以 `.` 结尾（Win）。**统一在 `sanitize_filename()` 一处做**。
 5. 回 `FileDone{ok:true, blob_id}`。
@@ -285,5 +285,5 @@ NAS 回 `BLOB_CHUNK`（`ChunkFrame`，§5.3 of protocol）：`transfer_id/index/
   `Receiver.HandleOffer` 的 `Have` 会跳过已有块。终态 transfer 行 30 天后清理。
 - zstd 压缩（`compress=1`）仍未实现：`PrepareDrop` 只生成 `compress=0`，接收端对压缩 offer 回
   `FileAccept{accept:false, reason:"unsupported"}`。
-- **QUIC / WSS 传输已接线（2026-12-18）**：`core/service.SendFile` 做 eager drop：`transfer.PrepareFile` 分块入 CAS，逐块以会话层加密 BLOB_CHUNK 上传到 NAS `core/cas`，再发签名 FileOffer（>512 块时等 FileAccept.need_manifest 后补清单）；收端验信封/清单、回 FileAccept，按缺失块发 `ChunkFetch`，逐块 `HandleChunk` 后 `Finalize`，成功回 FileDone、失败回 FileCancel。QUIC 服务端与 WSS `/ws/v1` 复用同一 session/queue 逻辑，`BLOB_CHUNK` 写入 CAS、按 `ChunkFetch` 的 want 以 `BLOB_CHUNK`/`ChunkFrame` 回密文；`SendFile` 返回 transfer_id 并持久化状态。桌面已配置本地 chunks 与 Downloads/necto 自动接收，设备页可拖放/选择文件发送。
+- **QUIC / WSS 传输已接线（2026-12-18）**：`core/service.SendFile` 做 eager drop：`transfer.PrepareFile` 分块入 CAS，逐块以会话层加密 BLOB_CHUNK 上传到 NAS `core/cas`，再发签名 FileOffer（>512 块时等 FileAccept.need_manifest 后补清单）；收端验信封/清单、回 FileAccept，按缺失块发 `ChunkFetch`，逐块 `HandleChunk` 后 `Finalize`，成功回 FileDone、失败回 FileCancel。QUIC 服务端与 WSS `/ws/v1` 复用同一 session/queue 逻辑，`BLOB_CHUNK` 写入 CAS、按 `ChunkFetch` 的 want 以 `BLOB_CHUNK`/`ChunkFrame` 回密文；`SendFile` 返回 transfer_id 并持久化状态。桌面已配置本地 chunks 与系统下载目录自动接收，设备页可拖放/选择文件发送，文件历史页可筛选发送/接收记录并查看落盘路径与失败原因。
 - **仍未接线**：`upload_policy=lazy`、按收件人的 `sent_to`/投递明细、每个 drop 的精确引用计数与配额强校验、eager 上传失败后的撤回/重试、逐块进度/取消 UI、入站 `.part` 扫描（接收重组仍使用系统临时目录）；Hub 目前仅按最后上传/ChunkFetch 读取时间对 CAS 做 TTL 清扫（`file_ttl_hours`），不引用 drop 表。

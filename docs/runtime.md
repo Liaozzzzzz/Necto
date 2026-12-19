@@ -108,7 +108,7 @@ key_epoch_retention_days = 30
 [file]
 upload_policy = "eager"       # eager | lazy
 auto_accept = true
-download_dir = ""             # 空 = ~/Downloads/necto
+download_dir = ""             # 空 = 桌面端系统下载目录；NAS 无本地落盘
 chunk_cache_bytes = 5368709120
 max_file_bytes = 0            # 0 = 不限（受配额/磁盘限制）
 

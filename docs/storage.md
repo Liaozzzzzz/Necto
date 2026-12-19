@@ -432,7 +432,7 @@ LIMIT ?3;
 > 管理台队列按 `COALESCE(envelopes.thread_id, envelopes.msg_id)` 合并为一“逻辑行”：文件传输的
 > FileOffer / FileAccept / FileDone / FileCancel 共用 `transfer_id` 作为 thread_id，其他消息一条一行。
 > 列表行取组内最早信封（root）的摘要，并附 `thread_id` 与 `envelope_count`；`GET /api/queue/{envelope_id}`
-> 会按该信封所在 thread 返回全部信封聚合出的逐设备 `steps`（文件投递 / 文件受理 / 文件完成 / 文件取消…）
+> 会按该信封所在 thread 返回全部信封聚合出的逐设备 `steps`（协议层仍是 FileOffer / FileAccept / FileDone / FileCancel；管理台把整个 thread 统一显示为一条“文件投递”，详情内将每台设备的步骤呈现为“受理 / 完成 / 取消”操作）
 > 以及带 `message_type` 的时间线 `events`（queued / delivered / acked / rejected / expired）。
 > 注意：v0003 迁移只能把旧行回填为 `thread_id=msg_id`；升级前已经入队的旧文件消息没有可回溯的 transfer_id，
 > 仍各自一行。升级后新发的文件传输才会按 thread_id 合并。

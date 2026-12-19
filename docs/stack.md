@@ -20,13 +20,13 @@
 | 共享核心（桌面/NAS） | **Go**（`go 1.23+`） | 桌面、NAS、CLI | 协议、握手、加密、分块、清单、存储、同步引擎 |
 | 桌面壳 | **Go + Wails 2** | Windows、macOS | 后端是 Go（与 core 同进程）；前端是 WebView |
 | 桌面 WebView | **WebView2**（Win）/ **WKWebView**（macOS） | — | Wails 负责嵌入 |
-| 桌面前端 | **React + TypeScript + Vite** | 两个桌面平台 | 与 NAS 管理页同一套前端工具链 |
+| 桌面前端 | **React + TypeScript + Vite + Tailwind CSS v4 + Headless UI** | 两个桌面平台 | 与 NAS 管理页同一套前端工具链；下拉框统一使用 Tailwind 风格的 Listbox |
 | 移动 UI | **React Native**（TypeScript，RN CLI，不用 Expo） | **Android（先做）**；iOS（壳） | |
 | TS 协议核心 | **`core-ts`（TypeScript）** | 移动 + **admin web** | 独立 pnpm workspace 包：帧、握手、Envelope、ClipPut/Ack、ChunkFetch、队列、敏感判定 |
 | 移动传输 | **QUIC**（经 `quicbridge`：c-shared + JNI 封 `quic-go`）；**WSS 回退** | Android | 与桌面同一 `binding_method=0x01` + TLS exporter；`lan`/`direct`/`relay` 三态 + mDNS（`NsdManager`） |
 | 移动原生模块 | **Kotlin**（Android）/ **Swift**（iOS 占位） | — | 系统集成：剪贴板、分享、磁贴、前台服务、Keystore + **QUIC 桥 JNI**；**不含 necto 协议** |
 | NAS 服务 | **Go** `nectod` | Linux（amd64 / arm64） | 常驻：rendezvous / relay / store + 内嵌 Web（`/ws/v1` 为移动端 WSS 回退） |
-| NAS 管理页 | **Vite + React + TypeScript + Tailwind CSS** | — | `pnpm build:admin` → `dist/` → `go:embed` → `net/http` 静态服务（默认）；**可选单独 Docker 静态镜像（ADR-0024）**。**读面板 + 发送（ADR-0021）** |
+| NAS 管理页 | **Vite + React + TypeScript + Tailwind CSS v4 + Headless UI** | — | `pnpm build:admin` → `dist/` → `go:embed` → `net/http` 静态服务（默认）；**可选单独 Docker 静态镜像（ADR-0024）**。**读面板 + 发送（ADR-0021）** |
 | CLI | **Go** `necto` | 桌面 / NAS | 走本地 IPC（JSON-RPC 2.0） |
 | 本地数据库 | **SQLite**：Go 用 `modernc.org/sqlite`；移动用 RN SQLite 库 | — | schema 见 [storage.md](./storage.md) |
 | 序列化 | **CBOR**（Go：`fxamacker/cbor/v2`；TS：`cbor-x` 或同类）| — | 见 ADR-0005 |
