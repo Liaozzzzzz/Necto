@@ -1,0 +1,114 @@
+//go:build windows || darwin
+
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/discovery"
+)
+
+func (f *fakeClipboard) snapshotCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.snapshots
+}
+
+func TestUnpairedStartupDoesNotWatchOrBrowseLAN(t *testing.T) {
+	env := newAppTestEnv(t)
+	oldBrowse := lanBrowse
+	t.Cleanup(func() { lanBrowse = oldBrowse })
+	lanCalls := 0
+	lanBrowse = func(context.Context, func(discovery.Entry)) error {
+		lanCalls++
+		return nil
+	}
+
+	// A nil Wails context keeps emit() a no-op in unit tests; onStartup still
+	// runs the same paired-runtime gate as it does in the real shell.
+	env.app.onStartup(nil)
+	t.Cleanup(func() { _ = env.app.close() })
+
+	if env.app.watchStop != nil {
+		t.Fatal("unpaired startup started the clipboard watcher")
+	}
+	if got := env.clip.snapshotCount(); got != 0 {
+		t.Fatalf("unpaired startup read the clipboard %d time(s)", got)
+	}
+	env.app.lanMu.Lock()
+	lanRunning := env.app.lanCancel != nil
+	env.app.lanMu.Unlock()
+	if lanRunning {
+		t.Fatal("unpaired startup started LAN discovery")
+	}
+	if _, err := env.app.CaptureCurrentClipboard(); err == nil {
+		t.Fatal("unpaired capture read the clipboard")
+	}
+	if got := env.clip.snapshotCount(); got != 0 {
+		t.Fatalf("unpaired capture read the clipboard %d time(s)", got)
+	}
+
+	// Saving settings must not accidentally bring the watcher up either.
+	if _, err := env.app.UpdateSettings(SettingsUpdate{
+		DeviceName: "Desk", ClipboardEnabled: true, PollIntervalMs: 500,
+		AutostartEnabled: env.autostart,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := env.clip.snapshotCount(); got != 0 {
+		t.Fatalf("unpaired settings update read the clipboard %d time(s)", got)
+	}
+	if lanCalls != 0 {
+		t.Fatalf("unpaired startup browsed the LAN %d time(s)", lanCalls)
+	}
+	status, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Paired || status.ClipboardWatching {
+		t.Fatalf("unpaired status = %+v", status)
+	}
+}
+
+func TestPairedStartupStartsWatcherAndLANDiscovery(t *testing.T) {
+	env := newAppTestEnv(t)
+	oldBrowse := lanBrowse
+	t.Cleanup(func() { lanBrowse = oldBrowse })
+	lanSeen := make(chan struct{}, 1)
+	lanBrowse = func(ctx context.Context, _ func(discovery.Entry)) error {
+		select {
+		case lanSeen <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	env.app.syncRT = &desktopSync{}
+	env.app.onStartup(nil)
+	t.Cleanup(func() { _ = env.app.close() })
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && env.clip.snapshotCount() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if env.clip.snapshotCount() == 0 {
+		t.Fatal("paired startup did not establish a clipboard baseline")
+	}
+	env.app.startLanDiscovery(context.Background())
+	select {
+	case <-lanSeen:
+	case <-time.After(time.Second):
+		t.Fatal("paired startup did not start LAN discovery")
+	}
+	status, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Paired || !status.ClipboardWatching {
+		t.Fatalf("paired status = %+v", status)
+	}
+}

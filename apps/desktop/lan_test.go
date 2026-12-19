@@ -47,6 +47,8 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	}
 	discoveryCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// LAN discovery is only a paired-mode operation.
+	env.app.syncRT = &desktopSync{}
 	env.app.startLanDiscovery(discoveryCtx)
 	defer env.app.stopLanDiscovery()
 

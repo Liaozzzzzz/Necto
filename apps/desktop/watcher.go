@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -70,7 +71,7 @@ func (a *DesktopApp) startWatcher() {
 	a.mu.RLock()
 	enabled := a.cfg.Clipboard.Enabled
 	a.mu.RUnlock()
-	if !enabled {
+	if !enabled || a.syncRT == nil {
 		return
 	}
 	stop := make(chan struct{})
@@ -298,5 +299,8 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 // history, even while automatic capture is paused. It is explicit user action
 // and never sends anything over the network.
 func (a *DesktopApp) CaptureCurrentClipboard() (CaptureResult, error) {
+	if a.syncRT == nil {
+		return CaptureResult{}, errors.New("尚未连接 NAS，请先完成配对")
+	}
 	return a.pollClipboard(true)
 }

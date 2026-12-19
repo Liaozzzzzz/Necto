@@ -45,6 +45,11 @@ var (
 // pin the device_id through the necto handshake. No clipboard content or keys
 // are exposed by mDNS.
 func (a *DesktopApp) startLanDiscovery(parent context.Context) {
+	// LAN discovery is a paired-mode operation. An unpaired client must not
+	// create any listeners or browse for peers before it has joined a NAS.
+	if a.syncRT == nil {
+		return
+	}
 	a.mu.RLock()
 	enabled := a.cfg.Network.MDNS
 	a.mu.RUnlock()

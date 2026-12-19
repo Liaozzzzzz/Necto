@@ -85,8 +85,11 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	if err := a.initSync(context.Background()); err != nil {
 		return out, fmt.Errorf("配对已保存，但启动同步失败: %w", err)
 	}
-	a.startSync()
-	a.emit(eventStatusChanged, nil)
+	a.mu.RLock()
+	wailsCtx := a.wailsCtx
+	a.mu.RUnlock()
+	a.startPairedRuntime(wailsCtx)
+	a.notifyStatus()
 	a.emit(eventDevicesChanged, nil)
 	return desktopPairingView{
 		DeviceID: hexID(id.DeviceID), HubURL: result.Binding.URL,

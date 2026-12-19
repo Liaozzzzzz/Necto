@@ -91,9 +91,9 @@ type desktopPairingPending struct {
 	SAS      string `json:"sas"`
 }
 
-// DesktopApp is the Wails-bound facade over the local desktop runtime. It does
-// not claim cross-device sync: SyncAvailable stays false until core.Service and
-// the transport exist.
+// DesktopApp is the Wails-bound facade over the local desktop runtime. An
+// unpaired instance only exposes its identity/status and the JoinHub entry;
+// the clipboard watcher and sync runtime start after pairing.
 type DesktopApp struct {
 	configPath string
 	store      *localstore.Store
@@ -239,14 +239,28 @@ func (a *DesktopApp) setTrayAvailable(available bool) {
 	a.mu.Unlock()
 }
 
-// onStartup is the Wails startup callback.
+// onStartup is the Wails startup callback. Without a hub binding the desktop
+// is only a connection entry: it must not read the clipboard, browse the LAN,
+// or start the sync engine before the user joins a NAS.
 func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.mu.Lock()
 	a.wailsCtx = ctx
 	a.mu.Unlock()
+	a.startPairedRuntime(ctx)
+}
+
+// startPairedRuntime starts the background work that only makes sense once
+// this device has joined a NAS hub. onStartup uses it at launch and JoinHub
+// uses it after a live pairing, so an unpaired client stays completely quiet.
+func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
+	if a.syncRT == nil {
+		return
+	}
 	a.startWatcher()
 	a.startSync()
-	a.startLanDiscovery(ctx)
+	if ctx != nil {
+		a.startLanDiscovery(ctx)
+	}
 }
 
 // onShutdown is the Wails shutdown callback.
@@ -347,8 +361,8 @@ func (a *DesktopApp) persistPause(paused bool, untilMs int64) error {
 	return a.store.SetMeta(ctx, "paused_until_ms", strconv.FormatInt(untilMs, 10))
 }
 
-// GetStatus returns the dashboard snapshot. It never synthesizes peers or a
-// connection state: Paired/Online stay false and SyncAvailable false.
+// GetStatus returns the dashboard snapshot from the local store and the live
+// sync runtime. It never synthesizes peers or a connection state.
 func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	a.refreshPauseExpiry()
 	a.mu.RLock()
@@ -369,7 +383,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	if syncInfo.hubURL != "" {
 		hubURL = syncInfo.hubURL
 	}
-	syncNote := "跨端同步引擎尚未接入。当前仅在本机采集并保存剪贴板历史。"
+	syncNote := "尚未连接 NAS。完成配对后才会开始监听剪贴板并启动同步。"
 	if syncInfo.paired {
 		syncNote = syncInfo.note
 	}
