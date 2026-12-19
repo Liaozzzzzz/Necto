@@ -185,7 +185,7 @@ CREATE TABLE audit_ring (
 > `knot_id` 存在后不可改，`UpsertPeer` 不会复活已撤销成员，撤销只经 `RevokePeer`。`online`、`is_self`、`removed_at`
 > 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
 > 已经写入随机值的库需要显式迁移/重建。
-> `core/localstore` 迁移 v0006 已加入 `transfers`（方向/状态、FileOffer/manifest、blob/path/error）；`core/service.resumeTransfers` 重启后从 CAS 重建可用块并只拉缺口。`deliveries` 每设备投递明细仍未建。
+> `core/localstore` 迁移 v0006 已加入 `transfers`（方向/状态、FileOffer/manifest、blob/path/error）；`core/service.resumeTransfers` 重启后从 CAS 重建可用块并只拉缺口。迁移 v0007 新增 `key_grants_out(grant_id, knot_id, epoch, grant_to, body, state, attempts, next_try_ms, created_at_ms, expires_at_ms, acked_at_ms, last_error)`：保存本机作为发起方发出的 KeyGrant 原 seal body，`state` 为 pending(0)/acked(1)/expired(2)，`Rotate` 先落账再发送，重连/周期 ticker 按退避重发；只有匹配 grant_id 与 epoch 的 KeyAck 才置 acked，30 天到期置 expired。`deliveries` 每设备投递明细仍未建。
 > 迁移 v0004 会把旧的本机 `SHA-256(kind‖0‖inline)` 地址重写为 necto/1 的 BLAKE3 `ContentId`（Go 迁移钩子在同一事务内执行）；`InsertRemoteText` 写入远端事件但不改本地 `seq.next`，重复 `event_id` 或 `(origin,seq)` 返回 `ErrDuplicateEvent`。迁移 v0005 新增 `outbox` 及待发/退避/ack/fail 接口，供同步引擎在收到 NAS 的 EnvelopeAck 前保留完整信封。
 
 ### 3.2 索引与查询
@@ -397,7 +397,8 @@ CREATE INDEX idx_admin_sessions_user ON admin_sessions(username);
 > `body` 是完整的 KeyGrant CBOR，NAS 不解封。`EnqueueKeyGrant` 按 `grant_id = Grant.ID()` 幂等，默认
 > TTL 30 天；`ListPendingKeyGrants` 按 `grant_to` 取未 ack 未过期的队列；`AckKeyGrant` 将对应
 > recipient 的行置 `state=2`；`ExpireKeyGrants` 删除过期 queued 行。在线收件人由 WSS 连接即时推送，
-> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。手动 `Service.Rotate`/Revoke 与成员表/队列清理已接线；旧 epoch key 的 30 天自动清理也已接线（`keystore.DeleteKnotKeysExpired` 按 `stored_at_ms`，`Service.pruneExpiredEpochKeys` 在连接/KeyGrant/Rotate 后调用，并保留 `current-1`）。自动轮换已接线（`security.rotate_interval_days`，Go 桌面/CLI 成员按最小 device_id 选主）；按发送方 KeyAck 跟踪仍未接线。
+> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。手动 `Service.Rotate`/Revoke 与成员表/队列清理已接线；旧 epoch key 的 30 天自动清理也已接线（`keystore.DeleteKnotKeysExpired` 按 `stored_at_ms`，`Service.pruneExpiredEpochKeys` 在连接/KeyGrant/Rotate 后调用，并保留 `current-1`）。自动轮换已接线（`security.rotate_interval_days`，Go 桌面/CLI 成员按最小 device_id 选主）。
+> hub.db v0004 新增 `key_ack_receipts(grant_id PK→key_grants ON DELETE CASCADE, actor, recipient, epoch, created_at_ms, delivered_at_ms)`：`AckKeyGrantWithReceipt` 在标记收件人 acked 的同一事务里为原发起方 `actor` 写/重置回执；连接建立和收到 KeyAck 时 `pushKeyAckReceipts` 把 `KeyAck` Control 发给 actor，写成功后才置 `delivered_at_ms`。离线 actor 下次连接补发；发起方重试同一已 ack 的 KeyGrant 时 hub 重新武装该回执。
 
 ### 4.2 队列查询（最主要的一条 SQL）
 
@@ -532,3 +533,5 @@ migrations/
 | v0001 | 2026-12-18 | 初版：peers / clip_events / clip_contents / applied_fingerprints / seen_messages / outbox / deliveries / transfers / audit_ring / FTS5；hub 侧 members / envelopes / envelope_recipients / chunks / chunk_refs / manifests / drops / acks / audit_log / kv |
 | v0002 | 2026-12-18 | hub 新增 `key_grants` 队列 |
 | v0003 | 2026-12-19 | hub `envelopes.thread_id` + 索引，旧行回填 `msg_id`；管理台按 thread 合并文件队列行 |
+| v0004 | 2026-12-19 | hub 新增 `key_ack_receipts`（给 KeyGrant 发起方的持久回执，随 `key_grants` 级联删除） |
+| local v0007 | 2026-12-19 | 设备新增 `key_grants_out`（发送方 KeyGrant/KeyAck 跟踪与重试账本） |

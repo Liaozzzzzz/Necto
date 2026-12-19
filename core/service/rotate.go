@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/localstore"
@@ -109,13 +110,41 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 	s.mu.Unlock()
 	s.pruneExpiredEpochKeys(ctx)
 
+	outgoing := make([]localstore.OutgoingKeyGrant, 0, len(plan.Grants))
+	expiresAtMs := nowMs + keyGrantRetryTTLMs
 	for i, g := range plan.Grants {
 		body, err := g.Encode()
 		if err != nil {
 			return plan.Epoch, err
 		}
-		if err := client.SendMessage(frame.Message{Kind: frame.SealedKeyGrant, Payload: body}); err != nil {
-			return plan.Epoch, fmt.Errorf("service: send rotation grant %d: %w", i, err)
+		grantID, err := g.ID()
+		if err != nil {
+			return plan.Epoch, err
+		}
+		row := localstore.OutgoingKeyGrant{
+			GrantID: grantID, KnotID: append([]byte(nil), g.KnotID...), Epoch: g.Epoch,
+			GrantTo: append([]byte(nil), g.GrantTo...), Body: body,
+			State: localstore.OutgoingKeyGrantPending, NextTryMs: nowMs,
+			CreatedAtMs: nowMs, ExpiresAtMs: expiresAtMs,
+		}
+		if err := s.store.SaveOutgoingKeyGrant(ctx, row); err != nil {
+			return plan.Epoch, fmt.Errorf("service: persist rotation grant %d: %w", i, err)
+		}
+		outgoing = append(outgoing, row)
+	}
+	for i, row := range outgoing {
+		sendErr := client.SendMessage(frame.Message{Kind: frame.SealedKeyGrant, Payload: row.Body})
+		nextTry := s.now().Add(keyGrantRetryDelay(s.keyGrantRetry, 1)).UnixMilli()
+		errText := ""
+		if sendErr != nil {
+			nextTry = s.now().Add(s.retryMin).UnixMilli()
+			errText = sendErr.Error()
+		}
+		if _, recErr := s.store.RecordOutgoingKeyGrantAttempt(ctx, row.GrantID, nextTry, errText); recErr != nil {
+			s.logger.Warn("record outgoing keygrant attempt failed", "error", recErr)
+		}
+		if sendErr != nil {
+			return plan.Epoch, fmt.Errorf("service: send rotation grant %d: %w", i, sendErr)
 		}
 	}
 	if err := client.SendControl(protocol.MsgKeyRotate, map[uint8]any{
@@ -137,6 +166,137 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		}
 	}
 	return plan.Epoch, nil
+}
+
+// keyGrantRetryTTLMs bounds how long a sender keeps retrying a KeyGrant whose
+// recipient never acknowledges. It matches the hub's default KeyGrant queue
+// retention, so a grant is not retried after the hub has already dropped it.
+const keyGrantRetryTTLMs int64 = 30 * 24 * 60 * 60 * 1000
+
+// handleKeyAck consumes a KeyAck receipt sent by the hub for a grant this
+// device issued. The hub only forwards receipts for grants already accepted
+// from the named recipient, and the local ledger also checks the epoch and
+// grant id, so an unrelated/stale ack cannot clear a pending row.
+func (s *Service) handleKeyAck(ctx context.Context, c frame.Control) error {
+	epoch, err := codec.GetUint32(c.Msg, 1)
+	if err != nil {
+		s.logger.Debug("ignore malformed KeyAck epoch", "error", err)
+		return nil
+	}
+	grantID, err := codec.GetBytes(c.Msg, 2)
+	if err != nil {
+		s.logger.Debug("ignore malformed KeyAck grant_id", "error", err)
+		return nil
+	}
+	ack := keygrant.KeyAck{Epoch: epoch, GrantID: grantID}
+	if err := ack.Validate(); err != nil {
+		s.logger.Debug("ignore malformed KeyAck", "error", err)
+		return nil
+	}
+	changed, err := s.store.AckOutgoingKeyGrant(ctx, ack.GrantID, ack.Epoch, s.now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	if changed {
+		s.logger.Debug("outgoing keygrant acknowledged", "epoch", ack.Epoch, "grant_id", fmt.Sprintf("%x", ack.GrantID))
+	}
+	return nil
+}
+
+// retryPendingKeyGrants resends pending grant bodies. A forced sweep runs
+// immediately after connecting; scheduled sweeps only send rows whose backoff
+// is due. Retrying the identical body is idempotent at the hub and causes a
+// lost KeyAck receipt to be re-armed and replayed to this device.
+func (s *Service) retryPendingKeyGrants(ctx context.Context, force bool) {
+	s.keyGrantRetryMu.Lock()
+	defer s.keyGrantRetryMu.Unlock()
+	s.mu.Lock()
+	client, connected := s.client, s.connected
+	s.mu.Unlock()
+	if client == nil || !connected {
+		return
+	}
+	nowMs := s.now().UnixMilli()
+	if _, err := s.store.ExpireOutgoingKeyGrants(ctx, nowMs); err != nil {
+		s.logger.Warn("expire outgoing keygrants failed", "error", err)
+		return
+	}
+	var (
+		items []localstore.OutgoingKeyGrant
+		err   error
+	)
+	if force {
+		items, err = s.store.ListPendingOutgoingKeyGrants(ctx, nowMs, 64)
+	} else {
+		items, err = s.store.ListDueOutgoingKeyGrants(ctx, nowMs, 64)
+	}
+	if err != nil {
+		s.logger.Warn("list outgoing keygrants failed", "error", err)
+		return
+	}
+	for _, item := range items {
+		if err := ctx.Err(); err != nil {
+			return
+		}
+		sendErr := client.SendMessage(frame.Message{Kind: frame.SealedKeyGrant, Payload: item.Body})
+		nextTry := s.now().Add(keyGrantRetryDelay(s.keyGrantRetry, item.Attempts+1)).UnixMilli()
+		errText := ""
+		if sendErr != nil {
+			nextTry = s.now().Add(s.retryMin).UnixMilli()
+			errText = sendErr.Error()
+		}
+		if _, recErr := s.store.RecordOutgoingKeyGrantAttempt(ctx, item.GrantID, nextTry, errText); recErr != nil {
+			s.logger.Warn("record outgoing keygrant retry failed", "error", recErr)
+		}
+		if sendErr != nil {
+			s.logger.Debug("retry outgoing keygrant failed", "error", sendErr)
+			return
+		}
+	}
+}
+
+// keyGrantRetryDelay grows the retry interval exponentially from base up to
+// one hour. The TTL still bounds the total retry window for an unreachable
+// recipient, while an occasional lost KeyAck is usually recovered quickly.
+func keyGrantRetryDelay(base time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		base = 30 * time.Second
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := base
+	for i := 1; i < attempt; i++ {
+		if delay >= time.Hour/2 {
+			return time.Hour
+		}
+		delay *= 2
+	}
+	if delay > time.Hour {
+		return time.Hour
+	}
+	return delay
+}
+
+// KeyGrantDeliveries returns this device's sender-side KeyGrant ledger for
+// one epoch. A zero epoch selects the current epoch.
+func (s *Service) KeyGrantDeliveries(ctx context.Context, epoch uint32) ([]localstore.OutgoingKeyGrant, error) {
+	if epoch == 0 {
+		s.mu.Lock()
+		epoch = s.epoch
+		s.mu.Unlock()
+	}
+	return s.store.ListOutgoingKeyGrants(ctx, epoch, 200)
+}
+
+// KeyGrantDeliverySummary returns pending/acked/expired counts for one epoch.
+func (s *Service) KeyGrantDeliverySummary(ctx context.Context, epoch uint32) (localstore.OutgoingKeyGrantSummary, error) {
+	if epoch == 0 {
+		s.mu.Lock()
+		epoch = s.epoch
+		s.mu.Unlock()
+	}
+	return s.store.OutgoingKeyGrantSummaryForEpoch(ctx, epoch)
 }
 
 // autoRotateEligiblePlatform reports whether this implementation participates

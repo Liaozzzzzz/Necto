@@ -264,7 +264,7 @@ sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_
 - **已补**：`necto key rotate` / `necto revoke` CLI 与桌面设备页的 `RotateKey` / `RevokeDevice` 已可用（桌面显示当前 epoch，并在操作前要求确认）；Revoke 会调用 `PurgeMemberQueues` 删除被移除成员的未投递信封收件人行与 KeyGrant 队列，并驱逐其在线连接。
 - **已补**：旧 epoch key 的 30 天自动清理已接入 `core/service`（连接、收到 KeyGrant 与本地 Rotate 后按 `keys.db.stored_at_ms` 调用 `keystore.DeleteKnotKeysExpired`，只清理 `< current-1` 且超过 `retention.key_epoch_retention_days` 的 key，并同步清理内存 KeyRing）。
 - **自动轮换调度（v0.14）**：`Service.tryScheduledRotation` 在 DevList 到达时和连接期间每小时检查。若当前 epoch key 的 `stored_at_ms` 已超过 `security.rotate_interval_days`，且本机是 Windows/macOS/Linux 的 Go 成员中 device_id 最小者，就以 `ReasonScheduled` 调 `Rotate`。Android/web 成员不参与选主；leader 离线时会在它上线后补做。
-- **仍未完成**：发件方对每个收件人的 KeyAck 跟踪/重试。`core/rotation` 的纯策略仍可独立测试。
+- **发送方 KeyAck 跟踪/重试**：`Service.Rotate` 先把每个收件人的 KeyGrant 写入 `key_grants_out`（含原 seal body），再发送并等待 KeyAck；hub 收到收件人的 KeyAck 后除标记 `key_grants` 队列外，还把同一 `{epoch, grant_id}` 作为 sender-facing 回执持久化（`key_ack_receipts`）并即时/重连补发给发起方。发起方凭 grant_id + epoch 只标记本机对应账本，30 天 TTL 内按退避重发同一 body；重试命中已 ack 的 grant 时 hub 重新武装回执，因此丢回执不需要重新生成密钥。离线成员错过轮换时也允许先连上再读取队列里的 KeyGrant，安装后切到新 epoch，再处理信封。
 
 ---
 

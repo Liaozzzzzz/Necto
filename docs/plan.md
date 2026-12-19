@@ -7,7 +7,7 @@
 
 | 阶段 | 内容 | 状态 | 验收信号 |
 |---|---|---|---|
-| M1 | KeyAck 发送方跟踪/重试 | 待办 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
+| M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
 | M2 | ClipAck 与 `deliveries` 投递账本 | 待办 | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 待办 | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 待办 | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
@@ -30,14 +30,14 @@
 
 ### 实现清单
 
-- [ ] 设备侧新增持久 `key_grants_out`（或等价表）：`grant_id`、`epoch`、`grant_to`、`body`、`state`、`attempts`、`next_try_ms`、`acked_at_ms`、`expires_at_ms`、`last_error`。
-- [ ] `Rotate` 在发送前把每份 KeyGrant 写入设备侧账本；发送失败的也保留，供重连/定时重试。
-- [ ] hub 把已接受的 KeyAck 形成给 `actor`（原发起方）的持久回执：离线时可在发起方下次连接补发，在线时即时转发。
-- [ ] 协议层复用现有 `KeyAck { epoch, grant_id }` 回执格式，不新增线类型；明确“hub→actor 只做通知、不改变 ack 含义”，并补文档。
-- [ ] `Service` 消费 `KeyAck`：校验 grant_id/epoch、只匹配本机发出的未完成 grant，更新 `acked`，不得误把别人的 ack 当作自己的成功。
-- [ ] 重试：连接建立后与周期 ticker 扫描到期 pending 行，按退避重发同一 grant body（幂等）；超过 TTL 标 `expired`/`failed`，不无限重试。
-- [ ] 状态查询：给调用方/测试提供当前 epoch 的发送方账本摘要（acked/pending/exhausted），用于 UI 后续展示。
-- [ ] 集成测试：A 轮换 → B 离线 → A 看到 pending；B 上线并 ack → A 收 ack 后 acked；模拟 ack 丢失 → A 重发同一 grant → B 再 ack → A 最终停止重试；重启后状态保留。
+- [x] 设备侧新增持久 `key_grants_out`（或等价表）：`grant_id`、`epoch`、`grant_to`、`body`、`state`、`attempts`、`next_try_ms`、`acked_at_ms`、`expires_at_ms`、`last_error`。
+- [x] `Rotate` 在发送前把每份 KeyGrant 写入设备侧账本；发送失败的也保留，供重连/定时重试。
+- [x] hub 把已接受的 KeyAck 形成给 `actor`（原发起方）的持久回执：离线时可在发起方下次连接补发，在线时即时转发。
+- [x] 协议层复用现有 `KeyAck { epoch, grant_id }` 回执格式，不新增线类型；明确“hub→actor 只做通知、不改变 ack 含义”，并补文档。
+- [x] `Service` 消费 `KeyAck`：校验 grant_id/epoch、只匹配本机发出的未完成 grant，更新 `acked`，不得误把别人的 ack 当作自己的成功。
+- [x] 重试：连接建立后与周期 ticker 扫描到期 pending 行，按退避重发同一 grant body（幂等）；超过 TTL 标 `expired`/`failed`，不无限重试。
+- [x] 状态查询：给调用方/测试提供当前 epoch 的发送方账本摘要（acked/pending/exhausted），用于 UI 后续展示。
+- [x] 集成测试：A 轮换 → B 离线 → A 看到 pending；B 上线并 ack → A 收 ack 后 acked；模拟 ack 丢失 → A 重发同一 grant → B 再 ack → A 最终停止重试；重启后状态保留。
 
 ### 验收
 

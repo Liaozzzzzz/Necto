@@ -125,7 +125,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
-> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck 与手动轮换/撤销。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径；`ClipAck` 与每设备投递账本仍未接线。
+> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck（含发送方持久跟踪与重试）与手动轮换/撤销。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径；`ClipAck` 与每设备投递账本仍未接线。
 
 ---
 
@@ -686,6 +686,7 @@ ContentId = BLAKE3(
 
 - `DeliveredAck = 0x0034`、`EnvelopeAck = 0x001A`、`EnvelopeReject = 0x001B`、`Bye = 0x0009`；`type` 字段就是 §6 表里的编号。
 - 这些 `Control` 消息不需要 `BodyWrapper` 的 `sig`（会话层已认证对端；`Control` 不转发、不可重放跨连接）。
+- `KeyAck` 有两个 hop：收件人→hub 确认自己已收到并安装 KeyGrant；hub→原发起方（`key_grants.actor`）是同一 `{epoch, grant_id}` body 的发送方回执。hub 只根据自己已验证的收件人 KeyAck 生成/重放回执，不把普通设备发来的 Control 定向转给别的设备；回执按 actor 持久化（`key_ack_receipts`），离线时下次连接补发。发起方重试同一 KeyGrant body 时，hub 对已 ack 的 grant 重新武装该回执。线格式不变，旧收件人/只识别 KeyAck 的 hub 仍可互操作（没有回执只会让发送方跟踪 pending 到 TTL）。
 - `MemberAdmit` 的 `name`/`platform` 只是配对介绍人的暂存值（当前为 `Paired device` / 0）；新成员首次以已认证成员身份连上 NAS 后会发送 `MemberProfile` 自报真实名称与平台，之后 NAS 管理页、DevList 与各桌面端都以自报值为准。改名同样走 `MemberProfile`。
 - **轮换公告**：`KeyRotate` 与 `Revoke` 的 `epoch` 必须等于 `previous_epoch + 1`（溢出拒绝）；`reason`：0=unspecified、1=manual、2=scheduled、3=suspected_leak、4=device_removed；未知值按未知忽略，不参与安全判定。两条消息都**不携带 key / key_material**，新 epoch 的密钥仍只通过 §7.9 的 KeyGrant 分发。
   收到 `KeyRotate(knot, epoch, previous_epoch)` 的成员（或 NAS）不得把 `epoch` 当已授权：只有解封了该 epoch 的 KeyGrant 才可用它写内容。`KeyRotate` 用于让离线成员/NAS 提前知道接下来会有哪些 KeyGrant 与旧 epoch 何时退出。

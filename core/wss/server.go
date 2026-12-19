@@ -368,6 +368,9 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 		if err := wc.sendDevList(ctx); err != nil {
 			return fmt.Errorf("send initial DevList: %w", err)
 		}
+		if err := wc.pushKeyAckReceipts(ctx, peerID); err != nil {
+			return fmt.Errorf("push queued key ack receipts: %w", err)
+		}
 		if err := wc.pushKeyGrants(ctx, peerID); err != nil {
 			return fmt.Errorf("push queued key grants: %w", err)
 		}
@@ -523,12 +526,21 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 		case protocol.MsgBye:
 			return false, nil
 		case protocol.MsgKeyAck:
-			grantID, err := codec.GetBytes(c.Msg, 2)
+			body, err := codec.Encode(c.Msg)
 			if err != nil {
-				return false, fmt.Errorf("%w: KeyAck grant_id", ErrBadControl)
+				return false, fmt.Errorf("%w: KeyAck body", ErrBadControl)
 			}
-			changed, err := s.cfg.Runtime.Store.AckKeyGrant(ctx, peerID, grantID, s.now().UnixMilli())
+			ack, err := keygrant.DecodeKeyAck(body)
 			if err != nil {
+				return false, fmt.Errorf("%w: KeyAck: %v", ErrBadControl, err)
+			}
+			receipt, changed, err := s.cfg.Runtime.Store.AckKeyGrantWithReceipt(
+				ctx, peerID, ack.GrantID, ack.Epoch, s.now().UnixMilli())
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalidEnvelope) {
+					s.logger.Debug("ignoring unmatched KeyAck", "grant_id", fmt.Sprintf("%x", ack.GrantID))
+					return true, nil
+				}
 				if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot apply KeyAck"); sendErr != nil {
 					return false, sendErr
 				}
@@ -538,6 +550,12 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				if err := wc.pushKeyGrants(ctx, peerID); err != nil {
 					return false, err
 				}
+			}
+			if len(receipt.Actor) == ids.DeviceIDSize {
+				// The hub acknowledges the grant itself; this second copy is a
+				// receipt for the sender, using the same KeyAck body. It is
+				// durable and replayed on the sender's next connection.
+				s.pushKeyAckReceiptsToOnline(receipt.Actor)
 			}
 		case protocol.MsgMemberProfile:
 			if err := s.updateMemberProfile(ctx, c, peerID); err != nil {
@@ -720,13 +738,22 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 		}
 		// We persist the grant before notifying the recipient so an offline
 		// target can fetch it on its next handshake. The hub never decrypts it.
-		if _, _, err := s.cfg.Runtime.Store.EnqueueKeyGrant(ctx, g, peerID, s.now().UnixMilli(), 0); err != nil {
+		_, duplicate, err := s.cfg.Runtime.Store.EnqueueKeyGrant(ctx, g, peerID, s.now().UnixMilli(), 0)
+		if err != nil {
 			if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot queue KeyGrant"); sendErr != nil {
 				return false, sendErr
 			}
 			return true, nil
 		}
 		s.pushKeyGrantToOnline(target.DeviceID, m.Payload)
+		if duplicate {
+			// The sender retried a KeyGrant because its prior KeyAck receipt
+			// may have been lost. EnqueueKeyGrant re-armed the receipt; push
+			// it back now so the sender can stop retrying.
+			if err := wc.pushKeyAckReceipts(ctx, peerID); err != nil {
+				return false, err
+			}
+		}
 		return true, nil
 	default:
 		// Unknown sealed kinds are ignored (forward compatibility).
@@ -907,6 +934,52 @@ func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {
 		}
 	}
 	return nil
+}
+
+// pushKeyAckReceipts delivers durable proof that other members acknowledged
+// grants issued by deviceID. The key_grants queue itself only records that
+// the recipient acknowledged to the hub; this is the sender-facing receipt.
+func (wc *wsConn) pushKeyAckReceipts(ctx context.Context, deviceID []byte) error {
+	items, err := wc.server.cfg.Runtime.Store.ListPendingKeyAckReceipts(
+		ctx, deviceID, wc.server.queueBatch)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	delivered := make([][]byte, 0, len(items))
+	for _, item := range items {
+		if err := wc.sendControl(ctx, protocol.MsgKeyAck, map[uint8]any{
+			1: item.Epoch, 2: item.GrantID,
+		}); err != nil {
+			if len(delivered) > 0 {
+				_ = wc.server.cfg.Runtime.Store.MarkKeyAckReceiptsDelivered(
+					context.Background(), delivered, wc.server.now().UnixMilli())
+			}
+			return err
+		}
+		delivered = append(delivered, item.GrantID)
+	}
+	return wc.server.cfg.Runtime.Store.MarkKeyAckReceiptsDelivered(
+		ctx, delivered, wc.server.now().UnixMilli())
+}
+
+func (s *Server) pushKeyAckReceiptsToOnline(actor []byte) {
+	if len(actor) != ids.DeviceIDSize {
+		return
+	}
+	s.mu.Lock()
+	targets := make([]*wsConn, 0)
+	for c := range s.online[string(actor)] {
+		targets = append(targets, c)
+	}
+	s.mu.Unlock()
+	for _, c := range targets {
+		if err := c.pushKeyAckReceipts(context.Background(), actor); err != nil {
+			_ = c.c.Close()
+		}
+	}
 }
 
 func (s *Server) pushKeyGrantToOnline(recipient []byte, payload []byte) {

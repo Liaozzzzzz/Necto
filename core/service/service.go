@@ -192,6 +192,9 @@ type Options struct {
 	// Only Go desktop/CLI members participate in leader election. Zero disables
 	// scheduled rotation (the configured production default is 90 days).
 	RotateIntervalDays int
+	// KeyGrantRetryInterval is how often pending outgoing KeyGrants are
+	// retried until the recipient's KeyAck receipt arrives. Zero selects 30 s.
+	KeyGrantRetryInterval time.Duration
 }
 
 // Service is one device's persistent sync runtime.
@@ -216,6 +219,8 @@ type Service struct {
 	keyRetentionDays    int
 	rotateIntervalDays  int
 	autoRotateMu        sync.Mutex
+	keyGrantRetry       time.Duration
+	keyGrantRetryMu     sync.Mutex
 
 	mu            sync.Mutex
 	client        hubClient
@@ -305,6 +310,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if keyRetentionDays == 0 {
 		keyRetentionDays = 30
 	}
+	keyGrantRetry := opts.KeyGrantRetryInterval
+	if keyGrantRetry <= 0 {
+		keyGrantRetry = 30 * time.Second
+	}
 	capabilities := opts.Capabilities
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
@@ -328,6 +337,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
 		keyRetentionDays:   keyRetentionDays,
 		rotateIntervalDays: opts.RotateIntervalDays,
+		keyGrantRetry:      keyGrantRetry,
 		onlinePeers:        make(map[string]bool),
 		deviceName:         strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
@@ -589,10 +599,6 @@ func (s *Service) runOnce(ctx context.Context) error {
 		_ = client.Close()
 		return ErrNeedsPairing
 	}
-	if _, err := s.keys.KnotKey(res.KeyEpoch); err != nil {
-		_ = client.Close()
-		return err
-	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -606,7 +612,16 @@ func (s *Service) runOnce(ctx context.Context) error {
 	// A KeyGrant may already have advanced this device beyond the epoch the
 	// hub still reports; never downgrade to AuthOk.KeyEpoch.
 	if res.KeyEpoch > s.epoch {
-		s.epoch = res.KeyEpoch
+		if _, keyErr := s.keys.KnotKey(res.KeyEpoch); keyErr == nil {
+			s.epoch = res.KeyEpoch
+		} else {
+			// A member offline during a rotation has no key for the hub's
+			// current epoch yet. The hub pushes its queued KeyGrant before
+			// envelopes on this connection; keep reading so it can install
+			// that key, then switch epochs in handleKeyGrant.
+			s.logger.Debug("waiting for KeyGrant for hub epoch",
+				"epoch", res.KeyEpoch, "local_epoch", s.epoch)
+		}
 	}
 	s.lastErr = ""
 	s.mu.Unlock()
@@ -639,6 +654,22 @@ func (s *Service) runOnce(ctx context.Context) error {
 			}
 		}()
 	}
+	stopKeyGrantRetry := make(chan struct{})
+	defer close(stopKeyGrantRetry)
+	go func() {
+		ticker := time.NewTicker(s.keyGrantRetry)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stopKeyGrantRetry:
+				return
+			case <-ticker.C:
+				s.retryPendingKeyGrants(ctx, false)
+			}
+		}
+	}()
 	defer func() {
 		s.mu.Lock()
 		if s.client == client {
@@ -654,6 +685,10 @@ func (s *Service) runOnce(ctx context.Context) error {
 	if err := s.announceProfile(client); err != nil {
 		return err
 	}
+	// On a fresh connection the hub may already have delivered a receipt
+	// before this device starts reading. Force one retry sweep anyway so a
+	// receipt that was lost before the reconnect is re-armed and replayed.
+	s.retryPendingKeyGrants(ctx, true)
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("flush outbox after connect failed", "error", err)
 	}
@@ -861,8 +896,10 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		}
 		sentAt, _ := codec.GetInt(c.Msg, 2)
 		return client.SendControl(protocol.MsgPong, map[uint8]any{1: nonce, 2: sentAt})
-	case protocol.MsgPong, protocol.MsgKeyAck:
+	case protocol.MsgPong:
 		return nil
+	case protocol.MsgKeyAck:
+		return s.handleKeyAck(ctx, c)
 	default:
 		s.logger.Debug("ignoring control message", "type", c.Type.String())
 		return nil

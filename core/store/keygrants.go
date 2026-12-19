@@ -65,10 +65,30 @@ func (s *Store) EnqueueKeyGrant(ctx context.Context, g keygrant.Grant, actor []b
 	}
 	defer func() { _ = tx.Rollback() }()
 	var existing []byte
-	err = tx.QueryRowContext(ctx, `SELECT body FROM key_grants WHERE grant_id = ?`, id).Scan(&existing)
+	var existingState int
+	var existingActor sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT body, state, actor FROM key_grants WHERE grant_id = ?`, id).
+		Scan(&existing, &existingState, &existingActor)
 	if err == nil {
 		if !bytes.Equal(existing, body) {
 			return zero, false, errors.New("store: existing keygrant body differs")
+		}
+		// A sender retry of an already-acknowledged grant is the signal that
+		// the earlier KeyAck receipt may have been lost. Re-arm the durable
+		// receipt for the same actor so the hub can send it again on this
+		// still-open connection, without changing the grant's acked state.
+		if existingState == 2 && existingActor.Valid && len(actor) == ids.DeviceIDSize &&
+			bytes.Equal([]byte(existingActor.String), actor) && !bytes.Equal(actor, g.GrantTo) {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO key_ack_receipts(grant_id, actor, recipient, epoch, created_at_ms)
+				VALUES (?,?,?,?,?)
+				ON CONFLICT(grant_id) DO UPDATE SET delivered_at_ms = NULL`,
+				id, actor, g.GrantTo, g.Epoch, nowMs); err != nil {
+				return zero, false, fmt.Errorf("store: rearm keyack receipt: %w", err)
+			}
+			if err := tx.Commit(); err != nil {
+				return zero, false, fmt.Errorf("store: commit rearmed keyack receipt: %w", err)
+			}
 		}
 		return zero, true, nil
 	}
