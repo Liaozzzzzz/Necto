@@ -235,3 +235,21 @@ func TestIncomingTransferResumesFromDurableOfferAndPartialChunks(t *testing.T) {
 		return err == nil && row.State == localstore.TransferDone
 	}, "sender to receive FileDone for the resumed transfer")
 }
+
+func TestSetDownloadDirChangesFinalizeTarget(t *testing.T) {
+	s := &Service{}
+	first := filepath.Join(t.TempDir(), "first")
+	second := filepath.Join(t.TempDir(), "second")
+	s.SetDownloadDir(first)
+	if got := s.currentDownloadDir(); got != first {
+		t.Fatalf("download dir = %q, want %q", got, first)
+	}
+	s.SetDownloadDir("   ")
+	if got := s.currentDownloadDir(); got != first {
+		t.Fatalf("blank download dir overwrote %q with %q", first, got)
+	}
+	s.SetDownloadDir(second)
+	if got := s.currentDownloadDir(); got != second {
+		t.Fatalf("download dir = %q, want %q", got, second)
+	}
+}

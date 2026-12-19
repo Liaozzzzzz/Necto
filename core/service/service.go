@@ -155,9 +155,12 @@ type Options struct {
 	// OnPeersChanged runs after a DevList changes the peer availability view
 	// or when the hub connection goes up/down. It must not block.
 	OnPeersChanged func()
-	Now            func() time.Time
-	Rand           io.Reader
-	Logger         *slog.Logger
+	// OnTransferChanged runs after durable file-transfer state is written. It
+	// may be called from sync or file-receive goroutines and must not block.
+	OnTransferChanged func()
+	Now               func() time.Time
+	Rand              io.Reader
+	Logger            *slog.Logger
 	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
 	RetryMin time.Duration
 	RetryMax time.Duration
@@ -165,20 +168,21 @@ type Options struct {
 
 // Service is one device's persistent sync runtime.
 type Service struct {
-	store          *localstore.Store
-	identity       *identity.Identity
-	keys           KeyRing
-	keyStore       *keystore.Store
-	hub            HubConfig
-	apply          func(context.Context, string) error
-	onEvent        func(localstore.Event)
-	onPeersChanged func()
-	now            func() time.Time
-	random         io.Reader
-	logger         *slog.Logger
-	guard          *clipsync.DurableGuard
-	retryMin       time.Duration
-	retryMax       time.Duration
+	store             *localstore.Store
+	identity          *identity.Identity
+	keys              KeyRing
+	keyStore          *keystore.Store
+	hub               HubConfig
+	apply             func(context.Context, string) error
+	onEvent           func(localstore.Event)
+	onPeersChanged    func()
+	onTransferChanged func()
+	now               func() time.Time
+	random            io.Reader
+	logger            *slog.Logger
+	guard             *clipsync.DurableGuard
+	retryMin          time.Duration
+	retryMax          time.Duration
 
 	mu            sync.Mutex
 	client        hubClient
@@ -281,14 +285,32 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
-		onPeersChanged: opts.OnPeersChanged,
-		now:            now, random: random, logger: logger, guard: guard,
+		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
+		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
 		onlinePeers: make(map[string]bool),
 		deviceName:  strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
 	}, nil
+}
+
+// SetDownloadDir changes where completed incoming files are finalized. Active
+// receivers keep their in-memory state; the next finalize uses the new path.
+func (s *Service) SetDownloadDir(dir string) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return
+	}
+	s.filesMu.Lock()
+	s.downloadDir = dir
+	s.filesMu.Unlock()
+}
+
+func (s *Service) currentDownloadDir() string {
+	s.filesMu.Lock()
+	defer s.filesMu.Unlock()
+	return s.downloadDir
 }
 
 // Status returns a snapshot of the connection state.

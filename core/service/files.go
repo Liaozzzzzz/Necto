@@ -33,7 +33,19 @@ type incomingFile struct {
 }
 
 func (s *Service) filesEnabled() bool {
-	return s.chunks != nil && s.downloadDir != ""
+	return s.chunks != nil && s.currentDownloadDir() != ""
+}
+
+// saveTransfer persists a file-transfer state change and notifies the UI layer
+// after a successful write. Callers must not hold filesMu.
+func (s *Service) saveTransfer(ctx context.Context, record localstore.Transfer) error {
+	if err := s.store.SaveTransfer(ctx, record); err != nil {
+		return err
+	}
+	if s.onTransferChanged != nil {
+		s.onTransferChanged()
+	}
+	return nil
 }
 
 // SendFile prepares a file drop, uploads all encrypted chunks to the hub CAS
@@ -97,7 +109,7 @@ func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 	}
 	s.outgoingFiles[keyID] = &outgoingFile{prepared: prepared, record: record}
 	s.filesMu.Unlock()
-	if err := s.store.SaveTransfer(ctx, record); err != nil {
+	if err := s.saveTransfer(ctx, record); err != nil {
 		s.dropOutgoing(keyID)
 		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
 	}
@@ -254,7 +266,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		}
 		state.record.Manifest = manifestBytes
 	}
-	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist incoming transfer: %w", err)
 	}
 	body, err := accept.Encode()
@@ -403,7 +415,7 @@ func (s *Service) handleFileCancel(ctx context.Context, env envelope.Envelope, c
 		st.record.State = localstore.TransferCancelled
 		st.record.Error = "cancelled: " + cancel.Reason.String()
 		st.record.UpdatedAtMs = s.now().UnixMilli()
-		if err := s.store.SaveTransfer(ctx, st.record); err != nil {
+		if err := s.saveTransfer(ctx, st.record); err != nil {
 			return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
 		}
 		return nil
@@ -441,7 +453,7 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	if len(missing) > 0 {
 		return nil
 	}
-	path, done, err := state.receiver.Finalize(s.downloadDir)
+	path, done, err := state.receiver.Finalize(s.currentDownloadDir())
 	if err != nil {
 		s.logger.Warn("file finalize failed", "error", err)
 		return s.cancelIncoming(ctx, state, state.sender, state.transferID, transfer.CancelReasonFor(err))
@@ -453,7 +465,7 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	state.record.BytesDone = int64(done.Size)
 	state.record.Error = ""
 	state.record.UpdatedAtMs = s.now().UnixMilli()
-	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist completed incoming transfer: %w", err)
 	}
 	body, err := done.Encode()
@@ -477,7 +489,7 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 	state.record.State = localstore.TransferCancelled
 	state.record.Error = reason.String()
 	state.record.UpdatedAtMs = s.now().UnixMilli()
-	if err := s.store.SaveTransfer(ctx, state.record); err != nil {
+	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
 	}
 	s.dropIncoming(keyID, state)
@@ -617,7 +629,7 @@ func (s *Service) failStoredTransfer(ctx context.Context, row localstore.Transfe
 	row.State = localstore.TransferFailed
 	row.Error = cause.Error()
 	row.UpdatedAtMs = s.now().UnixMilli()
-	if err := s.store.SaveTransfer(ctx, row); err != nil {
+	if err := s.saveTransfer(ctx, row); err != nil {
 		s.logger.Warn("persist failed transfer state failed", "error", err)
 	}
 	s.logger.Warn("discard resumable transfer", "transfer_id", fmt.Sprintf("%x", row.TransferID), "error", cause)
@@ -645,7 +657,7 @@ func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, stat
 	if cause != nil {
 		out.record.Error = cause.Error()
 	}
-	if err := s.store.SaveTransfer(ctx, out.record); err != nil {
+	if err := s.saveTransfer(ctx, out.record); err != nil {
 		s.logger.Warn("persist outgoing transfer state failed", "error", err)
 	}
 }

@@ -6,6 +6,8 @@ export function ApplyEvent(arg1:string):Promise<main.HistoryEvent>;
 
 export function CaptureCurrentClipboard():Promise<main.CaptureResult>;
 
+export function ChooseDownloadDirectory():Promise<string>;
+
 export function ChooseFilesToSend():Promise<Array<main.desktopTransferResult>>;
 
 export function ClearHistory():Promise<main.ClearResult>;
@@ -17,6 +19,8 @@ export function DeleteEvent(arg1:string):Promise<boolean>;
 export function GetDevices():Promise<Array<main.desktopDevice>>;
 
 export function GetEvent(arg1:string):Promise<main.HistoryDetail>;
+
+export function GetFileHistory(arg1:main.FileHistoryQuery):Promise<main.FileHistoryResult>;
 
 export function GetHistory(arg1:main.HistoryQuery):Promise<Array<main.HistoryEvent>>;
 

@@ -230,7 +230,14 @@ func Load(path string, mustExist bool) (Config, []string, error) {
 func LoadDesktop(path string, mustExist bool) (Config, []string, error) {
 	cfg := Default()
 	cfg.Storage.Root = DesktopRoot()
-	return load(path, mustExist, cfg)
+	loaded, warnings, err := load(path, mustExist, cfg)
+	if err != nil {
+		return Config{}, warnings, err
+	}
+	if strings.TrimSpace(loaded.File.DownloadDir) == "" {
+		loaded.File.DownloadDir = DefaultDownloadDir()
+	}
+	return loaded, warnings, nil
 }
 
 func load(path string, mustExist bool, cfg Config) (Config, []string, error) {

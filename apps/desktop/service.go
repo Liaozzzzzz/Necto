@@ -582,12 +582,19 @@ func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
 	if err != nil && !autostartSupportedFn() {
 		autostart = false
 	}
+	defaultDownloadDir := config.DefaultDownloadDir()
+	downloadDir := cfg.File.DownloadDir
+	if strings.TrimSpace(downloadDir) == "" {
+		downloadDir = defaultDownloadDir
+	}
 	return DesktopSettings{
 		DeviceName:         cfg.Device.Name,
 		ClipboardEnabled:   cfg.Clipboard.Enabled,
 		PollIntervalMs:     cfg.Clipboard.PollIntervalMs,
 		AutostartEnabled:   autostart,
 		AutostartSupported: autostartSupportedFn(),
+		DownloadDir:        downloadDir,
+		DefaultDownloadDir: defaultDownloadDir,
 		ConfigPath:         a.configPath,
 		DataDir:            cfg.Storage.Root,
 		HubURL:             cfg.Hub.URL,
@@ -615,6 +622,22 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	if input.PollIntervalMs < 300 || input.PollIntervalMs > 2000 {
 		return DesktopSettings{}, errors.New("剪贴板轮询间隔必须在 300 到 2000 毫秒之间")
 	}
+	downloadDir := strings.TrimSpace(input.DownloadDir)
+	if downloadDir == "" {
+		downloadDir = config.DefaultDownloadDir()
+	}
+	if downloadDir == "" || !filepath.IsAbs(downloadDir) {
+		return DesktopSettings{}, errors.New("下载目录必须是绝对路径")
+	}
+	downloadDir = filepath.Clean(downloadDir)
+	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
+		return DesktopSettings{}, fmt.Errorf("无法创建下载目录: %w", err)
+	}
+	if info, err := os.Stat(downloadDir); err != nil {
+		return DesktopSettings{}, fmt.Errorf("无法读取下载目录: %w", err)
+	} else if !info.IsDir() {
+		return DesktopSettings{}, errors.New("下载路径不是文件夹")
+	}
 
 	a.mu.RLock()
 	oldCfg := a.cfg
@@ -639,6 +662,7 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		config.Value{Section: "device", Key: "name", Value: config.QuoteTOML(name)},
 		config.Value{Section: "clipboard", Key: "enabled", Value: strconv.FormatBool(input.ClipboardEnabled)},
 		config.Value{Section: "clipboard", Key: "poll_interval_ms", Value: strconv.Itoa(input.PollIntervalMs)},
+		config.Value{Section: "file", Key: "download_dir", Value: config.QuoteTOML(downloadDir)},
 	)
 	if err != nil {
 		revertAutostart()
@@ -667,8 +691,33 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		oldCfg.Clipboard.PollIntervalMs != newCfg.Clipboard.PollIntervalMs {
 		a.restartWatcher()
 	}
+	if oldCfg.File.DownloadDir != newCfg.File.DownloadDir {
+		if rt := a.syncRT; rt != nil && rt.service != nil {
+			rt.service.SetDownloadDir(newCfg.File.DownloadDir)
+		}
+	}
 	a.notifyStatus()
 	return a.GetSettings()
+}
+
+// ChooseDownloadDirectory opens the native directory picker. An empty string
+// means the user cancelled; saving the returned path is handled by the regular
+// UpdateSettings flow, including validation and immediate service re-targeting.
+func (a *DesktopApp) ChooseDownloadDirectory() (string, error) {
+	ctx := a.wailsCtx
+	if ctx == nil {
+		return "", errors.New("桌面窗口尚未就绪")
+	}
+	a.mu.RLock()
+	current := a.cfg.File.DownloadDir
+	a.mu.RUnlock()
+	if current == "" {
+		current = config.DefaultDownloadDir()
+	}
+	return wailsruntime.OpenDirectoryDialog(ctx, wailsruntime.OpenDialogOptions{
+		Title:            "选择 Necto 接收文件的保存目录",
+		DefaultDirectory: current,
+	})
 }
 
 func fingerprint(text string) string {

@@ -86,6 +86,8 @@ export namespace main {
 	    poll_interval_ms: number;
 	    autostart_enabled: boolean;
 	    autostart_supported: boolean;
+	    download_dir: string;
+	    default_download_dir: string;
 	    config_path: string;
 	    data_dir: string;
 	    hub_url: string;
@@ -104,6 +106,8 @@ export namespace main {
 	        this.poll_interval_ms = source["poll_interval_ms"];
 	        this.autostart_enabled = source["autostart_enabled"];
 	        this.autostart_supported = source["autostart_supported"];
+	        this.download_dir = source["download_dir"];
+	        this.default_download_dir = source["default_download_dir"];
 	        this.config_path = source["config_path"];
 	        this.data_dir = source["data_dir"];
 	        this.hub_url = source["hub_url"];
@@ -178,6 +182,119 @@ export namespace main {
 	        this.sync_note = source["sync_note"];
 	    }
 	}
+	export class FileHistoryItem {
+	    transfer_id: string;
+	    direction: string;
+	    state: string;
+	    name: string;
+	    size_bytes: number;
+	    mime: string;
+	    bytes_done: number;
+	    local_path: string;
+	    sender: string;
+	    sender_name: string;
+	    error: string;
+	    created_at_ms: number;
+	    updated_at_ms: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FileHistoryItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.transfer_id = source["transfer_id"];
+	        this.direction = source["direction"];
+	        this.state = source["state"];
+	        this.name = source["name"];
+	        this.size_bytes = source["size_bytes"];
+	        this.mime = source["mime"];
+	        this.bytes_done = source["bytes_done"];
+	        this.local_path = source["local_path"];
+	        this.sender = source["sender"];
+	        this.sender_name = source["sender_name"];
+	        this.error = source["error"];
+	        this.created_at_ms = source["created_at_ms"];
+	        this.updated_at_ms = source["updated_at_ms"];
+	    }
+	}
+	export class FileHistoryQuery {
+	    query: string;
+	    direction: string;
+	    status: string;
+	    time_range: string;
+	    limit: number;
+	    offset: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FileHistoryQuery(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.query = source["query"];
+	        this.direction = source["direction"];
+	        this.status = source["status"];
+	        this.time_range = source["time_range"];
+	        this.limit = source["limit"];
+	        this.offset = source["offset"];
+	    }
+	}
+	export class FileHistorySummary {
+	    sent: number;
+	    received: number;
+	    active: number;
+	    failed: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FileHistorySummary(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sent = source["sent"];
+	        this.received = source["received"];
+	        this.active = source["active"];
+	        this.failed = source["failed"];
+	    }
+	}
+	export class FileHistoryResult {
+	    items: FileHistoryItem[];
+	    total: number;
+	    has_more: boolean;
+	    summary: FileHistorySummary;
+
+	    static createFrom(source: any = {}) {
+	        return new FileHistoryResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], FileHistoryItem);
+	        this.total = source["total"];
+	        this.has_more = source["has_more"];
+	        this.summary = this.convertValues(source["summary"], FileHistorySummary);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
 	export class HistoryDetail {
 	    id: string;
 	    kind: number;
@@ -238,6 +355,7 @@ export namespace main {
 	    clipboard_enabled: boolean;
 	    poll_interval_ms: number;
 	    autostart_enabled: boolean;
+	    download_dir: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SettingsUpdate(source);
@@ -249,6 +367,7 @@ export namespace main {
 	        this.clipboard_enabled = source["clipboard_enabled"];
 	        this.poll_interval_ms = source["poll_interval_ms"];
 	        this.autostart_enabled = source["autostart_enabled"];
+	        this.download_dir = source["download_dir"];
 	    }
 	}
 	export class desktopDevice {

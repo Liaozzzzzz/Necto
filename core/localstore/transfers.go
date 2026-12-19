@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -49,6 +50,35 @@ type Transfer struct {
 	BytesDone      int64
 	Error          string
 }
+
+// TransferQuery filters and paginates durable file history. Query searches the
+// local plaintext metadata (name, saved path and error); file bytes never leave
+// the encrypted CAS.
+type TransferQuery struct {
+	Query     string
+	Direction *TransferDirection
+	States    []TransferState
+	SinceMs   int64
+	Limit     int
+	Offset    int
+}
+
+// TransferPage is one filtered page and the total number of matching rows.
+type TransferPage struct {
+	Transfers []Transfer
+	Total     int
+}
+
+// TransferSummary is the unfiltered file-history overview shown by clients.
+type TransferSummary struct {
+	Sent     int64
+	Received int64
+	Active   int64
+	Failed   int64
+}
+
+const transferColumns = `transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
+	manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error`
 
 // Validate checks the durable identity and enum fields.
 func (t Transfer) Validate() error {
@@ -170,9 +200,7 @@ func (s *Store) ListTransfers(ctx context.Context, activeOnly bool, limit int) (
 	if limit > 1000 {
 		limit = 1000
 	}
-	query := `SELECT transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
-	                 manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error
-	            FROM transfers`
+	query := `SELECT ` + transferColumns + ` FROM transfers`
 	if activeOnly {
 		query += ` WHERE state IN (0,1)`
 	}
@@ -229,6 +257,133 @@ func (s *Store) ListTransfers(ctx context.Context, activeOnly bool, limit int) (
 		return nil, fmt.Errorf("localstore: read transfers: %w", err)
 	}
 	return out, nil
+}
+
+// QueryTransfers returns a filtered, newest-first page of file transfers.
+func (s *Store) QueryTransfers(ctx context.Context, q TransferQuery) (TransferPage, error) {
+	if q.Limit <= 0 {
+		q.Limit = 100
+	}
+	if q.Limit > 500 {
+		q.Limit = 500
+	}
+	if q.Offset < 0 {
+		q.Offset = 0
+	}
+	where := []string{"1=1"}
+	args := make([]any, 0, len(q.States)+4)
+	if needle := strings.TrimSpace(q.Query); needle != "" {
+		where = append(where,
+			"instr(lower(name || ' ' || COALESCE(error, '') || ' ' || COALESCE(local_path, '')), lower(?)) > 0")
+		args = append(args, needle)
+	}
+	if q.Direction != nil {
+		where = append(where, "direction = ?")
+		args = append(args, int(*q.Direction))
+	}
+	if len(q.States) > 0 {
+		marks := make([]string, len(q.States))
+		for i, state := range q.States {
+			marks[i] = "?"
+			args = append(args, int(state))
+		}
+		where = append(where, "state IN ("+strings.Join(marks, ",")+")")
+	}
+	if q.SinceMs > 0 {
+		where = append(where, "updated_at_ms >= ?")
+		args = append(args, q.SinceMs)
+	}
+	clause := strings.Join(where, " AND ")
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return TransferPage{}, errors.New("localstore: store is closed")
+	}
+	var page TransferPage
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM transfers WHERE `+clause, args...).
+		Scan(&page.Total); err != nil {
+		return page, fmt.Errorf("localstore: count transfers: %w", err)
+	}
+	pageArgs := append(append([]any(nil), args...), q.Limit, q.Offset)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+transferColumns+` FROM transfers WHERE `+clause+`
+		  ORDER BY updated_at_ms DESC, transfer_id DESC LIMIT ? OFFSET ?`, pageArgs...)
+	if err != nil {
+		return page, fmt.Errorf("localstore: query transfers: %w", err)
+	}
+	defer rows.Close()
+	page.Transfers = make([]Transfer, 0, q.Limit)
+	for rows.Next() {
+		t, err := scanTransfer(rows)
+		if err != nil {
+			return page, fmt.Errorf("localstore: scan transfer: %w", err)
+		}
+		page.Transfers = append(page.Transfers, t)
+	}
+	if err := rows.Err(); err != nil {
+		return page, fmt.Errorf("localstore: read transfers: %w", err)
+	}
+	return page, nil
+}
+
+// SummarizeTransfers returns unfiltered sent/received/active/failed counts.
+func (s *Store) SummarizeTransfers(ctx context.Context) (TransferSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return TransferSummary{}, errors.New("localstore: store is closed")
+	}
+	var out TransferSummary
+	err := s.db.QueryRowContext(ctx, `
+		SELECT
+		  COALESCE(SUM(CASE WHEN direction = 1 THEN 1 ELSE 0 END), 0),
+		  COALESCE(SUM(CASE WHEN direction = 0 THEN 1 ELSE 0 END), 0),
+		  COALESCE(SUM(CASE WHEN state IN (0, 1) THEN 1 ELSE 0 END), 0),
+		  COALESCE(SUM(CASE WHEN state = 3 THEN 1 ELSE 0 END), 0)
+		FROM transfers`).Scan(&out.Sent, &out.Received, &out.Active, &out.Failed)
+	if err != nil {
+		return TransferSummary{}, fmt.Errorf("localstore: summarize transfers: %w", err)
+	}
+	return out, nil
+}
+
+func scanTransfer(scanner interface{ Scan(...any) error }) (Transfer, error) {
+	var t Transfer
+	var direction, state int
+	var size int64
+	var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
+	if err := scanner.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
+		&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
+		&t.BytesDone, &errText); err != nil {
+		return t, err
+	}
+	t.Direction = TransferDirection(direction)
+	t.State = TransferState(state)
+	t.Size = uint64(size)
+	if mime.Valid {
+		v := mime.String
+		t.Mime = &v
+	}
+	if blobID.Valid {
+		t.BlobID = []byte(blobID.String)
+	}
+	if digest.Valid {
+		t.ManifestDigest = []byte(digest.String)
+	}
+	if manifest.Valid {
+		t.Manifest = []byte(manifest.String)
+	}
+	if sender.Valid {
+		t.Sender = []byte(sender.String)
+	}
+	if localPath.Valid {
+		t.LocalPath = localPath.String
+	}
+	if errText.Valid {
+		t.Error = errText.String
+	}
+	return t, nil
 }
 
 // PruneTransfers deletes completed/failed/cancelled transfers updated at or

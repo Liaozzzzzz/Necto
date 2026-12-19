@@ -8,12 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/cas"
+	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
@@ -141,11 +141,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	}
 	downloadDir := a.cfg.File.DownloadDir
 	if downloadDir == "" {
-		home, homeErr := os.UserHomeDir()
-		if homeErr != nil {
-			return fmt.Errorf("resolve desktop download dir: %w", homeErr)
-		}
-		downloadDir = filepath.Join(home, "Downloads", "necto")
+		downloadDir = config.DefaultDownloadDir()
+	}
+	if downloadDir == "" {
+		return errors.New("resolve desktop download dir: system Downloads directory is unavailable")
 	}
 	svc, err := service.New(ctx, service.Options{
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
@@ -162,6 +161,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnPeersChanged: func() {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
+		},
+		OnTransferChanged: func() {
+			a.emit(eventTransferChanged, nil)
+			a.notifyStatus()
 		},
 		RetryMin: time.Second, RetryMax: 30 * time.Second,
 	})

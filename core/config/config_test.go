@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -102,5 +103,33 @@ func TestValidationErrors(t *testing.T) {
 				t.Fatal("invalid configuration was accepted")
 			}
 		})
+	}
+}
+
+func TestDesktopDownloadDirDefaultsToSystemDirectory(t *testing.T) {
+	dir := t.TempDir()
+	cfg, _, err := LoadDesktop(filepath.Join(dir, "missing.toml"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := DefaultDownloadDir()
+	if want == "" || !filepath.IsAbs(want) {
+		t.Fatalf("default download dir = %q", want)
+	}
+	if cfg.File.DownloadDir != want {
+		t.Fatalf("desktop download dir = %q, want %q", cfg.File.DownloadDir, want)
+	}
+
+	custom := filepath.Join(dir, "incoming")
+	path := filepath.Join(dir, "necto.toml")
+	if err := os.WriteFile(path, []byte("[file]\ndownload_dir = "+strconv.Quote(custom)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err = LoadDesktop(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.File.DownloadDir != custom {
+		t.Fatalf("custom download dir = %q, want %q", cfg.File.DownloadDir, custom)
 	}
 }

@@ -10,6 +10,10 @@ export function CaptureCurrentClipboard() {
   return window['go']['main']['DesktopApp']['CaptureCurrentClipboard']();
 }
 
+export function ChooseDownloadDirectory() {
+  return window['go']['main']['DesktopApp']['ChooseDownloadDirectory']();
+}
+
 export function ChooseFilesToSend() {
   return window['go']['main']['DesktopApp']['ChooseFilesToSend']();
 }
@@ -32,6 +36,10 @@ export function GetDevices() {
 
 export function GetEvent(arg1) {
   return window['go']['main']['DesktopApp']['GetEvent'](arg1);
+}
+
+export function GetFileHistory(arg1) {
+  return window['go']['main']['DesktopApp']['GetFileHistory'](arg1);
 }
 
 export function GetHistory(arg1) {

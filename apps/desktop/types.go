@@ -68,6 +68,50 @@ type HistoryQuery struct {
 	PinnedOnly bool   `json:"pinned_only"`
 }
 
+// FileHistoryQuery is the filter set for the local file-transfer history.
+// Direction is all|in|out; Status is all|active|done|failed|cancelled; and
+// TimeRange is all|today|7d|30d.
+type FileHistoryQuery struct {
+	Query     string `json:"query"`
+	Direction string `json:"direction"`
+	Status    string `json:"status"`
+	TimeRange string `json:"time_range"`
+	Limit     int    `json:"limit"`
+	Offset    int    `json:"offset"`
+}
+
+// FileHistoryItem intentionally contains local metadata only: no encrypted
+// manifests, chunk ids or file bytes cross into the WebView.
+type FileHistoryItem struct {
+	TransferID  string `json:"transfer_id"`
+	Direction   string `json:"direction"`
+	State       string `json:"state"`
+	Name        string `json:"name"`
+	SizeBytes   int64  `json:"size_bytes"`
+	Mime        string `json:"mime"`
+	BytesDone   int64  `json:"bytes_done"`
+	LocalPath   string `json:"local_path"`
+	Sender      string `json:"sender"`
+	SenderName  string `json:"sender_name"`
+	Error       string `json:"error"`
+	CreatedAtMs int64  `json:"created_at_ms"`
+	UpdatedAtMs int64  `json:"updated_at_ms"`
+}
+
+type FileHistorySummary struct {
+	Sent     int64 `json:"sent"`
+	Received int64 `json:"received"`
+	Active   int64 `json:"active"`
+	Failed   int64 `json:"failed"`
+}
+
+type FileHistoryResult struct {
+	Items   []FileHistoryItem  `json:"items"`
+	Total   int                `json:"total"`
+	HasMore bool               `json:"has_more"`
+	Summary FileHistorySummary `json:"summary"`
+}
+
 type ClearResult struct {
 	Removed int64 `json:"removed"`
 }
@@ -86,6 +130,8 @@ type DesktopSettings struct {
 	PollIntervalMs     int    `json:"poll_interval_ms"`
 	AutostartEnabled   bool   `json:"autostart_enabled"`
 	AutostartSupported bool   `json:"autostart_supported"`
+	DownloadDir        string `json:"download_dir"`
+	DefaultDownloadDir string `json:"default_download_dir"`
 	ConfigPath         string `json:"config_path"`
 	DataDir            string `json:"data_dir"`
 	HubURL             string `json:"hub_url"`
@@ -99,4 +145,5 @@ type SettingsUpdate struct {
 	ClipboardEnabled bool   `json:"clipboard_enabled"`
 	PollIntervalMs   int    `json:"poll_interval_ms"`
 	AutostartEnabled bool   `json:"autostart_enabled"`
+	DownloadDir      string `json:"download_dir"`
 }
