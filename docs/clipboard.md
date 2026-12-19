@@ -56,6 +56,12 @@ Event（一次复制）           Content（一段内容）
 | 4 file-list | 清单（文件条目列表），文件字节走 blob | 清单本身 ≤ 256 KiB |
 | 5 binary | 原始字节 + mime | 同上 |
 
+### 2.1.1 文件列表与大 content blob
+
+`kind=4` 的 `ClipPut.payload` 指向一个 FileList blob，`ClipPut.blob` 内联同一份 canonical CBOR 文件清单；`content_id` 是该清单字节的 BLAKE3。清单格式与字段见 [protocol.md](./protocol.md) §7.1。每个条目包含安全的单段文件名、大小、mime、整个文件的 `blob_id`、`transfer_id` 以及 `transfer.md §4.1` 的 transfer manifest；文件字节本身不入清单、不塞 inline，而是先分块加密上传 CAS，接收方通过普通 `ChunkFetch` 按 manifest 拉取后校验并落到下载目录。macOS 使用 `public.file-url`，Windows 使用 `CF_HDROP`，Linux 使用 `text/uri-list` 采集/写回；历史和桌面详情显示文件名、大小与“是否已下载”。
+
+超过 256 KiB 的 HTML/RTF/PNG/文本使用同一清单机制：`ClipPut.payload` 是明文 blob 引用，`ClipPut.blob` 是单条目 FileList 清单，`content_id` 仍按普通 ContentId；接收方下载整段、校验 `blob_id/content_id` 后再交给对应 writer。发送/接收进度通过 `Options.OnBlobProgress` 报告，`ctx` 取消会停止后续块，`Options.MaxBlobBytes` 是单对象配额。
+
 **不归一化的理由**：剪贴板传的是"内容"，不是"排版"。把 `\r\n` 改成 `\n` 会让用户在一个只认 CRLF 的老程序里贴出坏东西。HTML 的 `CF_HTML` header 是例外——它必须剥掉偏移量，因为它属于 Windows 的传输容器。
 
 ---
@@ -292,5 +298,5 @@ Windows（复制 "hi"）                           NAS                        ma
 - **已接范围**：kind 1 HTML、2 RTF、3 PNG 的内联 payload（≤ protocol `InlineThreshold` = 256 KiB）。`core/sync.NewClipPut` 按 kind 选择默认 MIME，HTML 先由 `clipboard.Normalize` 剥掉 CF_HTML header 再计算 ContentId；RTF/PNG 原样保留。
 - **历史**：`localstore.InsertContent` / `InsertRemoteContent` 保存任意内联 kind、大小、弱预览与 `content_id`；`GetEventContent` 取原始字节。`GetEvent` 只给文本 kind 填 `text`，富内容不会把二进制塞进 JSON；历史列表仍有 kind/大小/预览，详情页显示弱预览或 kind 提示。
 - **同步/确认**：`service.PublishCapturedClip` 发富 `ClipPut` 并照常登记 deliveries；入站富内容先按敏感/去重/白名单检查，再调用 `Options.ApplyClip`。写入成功后 `ClipAck(applied)`；无写入器或平台不支持（`service.ErrClipboardUnsupported`）回 `skipped`，写入失败回 `failed`，blob payload 与其他 kind 目前 skipped。
-- **平台**：macOS NSPasteboard 读取文本、HTML、RTF、PNG（仅 TIFF 时用 NSBitmapImageRep 转 PNG），写入 HTML/RTF/PNG；Windows 读取/写入 `HTML Format`（写前由 `BuildCFHTML` 重算 offsets）、`Rich Text Format`、注册的 `PNG` 格式；读取时若只有 CF_DIB / CF_DIBV5，会把 24/32 位 BI_RGB/BI_BITFIELDS 图像归一化成 PNG（`platform.dibToPNG`）；写 PNG 时转换出 32 位 BGRA top-down 的 CF_DIBV5（`platform.pngToDIBV5`）并与注册 PNG 在同一 EmptyClipboard 中写入。系统 Concealed/Exclude 敏感标记仍在任何读取前处理。Linux 仍为 unsupported。桌面 watcher 按 HTML→RTF→PNG→文本选主表示，纯文本作为预览兜底。
-- **仍未做**：文件列表（CF_HDROP / public.file-url 与清单格式）、>256 KiB 的 blob/ClipFetch、Windows HDROP 文件列表、Linux/Android/`core-ts` 富格式（Android 已接内联 HTML、PNG 与 RTF 写入，并可从剪贴板读取 HTML/RTF/PNG 通过 `sendClip` 原样发送）、跨端 golden vector 与双机真机验收（桌面历史详情已做图片/沙箱 HTML/RTF 源码预览）。
+- **平台**：macOS NSPasteboard 读取文本、HTML、RTF、PNG（仅 TIFF 时用 NSBitmapImageRep 转 PNG），写入 HTML/RTF/PNG；Windows 读取/写入 `HTML Format`（写前由 `BuildCFHTML` 重算 offsets）、`Rich Text Format`、注册的 `PNG` 格式；读取时若只有 CF_DIB / CF_DIBV5，会把 24/32 位 BI_RGB/BI_BITFIELDS 图像归一化成 PNG（`platform.dibToPNG`）；写 PNG 时转换出 32 位 BGRA top-down 的 CF_DIBV5（`platform.pngToDIBV5`）并与注册 PNG 在同一 EmptyClipboard 中写入。系统 Concealed/Exclude 敏感标记仍在任何读取前处理。Linux 后端用 `wl-paste`/`wl-copy` 或 `xclip`/`xsel`（工具缺失时才 unsupported），支持文本/HTML/RTF/PNG/URI-list；桌面 watcher 按文件列表/HTML→RTF→PNG→文本选主表示，纯文本作为预览兜底。
+- **已补齐（2026-12-19）**：文件列表清单与 macOS/Windows/Linux 文件剪贴板读写、>256 KiB blob（manifest + CAS `ChunkFetch`，含配额/进度回调/ctx 取消）、以及历史和桌面详情中的文件列表预览均已完成自动化覆盖；仍需真机/双机手工验收。

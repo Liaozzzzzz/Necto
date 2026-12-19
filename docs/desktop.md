@@ -30,9 +30,9 @@
 | 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
 | 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。`onStartup` 会周期 browse `_necto._udp`，`GetDevices` 的 `lan_address` 给设备行显示 LAN 候选，成功的握手/LAN 直投记录为 `lan_last_success_ms`（持久化于 localstore meta）；点击候选会调 `ProbeLanPeer`，按存储的 peer 公钥做 QUIC 握手并 Ping/Pong。hub 离线时 `captureText` / `captureRich` 会把待发 outbox 信封经 LAN 直投给候选收件人（保留 hub outbox pending 供恢复补发）；已接入常驻 LAN/relay listener 与 hub 离线时的文件 LAN→relay 回退。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
 | 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；接收端逐块进度会写入文件历史，发送/接收中的传输可在文件历史行内取消（本地持久化 `TransferCancelled` 并发送 `FileCancel`）；仍没有按收件人筛选，发送端上传阶段也只有排队/等待状态 |
-| 富格式剪贴板 | 内联 HTML / RTF / PNG（≤256 KiB）已接入：macOS NSPasteboard 与 Windows `HTML Format` / `Rich Text Format` / 注册 `PNG` 采集、写回；HTML 会剥离 CF_HTML 后同步，PNG 在 macOS 可从 TIFF 转码；Windows 可读注册 PNG 或 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）并转成 PNG；写 PNG 时同时提供 CF_DIBV5 和注册 PNG。历史详情展示逐收件人 ClipAck/deliveries 状态；详情按需取 `content_base64`，显示 PNG 图片、带 CSP/无脚本 sandbox 的 HTML iframe 与源码、RTF 源码，并通过 `RichClipboard` 回写。仍缺文件列表（HDROP/file-url 与清单格式）、>256 KiB blob/ClipFetch、Windows HDROP、Linux 与 Android/`core-ts`；UI 暂不渲染 HTML/图片内容 |
+| 富格式剪贴板 | 内联 HTML / RTF / PNG（≤256 KiB）已接入：macOS NSPasteboard 与 Windows `HTML Format` / `Rich Text Format` / 注册 `PNG` 采集、写回；HTML 会剥离 CF_HTML 后同步，PNG 在 macOS 可从 TIFF 转码；Windows 可读注册 PNG 或 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）并转成 PNG；写 PNG 时同时提供 CF_DIBV5 和注册 PNG。历史详情展示逐收件人 ClipAck/deliveries 状态；详情按需取 `content_base64`，显示 PNG 图片、带 CSP/无脚本 sandbox 的 HTML iframe 与源码、RTF 源码，并通过 `RichClipboard` 回写。已支持文件列表（macOS file-url / Windows CF_HDROP / Linux URI-list）与 >256 KiB 的 HTML/RTF/PNG/文本 blob（manifest+CAS ChunkFetch）；UI 已渲染 PNG/沙箱 HTML/RTF 与文件列表 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
-| macOS / Linux 剪贴板后端 | macOS NSPasteboard（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）已支持文本、HTML、RTF、PNG，PNG 可从 TIFF 转码；Windows 已支持 CF_HTML/RTF/注册 PNG，仍为序号轮询。Linux 仍返回 `ErrClipboardUnsupported`。富格式尚无真机手工验收记录 |
+| macOS / Linux 剪贴板后端 | macOS NSPasteboard（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）已支持文本、HTML、RTF、PNG，PNG 可从 TIFF 转码；Windows 已支持 CF_HTML/RTF/注册 PNG，仍为序号轮询。Linux 后端使用 `wl-paste`/`wl-copy` 或 `xclip`/`xsel`（工具缺失时返回 `ErrClipboardUnsupported`），富格式尚无真机手工验收记录 |
 | 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前有 `admin`、`pair`、`send`、`key rotate`、`revoke`，均直接访问本地库 |
 | 通知 / 托盘气泡 | 未实现 |
 
@@ -122,7 +122,7 @@ pnpm test:desktop
 
 ## 7. 下一步
 
-下一步是真实 Windows + macOS 双机验收（含拖放、系统敏感标记与内联 HTML/RTF/PNG 往返），然后补 OS keystore、IPC、文件列表/大 blob 富内容与更细的传输进度；P1 移动端的富格式尚未开始。P0 的自动验收与验证命令见 [testing.md](./testing.md)。
+下一步是真实 Windows + macOS 双机验收（含拖放、系统敏感标记、内联 HTML/RTF/PNG、文件列表与大 blob 往返），然后补 OS keystore、IPC 等增强；移动端内联富格式已完成。P0 的自动验收与验证命令见 [testing.md](./testing.md)。
 
 
 > 2026-12-19：桌面 `SendFiles` 在 hub 断开且存在 mDNS 候选时回退 `sendFilesViaLAN` → `service.SendFileToLAN`，直连 QUIC 完成 FileOffer/FileAccept/ChunkFrame/FileDone；`SendFileToLAN` 会写 `transfers` 发送历史并按块更新 `bytes_done`；桌面 `CancelTransfer` 也能取消 LAN 直投（删除 active 跟踪、关闭连接并写 cancelled 终态），尚未做续传。

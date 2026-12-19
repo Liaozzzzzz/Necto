@@ -57,8 +57,16 @@ type HistoryEvent struct {
 // every clipboard capture to the WebView.
 type HistoryDetail struct {
 	HistoryEvent
-	Text          string `json:"text"`
-	ContentBase64 string `json:"content_base64,omitempty"`
+	Text          string        `json:"text"`
+	ContentBase64 string        `json:"content_base64,omitempty"`
+	Files         []HistoryFile `json:"files,omitempty"`
+}
+
+// HistoryFile is one entry of a kind=4 file-list clipboard preview.
+type HistoryFile struct {
+	Name      string `json:"name"`
+	Size      uint64 `json:"size"`
+	Available bool   `json:"available"`
 }
 
 // HistoryQuery mirrors localstore.HistoryQuery without exposing storage types

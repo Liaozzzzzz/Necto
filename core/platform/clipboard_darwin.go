@@ -13,10 +13,13 @@ void nectoClipboardFree(char *ptr);
 long nectoClipboardChangeCount(void);
 bool nectoClipboardWrite(const char *bytes, long length);
 bool nectoClipboardWriteData(int kind, const char *bytes, long length);
+char *nectoClipboardReadFiles(long *length);
+bool nectoClipboardWriteFiles(const char *bytes, long length);
 */
 import "C"
 
 import (
+	"bytes"
 	"errors"
 	"unsafe"
 
@@ -59,7 +62,20 @@ func (darwinClipboard) Snapshot() (*RawClip, error) {
 		return nil, err
 	}
 	raw.HTML, raw.RTF, raw.PNG = html, rtf, png
-	if raw.Text == "" && len(html) == 0 && len(rtf) == 0 && len(png) == 0 {
+	var fileLength C.long
+	filePtr := C.nectoClipboardReadFiles(&fileLength)
+	if filePtr != nil {
+		defer C.nectoClipboardFree(filePtr)
+		if fileLength > 0 {
+			data := C.GoBytes(unsafe.Pointer(filePtr), C.int(fileLength))
+			for _, part := range bytes.Split(data, []byte{0}) {
+				if len(part) > 0 {
+					raw.Files = append(raw.Files, string(part))
+				}
+			}
+		}
+	}
+	if raw.Text == "" && len(html) == 0 && len(rtf) == 0 && len(png) == 0 && len(raw.Files) == 0 {
 		return nil, nil
 	}
 	return &raw, nil
@@ -101,6 +117,21 @@ func (darwinClipboard) WriteText(text string) error {
 }
 
 func (darwinClipboard) WriteClip(content ClipContent) error {
+	if content.Kind == protocol.KindFileList {
+		if len(content.Files) == 0 {
+			return errors.New("platform: empty file-list clipboard")
+		}
+		var data []byte
+		for _, path := range content.Files {
+			data = append(data, []byte(path)...)
+			data = append(data, 0)
+		}
+		ptr := (*C.char)(unsafe.Pointer(&data[0]))
+		if ok := C.nectoClipboardWriteFiles(ptr, C.long(len(data))); !bool(ok) {
+			return errors.New("platform: NSPasteboard file-list write failed")
+		}
+		return nil
+	}
 	if content.Kind != protocol.KindHTML && content.Kind != protocol.KindRTF && content.Kind != protocol.KindImagePNG {
 		return errors.New("platform: unsupported rich clipboard kind")
 	}

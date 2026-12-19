@@ -151,3 +151,64 @@ bool nectoClipboardWrite(const char *bytes, long length) {
     });
     return result;
 }
+
+// NUL-separated filesystem paths of every file URL on the pasteboard.
+char *nectoClipboardReadFiles(long *length) {
+    *length = 0;
+    __block char *result = NULL;
+    __block long resultLength = 0;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            NSPasteboard *pb = [NSPasteboard generalPasteboard];
+            NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[[NSURL class]]
+                options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+            if (urls == nil || urls.count == 0) return;
+            NSMutableData *out = [NSMutableData data];
+            for (NSURL *url in urls) {
+                if (!url.isFileURL) continue;
+                NSString *path = url.path;
+                if (path == nil) continue;
+                NSData *bytes = [path dataUsingEncoding:NSUTF8StringEncoding];
+                if (bytes == nil || bytes.length == 0) continue;
+                [out appendData:bytes];
+                char nul = 0;
+                [out appendBytes:&nul length:1];
+            }
+            if (out.length == 0 || out.length > LONG_MAX) return;
+            resultLength = (long)out.length;
+            char *buf = (char *)malloc((size_t)out.length);
+            if (buf == NULL) return;
+            memcpy(buf, out.bytes, out.length);
+            result = buf;
+        }
+    });
+    *length = resultLength;
+    return result;
+}
+
+bool nectoClipboardWriteFiles(const char *bytes, long length) {
+    if (length < 0) return false;
+    __block bool result = false;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+            const char *cursor = bytes;
+            const char *end = bytes + length;
+            while (cursor < end) {
+                const char *nul = memchr(cursor, 0, (size_t)(end - cursor));
+                size_t n = nul ? (size_t)(nul - cursor) : (size_t)(end - cursor);
+                if (n > 0) {
+                    NSString *path = [[NSString alloc] initWithBytes:cursor length:n encoding:NSUTF8StringEncoding];
+                    if (path != nil) [urls addObject:[NSURL fileURLWithPath:path]];
+                }
+                if (!nul) break;
+                cursor = nul + 1;
+            }
+            if (urls.count == 0) return;
+            NSPasteboard *pb = [NSPasteboard generalPasteboard];
+            [pb clearContents];
+            result = [pb writeObjects:urls] == YES;
+        }
+    });
+    return result;
+}

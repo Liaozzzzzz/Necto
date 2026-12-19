@@ -5,6 +5,7 @@ package platform
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
@@ -18,10 +19,13 @@ var ErrClipboardUnsupported = errors.New("platform: clipboard is not supported o
 // excluded from clipboard-history processing. A sensitive snapshot has no
 // usable text; callers must drop both the text and any metadata.
 type RawClip struct {
-	Text      string
-	HTML      []byte
-	RTF       []byte
-	PNG       []byte
+	Text string
+	HTML []byte
+	RTF  []byte
+	PNG  []byte
+	// Files are absolute local file paths from the OS file-list clipboard
+	// formats (macOS file URLs, Windows CF_HDROP, Linux text/uri-list).
+	Files     []string
 	Sensitive bool
 }
 
@@ -32,6 +36,10 @@ func (r *RawClip) Primary() (protocol.ClipKind, []byte, string, bool) {
 		return 0, nil, "", false
 	}
 	switch {
+	case len(r.Files) > 0:
+		// Payload is only a stable fingerprint/ordering hint. File-list
+		// capture must build a canonical filelist.List from the paths.
+		return protocol.KindFileList, []byte(strings.Join(r.Files, "\x00")), "application/x-necto-file-list", true
 	case len(r.HTML) > 0:
 		return protocol.KindHTML, append([]byte(nil), r.HTML...), "text/html;charset=utf-8", true
 	case len(r.RTF) > 0:
@@ -50,6 +58,9 @@ func (r *RawClip) Primary() (protocol.ClipKind, []byte, string, bool) {
 type ClipContent struct {
 	Kind    protocol.ClipKind
 	Payload []byte
+	// Files is used when Kind is KindFileList: local paths to expose to the
+	// OS pasteboard. Other kinds ignore it.
+	Files []string
 }
 
 // RichClipboard is optionally implemented by platform backends that can write

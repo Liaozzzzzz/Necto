@@ -415,6 +415,17 @@ export function HistoryPage({
                     </pre>
                   </details>
                 </>
+              ) : detail.kind === 4 && detail.files?.length ? (
+                <ul className="mt-4 space-y-1.5 rounded-xl border border-line/70 bg-paper p-3" aria-label="文件列表">
+                  {detail.files.map((file, index) => (
+                    <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 text-[12px]">
+                      <span className="min-w-0 truncate text-ink-soft">{file.name}</span>
+                      <span className="shrink-0 text-[10.5px] text-faint">
+                        {file.size} 字节 · {file.available ? "已下载，可放回剪贴板" : "文件尚未下载"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line/70 bg-paper p-4 font-sans text-[12.5px] leading-[1.8] text-ink-soft">
                   {detail.kind === 2 && rtfContent

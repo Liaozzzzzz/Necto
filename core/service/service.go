@@ -177,6 +177,15 @@ type Options struct {
 	// ApplyClip applies a verified non-text ClipPut (HTML, RTF or PNG inline
 	// payload). Nil makes such events skipped with a clear ClipAck reason.
 	ApplyClip func(ctx context.Context, clip clipboard.ClipPut) error
+	// ApplyFileList writes a verified file-list ClipPut to the local OS
+	// clipboard after every referenced transfer has finished downloading.
+	ApplyFileList func(ctx context.Context, clip clipboard.ClipPut, files []string) error
+	// OnBlobProgress reports upload/download progress for >256 KiB rich
+	// clipboard payloads. It may be called from any goroutine and must not
+	// block. Cancellation is driven by the ctx passed to the publish method;
+	// MaxBlobBytes is the per-object quota (zero selects 64 MiB).
+	OnBlobProgress func(done, total int64)
+	MaxBlobBytes   int64
 	// OnEvent is invoked after a newly accepted remote event is stored (and
 	// applied, when ApplyText succeeded). It runs on the sync goroutine.
 	OnEvent func(localstore.Event)
@@ -227,6 +236,9 @@ type Service struct {
 	hub                 HubConfig
 	apply               func(context.Context, string) error
 	applyClip           func(context.Context, clipboard.ClipPut) error
+	applyFileList       func(context.Context, clipboard.ClipPut, []string) error
+	onBlobProgress      func(done, total int64)
+	maxBlobBytes        int64
 	onEvent             func(localstore.Event)
 	onPeersChanged      func()
 	onTransferChanged   func()
@@ -246,6 +258,9 @@ type Service struct {
 	deliveryRetry       time.Duration
 	deliveryRetryMu     sync.Mutex
 	relayListener       bool
+	fileListMu          sync.Mutex
+	pendingFileLists    map[string]*pendingFileList
+	pendingBlobClips    map[string]*pendingBlobClip
 	uploadPolicy        string
 	fileRetry           time.Duration
 
@@ -357,6 +372,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if fileRetry <= 0 {
 		fileRetry = 2 * time.Second
 	}
+	maxBlobBytes := opts.MaxBlobBytes
+	if maxBlobBytes == 0 {
+		maxBlobBytes = 64 << 20
+	}
 	capabilities := opts.Capabilities
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
@@ -376,6 +395,9 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		applyClip:      opts.ApplyClip,
+		applyFileList:  opts.ApplyFileList,
+		onBlobProgress: opts.OnBlobProgress,
+		maxBlobBytes:   maxBlobBytes,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
 		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		now: now, random: random, logger: logger, guard: guard,
@@ -467,6 +489,18 @@ func (s *Service) PublishText(ctx context.Context, text string) (localstore.Even
 func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text string) error {
 	if text == "" {
 		return errors.New("service: empty clipboard text")
+	}
+	if len([]byte(text)) > protocol.InlineThreshold {
+		preview := ev.Preview
+		if preview == "" {
+			preview = clipsync.PreviewText([]byte(text), clipboard.MaxPreviewRunes)
+		}
+		if len([]rune(preview)) > clipboard.MaxPreviewRunes {
+			preview = string([]rune(preview)[:clipboard.MaxPreviewRunes])
+		}
+		return s.publishCapturedBlob(ctx, ev, CapturedClip{
+			Kind: protocol.KindText, Payload: []byte(text), Preview: &preview,
+		})
 	}
 	u, err := uuid.Parse(ev.ID)
 	if err != nil {
@@ -1165,7 +1199,19 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope verification failed")
 	}
-	if clip.Payload.Inline == nil || !inlineClipKindSupported(clip.Kind) {
+	if clip.Kind == protocol.KindFileList {
+		if clip.Blob == nil || clip.Blob.Inline == nil {
+			_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+				"file-list manifest is missing", 0)
+		}
+	} else if clip.Payload.Inline == nil {
+		if !largeRichClipKindSupported(clip.Kind) || clip.Blob == nil || clip.Blob.Inline == nil {
+			_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+				"unsupported clip kind or payload", 0)
+		}
+	} else if !inlineClipKindSupported(clip.Kind) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 			"unsupported clip kind or payload", 0)
@@ -1197,6 +1243,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 			"sensitive", 0)
 	}
 	nowMs := s.now().UnixMilli()
+	if clip.Kind == protocol.KindFileList {
+		return s.handleFileListClip(ctx, client, env, clip, key, nowMs)
+	}
+	if clip.Payload.Inline == nil {
+		return s.handleBlobRichClip(ctx, client, env, clip, key, nowMs)
+	}
 	if clip.Kind != protocol.KindText {
 		return s.handleRichClip(ctx, client, env, clip, key, nowMs)
 	}

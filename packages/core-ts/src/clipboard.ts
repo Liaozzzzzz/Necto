@@ -1,5 +1,5 @@
 import { asBytes, asMap, decodeCbor, encodeCbor, getBool, getBytes, getInt, getUint, type CborMap, type CborValue } from "./cbor";
-import { contentId } from "./ids";
+import { blobId, contentId } from "./ids";
 import { openEnvelope, type Envelope } from "./envelope";
 
 export const CLIP_PUT_SCHEMA = 1;
@@ -104,15 +104,36 @@ export function validateClipPut(c: ClipPut): void {
   if (c.contentId.length !== 32) throw new ClipboardError("clipboard: content_id must be 32 bytes");
   validatePayload(c.payload);
   if (c.blob) {
-    if (c.kind !== ClipKind.FileList) throw new ClipboardError("clipboard: blob is only valid for kind=file-list");
+    if (c.kind !== ClipKind.FileList && c.payload.inline !== undefined) {
+      throw new ClipboardError("clipboard: blob manifest is only valid when payload is a blob");
+    }
     validatePayload(c.blob);
+  }
+  if (c.kind === ClipKind.FileList) {
+    if (!c.blob || c.blob.inline === undefined) {
+      throw new ClipboardError("clipboard: file-list requires an inline blob manifest");
+    }
+    if (c.payload.inline !== undefined) {
+      throw new ClipboardError("clipboard: file-list payload must use blob_id, not inline");
+    }
+    if (!equalBytes(c.contentId, blobId(c.blob.inline))) {
+      throw new ClipboardError("clipboard: file-list content_id is not the manifest BLAKE3");
+    }
+    if (!c.payload.blobId || !equalBytes(c.payload.blobId, c.contentId) ||
+        BigInt(c.payload.len) !== BigInt(c.blob.inline.length)) {
+      throw new ClipboardError("clipboard: file-list payload reference does not match blob manifest");
+    }
+  } else if (c.payload.inline === undefined) {
+    if (!c.blob || c.blob.inline === undefined) {
+      throw new ClipboardError("clipboard: blob payload requires an inline manifest");
+    }
   }
   if (c.schema !== CLIP_PUT_SCHEMA) throw new ClipboardError("clipboard: unsupported ClipPut schema");
   if (c.ts !== c.createdAtMs) throw new ClipboardError("clipboard: ts must equal created_at_ms");
   if (c.preview !== undefined && [...c.preview].length > MAX_PREVIEW_RUNES) {
     throw new ClipboardError("clipboard: preview exceeds 200 characters");
   }
-  if (c.payload.inline !== undefined) {
+  if (c.kind !== ClipKind.FileList && c.payload.inline !== undefined) {
     const expected = contentId(c.kind, c.payload.inline);
     if (!equalBytes(expected, c.contentId)) throw new ClipboardError("clipboard: content_id does not match inline payload");
   }

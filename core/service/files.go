@@ -526,6 +526,8 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 		return err
 	}
 	s.dropIncoming(keyID, state)
+	s.notifyFileLists(ctx)
+	s.notifyBlobClips(ctx)
 	return nil
 }
 

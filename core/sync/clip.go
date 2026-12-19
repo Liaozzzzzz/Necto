@@ -11,6 +11,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
@@ -123,9 +124,50 @@ func defaultClipMime(kind protocol.ClipKind) string {
 		return "text/rtf"
 	case protocol.KindImagePNG:
 		return "image/png"
+	case protocol.KindFileList:
+		return "application/x-necto-file-list"
 	default:
 		return "text/plain"
 	}
+}
+
+// NewFileListClipPut builds a kind=4 ClipPut. Payload is a blob reference to
+// the canonical file-list manifest; Blob carries the manifest inline so the
+// receiver can fetch each entry's chunks from the CAS without another round
+// trip. ContentID is the raw BLAKE3 of that manifest (protocol.md §7.1).
+func NewFileListClipPut(origin, eventID []byte, listBytes []byte, nowMs int64, opts TextClipOptions) (clipboard.ClipPut, error) {
+	var c clipboard.ClipPut
+	if len(origin) != ids.DeviceIDSize || len(eventID) != ids.MsgIDSize {
+		return c, fmt.Errorf("%w: invalid origin or event id", ErrBadClipSync)
+	}
+	if _, err := filelist.Decode(listBytes); err != nil {
+		return c, fmt.Errorf("%w: %v", ErrBadClipSync, err)
+	}
+	mime := defaultClipMime(protocol.KindFileList)
+	if opts.Mime != nil {
+		mime = *opts.Mime
+	}
+	var preview *string
+	if opts.Preview != nil {
+		p := *opts.Preview
+		preview = &p
+	}
+	manifestRef := append([]byte(nil), listBytes...)
+	contentID := ids.BlobID(manifestRef)
+	c = clipboard.ClipPut{
+		EventID: append([]byte(nil), eventID...), Origin: append([]byte(nil), origin...),
+		Seq: opts.Seq, CreatedAtMs: nowMs, ContentID: contentID, Kind: protocol.KindFileList,
+		Payload: clipboard.PayloadRef{
+			BlobID: contentID, Len: uint64(len(manifestRef)), Mime: &mime,
+		},
+		Blob:      &clipboard.PayloadRef{Inline: manifestRef, Len: uint64(len(manifestRef)), Mime: &mime},
+		Sensitive: opts.Sensitive, DegradedFrom: opts.DegradedFrom, Preview: preview, Mime: &mime,
+		Pinned: opts.Pinned, TTLMs: opts.TTLMs, Ts: nowMs, Schema: clipboard.ClipPutSchema,
+	}
+	if err := c.Validate(); err != nil {
+		return clipboard.ClipPut{}, fmt.Errorf("%w: %v", ErrBadClipSync, err)
+	}
+	return c, nil
 }
 
 // SealClipPut seals a ClipPut body in an Envelope. The header must carry

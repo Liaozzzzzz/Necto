@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/platform"
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -473,6 +474,23 @@ func (a *DesktopApp) GetEvent(id string) (HistoryDetail, error) {
 		_, payload, contentErr := a.store.GetEventContent(ctx, id)
 		if contentErr == nil && len(payload) > 0 {
 			detail.ContentBase64 = base64.StdEncoding.EncodeToString(payload)
+			if ev.Kind == int(protocol.KindFileList) {
+				if list, listErr := filelist.Decode(payload); listErr == nil {
+					detail.Files = make([]HistoryFile, 0, len(list.Entries))
+					for _, entry := range list.Entries {
+						available := false
+						if rec, recErr := a.store.GetTransfer(ctx, entry.TransferID); recErr == nil &&
+							rec.State == localstore.TransferDone && rec.LocalPath != "" {
+							if _, statErr := os.Stat(rec.LocalPath); statErr == nil {
+								available = true
+							}
+						}
+						detail.Files = append(detail.Files, HistoryFile{
+							Name: entry.Name, Size: entry.Size, Available: available,
+						})
+					}
+				}
+			}
 		}
 	}
 	return detail, nil
@@ -532,9 +550,21 @@ func (a *DesktopApp) ApplyEvent(id string) (HistoryEvent, error) {
 			return HistoryEvent{}, contentErr
 		}
 		a.clipMu.Lock()
-		err = rich.WriteClip(platform.ClipContent{Kind: protocol.ClipKind(kind), Payload: payload})
-		if err == nil {
-			a.recordClipboardWriteLocked(string(payload))
+		if protocol.ClipKind(kind) == protocol.KindFileList {
+			paths, listErr := a.resolveFileListPaths(context.Background(), payload)
+			if listErr != nil {
+				err = listErr
+			} else {
+				err = rich.WriteClip(platform.ClipContent{Kind: protocol.KindFileList, Files: paths})
+				if err == nil {
+					a.recordClipboardWriteLocked(strings.Join(paths, "\x00"))
+				}
+			}
+		} else {
+			err = rich.WriteClip(platform.ClipContent{Kind: protocol.ClipKind(kind), Payload: payload})
+			if err == nil {
+				a.recordClipboardWriteLocked(string(payload))
+			}
 		}
 		a.clipMu.Unlock()
 	}

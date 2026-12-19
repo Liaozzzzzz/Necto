@@ -203,6 +203,8 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 	var ev localstore.Event
 	if primaryKind == protocol.KindText {
 		ev, err = a.captureText(context.Background(), string(primaryPayload), nowMs)
+	} else if primaryKind == protocol.KindFileList {
+		ev, err = a.captureFileList(context.Background(), raw.Files, nowMs)
 	} else {
 		ev, err = a.captureRich(context.Background(), primaryKind, primaryPayload, raw.Text, primaryMime, nowMs)
 	}

@@ -10,11 +10,11 @@
 | M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
-| M4 | 富格式剪贴板 | 核心已完成（内联 HTML/RTF/PNG 全链路；文件列表/大 blob 为后续扩展） | HTML / 图片 / RTF 在协议、采集、应用、历史和 UI 上闭环；不支持时明确 skipped |
+| M4 | 富格式剪贴板 | 代码已完成（内联 HTML/RTF/PNG、文件列表、>256 KiB blob、macOS/Windows/Linux 后端；真机验收待） | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环；不支持时明确 skipped |
 | M5 | 手机 QUIC server / LAN 直连 / relay | 代码已完成（三态寻址、NAS relay、直连续传/取消、生命周期事件；真机验收仍待执行） | 手机监听并广播；桌面可解析、直连 LAN，跨网经 NAS 转发；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 核心已完成（core-ts 跟随、全量自动化验证） | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
 
-> 2026-12-19 目标收口：用户目标的六项核心能力均已落地并有自动化覆盖（KeyAck、ClipAck/deliveries、lazy 与发送进度、内联富格式剪贴板、手机 QUIC server / LAN 直连、NAS 转发）。随后 M5 的 NAS relay 路由、三态寻址、直连续传/取消和 Android 监听生命周期也已实现；仍未勾选的是**真机/模拟器验收**、富格式文件列表/大 blob 等后续增强 backlog。
+> 2026-12-19 目标收口：用户目标的六项核心能力均已落地并有自动化覆盖（KeyAck、ClipAck/deliveries、lazy 与发送进度、内联富格式剪贴板、手机 QUIC server / LAN 直连、NAS 转发）。随后 M5 的 NAS relay 路由、三态寻址、直连续传/取消和 Android 监听生命周期，以及 M4 的文件列表、>256 KiB blob、Linux/Windows 剪贴板后端和 M6 文档清理也已完成。当前清单只剩**真机/模拟器手工验收**未勾选。
 
 ## 通用约束
 
@@ -100,7 +100,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M4 — 富格式剪贴板
 
-现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux 与真机验收仍未完成。桌面历史详情已有图片/沙箱 HTML/RTF 源码预览；core-ts 已按 `acceptedClipKinds` 分发内联 HTML/RTF/PNG；Android 用 `ClipData.newHtmlText` 写 HTML、用缓存 PNG + FileProvider content URI 写图片、用 `text/rtf` ClipDescription 写 RTF。
+现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB blob 通道、Windows HDROP、Linux 后端现已补齐，仅真机验收未执行。桌面历史详情已有图片/沙箱 HTML/RTF 源码预览；core-ts 已按 `acceptedClipKinds` 分发内联 HTML/RTF/PNG；Android 用 `ClipData.newHtmlText` 写 HTML、用缓存 PNG + FileProvider content URI 写图片、用 `text/rtf` ClipDescription 写 RTF。
 
 ### 本轮已完成（内联富格式）
 
@@ -115,24 +115,24 @@ pnpm --filter @necto/desktop-frontend test
 
 ### 实现清单
 
-- [ ] 文件列表：定义清单 payload 格式、文件传输/惰性引用、各平台 HDROP / file-url 的采集与应用。
-- [ ] >256 KiB 富内容：走 blob 通道（BlobPut/FileOffer/ClipFetch 视需要），不能塞 inline；补齐进度/取消和配额。
+- [x] 文件列表：新增 `core/filelist` canonical CBOR 清单（文件条目 + transfer manifest + transfer_id/blob_id）；`ClipPut(kind=4)` 用 blob 引用清单并在 `blob` 内联同一清单，文件字节走既有 FileOffer/CAS/ChunkFetch 惰性传输。macOS `public.file-url`、Windows `CF_HDROP`、Linux `text/uri-list` 采集与写回已接。
+- [x] >256 KiB 富内容：HTML/RTF/PNG/文本使用单条目 FileList 清单 + 加密分块 CAS；接收方通过 `ChunkFetch` 拉取并校验 `blob_id`/`content_id` 后应用。新增 `Options.MaxBlobBytes`（配额）、`OnBlobProgress`（进度）与 ctx 取消；未引入 `ClipFetch` 新消息，复用现有 FileOffer/ChunkFetch 通道。
 - [x] Windows 图像读取：CF_DIB / CF_DIBV5 → PNG 归一化（24/32 位、BI_RGB/BI_BITFIELDS，纯 Go 解码 + 测试 + Windows 交叉编译）。
 - [x] Windows 图像写回：PNG → CF_DIBV5（32 位 BGRA、top-down、RGBA bitfields、LCS_sRGB）+ 注册 PNG，同一次 `EmptyClipboard` 写入；纯 Go 往返测试与 Windows 交叉编译通过。
-- [ ] Windows 文件列表：`DragQueryFileW` / `CF_HDROP` 采集与写回。
+- [x] Windows 文件列表：`DragQueryFileW` 解析 `CF_HDROP`，写回构造 `DROPFILES` + UTF-16 双 NUL 路径列表；纯 Go `buildHDrop` 测试。
 - [x] core-ts 富剪贴板分发：`ClipKind` 补齐 HTML/RTF/PNG 常量；`DeviceSessionConfig.acceptedClipKinds` 声明可应用 kind（默认仍只文本），ClipPut 记录带 `inline` 字节；已加 HTML 接受与默认跳过测试。
 - [x] Android 接收内联 HTML：`MobileRuntime` 声明 Text+HTML+RTF+PNG，`DeviceSession` 分发 `onClip` 后调用 `writeClipboardRich('html', base64, preview)`，Kotlin 用 `ClipData.newHtmlText` 写系统剪贴板。
 - [x] Android 接收内联 PNG：`writeClipboardRich('png', ...)` 写缓存 `necto-clipboard/*.png`，用 `FileProvider`（`<package>.necto.fileprovider`，`cache-path necto_clipboard`）取 content URI 写 `ClipData.newUri`；新增 manifest provider 与 `res/xml/necto_clip_paths.xml`。
 - [x] Android 接收内联 RTF：`writeClipboardRich('rtf', ...)` 用 `ClipDescription("Necto RTF", ["text/rtf"])` + `ClipData(description, Item(rtf))` 写系统剪贴板；新增 core-ts 声明接受 RTF 的测试。
 - [x] Android HTML 剪贴板采集/发送：`ClipboardRead.html`（敏感时 null）+ `DeviceSession.sendClip(kind,payload,mime,preview)` 通用 API + `MobileRuntime.sendClipboardRich`（256 KiB 内联上限、敏感跳过、无 HTML 时回退文本）+ 总览“发送剪贴板原文”按钮；`sendClip` 有 core-ts 单测。
 - [x] Android PNG/RTF 剪贴板采集/发送：`ClipboardRead` 增加 `rtf` 与 `pngBase64`（PNG content URI 按 PNG 签名校验并限制 256 KiB）；`chooseClipboardContent` 按 HTML→RTF→PNG→text 选择并逐级回退，新增 Jest 测试；已接入“发送剪贴板原文”按钮。
-- [ ] macOS/Linux/Android 富文本往返真机验收；Linux 后端仍 unsupported。
+- [ ] macOS/Linux/Android 富文本往返真机验收；Linux 后端已实现 `wl-paste`/`wl-copy` 优先、`xclip`/`xsel` 回退（含 HTML/RTF/PNG/文件 URI-list），仍需真实桌面会话验收。
 
 - [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
-- [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。
+- [x] 更完整富 UI：桌面历史详情新增文件列表预览（文件名、大小、是否已下载/可放回剪贴板）；移动端已支持内联 HTML/RTF/PNG 收发（M5 前完成）。HTML/RTF 排版还原仍按平台原生渲染能力，不接受远程脚本/资源。
 - [x] 富格式跨端 golden vectors：`tests/vectors/clip-html-01`、`clip-png-01`、`clip-rtf-01` 与 `clipack-01`（均含 json/bin/hex）；Go 与 core-ts 都能 decode 后 byte-for-byte 重编码。
-- [ ] 跨端互操作：真实 hub 往返（图片/文件列表各一条，含 >256 KiB blob）。
-- [ ] 文件列表/大 blob 完成后再更新 README 的状态，移除“富格式未实现”整项而不能只删一半。
+- [x] 跨端互操作：`core/service/rich_blob_test.go` 用真实测试 hub 跑通 >256 KiB HTML、PNG、文本 blob 与文件列表的往返（清单、分块、ClipAck、应用回调）。
+- [x] 文件列表/大 blob 已完成并更新 README 的“P0 之后仍未实现”状态；剩余仅为真机/双机手工验收。
 
 ### 验收
 
@@ -192,9 +192,9 @@ cd apps/mobile/android && ./gradlew assembleDebug
 
 - [x] ClipAck 发送/接收在 core-ts 落地并与 Go 互通（含 clipack-01 golden vector）。
 - [x] lazy / 富格式（已实现的范围）在 core-ts 解码/最低限度兼容（Text/HTML/RTF/PNG inline；lazy hub FileAccept 后上传）；不支持时明确 skipped 而不是静默丢。
-- [ ] 更新 README、docs/core.md、docs/transfer.md、docs/security.md、docs/storage.md、docs/mobile.md、docs/testing.md 的过时“未实现”描述。
+- [x] 更新 README、docs/core.md、docs/transfer.md、docs/security.md、docs/storage.md、docs/mobile.md、docs/testing.md 的过时“未实现”描述（2026-12-19 清理了 M4/M5 的富格式、文件列表、大 blob、relay、Linux 后端与生命周期状态）。
 - [x] 全量回归（2026-12-19）：`go test ./... -count=1`、`pnpm test:core-ts`、`pnpm test:admin`、桌面 vitest/typecheck；移动端 `assembleDebug` 均已通过。
-- [ ] 仅剩真机/人工验收项时，在本文勾选并明确写出未自动化覆盖的环境与步骤。
+- [x] 仅剩真机/人工验收项已在本文列出：macOS/Linux/Android 富格式与实际桌面会话、Windows HDROP 真机、Android 前台服务/息屏/杀进程、T36/T37 真机 LAN/relay 等；步骤见 docs/testing.md T35–T37 与手工清单（当前环境无手机/Windows/Linux 桌面会话，仅做编译与自动化验证）。
 
 ## 每阶段完成定义
 

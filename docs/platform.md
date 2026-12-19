@@ -114,7 +114,7 @@ WM_CLIPBOARDUPDATE (hwnd, message)
 - **Wails 在 macOS 上用 WKWebView** 承载 `apps/desktop/frontend` 前端；后端 Go 与 core 同进程。
 - **Go 没有 AppKit 绑定**：`NSPasteboard` / `NSWorkspace` / 睡眠通知这些走 **cgo + 一小段 Objective-C**（`core/platform/clipboard_darwin.go` + `clipboard_darwin.m`，只做剪贴板和前台应用名），不把 ObjC 扩散到 core。
 
-> 实现现状：`clipboard_darwin.go/.m` 已提供纯文本 `ClipboardBackend` + `ClipboardRevisioner`：通过 `NSPasteboard generalPasteboard` 读 `NSPasteboardTypeString`，先检查 `org.nspasteboard.ConcealedType`；写入使用 `clearContents` + `setString`；`changeCount` 作为轮询修订号。NSPasteboard 调用经 `dispatch_sync` 留在主线程（在 Go 测试进程里没有 pumping 的 NSApplication 主循环，因此不做改动真实用户剪贴板的自动测试；需要 Wails 进程做手工验收）。非文本类型与前台应用名尚未实现。`build/darwin/Info.plist` 已声明 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices[_necto._udp]`；QUIC/mDNS 实现在 `core/quic` 与 `core/discovery`。
+> 实现现状：`clipboard_darwin.go/.m` 已提供文本 + HTML/RTF/PNG/文件 URL 的 `ClipboardBackend` + `ClipboardRevisioner`：通过 `NSPasteboard generalPasteboard` 读各类型，先检查 `org.nspasteboard.ConcealedType`；写入使用 `clearContents` + 对应类型/`writeObjects:`；`changeCount` 作为轮询修订号。NSPasteboard 调用经 `dispatch_sync` 留在主线程（在 Go 测试进程里没有 pumping 的 NSApplication 主循环，因此不做改动真实用户剪贴板的自动测试；需要 Wails 进程做手工验收）。前台应用名与系统级文件惰性粘贴（P2）尚未实现。`build/darwin/Info.plist` 已声明 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices[_necto._udp]`；QUIC/mDNS 实现在 `core/quic` 与 `core/discovery`。
 
 ### 2.2 剪贴板监听（轮询）
 
@@ -309,7 +309,7 @@ packages/core-ts/
 - 不做 iOS 专属系统集成（分享扩展、后台模式、`UIPasteboard` 监听）；界面上显示"iOS 尚未实现"或隐藏 iOS 入口。
 - **CI**：只保证 iOS 壳能过编译（可选，P1 之后）；**不进 P0/P1 验收**。
 
-> 实现现状（2026-12-19）：`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（十个 C ABI 导出函数、loopback 流/exporter 测试、四个 Android ABI 的 16 KB 页对齐交叉编译）；`core-ts` 已新增 `QuicClient` / `QuicBridgePort`、`nativeQuicBridge` 与 `DeviceSession`；`apps/mobile/` 的 React Native 0.77 Android 应用已接入 Keystore 密封身份、扫码/粘贴配对码 + SAS 确认、QUIC 优先/WSS 回退（含 NsdManager mDNS 地址发现）、断线重连、文本收发、分享文本/文件、手机接收文件并落盘、剪贴板磁贴、前台服务、Headless JS 后台、通知镜像（Android NotificationListener → core-ts → Go service → 桌面应用内卡片与回复）与 `assembleDebug` 构建（newArch=false），详见 [mobile.md](./mobile.md)。已接入手机 QUIC server、LAN 直连、NAS relay（`RELAY_OPEN/OPENED/DATA`）、常驻 relay listener、直连续传/取消和三态寻址 helper；仍未完成：通知撤回/点击跳转等增强、真机/模拟器验收；iOS 只有空壳。桌面端已实现 `core/quic` + `_necto._udp` mDNS + 桌面配对/设备/文件拖放（落在主窗口设备页，不是托盘图标）；Windows 仍为剪贴板序号轮询而非 `WM_CLIPBOARDUPDATE`，macOS/Linux 的富格式剪贴板未实现。
+> 实现现状（2026-12-19）：`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（十个 C ABI 导出函数、loopback 流/exporter 测试、四个 Android ABI 的 16 KB 页对齐交叉编译）；`core-ts` 已新增 `QuicClient` / `QuicBridgePort`、`nativeQuicBridge` 与 `DeviceSession`；`apps/mobile/` 的 React Native 0.77 Android 应用已接入 Keystore 密封身份、扫码/粘贴配对码 + SAS 确认、QUIC 优先/WSS 回退（含 NsdManager mDNS 地址发现）、断线重连、文本收发、分享文本/文件、手机接收文件并落盘、剪贴板磁贴、前台服务、Headless JS 后台、通知镜像（Android NotificationListener → core-ts → Go service → 桌面应用内卡片与回复）与 `assembleDebug` 构建（newArch=false），详见 [mobile.md](./mobile.md)。已接入手机 QUIC server、LAN 直连、NAS relay（`RELAY_OPEN/OPENED/DATA`）、常驻 relay listener、直连续传/取消和三态寻址 helper；仍未完成：通知撤回/点击跳转等增强、真机/模拟器验收；iOS 只有空壳。桌面端已实现 `core/quic` + `_necto._udp` mDNS + 桌面配对/设备/文件拖放（落在主窗口设备页，不是托盘图标）；Windows 仍为剪贴板序号轮询而非 `WM_CLIPBOARDUPDATE`；macOS/Windows/Linux 的富格式与文件列表剪贴板后端已实现（Linux 通过 wl-clipboard/xclip）。
 
 ---
 

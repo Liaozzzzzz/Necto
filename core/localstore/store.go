@@ -268,6 +268,11 @@ func (s *Store) EnsureDeviceID(ctx context.Context) (string, error) {
 }
 
 func contentID(kind int, inline []byte) []byte {
+	if protocol.ClipKind(kind) == protocol.KindFileList {
+		// kind=4 content_id is the BLAKE3 of the canonical file-list manifest
+		// (the same value as its blob id), not the normal kind-prefixed hash.
+		return ids.BlobID(inline)
+	}
 	return ids.ContentID(uint8(kind), inline)
 }
 

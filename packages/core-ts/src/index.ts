@@ -29,3 +29,4 @@ export * from "./notify";
 export * from "./relay_frame";
 export * from "./relay_client";
 export * from "./addressing";
+export * from "./filelist";

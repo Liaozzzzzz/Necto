@@ -87,7 +87,11 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	if len(in.Payload) == 0 {
 		return out, errors.New("localstore: empty remote clipboard payload")
 	}
-	if !bytes.Equal(in.ContentID, ids.ContentID(uint8(in.Kind), in.Payload)) {
+	expectedID := ids.ContentID(uint8(in.Kind), in.Payload)
+	if protocol.ClipKind(in.Kind) == protocol.KindFileList {
+		expectedID = ids.BlobID(in.Payload)
+	}
+	if !bytes.Equal(in.ContentID, expectedID) {
 		return out, errors.New("localstore: remote content_id does not match payload")
 	}
 	if in.ApplyState < 0 || in.ApplyState > 3 {

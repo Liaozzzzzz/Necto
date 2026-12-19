@@ -33,6 +33,15 @@ func inlineClipKindSupported(kind protocol.ClipKind) bool {
 	}
 }
 
+func largeRichClipKindSupported(kind protocol.ClipKind) bool {
+	switch kind {
+	case protocol.KindText, protocol.KindHTML, protocol.KindRTF, protocol.KindImagePNG:
+		return true
+	default:
+		return false
+	}
+}
+
 // PublishCapturedClip publishes an already stored local rich clipboard event.
 // The event must have been written with localstore.InsertContent and the same
 // kind/payload. Text captures keep using PublishCaptured.
@@ -42,6 +51,9 @@ func (s *Service) PublishCapturedClip(ctx context.Context, ev localstore.Event, 
 	}
 	if !inlineClipKindSupported(in.Kind) || len(in.Payload) == 0 {
 		return fmt.Errorf("%w: unsupported or empty inline clip kind %d", ErrInvalidConfig, in.Kind)
+	}
+	if len(in.Payload) > protocol.InlineThreshold {
+		return s.publishCapturedBlob(ctx, ev, in)
 	}
 	u, err := uuid.Parse(ev.ID)
 	if err != nil {

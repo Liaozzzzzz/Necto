@@ -167,11 +167,29 @@ func (c ClipPut) Validate() error {
 		return err
 	}
 	if c.Blob != nil {
-		if c.Kind != protocol.KindFileList {
-			return fmt.Errorf("%w: blob is only valid for kind=file-list", ErrBadMessage)
+		if c.Kind != protocol.KindFileList && c.Payload.Inline != nil {
+			return fmt.Errorf("%w: blob manifest is only valid when payload is a blob", ErrBadMessage)
 		}
 		if err := c.Blob.Validate(); err != nil {
 			return err
+		}
+	}
+	if c.Kind == protocol.KindFileList {
+		if c.Blob == nil || c.Blob.Inline == nil {
+			return fmt.Errorf("%w: file-list requires an inline blob manifest", ErrBadMessage)
+		}
+		if c.Payload.Inline != nil {
+			return fmt.Errorf("%w: file-list payload must use blob_id, not inline", ErrBadMessage)
+		}
+		if !bytes.Equal(c.ContentID, ids.BlobID(c.Blob.Inline)) {
+			return fmt.Errorf("%w: file-list content_id is not the manifest BLAKE3", ErrContentMismatch)
+		}
+		if !bytes.Equal(c.Payload.BlobID, c.ContentID) || c.Payload.Len != uint64(len(c.Blob.Inline)) {
+			return fmt.Errorf("%w: file-list payload reference does not match blob manifest", ErrBadMessage)
+		}
+	} else if c.Payload.Inline == nil {
+		if c.Blob == nil || c.Blob.Inline == nil {
+			return fmt.Errorf("%w: blob payload requires an inline manifest", ErrBadMessage)
 		}
 	}
 	if c.Schema != ClipPutSchema {
@@ -183,7 +201,8 @@ func (c ClipPut) Validate() error {
 	if c.Preview != nil && utf8.RuneCountInString(*c.Preview) > MaxPreviewRunes {
 		return fmt.Errorf("%w: preview is longer than %d characters", ErrBadMessage, MaxPreviewRunes)
 	}
-	if c.Payload.Inline != nil && !bytes.Equal(c.ContentID, ids.ContentID(uint8(c.Kind), c.Payload.Inline)) {
+	if c.Kind != protocol.KindFileList && c.Payload.Inline != nil &&
+		!bytes.Equal(c.ContentID, ids.ContentID(uint8(c.Kind), c.Payload.Inline)) {
 		return ErrContentMismatch
 	}
 	return nil

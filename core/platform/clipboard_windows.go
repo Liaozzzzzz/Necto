@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"sync"
@@ -17,12 +18,14 @@ import (
 
 const (
 	cfUnicodeText = 13
+	cfHDrop       = 15
 	gmemMoveable  = 0x0002
 )
 
 var (
 	user32                      = windows.NewLazySystemDLL("user32.dll")
 	kernel32                    = windows.NewLazySystemDLL("kernel32.dll")
+	shell32                     = windows.NewLazySystemDLL("shell32.dll")
 	procOpenClipboard           = user32.NewProc("OpenClipboard")
 	procCloseClipboard          = user32.NewProc("CloseClipboard")
 	procEmptyClipboard          = user32.NewProc("EmptyClipboard")
@@ -36,6 +39,7 @@ var (
 	procGlobalLock              = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock            = kernel32.NewProc("GlobalUnlock")
 	procGlobalSize              = kernel32.NewProc("GlobalSize")
+	procDragQueryFileW          = shell32.NewProc("DragQueryFileW")
 
 	excludeFormatOnce sync.Once
 	excludeFormat     uint32
@@ -164,7 +168,24 @@ func (windowsClipboard) Snapshot() (*RawClip, error) {
 			}
 		}
 	}
-	if raw.Text == "" && len(raw.HTML) == 0 && len(raw.RTF) == 0 && len(raw.PNG) == 0 {
+	if formatAvailable(cfHDrop) {
+		hdrop, _, _ := procGetClipboardData.Call(cfHDrop)
+		if hdrop != 0 {
+			count, _, _ := procDragQueryFileW.Call(hdrop, 0xFFFFFFFF, 0, 0)
+			for i := uintptr(0); i < count; i++ {
+				n, _, _ := procDragQueryFileW.Call(hdrop, i, 0, 0)
+				if n == 0 {
+					continue
+				}
+				buf := make([]uint16, n+1)
+				got, _, _ := procDragQueryFileW.Call(hdrop, i, uintptr(unsafe.Pointer(&buf[0])), n+1)
+				if got != 0 {
+					raw.Files = append(raw.Files, windows.UTF16ToString(buf[:got]))
+				}
+			}
+		}
+	}
+	if raw.Text == "" && len(raw.HTML) == 0 && len(raw.RTF) == 0 && len(raw.PNG) == 0 && len(raw.Files) == 0 {
 		return nil, nil
 	}
 	return raw, nil
@@ -304,9 +325,41 @@ func (windowsClipboard) WriteClip(content ClipContent) error {
 			items = append(items, clipboardFormatData{format: pngFormat, data: content.Payload})
 		}
 		return writeClipboardFormats(items)
+	case protocol.KindFileList:
+		data, err := buildHDrop(content.Files)
+		if err != nil {
+			return err
+		}
+		return writeClipboardFormats([]clipboardFormatData{{format: cfHDrop, data: data}})
 	default:
 		return errors.New("clipboard: unsupported rich clipboard kind")
 	}
+}
+
+// buildHDrop encodes DROPFILES followed by a double-NUL-terminated UTF-16
+// path list. pFiles is the byte offset of the first path (20 on both the
+// 32-bit and 64-bit DROPFILES layout).
+func buildHDrop(paths []string) ([]byte, error) {
+	if len(paths) == 0 {
+		return nil, errors.New("clipboard: empty file list")
+	}
+	data := make([]byte, 20)
+	binary.LittleEndian.PutUint32(data[0:4], 20)  // pFiles
+	binary.LittleEndian.PutUint32(data[16:20], 1) // fWide
+	for _, path := range paths {
+		if path == "" {
+			return nil, errors.New("clipboard: empty file path")
+		}
+		utf16, err := windows.UTF16FromString(path)
+		if err != nil {
+			return nil, fmt.Errorf("clipboard: encode file path: %w", err)
+		}
+		for _, unit := range utf16 {
+			data = append(data, byte(unit), byte(unit>>8))
+		}
+	}
+	data = append(data, 0, 0) // final NUL terminating the double-NUL list
+	return data, nil
 }
 
 var _ ClipboardBackend = windowsClipboard{}

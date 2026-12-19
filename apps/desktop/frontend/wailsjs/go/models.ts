@@ -310,6 +310,7 @@ export namespace main {
 	    local: boolean;
 	    text: string;
 	    content_base64?: string;
+	    files?: { name: string; size: number; available: boolean }[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoryDetail(source);
@@ -331,6 +332,7 @@ export namespace main {
 	        this.local = source["local"];
 	        this.text = source["text"];
 	        this.content_base64 = source["content_base64"];
+	        this.files = source["files"];
 	    }
 	}
 	
@@ -527,4 +529,3 @@ export namespace main {
 	}
 
 }
-

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/discovery"
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
@@ -161,8 +163,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
 		},
 		DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
-		ApplyText: a.applyRemoteText,
-		ApplyClip: a.applyRemoteClip,
+		ApplyText:     a.applyRemoteText,
+		ApplyClip:     a.applyRemoteClip,
+		ApplyFileList: a.applyRemoteFileList,
+		MaxBlobBytes:  a.cfg.Clipboard.MaxCaptureBytes,
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
@@ -298,6 +302,17 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 	return ev, nil
 }
 
+// captureFileList publishes the OS file-list clipboard through the normal
+// file transfer pipeline (durable progress/cancel) and then a kind=4 ClipPut.
+func (a *DesktopApp) captureFileList(ctx context.Context, paths []string, nowMs int64) (localstore.Event, error) {
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return localstore.Event{}, fmt.Errorf("file-list capture requires an active sync service")
+	}
+	_ = nowMs // the service uses its own clock for the listed file transfers
+	return rt.service.PublishCapturedFileList(ctx, paths)
+}
+
 // applyRemoteText is the service.ApplyText hook. It uses the same clipboard
 // serialization and watcher-baseline update as ApplyEvent, so the resulting
 // changeCount never loops back as a newly captured local event.
@@ -332,6 +347,41 @@ func (a *DesktopApp) applyRemoteClip(_ context.Context, clip clipboard.ClipPut) 
 		return err
 	}
 	a.recordClipboardWriteLocked(string(payload))
+	return nil
+}
+
+func (a *DesktopApp) resolveFileListPaths(ctx context.Context, payload []byte) ([]string, error) {
+	list, err := filelist.Decode(payload)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, len(list.Entries))
+	for i, entry := range list.Entries {
+		rec, err := a.store.GetTransfer(ctx, entry.TransferID)
+		if err != nil || rec.State != localstore.TransferDone || rec.LocalPath == "" {
+			return nil, fmt.Errorf("file-list entry %q has not finished downloading", entry.Name)
+		}
+		paths[i] = rec.LocalPath
+	}
+	return paths, nil
+}
+
+// applyRemoteFileList is the delayed service hook for kind=4 ClipPuts. All
+// referenced transfers are already on disk when the service calls it.
+func (a *DesktopApp) applyRemoteFileList(ctx context.Context, clip clipboard.ClipPut, files []string) error {
+	rich, ok := a.clipboard.(platform.RichClipboard)
+	if !ok {
+		return fmt.Errorf("%w: file-list clipboard", service.ErrClipboardUnsupported)
+	}
+	if clip.Kind != protocol.KindFileList || len(files) == 0 {
+		return service.ErrClipboardUnsupported
+	}
+	a.clipMu.Lock()
+	defer a.clipMu.Unlock()
+	if err := rich.WriteClip(platform.ClipContent{Kind: protocol.KindFileList, Files: files}); err != nil {
+		return err
+	}
+	a.recordClipboardWriteLocked(strings.Join(files, "\x00"))
 	return nil
 }
 

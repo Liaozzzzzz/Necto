@@ -48,6 +48,7 @@ export interface HistoryEvent {
 export interface HistoryDetail extends HistoryEvent {
   text: string;
   content_base64?: string;
+  files?: { name: string; size: number; available: boolean }[];
 }
 
 export interface DesktopDelivery {

@@ -512,7 +512,7 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | 9 | `degraded_from` | u8 ‖ null | 若发生降级，填原始 kind |
 | 10 | `preview` | tstr ‖ null | ≤ 200 字符摘要，**未加密时不得外泄**（在 body 内，所以安全） |
 | 11 | `mime` | tstr ‖ null | 提示用，如 `text/html;charset=utf-8` |
-| 12 | `blob` | `PayloadRef` | 仅在 `kind=4` 时：文件清单（[transfer.md](./transfer.md) §5） |
+| 12 | `blob` | `PayloadRef` | 当 `payload` 是 blob 时的清单引用：`kind=4` 为文件列表，其他 kind 为单条目的大内容清单（[clipboard.md](./clipboard.md) §2.1） |
 | 13 | `pinned` | bool | 默认 false |
 | 14 | `ttl_ms` | u64 | 0 = 用 knot 默认（7 天） |
 | 15 | `ts` | i64 | 来源端捕获时间（兼容 design.md §7.1 的 `ts`；与 #4 同值） |
@@ -543,6 +543,9 @@ ContentId = BLAKE3(
 - 图片：PNG 字节（已统一转码，§7.2 of design）。
 - 文件列表：`blob` 引用的清单的 `BLAKE3`。
 - **内联阈值 256 KiB**：`payload.inline.len ≤ 262144` 用 inline，否则必须用 blob（先 `BlobPut`/FileOffer 落块，再 ClipPut 引用）。`ClipPut` 里的 inline 超过 1 MiB 帧上限直接拒收。
+
+- **文件列表 `kind=4` 的载荷**：`payload` 是 blob 引用（`blob_id = BLAKE3(canonical FileList)`、`len = len(FileList)`），`blob` 是同一个 canonical `FileList` 的 inline `PayloadRef`；`content_id = blob_id`（不使用普通 kind 前缀哈希）。`FileList = {1: version=1, 2: entries:[{1:name,2:size,3:mime|null,4:blob_id(32),5:transfer_id(16),6:manifest(bytes)}]}`，其中 `manifest` 是 transfer.md §4.1 的 canonical 清单，文件密文块在 NAS CAS，接收方按 `ChunkFetch` 拉取。清单总长 ≤256 KiB。
+- **>256 KiB 的 HTML/RTF/PNG/文本**：`payload` 用 blob 引用：`blob_id = BLAKE3(plaintext)`、`len = plaintext len`；`blob` 是一个只含一个 `FileEntry` 的 inline `FileList`（该条目描述内容的加密块）。`content_id` 仍按普通 `ContentId(kind, plaintext)` 计算。接收方下载并对整段内容重算 `blob_id` 与 `content_id` 后才应用；超过服务端 `MaxBlobBytes` 配额时回 `ClipAck(skipped)`。
 
 **防回环**（design §7.3 落地）：收到 `ClipPut` 时：
 
