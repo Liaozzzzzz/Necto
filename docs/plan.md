@@ -126,7 +126,8 @@ pnpm --filter @necto/desktop-frontend test
 
 - [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
 - [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。
-- [ ] 跨端互操作：Go golden vector、core-ts 编解码、真实 hub 往返（HTML/图片/文件列表各一条，含 >256 KiB blob）。
+- [x] HTML ClipPut 跨端 golden vector：`tests/vectors/clip-html-01.{json,bin,hex}`，Go 与 core-ts 都能 decode 后 byte-for-byte 重编码。
+- [ ] 跨端互操作：真实 hub 往返（图片/文件列表各一条，含 >256 KiB blob）。
 - [ ] 文件列表/大 blob 完成后再更新 README 的状态，移除“富格式未实现”整项而不能只删一半。
 
 ### 验收
@@ -141,7 +142,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 81 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 82 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 

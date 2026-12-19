@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ClipAckResult, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut } from "../src/clipboard";
+import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut } from "../src/clipboard";
 import { contentId } from "../src/ids";
 
 function fromHex(hex: string): Uint8Array {
@@ -54,5 +54,21 @@ describe("ClipAck", () => {
     expect(() => encodeClipAck({ ...base, eventId: new Uint8Array(15) })).toThrow();
     expect(() => encodeClipAck({ ...base, origin: new Uint8Array(15) })).toThrow();
     expect(() => encodeClipAck({ ...base, result: 9 })).toThrow();
+  });
+});
+
+
+describe("rich ClipPut golden vector", () => {
+  it("decodes and re-encodes inline HTML byte-for-byte", () => {
+    const v = JSON.parse(readFileSync(fileURLToPath(new URL("../../../tests/vectors/clip-html-01.json", import.meta.url)), "utf8"));
+    const body = fromHex(v.body_hex);
+    const c = decodeClipPut(body);
+    expect(c.kind).toBe(ClipKind.HTML);
+    expect(hex(c.contentId)).toBe(v.content_id_hex);
+    expect(hex(c.payload.inline!)).toBe(v.content_hex);
+    expect(c.mime).toBe(v.mime);
+    expect(c.preview).toBe(v.preview);
+    expect(hex(contentId(c.kind, c.payload.inline!))).toBe(v.content_id_hex);
+    expect(hex(encodeClipPut(c))).toBe(v.body_hex);
   });
 });

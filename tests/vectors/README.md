@@ -18,6 +18,7 @@ Files in this first slice:
 | `frame-sealed-01.json` + `.bin` | SEALED frame header, nonce placement and AAD-bound AEAD |
 | `sas-01.txt` | six-digit SAS for two fixed transcripts |
 | `cbor-01.json` + `.bin` + `.hex` | canonical ClipPut message body, `body_type = 0x0010` |
+| `clip-html-01.json` + `.bin` + `.hex` | canonical inline HTML ClipPut (kind=1), content_id and preview/MIME |
 | `envelope-01.json` + `.bin` + `.hex` | complete signed/encrypted Envelope carrying the cbor-01 ClipPut |
 | `pairing-01.json` | identities, join token hash, pairing transcript, SAS, confirmations, PairHello/PairConfirm bodies |
 | `cid-01.json` + `.bin` + `.hex` | 64 KiB chunk: cid, chunk key, AAD, deterministic ciphertext and chunk_id |

@@ -229,9 +229,9 @@ type clipPutVector struct {
 	BodyHex      string  `json:"body_hex"`
 }
 
-func readClipPutVector(t *testing.T) (clipPutVector, clipboard.ClipPut) {
+func readClipPutVector(t *testing.T, name string) (clipPutVector, clipboard.ClipPut) {
 	t.Helper()
-	raw, err := os.ReadFile("cbor-01.json")
+	raw, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func readClipPutVector(t *testing.T) (clipPutVector, clipboard.ClipPut) {
 }
 
 func TestClipPutCBORVector(t *testing.T) {
-	v, c := readClipPutVector(t)
+	v, c := readClipPutVector(t, "cbor-01.json")
 	body, err := c.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -296,6 +296,36 @@ func TestClipPutCBORVector(t *testing.T) {
 	}
 	if got.Mime == nil || c.Mime == nil || *got.Mime != *c.Mime {
 		t.Fatalf("decoded Mime differs: %v", got.Mime)
+	}
+}
+
+func TestHTMLClipPutCBORVector(t *testing.T) {
+	v, c := readClipPutVector(t, "clip-html-01.json")
+	if c.Kind != protocol.KindHTML {
+		t.Fatalf("HTML vector kind = %d", c.Kind)
+	}
+	body, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(body); got != v.BodyHex {
+		t.Fatalf("HTML ClipPut body = %s\nwant %s", got, v.BodyHex)
+	}
+	wantBin, err := os.ReadFile("clip-html-01.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, wantBin) {
+		t.Fatal("clip-html-01.bin differs from computed HTML ClipPut body")
+	}
+	got, err := clipboard.DecodeClipPut(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != protocol.KindHTML || got.Seq != c.Seq || got.CreatedAtMs != c.CreatedAtMs ||
+		!bytes.Equal(got.ContentID, c.ContentID) || !bytes.Equal(got.Payload.Inline, c.Payload.Inline) ||
+		got.Mime == nil || *got.Mime != *c.Mime || got.Preview == nil || *got.Preview != *c.Preview {
+		t.Fatalf("decoded HTML ClipPut differs: %#v", got)
 	}
 }
 
