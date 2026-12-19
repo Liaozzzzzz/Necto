@@ -71,6 +71,68 @@ char *nectoClipboardRead(long *length, bool *sensitive) {
 void nectoClipboardFree(char *ptr) {
     free(ptr);
 }
+char *nectoClipboardReadData(const char *type, long *length) {
+    *length = 0;
+    __block char *result = NULL;
+    __block long resultLength = 0;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            NSPasteboard *pb = [NSPasteboard generalPasteboard];
+            NSString *typeString = [NSString stringWithUTF8String:type];
+            if (typeString == nil) return;
+            NSData *data = nil;
+            if ([typeString isEqualToString:NSPasteboardTypePNG]) {
+                data = [pb dataForType:NSPasteboardTypePNG];
+                if (data == nil) {
+                    NSData *tiff = [pb dataForType:NSPasteboardTypeTIFF];
+                    if (tiff != nil) {
+                        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithData:tiff];
+                        if (rep != nil) {
+                            data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+                        }
+                    }
+                }
+            } else {
+                data = [pb dataForType:typeString];
+            }
+            if (data == nil) return;
+            NSUInteger n = [data length];
+            if (n == 0 || n > LONG_MAX) return;
+            resultLength = (long)n;
+            char *buf = (char *)malloc(n);
+            if (buf == NULL) return;
+            memcpy(buf, [data bytes], n);
+            result = buf;
+        }
+    });
+    *length = resultLength;
+    return result;
+}
+
+bool nectoClipboardWriteData(int kind, const char *bytes, long length) {
+    if (length < 0) return false;
+    __block bool result = false;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            NSPasteboard *pb = [NSPasteboard generalPasteboard];
+            NSPasteboardType type = nil;
+            switch (kind) {
+                case 1: type = NSPasteboardTypeHTML; break;
+                case 2: type = NSPasteboardTypeRTF; break;
+                case 3: type = NSPasteboardTypePNG; break;
+                default: return;
+            }
+            NSData *data = length == 0
+                ? [NSData data]
+                : [NSData dataWithBytes:(const void *)bytes length:(NSUInteger)length];
+            if (data == nil) return;
+            [pb clearContents];
+            result = [pb setData:data forType:type] == YES;
+        }
+    });
+    return result;
+}
+
 
 bool nectoClipboardWrite(const char *bytes, long length) {
     __block bool result = false;

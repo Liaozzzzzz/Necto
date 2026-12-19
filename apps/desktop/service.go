@@ -22,6 +22,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/platform"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/version"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -493,12 +494,29 @@ func (a *DesktopApp) ApplyEvent(id string) (HistoryEvent, error) {
 	if err != nil {
 		return HistoryEvent{}, err
 	}
-	a.clipMu.Lock()
-	err = a.clipboard.WriteText(detail.Text)
-	if err == nil {
-		a.recordClipboardWriteLocked(detail.Text)
+	if detail.Kind == int(protocol.KindText) {
+		a.clipMu.Lock()
+		err = a.clipboard.WriteText(detail.Text)
+		if err == nil {
+			a.recordClipboardWriteLocked(detail.Text)
+		}
+		a.clipMu.Unlock()
+	} else {
+		rich, ok := a.clipboard.(platform.RichClipboard)
+		if !ok {
+			return HistoryEvent{}, fmt.Errorf("%w: history kind %d", platform.ErrClipboardUnsupported, detail.Kind)
+		}
+		kind, payload, contentErr := a.store.GetEventContent(context.Background(), id)
+		if contentErr != nil {
+			return HistoryEvent{}, contentErr
+		}
+		a.clipMu.Lock()
+		err = rich.WriteClip(platform.ClipContent{Kind: protocol.ClipKind(kind), Payload: payload})
+		if err == nil {
+			a.recordClipboardWriteLocked(string(payload))
+		}
+		a.clipMu.Unlock()
 	}
-	a.clipMu.Unlock()
 	if err != nil {
 		a.setLastError(err)
 		return HistoryEvent{}, err

@@ -329,7 +329,8 @@ export function HistoryPage({
                 )}
               </div>
               <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line/70 bg-paper p-4 font-sans text-[12.5px] leading-[1.8] text-ink-soft">
-                {detail.text}
+                {detail.text || detail.preview ||
+                  `（${kindLabel(detail.kind)}内容，无文本预览）`}
               </pre>
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-b border-line/70 pb-4 text-[11px]">
                 <div>

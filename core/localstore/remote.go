@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 // ErrDuplicateEvent means a remote event was already stored by event_id or
@@ -31,12 +32,45 @@ type RemoteText struct {
 	AppliedAtMs  *int64
 }
 
+// RemoteContent is one authenticated ClipPut of any inline kind (text, HTML,
+// RTF, PNG) received from a peer. Payload is the canonical inline bytes for
+// Kind; ContentID must be ids.ContentID(Kind, Payload).
+type RemoteContent struct {
+	EventID      []byte
+	Origin       []byte
+	Seq          uint64
+	ContentID    []byte
+	Kind         int
+	Payload      []byte
+	Preview      string
+	CreatedAtMs  int64
+	ReceivedAtMs int64
+	ApplyState   int
+	AppliedAtMs  *int64
+}
+
 // InsertRemoteText stores a peer text event without advancing the local
 // sequence. The ContentId must equal necto/1's text derivation; duplicate
 // event ids or duplicate (origin, seq) return ErrDuplicateEvent before any row
 // changes. ApplyState is persisted as supplied (0=new, 1=applied, 2=skipped,
 // 3=failed); the sync engine updates it after actually applying the text.
 func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, error) {
+	if in.Text == "" {
+		return Event{}, errors.New("localstore: empty remote clipboard text")
+	}
+	return s.InsertRemoteContent(ctx, RemoteContent{
+		EventID: in.EventID, Origin: in.Origin, Seq: in.Seq, ContentID: in.ContentID,
+		Kind: int(protocol.KindText), Payload: []byte(in.Text), Preview: Preview(in.Text, 180),
+		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs,
+		ApplyState: in.ApplyState, AppliedAtMs: in.AppliedAtMs,
+	})
+}
+
+// InsertRemoteContent stores a peer ClipPut without advancing the local
+// sequence. Duplicate event ids or (origin, seq) pairs return
+// ErrDuplicateEvent before any row changes. ApplyState is persisted as
+// supplied (0=new, 1=applied, 2=skipped, 3=failed).
+func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Event, error) {
 	var out Event
 	if len(in.EventID) != ids.MsgIDSize {
 		return out, fmt.Errorf("localstore: remote event_id is %d bytes, want %d", len(in.EventID), ids.MsgIDSize)
@@ -47,12 +81,14 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 	if len(in.ContentID) != ids.ContentIDSize {
 		return out, fmt.Errorf("localstore: remote content_id is %d bytes, want %d", len(in.ContentID), ids.ContentIDSize)
 	}
-	wantID := TextContentID(in.Text)
-	if !bytes.Equal(in.ContentID, wantID) {
-		return out, errors.New("localstore: remote content_id does not match text")
+	if in.Kind < int(protocol.KindText) || in.Kind > int(protocol.KindBinary) {
+		return out, fmt.Errorf("localstore: unknown remote clipboard kind %d", in.Kind)
 	}
-	if in.Text == "" {
-		return out, errors.New("localstore: empty remote clipboard text")
+	if len(in.Payload) == 0 {
+		return out, errors.New("localstore: empty remote clipboard payload")
+	}
+	if !bytes.Equal(in.ContentID, ids.ContentID(uint8(in.Kind), in.Payload)) {
+		return out, errors.New("localstore: remote content_id does not match payload")
 	}
 	if in.ApplyState < 0 || in.ApplyState > 3 {
 		return out, fmt.Errorf("localstore: invalid apply state %d", in.ApplyState)
@@ -60,12 +96,15 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 	if in.ReceivedAtMs <= 0 {
 		in.ReceivedAtMs = time.Now().UnixMilli()
 	}
+	if in.Preview == "" {
+		in.Preview = defaultContentPreview(in.Kind)
+	}
+	in.Preview = Preview(in.Preview, 180)
 	eventUUID, err := uuid.FromBytes(in.EventID)
 	if err != nil {
 		return out, fmt.Errorf("localstore: remote event_id: %w", err)
 	}
-	inline := []byte(in.Text)
-	preview := Preview(in.Text, 180)
+	inline := append([]byte(nil), in.Payload...)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,7 +135,7 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 		ON CONFLICT(content_id) DO UPDATE SET
 		  kind=excluded.kind, size_bytes=excluded.size_bytes, inline=excluded.inline,
 		  preview=excluded.preview, last_used_ms=excluded.last_used_ms`,
-		in.ContentID, 0, int64(len(inline)), inline, preview, in.CreatedAtMs, in.ReceivedAtMs); err != nil {
+		in.ContentID, in.Kind, int64(len(inline)), inline, in.Preview, in.CreatedAtMs, in.ReceivedAtMs); err != nil {
 		return out, fmt.Errorf("localstore: upsert remote content: %w", err)
 	}
 	var appliedAt any
@@ -106,16 +145,16 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO clip_events(event_id, origin, seq, content_id, kind, created_at_ms,
 		                        received_at_ms, pinned, apply_state, applied_at_ms, preview)
-		VALUES (?,?,?,?,0,?,?,0,?,?,?)`,
-		in.EventID, in.Origin, in.Seq, in.ContentID, in.CreatedAtMs, in.ReceivedAtMs,
-		in.ApplyState, appliedAt, preview); err != nil {
+		VALUES (?,?,?,?,?,?,?,0,?,?,?)`,
+		in.EventID, in.Origin, in.Seq, in.ContentID, in.Kind, in.CreatedAtMs, in.ReceivedAtMs,
+		in.ApplyState, appliedAt, in.Preview); err != nil {
 		return out, fmt.Errorf("localstore: insert remote event: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("localstore: commit remote insert: %w", err)
 	}
 	out = Event{
-		ID: eventUUID.String(), Kind: 0, Preview: preview, SizeBytes: int64(len(inline)),
+		ID: eventUUID.String(), Kind: in.Kind, Preview: in.Preview, SizeBytes: int64(len(inline)),
 		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs, Pinned: false,
 		ApplyState: in.ApplyState,
 		Origin:     fmt.Sprintf("%x", in.Origin), Seq: in.Seq,

@@ -1,0 +1,121 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/liaozzzzzz/necto/core/clipboard"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	clipsync "github.com/liaozzzzzz/necto/core/sync"
+)
+
+// CapturedClip is a local rich-inline capture ready to publish.
+type CapturedClip struct {
+	Kind         protocol.ClipKind
+	Payload      []byte
+	Mime         *string
+	Preview      *string
+	Sensitive    bool
+	DegradedFrom *protocol.ClipKind
+}
+
+func inlineClipKindSupported(kind protocol.ClipKind) bool {
+	switch kind {
+	case protocol.KindText, protocol.KindHTML, protocol.KindRTF, protocol.KindImagePNG:
+		return true
+	default:
+		return false
+	}
+}
+
+// PublishCapturedClip publishes an already stored local rich clipboard event.
+// The event must have been written with localstore.InsertContent and the same
+// kind/payload. Text captures keep using PublishCaptured.
+func (s *Service) PublishCapturedClip(ctx context.Context, ev localstore.Event, in CapturedClip) error {
+	if int(in.Kind) != ev.Kind {
+		return fmt.Errorf("%w: event kind %d does not match clip kind %d", ErrInvalidConfig, ev.Kind, in.Kind)
+	}
+	if !inlineClipKindSupported(in.Kind) || len(in.Payload) == 0 {
+		return fmt.Errorf("%w: unsupported or empty inline clip kind %d", ErrInvalidConfig, in.Kind)
+	}
+	u, err := uuid.Parse(ev.ID)
+	if err != nil {
+		return fmt.Errorf("service: parse local event id: %w", err)
+	}
+	createdAt := ev.CreatedAtMs
+	if createdAt <= 0 {
+		createdAt = s.now().UnixMilli()
+	}
+	clip, err := clipsync.NewClipPut(s.identity.DeviceID, u[:], in.Kind, in.Payload, createdAt,
+		clipsync.TextClipOptions{
+			Seq: ev.Seq, Sensitive: in.Sensitive, Preview: in.Preview, Mime: in.Mime,
+			DegradedFrom: in.DegradedFrom,
+		})
+	if err != nil {
+		return err
+	}
+	return s.publishClip(ctx, ev, u[:], clip)
+}
+
+// handleRichClip stores and applies a verified non-text ClipPut after the
+// shared guard and sensitive checks in handleEnvelope.
+func (s *Service) handleRichClip(ctx context.Context, client hubClient, env envelope.Envelope, clip clipboard.ClipPut, key []byte, nowMs int64) error {
+	preview := ""
+	if clip.Preview != nil {
+		preview = *clip.Preview
+	}
+	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
+		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		Kind: int(clip.Kind), Payload: clip.Payload.Inline, Preview: preview,
+		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+	})
+	if errors.Is(err, localstore.ErrDuplicateEvent) {
+		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		result, reason, appliedAtMs, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
+		if outcomeErr != nil {
+			return outcomeErr
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, result, reason, appliedAtMs)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
+		return err
+	}
+	if s.applyClip == nil {
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"no clipboard applier configured", 0)
+	}
+	if err := s.applyClip(ctx, clip); err != nil {
+		s.logger.Warn("apply remote rich clip failed", "kind", clip.Kind, "error", err)
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		if errors.Is(err, ErrClipboardUnsupported) {
+			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+				"clipboard format unsupported", 0)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckFailed,
+			"clipboard apply failed", 0)
+	}
+	appliedAtMs := s.now().UnixMilli()
+	if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
+		return err
+	}
+	_ = s.guard.RecordApplied(ctx, clip.ContentID)
+	ev.ApplyState = 1
+	ev.AppliedAtMs = appliedAtMs
+	if s.onEvent != nil {
+		s.onEvent(ev)
+	}
+	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied, "", appliedAtMs)
+}

@@ -3,7 +3,11 @@
 // than directly importing platform-specific packages.
 package platform
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/liaozzzzzz/necto/core/protocol"
+)
 
 // ErrClipboardUnsupported means no clipboard backend is available on this OS.
 var ErrClipboardUnsupported = errors.New("platform: clipboard is not supported on this OS")
@@ -15,11 +19,47 @@ var ErrClipboardUnsupported = errors.New("platform: clipboard is not supported o
 // usable text; callers must drop both the text and any metadata.
 type RawClip struct {
 	Text      string
+	HTML      []byte
+	RTF       []byte
+	PNG       []byte
 	Sensitive bool
 }
 
-// ClipboardBackend reads and writes the system clipboard. Implementations are
-// intentionally text-only for the first desktop milestone.
+// Primary returns the richest supported inline clipboard representation. HTML
+// wins over RTF and PNG, with plain text as the final fallback.
+func (r *RawClip) Primary() (protocol.ClipKind, []byte, string, bool) {
+	if r == nil || r.Sensitive {
+		return 0, nil, "", false
+	}
+	switch {
+	case len(r.HTML) > 0:
+		return protocol.KindHTML, append([]byte(nil), r.HTML...), "text/html;charset=utf-8", true
+	case len(r.RTF) > 0:
+		return protocol.KindRTF, append([]byte(nil), r.RTF...), "text/rtf", true
+	case len(r.PNG) > 0:
+		return protocol.KindImagePNG, append([]byte(nil), r.PNG...), "image/png", true
+	case r.Text != "":
+		return protocol.KindText, []byte(r.Text), "text/plain", true
+	default:
+		return 0, nil, "", false
+	}
+}
+
+// ClipContent is one rich inline payload handed to a platform clipboard
+// writer. The caller already verified and normalized the bytes.
+type ClipContent struct {
+	Kind    protocol.ClipKind
+	Payload []byte
+}
+
+// RichClipboard is optionally implemented by platform backends that can write
+// HTML, RTF or PNG, not only plain text.
+type RichClipboard interface {
+	WriteClip(ClipContent) error
+}
+
+// ClipboardBackend reads and writes the system clipboard. The base interface
+// always supports plain text; rich formats are advertised by RichClipboard.
 type ClipboardBackend interface {
 	// Snapshot returns nil, nil when the clipboard has no text. A missing
 	// clipboard or a transient OpenClipboard failure is not an error.

@@ -46,6 +46,9 @@ var (
 	ErrNeedsPairing = errors.New("service: device needs pairing before sync")
 	// ErrInvalidConfig means required service options are malformed.
 	ErrInvalidConfig = errors.New("service: invalid configuration")
+	// ErrClipboardUnsupported signals that the local platform has no writer
+	// for a verified rich clipboard kind. The sender receives AckSkipped.
+	ErrClipboardUnsupported = errors.New("service: clipboard content kind is not supported on this platform")
 )
 
 // KeyRing returns knot_key[epoch]. core/keystore is the production source.
@@ -171,6 +174,9 @@ type Options struct {
 	// ApplyText writes a remote text to the local system clipboard. On error
 	// the event is stored with apply_state=new and can be retried manually.
 	ApplyText func(ctx context.Context, text string) error
+	// ApplyClip applies a verified non-text ClipPut (HTML, RTF or PNG inline
+	// payload). Nil makes such events skipped with a clear ClipAck reason.
+	ApplyClip func(ctx context.Context, clip clipboard.ClipPut) error
 	// OnEvent is invoked after a newly accepted remote event is stored (and
 	// applied, when ApplyText succeeded). It runs on the sync goroutine.
 	OnEvent func(localstore.Event)
@@ -216,6 +222,7 @@ type Service struct {
 	keyStore            *keystore.Store
 	hub                 HubConfig
 	apply               func(context.Context, string) error
+	applyClip           func(context.Context, clipboard.ClipPut) error
 	onEvent             func(localstore.Event)
 	onPeersChanged      func()
 	onTransferChanged   func()
@@ -362,6 +369,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
+		applyClip:      opts.ApplyClip,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
 		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		now: now, random: random, logger: logger, guard: guard,
@@ -457,16 +465,20 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 	if err != nil {
 		return fmt.Errorf("service: parse local event id: %w", err)
 	}
-	epoch, key, err := s.keyForSend()
-	if err != nil {
-		return err
-	}
 	createdAt := ev.CreatedAtMs
 	if createdAt <= 0 {
 		createdAt = s.now().UnixMilli()
 	}
 	clip, err := clipsync.NewTextClipPut(s.identity.DeviceID, u[:], []byte(text), createdAt,
 		clipsync.TextClipOptions{Seq: ev.Seq})
+	if err != nil {
+		return err
+	}
+	return s.publishClip(ctx, ev, u[:], clip)
+}
+
+func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID []byte, clip clipboard.ClipPut) error {
+	epoch, key, err := s.keyForSend()
 	if err != nil {
 		return err
 	}
@@ -502,7 +514,7 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 		MsgID: msgID, Kind: "clip", Recipients: len(recipients), Payload: payload, CreatedAtMs: nowMs,
 	}
 	if len(recipients) > 0 {
-		err = s.store.EnqueueOutboxWithDeliveries(ctx, outbox, u[:], recipients,
+		err = s.store.EnqueueOutboxWithDeliveries(ctx, outbox, eventID, recipients,
 			nowMs+s.deliveryRetry.Milliseconds(), nowMs+clipDeliveryRetryTTLMs)
 	} else {
 		err = s.store.EnqueueOutbox(ctx, outbox)
@@ -1140,12 +1152,11 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope verification failed")
 	}
-	if clip.Kind != protocol.KindText || clip.Payload.Inline == nil {
+	if clip.Payload.Inline == nil || !inlineClipKindSupported(clip.Kind) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 			"unsupported clip kind or payload", 0)
 	}
-	text := string(clip.Payload.Inline)
 	decision, err := s.guard.Evaluate(ctx, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
 	if err != nil {
 		return err
@@ -1173,6 +1184,10 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 			"sensitive", 0)
 	}
 	nowMs := s.now().UnixMilli()
+	if clip.Kind != protocol.KindText {
+		return s.handleRichClip(ctx, client, env, clip, key, nowMs)
+	}
+	text := string(clip.Payload.Inline)
 	ev, err := s.store.InsertRemoteText(ctx, localstore.RemoteText{
 		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq,
 		ContentID: clip.ContentID, Text: text,

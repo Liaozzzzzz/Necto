@@ -13,11 +13,14 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/cas"
+	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/platform"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
 )
 
@@ -158,6 +161,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		},
 		DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
 		ApplyText: a.applyRemoteText,
+		ApplyClip: a.applyRemoteClip,
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
@@ -258,6 +262,39 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64) 
 	return ev, nil
 }
 
+// captureRich inserts a local HTML/RTF/PNG capture and publishes the same
+// kind/payload to sync. preview is typically the clipboard's plain-text
+// fallback; an empty preview gets a readable kind label in local history.
+func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, payload []byte, preview, mime string, nowMs int64) (localstore.Event, error) {
+	normalized, err := clipboard.Normalize(uint8(kind), payload)
+	if err != nil {
+		return localstore.Event{}, err
+	}
+	payload = normalized
+	ev, err := a.store.InsertContent(ctx, int(kind), payload, preview, nowMs)
+	if err != nil {
+		return ev, err
+	}
+	rt := a.syncRT
+	if rt != nil && rt.service != nil {
+		var previewPtr, mimePtr *string
+		if preview != "" {
+			p := preview
+			previewPtr = &p
+		}
+		if mime != "" {
+			m := mime
+			mimePtr = &m
+		}
+		if err := rt.service.PublishCapturedClip(ctx, ev, service.CapturedClip{
+			Kind: kind, Payload: payload, Preview: previewPtr, Mime: mimePtr,
+		}); err != nil {
+			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
+		}
+	}
+	return ev, nil
+}
+
 // applyRemoteText is the service.ApplyText hook. It uses the same clipboard
 // serialization and watcher-baseline update as ApplyEvent, so the resulting
 // changeCount never loops back as a newly captured local event.
@@ -268,6 +305,30 @@ func (a *DesktopApp) applyRemoteText(_ context.Context, text string) error {
 		return err
 	}
 	a.recordClipboardWriteLocked(text)
+	return nil
+}
+
+// applyRemoteClip applies verified HTML/RTF/PNG to the platform clipboard.
+// Backends without a rich writer return service.ErrClipboardUnsupported so the
+// sender records a skipped ClipAck instead of retrying forever.
+func (a *DesktopApp) applyRemoteClip(_ context.Context, clip clipboard.ClipPut) error {
+	rich, ok := a.clipboard.(platform.RichClipboard)
+	if !ok {
+		return fmt.Errorf("%w: kind %d", service.ErrClipboardUnsupported, clip.Kind)
+	}
+	if clip.Payload.Inline == nil {
+		return service.ErrClipboardUnsupported
+	}
+	payload, err := clipboard.Normalize(uint8(clip.Kind), clip.Payload.Inline)
+	if err != nil {
+		return err
+	}
+	a.clipMu.Lock()
+	defer a.clipMu.Unlock()
+	if err := rich.WriteClip(platform.ClipContent{Kind: clip.Kind, Payload: payload}); err != nil {
+		return err
+	}
+	a.recordClipboardWriteLocked(string(payload))
 	return nil
 }
 

@@ -10,6 +10,9 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/liaozzzzzz/necto/core/clipboard"
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 const (
@@ -79,6 +82,35 @@ func formatAvailable(format uint32) bool {
 	return ok != 0
 }
 
+func clipboardFormat(name string) uint32 {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return 0
+	}
+	format, _, _ := procRegisterClipboardFormat.Call(uintptr(unsafe.Pointer(p)))
+	return uint32(format)
+}
+
+func getClipboardBytes(format uint32) ([]byte, error) {
+	if format == 0 || !formatAvailable(format) {
+		return nil, nil
+	}
+	handle, _, _ := procGetClipboardData.Call(uintptr(format))
+	if handle == 0 {
+		return nil, nil
+	}
+	ptr, _, _ := procGlobalLock.Call(handle)
+	if ptr == 0 {
+		return nil, errors.New("clipboard: GlobalLock failed")
+	}
+	defer procGlobalUnlock.Call(handle)
+	size, _, _ := procGlobalSize.Call(handle)
+	if size == 0 {
+		return nil, nil
+	}
+	return append([]byte(nil), unsafe.Slice(bytePointer(ptr), int(size))...), nil
+}
+
 func (windowsClipboard) Snapshot() (*RawClip, error) {
 	if !openClipboard() {
 		return nil, nil
@@ -88,24 +120,36 @@ func (windowsClipboard) Snapshot() (*RawClip, error) {
 	if formatAvailable(excludedFromMonitorFormat()) {
 		return &RawClip{Sensitive: true}, nil
 	}
-	if !formatAvailable(cfUnicodeText) {
+	raw := &RawClip{}
+	if formatAvailable(cfUnicodeText) {
+		handle, _, callErr := procGetClipboardData.Call(cfUnicodeText)
+		if handle != 0 {
+			ptr, _, _ := procGlobalLock.Call(handle)
+			if ptr == 0 {
+				return nil, fmt.Errorf("clipboard: GlobalLock failed: %w", callErr)
+			}
+			size, _, _ := procGlobalSize.Call(handle)
+			if size >= 2 && size%2 == 0 {
+				utf16 := unsafe.Slice(utf16Pointer(ptr), size/2)
+				raw.Text = windows.UTF16ToString(utf16)
+			}
+			procGlobalUnlock.Call(handle)
+		}
+	}
+	var err error
+	if raw.HTML, err = getClipboardBytes(clipboardFormat("HTML Format")); err != nil {
+		return nil, err
+	}
+	if raw.RTF, err = getClipboardBytes(clipboardFormat("Rich Text Format")); err != nil {
+		return nil, err
+	}
+	if raw.PNG, err = getClipboardBytes(clipboardFormat("PNG")); err != nil {
+		return nil, err
+	}
+	if raw.Text == "" && len(raw.HTML) == 0 && len(raw.RTF) == 0 && len(raw.PNG) == 0 {
 		return nil, nil
 	}
-	handle, _, callErr := procGetClipboardData.Call(cfUnicodeText)
-	if handle == 0 {
-		return nil, nil
-	}
-	ptr, _, _ := procGlobalLock.Call(handle)
-	if ptr == 0 {
-		return nil, fmt.Errorf("clipboard: GlobalLock failed: %w", callErr)
-	}
-	defer procGlobalUnlock.Call(handle)
-	size, _, _ := procGlobalSize.Call(handle)
-	if size < 2 || size%2 != 0 {
-		return nil, nil
-	}
-	utf16 := unsafe.Slice(utf16Pointer(ptr), size/2)
-	return &RawClip{Text: windows.UTF16ToString(utf16)}, nil
+	return raw, nil
 }
 
 // Revision returns the system clipboard sequence number. It is safe to call
@@ -153,12 +197,68 @@ func (windowsClipboard) WriteText(text string) error {
 	return nil
 }
 
+func (windowsClipboard) WriteClip(content ClipContent) error {
+	var format uint32
+	data := content.Payload
+	switch content.Kind {
+	case protocol.KindHTML:
+		cfhtml, err := clipboard.BuildCFHTML(data)
+		if err != nil {
+			return fmt.Errorf("clipboard: build CF_HTML: %w", err)
+		}
+		data = cfhtml
+		format = clipboardFormat("HTML Format")
+	case protocol.KindRTF:
+		format = clipboardFormat("Rich Text Format")
+	case protocol.KindImagePNG:
+		format = clipboardFormat("PNG")
+	default:
+		return errors.New("clipboard: unsupported rich clipboard kind")
+	}
+	if format == 0 || len(data) == 0 {
+		return errors.New("clipboard: empty rich clipboard format or payload")
+	}
+	size := uintptr(len(data))
+	handle, _, allocErr := procGlobalAlloc.Call(gmemMoveable, size)
+	if handle == 0 {
+		return fmt.Errorf("clipboard: GlobalAlloc failed: %w", allocErr)
+	}
+	ptr, _, _ := procGlobalLock.Call(handle)
+	if ptr == 0 {
+		_, _, _ = procGlobalFree.Call(handle)
+		return errors.New("clipboard: GlobalLock failed")
+	}
+	copy(unsafe.Slice(bytePointer(ptr), len(data)), data)
+	_, _, _ = procGlobalUnlock.Call(handle)
+	if !openClipboard() {
+		_, _, _ = procGlobalFree.Call(handle)
+		return errors.New("clipboard: cannot open clipboard")
+	}
+	if ok, _, _ := procEmptyClipboard.Call(); ok == 0 {
+		closeClipboard()
+		_, _, _ = procGlobalFree.Call(handle)
+		return errors.New("clipboard: EmptyClipboard failed")
+	}
+	if ok, _, setErr := procSetClipboardData.Call(uintptr(format), handle); ok == 0 {
+		closeClipboard()
+		_, _, _ = procGlobalFree.Call(handle)
+		return fmt.Errorf("clipboard: SetClipboardData failed: %w", setErr)
+	}
+	closeClipboard()
+	return nil
+}
+
 var _ ClipboardBackend = windowsClipboard{}
 var _ ClipboardRevisioner = windowsClipboard{}
+var _ RichClipboard = windowsClipboard{}
 
 // utf16Pointer converts the address returned by GlobalLock into a typed
 // pointer. The extra pointer round-trip keeps go vet's unsafeptr analyzer from
 // mistaking a Win32-owned address for an unsafe integer conversion.
 func utf16Pointer(address uintptr) *uint16 {
 	return (*uint16)(*(*unsafe.Pointer)(unsafe.Pointer(&address)))
+}
+
+func bytePointer(address uintptr) *byte {
+	return (*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&address)))
 }

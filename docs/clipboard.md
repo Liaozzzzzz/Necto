@@ -284,3 +284,13 @@ Windows（复制 "hi"）                           NAS                        ma
 - `PublishText` / `PublishCaptured` 在发信封前给本地已知的 active peer 写 `deliveries` 行（`event_id, peer_id, msg_id, state, attempts, next_try_ms, expires_at_ms, reason, last_error`）。NAS 的 `EnvelopeAck` 只把行从 `queued` 推到 `sent`；收到并验证 ClipAck 后才变成 `acked` / `skipped` / `failed`。
 - 未终态投递从 30 s 起指数退避重发同一签名信封（上限 1 小时，窗口 7 天）。hub 对相同 `(sender,msg_id)` 幂等，并把未过期的 queued/delivered 收件人再推一次；收端用持久 DurableGuard/DeviceSession seen 集合去重，重复消息只重发 ClipAck，不再次写剪贴板。`RetryDelivery` 可手工重置某一收件人的状态并立即重试。
 - `EventDeliveries` 返回某事件每个收件人的状态；`HistorySentTo` / `ListEventsSentTo` 提供按收件人筛选历史的核心接口。桌面/移动 UI 还没有展示或筛选这些状态；`core-ts` 的 `DeviceSession` 已回 ClipAck，admin web `MemberSession` 不消费 ClipAck。
+
+---
+
+## 12. 实现现状（富格式，内联部分）
+
+- **已接范围**：kind 1 HTML、2 RTF、3 PNG 的内联 payload（≤ protocol `InlineThreshold` = 256 KiB）。`core/sync.NewClipPut` 按 kind 选择默认 MIME，HTML 先由 `clipboard.Normalize` 剥掉 CF_HTML header 再计算 ContentId；RTF/PNG 原样保留。
+- **历史**：`localstore.InsertContent` / `InsertRemoteContent` 保存任意内联 kind、大小、弱预览与 `content_id`；`GetEventContent` 取原始字节。`GetEvent` 只给文本 kind 填 `text`，富内容不会把二进制塞进 JSON；历史列表仍有 kind/大小/预览，详情页显示弱预览或 kind 提示。
+- **同步/确认**：`service.PublishCapturedClip` 发富 `ClipPut` 并照常登记 deliveries；入站富内容先按敏感/去重/白名单检查，再调用 `Options.ApplyClip`。写入成功后 `ClipAck(applied)`；无写入器或平台不支持（`service.ErrClipboardUnsupported`）回 `skipped`，写入失败回 `failed`，blob payload 与其他 kind 目前 skipped。
+- **平台**：macOS NSPasteboard 读取文本、HTML、RTF、PNG（仅 TIFF 时用 NSBitmapImageRep 转 PNG），写入 HTML/RTF/PNG；Windows 读取/写入 `HTML Format`（写前由 `BuildCFHTML` 重算 offsets）、`Rich Text Format`、注册的 `PNG` 格式（仅已注册 PNG，CF_DIB/DIBV5 未转码）；系统 Concealed/Exclude 敏感标记仍在任何读取前处理。Linux 仍为 unsupported。桌面 watcher 按 HTML→RTF→PNG→文本选主表示，纯文本作为预览兜底。
+- **仍未做**：文件列表（CF_HDROP / public.file-url 与清单格式）、>256 KiB 的 blob/ClipFetch、Windows CF_DIB 转 PNG、Linux/Android/`core-ts` 富格式、HTML/图片实际 UI 渲染、跨端 golden vector 与双机真机验收。

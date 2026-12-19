@@ -8,15 +8,19 @@ package platform
 #include <stdlib.h>
 
 char *nectoClipboardRead(long *length, bool *sensitive);
+char *nectoClipboardReadData(const char *type, long *length);
 void nectoClipboardFree(char *ptr);
 long nectoClipboardChangeCount(void);
 bool nectoClipboardWrite(const char *bytes, long length);
+bool nectoClipboardWriteData(int kind, const char *bytes, long length);
 */
 import "C"
 
 import (
 	"errors"
 	"unsafe"
+
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 type darwinClipboard struct{}
@@ -33,18 +37,47 @@ func (darwinClipboard) Snapshot() (*RawClip, error) {
 	if bool(sensitive) {
 		return &RawClip{Sensitive: true}, nil
 	}
+	var raw RawClip
+	if ptr != nil {
+		defer C.nectoClipboardFree(ptr)
+		if length < 0 {
+			return nil, errors.New("platform: negative clipboard length")
+		}
+		data := C.GoBytes(unsafe.Pointer(ptr), C.int(length))
+		raw.Text = string(data)
+	}
+	html, err := readClipboardData("public.html")
+	if err != nil {
+		return nil, err
+	}
+	rtf, err := readClipboardData("public.rtf")
+	if err != nil {
+		return nil, err
+	}
+	png, err := readClipboardData("public.png")
+	if err != nil {
+		return nil, err
+	}
+	raw.HTML, raw.RTF, raw.PNG = html, rtf, png
+	if raw.Text == "" && len(html) == 0 && len(rtf) == 0 && len(png) == 0 {
+		return nil, nil
+	}
+	return &raw, nil
+}
+
+func readClipboardData(typeName string) ([]byte, error) {
+	name := C.CString(typeName)
+	defer C.free(unsafe.Pointer(name))
+	var length C.long
+	ptr := C.nectoClipboardReadData(name, &length)
 	if ptr == nil {
 		return nil, nil
 	}
 	defer C.nectoClipboardFree(ptr)
 	if length < 0 {
-		return nil, errors.New("platform: negative clipboard length")
+		return nil, errors.New("platform: negative clipboard data length")
 	}
-	data := C.GoBytes(unsafe.Pointer(ptr), C.int(length))
-	if len(data) == 0 {
-		return nil, nil
-	}
-	return &RawClip{Text: string(data)}, nil
+	return C.GoBytes(unsafe.Pointer(ptr), C.int(length)), nil
 }
 
 // Revision returns NSPasteboard.changeCount. macOS has no clipboard change
@@ -67,5 +100,21 @@ func (darwinClipboard) WriteText(text string) error {
 	return nil
 }
 
+func (darwinClipboard) WriteClip(content ClipContent) error {
+	if content.Kind != protocol.KindHTML && content.Kind != protocol.KindRTF && content.Kind != protocol.KindImagePNG {
+		return errors.New("platform: unsupported rich clipboard kind")
+	}
+	if len(content.Payload) == 0 {
+		return errors.New("platform: empty rich clipboard payload")
+	}
+	data := content.Payload
+	ptr := (*C.char)(unsafe.Pointer(&data[0]))
+	if ok := C.nectoClipboardWriteData(C.int(content.Kind), ptr, C.long(len(data))); !bool(ok) {
+		return errors.New("platform: NSPasteboard rich write failed")
+	}
+	return nil
+}
+
 var _ ClipboardBackend = darwinClipboard{}
 var _ ClipboardRevisioner = darwinClipboard{}
+var _ RichClipboard = darwinClipboard{}

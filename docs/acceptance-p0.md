@@ -228,7 +228,7 @@ Remove-NetFirewallRule -DisplayName "Necto-P0-Block-QUIC"
 
 ## 8. 不阻塞 P0 的已知限制
 
-- 图片/HTML/RTF/文件列表剪贴板、移动端、直接设备间 QUIC（不经 NAS）、OS keystore、SQLite 本地加密、CLI IPC、KeyAck 跟踪、`ClipAck`/投递账本仍未实现。
+- 文件列表剪贴板与 >256 KiB 富内容 blob、移动端、直接设备间 QUIC（不经 NAS）、OS keystore、SQLite 本地加密、CLI IPC 仍未实现；KeyAck 跟踪、`ClipAck`/投递账本、内联 HTML/RTF/PNG 剪贴板已实现，真机验收仍需执行。
 - 当前 QUIC 每条连接用一条双向流承载所有帧；BLOB_CHUNK 未拆到独立块流（功能验收不受影响，吞吐优化另测）。
 - 无签名/无公证：SmartScreen/Gatekeeper 提示属于预期，不是验收失败。
 - NAS 的 CAS 清理是“最后上传/读取后 `file_ttl_hours`”的 TTL 清扫，不是按每份 drop 的引用计数。

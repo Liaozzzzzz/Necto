@@ -315,17 +315,33 @@ func (s *Store) InsertText(ctx context.Context, text string, nowMs int64) (Event
 	if text == "" {
 		return Event{}, errors.New("localstore: empty clipboard text")
 	}
+	return s.InsertContent(ctx, int(protocol.KindText), []byte(text), Preview(text, 180), nowMs)
+}
+
+// InsertContent stores one local clipboard capture with an arbitrary protocol
+// kind and inline payload (text, HTML, RTF or PNG). Every capture gets a new
+// event id/seq; content rows are deduplicated by (kind, payload).
+func (s *Store) InsertContent(ctx context.Context, kind int, payload []byte, preview string, nowMs int64) (Event, error) {
+	if kind < int(protocol.KindText) || kind > int(protocol.KindBinary) {
+		return Event{}, fmt.Errorf("localstore: unknown clipboard kind %d", kind)
+	}
+	if len(payload) == 0 {
+		return Event{}, errors.New("localstore: empty clipboard content")
+	}
+	inline := append([]byte(nil), payload...)
+	if preview == "" {
+		preview = defaultContentPreview(kind)
+	}
+	preview = Preview(preview, 180)
 	if nowMs <= 0 {
 		nowMs = time.Now().UnixMilli()
 	}
-	inline := []byte(text)
-	cid := contentID(0, inline)
+	cid := contentID(kind, inline)
 	eventID, err := uuid.NewV7()
 	if err != nil {
 		return Event{}, fmt.Errorf("localstore: generate event id: %w", err)
 	}
 	evBytes := eventID[:]
-	preview := Preview(text, 180)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -366,13 +382,13 @@ func (s *Store) InsertText(ctx context.Context, text string, nowMs int64) (Event
 		 ON CONFLICT(content_id) DO UPDATE SET
 		   kind=excluded.kind, size_bytes=excluded.size_bytes, inline=excluded.inline,
 		   preview=excluded.preview, last_used_ms=excluded.last_used_ms`,
-		cid, 0, int64(len(inline)), inline, preview, nowMs, nowMs); err != nil {
+		cid, kind, int64(len(inline)), inline, preview, nowMs, nowMs); err != nil {
 		return Event{}, fmt.Errorf("localstore: upsert content: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO clip_events(event_id,origin,seq,content_id,kind,created_at_ms,received_at_ms,pinned,preview)
 		 VALUES (?,?,?,?,?,?,?,0,?)`,
-		evBytes, origin, seq, cid, 0, nowMs, nowMs, preview); err != nil {
+		evBytes, origin, seq, cid, kind, nowMs, nowMs, preview); err != nil {
 		return Event{}, fmt.Errorf("localstore: insert event: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -385,7 +401,7 @@ func (s *Store) InsertText(ctx context.Context, text string, nowMs int64) (Event
 	}
 	return Event{
 		ID:           eventID.String(),
-		Kind:         0,
+		Kind:         kind,
 		Preview:      preview,
 		SizeBytes:    int64(len(inline)),
 		CreatedAtMs:  nowMs,
@@ -393,6 +409,25 @@ func (s *Store) InsertText(ctx context.Context, text string, nowMs int64) (Event
 		Origin:       originHex,
 		Seq:          seq,
 	}, nil
+}
+
+func defaultContentPreview(kind int) string {
+	switch protocol.ClipKind(kind) {
+	case protocol.KindHTML:
+		return "HTML"
+	case protocol.KindRTF:
+		return "RTF"
+	case protocol.KindImagePNG:
+		return "PNG 图片"
+	case protocol.KindFileList:
+		return "文件列表"
+	case protocol.KindText:
+		return "文本"
+	case protocol.KindBinary:
+		return "二进制内容"
+	default:
+		return "剪贴板内容"
+	}
 }
 
 func metaLockedTx(ctx context.Context, tx *sql.Tx, key string) (string, bool, error) {
@@ -517,8 +552,29 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 	ev.Origin = hex.EncodeToString(origin)
 	ev.Seq = uint64(seq)
 	detail.Event = ev
-	detail.Text = string(inline)
+	if ev.Kind == int(protocol.KindText) {
+		detail.Text = string(inline)
+	}
 	return detail, nil
+}
+
+// GetEventContent returns the raw inline payload and protocol kind for a
+// history event. Text uses EventDetail.Text for convenience; rich kinds use
+// this method so the binary payload never has to round-trip through JSON.
+func (s *Store) GetEventContent(ctx context.Context, id string) (int, []byte, error) {
+	var kind int
+	var inline []byte
+	err := s.db.QueryRowContext(ctx, `
+		SELECT e.kind, c.inline
+		  FROM clip_events e JOIN clip_contents c ON c.content_id = e.content_id
+		 WHERE e.event_id = ?`, parseEventID(id)).Scan(&kind, &inline)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, ErrNotFound
+	}
+	if err != nil {
+		return 0, nil, fmt.Errorf("localstore: get event content: %w", err)
+	}
+	return kind, append([]byte(nil), inline...), nil
 }
 
 // parseEventID converts a canonical UUID string to the BLOB form used by the

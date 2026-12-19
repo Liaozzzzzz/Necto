@@ -19,7 +19,8 @@ import (
 // MsgClipPut envelope.
 var ErrBadClipSync = errors.New("sync: invalid clip message")
 
-// TextClipOptions carries optional ClipPut fields for NewTextClipPut.
+// TextClipOptions carries optional ClipPut fields for NewClipPut and
+// NewTextClipPut. The historical name is kept for API compatibility.
 type TextClipOptions struct {
 	Seq       uint64
 	TTLMs     uint64
@@ -30,6 +31,9 @@ type TextClipOptions struct {
 	Preview *string
 	// Mime defaults to "text/plain" when nil.
 	Mime *string
+	// DegradedFrom records the richer kind when a capture was downgraded
+	// before sending. It is nil for a native capture.
+	DegradedFrom *protocol.ClipKind
 }
 
 // PreviewText returns at most maxRunes characters of text as a preview.
@@ -48,6 +52,15 @@ func PreviewText(text []byte, maxRunes int) string {
 // capture. It never trims the text; content_id is computed over the exact
 // bytes. The caller supplies the device's next event_id/seq.
 func NewTextClipPut(origin, eventID []byte, text []byte, nowMs int64, opts TextClipOptions) (clipboard.ClipPut, error) {
+	return NewClipPut(origin, eventID, protocol.KindText, text, nowMs, opts)
+}
+
+// NewClipPut builds a valid inline ClipPut for text, HTML, RTF or PNG. HTML is
+// canonicalized by clipboard.Normalize (CF_HTML headers are stripped before
+// the content id is computed); the other payloads are preserved byte-for-byte.
+// File lists need a blob payload and are intentionally not built by this
+// inline helper yet.
+func NewClipPut(origin, eventID []byte, kind protocol.ClipKind, payload []byte, nowMs int64, opts TextClipOptions) (clipboard.ClipPut, error) {
 	var c clipboard.ClipPut
 	if len(origin) != ids.DeviceIDSize {
 		return c, fmt.Errorf("%w: origin is %d bytes", ErrBadClipSync, len(origin))
@@ -55,9 +68,19 @@ func NewTextClipPut(origin, eventID []byte, text []byte, nowMs int64, opts TextC
 	if len(eventID) != ids.MsgIDSize {
 		return c, fmt.Errorf("%w: event_id is %d bytes", ErrBadClipSync, len(eventID))
 	}
-	inline := make([]byte, len(text))
-	copy(inline, text)
-	mime := "text/plain"
+	switch kind {
+	case protocol.KindText, protocol.KindHTML, protocol.KindRTF, protocol.KindImagePNG:
+	default:
+		return c, fmt.Errorf("%w: inline payload kind %d is not supported", ErrBadClipSync, kind)
+	}
+	normalized, err := clipboard.Normalize(uint8(kind), payload)
+	if err != nil {
+		return c, fmt.Errorf("%w: %v", ErrBadClipSync, err)
+	}
+	// Keep empty payloads as non-nil inline bytes; protocol.PayloadRef uses
+	// the nil/non-nil distinction to choose inline versus blob.
+	inline := append([]byte{}, normalized...)
+	mime := defaultClipMime(kind)
 	if opts.Mime != nil {
 		mime = *opts.Mime
 	}
@@ -65,30 +88,44 @@ func NewTextClipPut(origin, eventID []byte, text []byte, nowMs int64, opts TextC
 	if opts.Preview != nil {
 		p := *opts.Preview
 		preview = &p
-	} else if !opts.Sensitive {
-		p := PreviewText(text, clipboard.MaxPreviewRunes)
+	} else if !opts.Sensitive && kind == protocol.KindText {
+		p := PreviewText(normalized, clipboard.MaxPreviewRunes)
 		preview = &p
 	}
 	c = clipboard.ClipPut{
-		EventID:     append([]byte(nil), eventID...),
-		Origin:      append([]byte(nil), origin...),
-		Seq:         opts.Seq,
-		CreatedAtMs: nowMs,
-		ContentID:   ids.ContentID(uint8(protocol.KindText), text),
-		Kind:        protocol.KindText,
-		Payload:     clipboard.PayloadRef{Inline: inline, Len: uint64(len(inline))},
-		Sensitive:   opts.Sensitive,
-		Preview:     preview,
-		Mime:        &mime,
-		Pinned:      opts.Pinned,
-		TTLMs:       opts.TTLMs,
-		Ts:          nowMs,
-		Schema:      clipboard.ClipPutSchema,
+		EventID:      append([]byte(nil), eventID...),
+		Origin:       append([]byte(nil), origin...),
+		Seq:          opts.Seq,
+		CreatedAtMs:  nowMs,
+		ContentID:    ids.ContentID(uint8(kind), normalized),
+		Kind:         kind,
+		Payload:      clipboard.PayloadRef{Inline: inline, Len: uint64(len(inline))},
+		Sensitive:    opts.Sensitive,
+		DegradedFrom: opts.DegradedFrom,
+		Preview:      preview,
+		Mime:         &mime,
+		Pinned:       opts.Pinned,
+		TTLMs:        opts.TTLMs,
+		Ts:           nowMs,
+		Schema:       clipboard.ClipPutSchema,
 	}
 	if err := c.Validate(); err != nil {
 		return clipboard.ClipPut{}, fmt.Errorf("%w: %v", ErrBadClipSync, err)
 	}
 	return c, nil
+}
+
+func defaultClipMime(kind protocol.ClipKind) string {
+	switch kind {
+	case protocol.KindHTML:
+		return "text/html;charset=utf-8"
+	case protocol.KindRTF:
+		return "text/rtf"
+	case protocol.KindImagePNG:
+		return "image/png"
+	default:
+		return "text/plain"
+	}
 }
 
 // SealClipPut seals a ClipPut body in an Envelope. The header must carry

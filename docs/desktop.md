@@ -30,9 +30,9 @@
 | 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
 | 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
 | 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；接收端逐块进度会写入文件历史，发送/接收中的传输可在文件历史行内取消（本地持久化 `TransferCancelled` 并发送 `FileCancel`）；仍没有按收件人筛选，发送端上传阶段也只有排队/等待状态 |
-| 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
+| 富格式剪贴板 | 内联 HTML / RTF / PNG（≤256 KiB）已接入：macOS NSPasteboard 与 Windows `HTML Format` / `Rich Text Format` / 注册 `PNG` 采集、写回；HTML 会剥离 CF_HTML 后同步，PNG 在 macOS 可从 TIFF 转码。历史显示 kind/弱预览并通过 `RichClipboard` 回写。仍缺文件列表（HDROP/file-url 与清单格式）、>256 KiB blob/ClipFetch、Windows CF_DIB/HDROP 转换、Linux 与 Android/`core-ts`；UI 暂不渲染 HTML/图片内容 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
-| macOS / Linux 剪贴板后端 | macOS 已有 NSPasteboard 文本后端（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）；Linux 仍返回 `ErrClipboardUnsupported`。macOS 侧本次仅完成编译验证，尚无真机手工验收记录 |
+| macOS / Linux 剪贴板后端 | macOS NSPasteboard（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）已支持文本、HTML、RTF、PNG，PNG 可从 TIFF 转码；Windows 已支持 CF_HTML/RTF/注册 PNG，仍为序号轮询。Linux 仍返回 `ErrClipboardUnsupported`。富格式尚无真机手工验收记录 |
 | 桌面本地 IPC server（`necto` CLI 的 `status`/`clip`…） | 未实现；CLI 目前有 `admin`、`pair`、`send`、`key rotate`、`revoke`，均直接访问本地库 |
 | 通知 / 托盘气泡 | 未实现 |
 
@@ -122,4 +122,4 @@ pnpm test:desktop
 
 ## 7. 下一步
 
-下一步是真实 Windows + macOS 双机验收（含拖放与系统敏感标记），然后补 OS keystore、IPC、富格式剪贴板与更细的传输进度；P1 移动端尚未开始。P0 的自动验收与验证命令见 [testing.md](./testing.md)。
+下一步是真实 Windows + macOS 双机验收（含拖放、系统敏感标记与内联 HTML/RTF/PNG 往返），然后补 OS keystore、IPC、文件列表/大 blob 富内容与更细的传输进度；P1 移动端的富格式尚未开始。P0 的自动验收与验证命令见 [testing.md](./testing.md)。

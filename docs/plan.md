@@ -10,7 +10,7 @@
 | M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
-| M4 | 富格式剪贴板 | 待办 | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
+| M4 | 富格式剪贴板 | 进行中（内联 HTML/RTF/PNG 已接） | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
 | M5 | 手机 QUIC server / LAN 直连 / relay | 待办 | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 待办 | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
 
@@ -96,18 +96,27 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M4 — 富格式剪贴板
 
-现状：协议 `kind` 常量已有，但采集/应用/历史/传输主要仍是纯文本；各平台后端能力不同。
+现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读 CF_HTML / Rich Text Format / 已注册 PNG 格式并写回。文件列表、>256 KiB 的 blob/ClipFetch、Windows CF_DIB/HDROP、Linux、Android/`core-ts`、富内容真实 UI 渲染与真机验收仍未完成。
+
+### 本轮已完成（内联富格式）
+
+- [x] `core/sync.NewClipPut` 支持 HTML/RTF/PNG 内联 payload；HTML 先按 CF_HTML 归一化，ContentId 基于归一化字节，默认 MIME 与 `DegradedFrom` 可填写；`NewTextClipPut` 复用同一路径。
+- [x] `localstore.InsertContent` / `InsertRemoteContent` / `GetEventContent` 支持任意内联 kind；`GetEvent` 不再把富二进制塞进 JSON `text`，历史列表保留 kind/弱预览/大小。
+- [x] `service.PublishCapturedClip` 发布富事件并沿用 deliveries/ClipAck；入站 HTML/RTF/PNG 经 `Options.ApplyClip` 应用，缺少写入器返回 `AckSkipped`，不支持或 blob payload 明确 skipped；纯文本旧路径不变。
+- [x] 桌面 macOS NSPasteboard 读取/写入 HTML/RTF/PNG（`ConcealedType` 优先跳过）；桌面 Windows 读取/写入 `HTML Format`（CF_HTML）/`Rich Text Format`/注册 `PNG`，跨平台编译通过。Wails 历史回写按 kind 走 `RichClipboard`，不再把二进制当文本写。
+- [x] 桌面 watcher 选择最丰富格式（HTML→RTF→PNG→文本），预览使用纯文本兜底；历史详情对富格式显示弱预览/类型提示。Go/前端测试覆盖构造、历史、ClipAck、采集与应用。
+
+### 仍需完成
 
 ### 实现清单
 
-- [ ] 先盘点并固定范围：`html`、`image`、`rtf`、`files` 四类的 payload/元数据布局、大小上限、敏感规则与降级顺序（如 html→text）。
-- [ ] `core/clipboard` 与 `core/sync`：多格式 ClipPut 构造/校验/解密，历史 content 类型，纯文本旧对端降级；必要时新增 `ClipAck(skipped)`。
-- [ ] 采集端：macOS NSPasteboard（HTML/RTF/图片/文件 URL）、Windows CF_HTML/RTF/DIB/HDROP、Linux 现有后端能支持的范围；HTML 用 CF_HTML 归一化。
-- [ ] 应用端：各平台写入对应格式；不支持或超过上限时跳过并带明确 reason，绝不把二进制写成文本。
-- [ ] 本地历史/预览：保存 kind、content_id、大小、弱预览；图片/文件等大 payload 不塞 JSON/日志；富文本在 UI 按安全方式展示。
-- [ ] 桌面 UI 的历史/发送/粘贴入口按 kind 显示；测试覆盖。
-- [ ] 跨端互操作测试：Go golden vector、core-ts 编解码、真实 hub 往返（至少 HTML/图片/文件列表各一条）；敏感内容仍优先跳过。
-- [ ] 文档：clipboard.md 更新能力矩阵、上限、降级与平台差异；README 移除“富格式未实现”。
+- [ ] 文件列表：定义清单 payload 格式、文件传输/惰性引用、各平台 HDROP / file-url 的采集与应用。
+- [ ] >256 KiB 富内容：走 blob 通道（BlobPut/FileOffer/ClipFetch 视需要），不能塞 inline；补齐进度/取消和配额。
+- [ ] Windows 图像：CF_DIB/CF_DIBV5 → PNG 归一化与反写；DragQueryFileW/CF_HDROP 文件列表。
+- [ ] macOS/Linux/Android：富文本往返真机验收；Linux 后端仍 unsupported；`core-ts` 富格式编解码与 DeviceSession 应用/降级。
+- [ ] 真正富 UI：HTML 安全渲染、图片预览、文件列表操作；当前仅弱预览和 kind 标签。
+- [ ] 跨端互操作：Go golden vector、core-ts 编解码、真实 hub 往返（HTML/图片/文件列表各一条，含 >256 KiB blob）。
+- [ ] 文件列表/大 blob 完成后再更新 README 的状态，移除“富格式未实现”整项而不能只删一半。
 
 ### 验收
 

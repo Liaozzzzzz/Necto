@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/platform"
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 func (a *DesktopApp) watcherInterval() time.Duration {
@@ -129,6 +131,10 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		}
 	}
 
+	primaryKind, primaryPayload, primaryMime, hasPrimary := protocol.ClipKind(0), []byte(nil), "", false
+	if raw != nil && !raw.Sensitive {
+		primaryKind, primaryPayload, primaryMime, hasPrimary = raw.Primary()
+	}
 	nowMs := a.now().UnixMilli()
 	a.mu.Lock()
 	firstRead := !a.clipboardBaseline
@@ -137,8 +143,8 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		if hasRevision {
 			a.lastRevision = revBefore
 		}
-		if raw != nil && !raw.Sensitive {
-			a.lastFingerprint = fingerprint(raw.Text)
+		if raw != nil && !raw.Sensitive && hasPrimary {
+			a.lastFingerprint = fingerprint(string(primaryPayload))
 		}
 	}
 	if raw == nil {
@@ -157,7 +163,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		a.notifyStatus()
 		return CaptureResult{Reason: "sensitive"}, nil
 	}
-	if raw.Text == "" {
+	if !hasPrimary {
 		if hasRevision {
 			a.lastRevision = revBefore
 		}
@@ -165,7 +171,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		return CaptureResult{Reason: "empty"}, nil
 	}
 
-	fp := fingerprint(raw.Text)
+	fp := fingerprint(string(primaryPayload))
 	if !manual {
 		if hasRevision {
 			if revBefore == a.lastRevision {
@@ -190,11 +196,16 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 	maxItems := a.cfg.Retention.ClipMaxItems
 	a.mu.Unlock()
 
-	if maxBytes > 0 && int64(len([]byte(raw.Text))) > maxBytes {
+	if maxBytes > 0 && int64(len(primaryPayload)) > maxBytes {
 		return CaptureResult{Reason: "too_large"}, nil
 	}
 
-	ev, err := a.captureText(context.Background(), raw.Text, nowMs)
+	var ev localstore.Event
+	if primaryKind == protocol.KindText {
+		ev, err = a.captureText(context.Background(), string(primaryPayload), nowMs)
+	} else {
+		ev, err = a.captureRich(context.Background(), primaryKind, primaryPayload, raw.Text, primaryMime, nowMs)
+	}
 	if err != nil {
 		a.setLastError(err)
 		return CaptureResult{}, fmt.Errorf("save clipboard history: %w", err)

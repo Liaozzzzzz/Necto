@@ -15,16 +15,21 @@ import (
 	"github.com/liaozzzzzz/necto/core/config"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/platform"
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 type fakeClipboard struct {
-	mu        sync.Mutex
-	text      string
-	revision  uint64
-	sensitive bool
-	err       error
-	writes    int
-	snapshots int
+	mu         sync.Mutex
+	text       string
+	html       []byte
+	rtf        []byte
+	png        []byte
+	revision   uint64
+	sensitive  bool
+	err        error
+	writes     int
+	richWrites int
+	snapshots  int
 }
 
 func (f *fakeClipboard) Snapshot() (*platform.RawClip, error) {
@@ -34,10 +39,13 @@ func (f *fakeClipboard) Snapshot() (*platform.RawClip, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	if f.text == "" {
+	if f.text == "" && len(f.html) == 0 && len(f.rtf) == 0 && len(f.png) == 0 {
 		return nil, nil
 	}
-	return &platform.RawClip{Text: f.text, Sensitive: f.sensitive}, nil
+	return &platform.RawClip{
+		Text: f.text, HTML: append([]byte(nil), f.html...), RTF: append([]byte(nil), f.rtf...),
+		PNG: append([]byte(nil), f.png...), Sensitive: f.sensitive,
+	}, nil
 }
 
 func (f *fakeClipboard) WriteText(text string) error {
@@ -47,10 +55,52 @@ func (f *fakeClipboard) WriteText(text string) error {
 		return f.err
 	}
 	f.text = text
+	f.html, f.rtf, f.png = nil, nil, nil
 	f.sensitive = false
 	f.revision++
 	f.writes++
 	return nil
+}
+
+func (f *fakeClipboard) WriteClip(content platform.ClipContent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.text, f.html, f.rtf, f.png = "", nil, nil, nil
+	switch content.Kind {
+	case protocol.KindHTML:
+		f.html = append([]byte(nil), content.Payload...)
+	case protocol.KindRTF:
+		f.rtf = append([]byte(nil), content.Payload...)
+	case protocol.KindImagePNG:
+		f.png = append([]byte(nil), content.Payload...)
+	default:
+		return errors.New("unsupported rich clip in fake clipboard")
+	}
+	f.sensitive = false
+	f.revision++
+	f.writes++
+	f.richWrites++
+	return nil
+}
+
+func (f *fakeClipboard) copyRich(kind protocol.ClipKind, payload []byte, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.text = text
+	f.html, f.rtf, f.png = nil, nil, nil
+	switch kind {
+	case protocol.KindHTML:
+		f.html = append([]byte(nil), payload...)
+	case protocol.KindRTF:
+		f.rtf = append([]byte(nil), payload...)
+	case protocol.KindImagePNG:
+		f.png = append([]byte(nil), payload...)
+	}
+	f.sensitive = false
+	f.revision++
 }
 
 func (f *fakeClipboard) Revision() uint64 {

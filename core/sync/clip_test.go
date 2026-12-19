@@ -236,3 +236,71 @@ func TestSealClipPutSignerMismatch(t *testing.T) {
 		t.Fatal("SealClipPut accepted a signing key that does not derive header.sender")
 	}
 }
+
+func TestNewClipPutRichInlineKinds(t *testing.T) {
+	origin := seq(0x10, 16)
+	eventID := seq(0x01, 16)
+	now := int64(1766000000000)
+
+	htmlFragment := []byte("<b>hello</b>")
+	cfHTML, err := clipboard.BuildCFHTML(htmlFragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := "hello"
+	degraded := protocol.KindRTF
+	htmlClip, err := NewClipPut(origin, eventID, protocol.KindHTML, cfHTML, now, TextClipOptions{
+		Seq: 3, Preview: &preview, DegradedFrom: &degraded,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if htmlClip.Kind != protocol.KindHTML || !bytes.Equal(htmlClip.Payload.Inline, htmlFragment) {
+		t.Fatalf("HTML clip payload = %q, kind=%d", htmlClip.Payload.Inline, htmlClip.Kind)
+	}
+	if !bytes.Equal(htmlClip.ContentID, ids.ContentID(uint8(protocol.KindHTML), htmlFragment)) {
+		t.Fatal("HTML content id was not computed over the CF_HTML-stripped payload")
+	}
+	if htmlClip.Mime == nil || *htmlClip.Mime != "text/html;charset=utf-8" ||
+		htmlClip.Preview == nil || *htmlClip.Preview != preview ||
+		htmlClip.DegradedFrom == nil || *htmlClip.DegradedFrom != degraded {
+		t.Fatalf("HTML clip metadata = %+v", htmlClip)
+	}
+	body, err := htmlClip.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clipboard.DecodeClipPut(body); err != nil {
+		t.Fatalf("encoded rich ClipPut does not decode: %v", err)
+	}
+
+	rtf := []byte(`{\rtf1\ansi hello}`)
+	rtfClip, err := NewClipPut(origin, eventID, protocol.KindRTF, rtf, now, TextClipOptions{})
+	if err != nil || !bytes.Equal(rtfClip.Payload.Inline, rtf) || rtfClip.Mime == nil || *rtfClip.Mime != "text/rtf" {
+		t.Fatalf("RTF clip = %+v, %v", rtfClip, err)
+	}
+	png := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("payload")...)
+	pngClip, err := NewClipPut(origin, eventID, protocol.KindImagePNG, png, now, TextClipOptions{})
+	if err != nil || !bytes.Equal(pngClip.Payload.Inline, png) || pngClip.Mime == nil || *pngClip.Mime != "image/png" {
+		t.Fatalf("PNG clip = %+v, %v", pngClip, err)
+	}
+	if pngClip.Preview != nil {
+		t.Fatalf("non-text clip got an automatic text preview: %v", *pngClip.Preview)
+	}
+}
+
+func TestNewClipPutRejectsUnsupportedInlineKindsAndOversize(t *testing.T) {
+	origin := seq(0x10, 16)
+	eventID := seq(0x01, 16)
+	for _, kind := range []protocol.ClipKind{protocol.KindFileList, protocol.KindBinary, 200} {
+		if _, err := NewClipPut(origin, eventID, kind, []byte("x"), 1, TextClipOptions{}); !errors.Is(err, ErrBadClipSync) {
+			t.Fatalf("kind %d error = %v, want ErrBadClipSync", kind, err)
+		}
+	}
+	if _, err := NewClipPut(origin, eventID, protocol.KindHTML, make([]byte, protocol.InlineThreshold+1), 1, TextClipOptions{}); !errors.Is(err, ErrBadClipSync) {
+		t.Fatalf("oversize HTML error = %v", err)
+	}
+	if _, err := NewClipPut(origin[:15], eventID, protocol.KindImagePNG, []byte("x"), 1, TextClipOptions{}); !errors.Is(err, ErrBadClipSync) {
+		t.Fatalf("short origin error = %v", err)
+	}
+}
