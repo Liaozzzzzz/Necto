@@ -274,6 +274,7 @@ type syncStatus struct {
 	paired    bool
 	online    bool
 	transport string
+	epoch     uint32
 	note      string
 	lastError string
 	hubURL    string
@@ -290,7 +291,7 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	st := rt.service.Status()
 	out := syncStatus{
 		available: true, paired: true, online: st.Connected, transport: st.Transport,
-		lastError: st.LastError, hubURL: rt.binding.URL,
+		epoch: st.Epoch, lastError: st.LastError, hubURL: rt.binding.URL,
 	}
 	if st.Connected {
 		out.note = "已连接 Hub：本机剪贴板会加密同步到 knot 成员，已复制内容不会发送到其他位置。"

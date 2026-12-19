@@ -41,6 +41,8 @@ export interface WailsDesktopBindings {
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
   CancelTransfer(transferID: string): Promise<boolean>;
+  RotateKey(): Promise<number>;
+  RevokeDevice(deviceID: string): Promise<number>;
   GetPendingNotifications(): Promise<DesktopNotification[]>;
   ReplyNotification(notificationID: string, origin: string, text: string): Promise<boolean>;
 }
@@ -180,6 +182,12 @@ export const desktop = {
   },
   cancelTransfer(transferID: string): Promise<boolean> {
     return bindings().CancelTransfer(transferID);
+  },
+  rotateKey(): Promise<number> {
+    return bindings().RotateKey();
+  },
+  revokeDevice(deviceID: string): Promise<number> {
+    return bindings().RevokeDevice(deviceID);
   },
   getPendingNotifications(): Promise<DesktopNotification[]> {
     return bindings().GetPendingNotifications();

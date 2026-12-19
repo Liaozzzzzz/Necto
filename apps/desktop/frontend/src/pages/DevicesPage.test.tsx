@@ -15,11 +15,19 @@ function installBindings(overrides: Record<string, unknown> = {}) {
   const PendingPairings = vi.fn(async () => []);
   const SendFiles = vi.fn(async (paths: string[]) => paths.map((path, i) => ({ path, name: path.split("/").pop() ?? path, transfer_id: `t${i}` })));
   const ChooseFilesToSend = vi.fn(async () => [{ path: "/tmp/a.txt", name: "a.txt", transfer_id: "t0" }]);
-  const bindings = { GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend, ...overrides };
+  const RotateKey = vi.fn(async () => 2);
+  const RevokeDevice = vi.fn(async (_deviceID: string) => 3);
+  const bindings = {
+    GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
+    RotateKey, RevokeDevice, ...overrides,
+  };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", { configurable: true, value: { main: { DesktopApp: { ...bindings, ...overrides } } } });
   Object.defineProperty(window, "runtime", { configurable: true, value: { EventsOn } });
-  return { GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend, EventsOn };
+  return {
+    GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
+    RotateKey, RevokeDevice, EventsOn,
+  };
 }
 
 afterEach(() => {
@@ -56,5 +64,47 @@ describe("DevicesPage", () => {
     expect(screen.getByText(/等待新设备使用配对码连接/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /选择文件/ })).not.toBeInTheDocument();
     expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
+  });
+
+  it("rotates the knot key only after confirmation", async () => {
+    const user = userEvent.setup();
+    const bindings = installBindings();
+    const refresh = vi.fn(async () => undefined);
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true, epoch: 1 })}
+        onRefreshStatus={refresh}
+      />,
+    );
+
+    await screen.findByText("2 台设备");
+    expect(screen.getByText("epoch 1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "轮换密钥" }));
+    expect(bindings.RotateKey).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "确认密钥操作" })).toHaveTextContent(/立即轮换密钥/);
+
+    await user.click(screen.getByRole("button", { name: "确认轮换" }));
+    await waitFor(() => expect(bindings.RotateKey).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("status")).toHaveTextContent(/epoch 2/);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("revokes a remote device after confirmation", async () => {
+    const user = userEvent.setup();
+    const bindings = installBindings();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true, epoch: 2 })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+      />,
+    );
+
+    await screen.findByText("客厅电脑");
+    await user.click(screen.getByRole("button", { name: "移除设备 客厅电脑" }));
+    expect(screen.getByRole("dialog", { name: "确认密钥操作" })).toHaveTextContent(/移除 客厅电脑/);
+
+    await user.click(screen.getByRole("button", { name: "确认移除" }));
+    await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));
+    expect(await screen.findByRole("status")).toHaveTextContent(/已移除 客厅电脑 并轮换到 epoch 3/);
   });
 });

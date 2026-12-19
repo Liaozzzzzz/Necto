@@ -40,6 +40,10 @@ export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
 
 export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
+export function RevokeDevice(arg1:string):Promise<number>;
+
+export function RotateKey():Promise<number>;
+
 export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransferResult>>;
 
 export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;

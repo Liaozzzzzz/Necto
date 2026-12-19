@@ -383,6 +383,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		Paired:             syncInfo.paired,
 		Online:             syncInfo.online,
 		Transport:          syncInfo.transport,
+		Epoch:              syncInfo.epoch,
 		SyncAvailable:      syncInfo.available,
 		Paused:             paused,
 		PausedUntilMs:      pausedUntil,

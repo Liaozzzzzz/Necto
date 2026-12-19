@@ -9,6 +9,7 @@ const statusFixture = {
   paired: false,
   online: false,
   transport: "",
+  epoch: 1,
   sync_available: false,
   paused: false,
   paused_until_ms: 0,

@@ -9,7 +9,7 @@ import type {
   DesktopStatus,
   ToastTone,
 } from "../lib/types";
-import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
+import { buttonPrimary, buttonSecondary, buttonVermilion, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 
@@ -22,6 +22,10 @@ interface Notice {
   text: string;
   tone: ToastTone;
 }
+
+type PendingSecurityAction =
+  | { kind: "rotate" }
+  | { kind: "revoke"; device: DesktopDevice };
 
 const platformNames: Record<number, string> = {
   0: "Windows",
@@ -66,7 +70,13 @@ function NoticeBar({ notice }: { notice: Notice | null }) {
   );
 }
 
-function DeviceRow({ device }: { device: DesktopDevice }) {
+function DeviceRow({
+  device,
+  onAskRevoke,
+}: {
+  device: DesktopDevice;
+  onAskRevoke: (device: DesktopDevice) => void;
+}) {
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-line/70 bg-paper/65 px-4 py-3.5">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-paper-deep text-pine-700">
@@ -100,6 +110,16 @@ function DeviceRow({ device }: { device: DesktopDevice }) {
         <span className={cn("size-1.5 rounded-full", device.online ? "bg-moss" : "bg-faint")} />
         {device.online ? "在线" : "离线"}
       </span>
+      {!device.local && (
+        <button
+          type="button"
+          className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
+          onClick={() => onAskRevoke(device)}
+          aria-label={`移除设备 ${device.name || "未命名设备"}`}
+        >
+          移除
+        </button>
+      )}
     </li>
   );
 }
@@ -114,6 +134,8 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
+  const [securityBusy, setSecurityBusy] = useState(false);
   const baselineCount = useRef(0);
 
   const loadDevices = useCallback(async () => {
@@ -217,6 +239,29 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     }
   }
 
+  async function confirmSecurityAction() {
+    if (!securityAction || securityBusy) return;
+    setSecurityBusy(true);
+    setNotice(null);
+    try {
+      if (securityAction.kind === "rotate") {
+        const epoch = await desktop.rotateKey();
+        setNotice({ text: `密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`, tone: "success" });
+      } else {
+        const name = securityAction.device.name || "未命名设备";
+        const epoch = await desktop.revokeDevice(securityAction.device.device_id);
+        setNotice({ text: `已移除 ${name} 并轮换到 epoch ${epoch}。`, tone: "success" });
+      }
+      setSecurityAction(null);
+      await loadDevices();
+      await onRefreshStatus();
+    } catch (caught) {
+      setNotice({ text: errorText(caught), tone: "danger" });
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
   const remaining = invite ? Math.max(0, invite.expires_at_ms - now) : 0;
   const remainingMinutes = Math.floor(remaining / 60000);
   const remainingSeconds = Math.floor((remaining % 60000) / 1000);
@@ -283,6 +328,10 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
             <div>
               <dt className="text-[10.5px] text-faint">在线设备</dt>
               <dd className="mt-1 font-medium text-ink-soft">{status.online ? `${onlinePeers + 1} 台` : "仅本机"}</dd>
+            </div>
+            <div>
+              <dt className="text-[10.5px] text-faint">密钥 epoch</dt>
+              <dd className="mt-1 font-medium text-ink-soft">{status.paired ? `epoch ${status.epoch}` : "—"}</dd>
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">本机历史</dt>
@@ -435,10 +484,23 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
               {devices.length > 0 ? `${devices.length} 台设备` : loading ? "正在读取…" : "还没有设备"}
             </h2>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
-            <Icon name="shield" size={12} />
-            {status.paired ? "端到端加密" : "加入后可同步"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {status.paired && (
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={!status.online || securityBusy}
+                onClick={() => setSecurityAction({ kind: "rotate" })}
+              >
+                <Icon name="refresh" size={13} />
+                轮换密钥
+              </button>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
+              <Icon name="shield" size={12} />
+              {status.paired ? "端到端加密" : "加入后可同步"}
+            </span>
+          </div>
         </div>
         <div className="px-5 py-5">
           {devices.length === 0 ? (
@@ -449,11 +511,72 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
             </div>
           ) : (
             <ul className="grid gap-2.5 md:grid-cols-2">
-              {devices.map((device) => <DeviceRow key={device.device_id} device={device} />)}
+              {devices.map((device) => (
+                <DeviceRow
+                  key={device.device_id}
+                  device={device}
+                  onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
+                />
+              ))}
             </ul>
           )}
         </div>
       </section>
+
+      {securityAction && (
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认密钥操作"
+          className={cn(panel, "mt-5 border-danger/25 p-5")}
+        >
+          {securityAction.kind === "rotate" ? (
+            <>
+              <p className={eyebrow}>KEY · 轮换</p>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+                立即轮换密钥？
+              </h2>
+              <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
+                当前 epoch {status.epoch}。确认后会生成 epoch {status.epoch + 1} 的新 knot key，
+                把 KeyGrant 发给所有成员并通知 hub；旧 epoch 的 key 仍按保留期保存。
+              </p>
+            </>
+          ) : (
+            <>
+              <p className={eyebrow}>REVOKE · 移除设备</p>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+                移除 {securityAction.device.name || "未命名设备"}？
+              </h2>
+              <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
+                该设备会立即失去成员资格，未投递的队列会被清理，并轮换到 epoch {status.epoch + 1}；
+                它无法解密之后的内容。此操作不能撤销。
+              </p>
+            </>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              className={buttonVermilion}
+              disabled={securityBusy}
+              onClick={() => void confirmSecurityAction()}
+            >
+              {securityBusy
+                ? "正在处理…"
+                : securityAction.kind === "rotate"
+                  ? "确认轮换"
+                  : "确认移除"}
+            </button>
+            <button
+              type="button"
+              className={buttonSecondary}
+              disabled={securityBusy}
+              onClick={() => setSecurityAction(null)}
+            >
+              取消
+            </button>
+          </div>
+        </section>
+      )}
 
       <NoticeBar notice={notice} />
     </div>

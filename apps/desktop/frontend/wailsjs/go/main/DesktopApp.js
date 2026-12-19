@@ -78,6 +78,14 @@ export function ReplyNotification(arg1, arg2, arg3) {
   return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
 }
 
+export function RevokeDevice(arg1) {
+  return window['go']['main']['DesktopApp']['RevokeDevice'](arg1);
+}
+
+export function RotateKey() {
+  return window['go']['main']['DesktopApp']['RotateKey']();
+}
+
 export function SendFiles(arg1) {
   return window['go']['main']['DesktopApp']['SendFiles'](arg1);
 }
