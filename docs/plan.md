@@ -96,7 +96,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M4 — 富格式剪贴板
 
-现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux 与真机验收仍未完成。桌面历史详情已有图片/沙箱 HTML/RTF 源码预览；core-ts 已按 `acceptedClipKinds` 分发内联 HTML/PNG，Android 用 `ClipData.newHtmlText` 写 HTML、用缓存 PNG + FileProvider content URI 写图片。
+现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux 与真机验收仍未完成。桌面历史详情已有图片/沙箱 HTML/RTF 源码预览；core-ts 已按 `acceptedClipKinds` 分发内联 HTML/RTF/PNG；Android 用 `ClipData.newHtmlText` 写 HTML、用缓存 PNG + FileProvider content URI 写图片、用 `text/rtf` ClipDescription 写 RTF。
 
 ### 本轮已完成（内联富格式）
 
@@ -117,9 +117,11 @@ pnpm --filter @necto/desktop-frontend test
 - [x] Windows 图像写回：PNG → CF_DIBV5（32 位 BGRA、top-down、RGBA bitfields、LCS_sRGB）+ 注册 PNG，同一次 `EmptyClipboard` 写入；纯 Go 往返测试与 Windows 交叉编译通过。
 - [ ] Windows 文件列表：`DragQueryFileW` / `CF_HDROP` 采集与写回。
 - [x] core-ts 富剪贴板分发：`ClipKind` 补齐 HTML/RTF/PNG 常量；`DeviceSessionConfig.acceptedClipKinds` 声明可应用 kind（默认仍只文本），ClipPut 记录带 `inline` 字节；已加 HTML 接受与默认跳过测试。
-- [x] Android 接收内联 HTML：`MobileRuntime` 声明 Text+HTML+PNG，`DeviceSession` 分发 `onClip` 后调用 `writeClipboardRich('html', base64, preview)`，Kotlin 用 `ClipData.newHtmlText` 写系统剪贴板。
+- [x] Android 接收内联 HTML：`MobileRuntime` 声明 Text+HTML+RTF+PNG，`DeviceSession` 分发 `onClip` 后调用 `writeClipboardRich('html', base64, preview)`，Kotlin 用 `ClipData.newHtmlText` 写系统剪贴板。
 - [x] Android 接收内联 PNG：`writeClipboardRich('png', ...)` 写缓存 `necto-clipboard/*.png`，用 `FileProvider`（`<package>.necto.fileprovider`，`cache-path necto_clipboard`）取 content URI 写 `ClipData.newUri`；新增 manifest provider 与 `res/xml/necto_clip_paths.xml`。
-- [ ] macOS/Linux/Android 富文本采集与往返真机验收；Linux 后端仍 unsupported；Android RTF 应用与手机富格式采集/发送尚未做。
+- [x] Android 接收内联 RTF：`writeClipboardRich('rtf', ...)` 用 `ClipDescription("Necto RTF", ["text/rtf"])` + `ClipData(description, Item(rtf))` 写系统剪贴板；新增 core-ts 声明接受 RTF 的测试。
+- [ ] macOS/Linux/Android 富文本采集与往返真机验收；Linux 后端仍 unsupported；手机富格式采集/发送尚未做。
+
 - [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
 - [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。
 - [ ] 跨端互操作：Go golden vector、core-ts 编解码、真实 hub 往返（HTML/图片/文件列表各一条，含 >256 KiB blob）。
@@ -137,7 +139,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 79 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 80 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 

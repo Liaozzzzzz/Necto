@@ -2,6 +2,7 @@ package com.necto.mobile
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.Context
@@ -129,6 +130,12 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                     file,
                 )
                 manager.setPrimaryClip(ClipData.newUri(reactApplicationContext.contentResolver, "Necto 图片", uri))
+            }
+            "rtf" -> {
+                val rtf = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+                if (rtf.isEmpty()) throw IllegalArgumentException("RTF 剪贴板内容为空")
+                val description = ClipDescription("Necto RTF", arrayOf("text/rtf"))
+                manager.setPrimaryClip(ClipData(description, ClipData.Item(rtf)))
             }
             else -> throw IllegalArgumentException("Android 剪贴板不支持该富文本类型")
         }

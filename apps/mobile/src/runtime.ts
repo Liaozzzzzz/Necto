@@ -36,7 +36,7 @@ const HISTORY_LIMIT = 200;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
-const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.ImagePNG];
+const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -631,17 +631,17 @@ export class MobileRuntime {
 
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
     let historyText = record.text;
-    if (record.kind === ClipKind.HTML || record.kind === ClipKind.ImagePNG) {
+    if (record.kind === ClipKind.HTML || record.kind === ClipKind.RTF || record.kind === ClipKind.ImagePNG) {
       if (!record.inline || record.inline.length === 0) throw new Error('富剪贴板内容为空');
       if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
         throw new Error('Necto 原生模块不支持富剪贴板');
       }
-      const kind = record.kind === ClipKind.HTML ? 'html' : 'png';
+      const kind = record.kind === ClipKind.HTML ? 'html' : record.kind === ClipKind.RTF ? 'rtf' : 'png';
       const written = await nectoNative.writeClipboardRich(
         kind, encodeBase64(record.inline), record.preview ?? null,
       );
       if (!written) throw new Error(`写入 ${kind} 剪贴板失败`);
-      historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : 'PNG 图片');
+      historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : kind === 'rtf' ? 'RTF 剪贴板' : 'PNG 图片');
     } else {
       try {
         await nectoNative?.writeClipboard(record.text);

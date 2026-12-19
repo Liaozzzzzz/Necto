@@ -533,3 +533,30 @@ describe("DeviceSession inline PNG ClipPut", () => {
     await session.stop();
   });
 });
+
+
+describe("DeviceSession inline RTF ClipPut", () => {
+  it("dispatches inline RTF when the caller declares that kind", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      acceptedClipKinds: [ClipKind.Text, ClipKind.RTF],
+      onClip: (record) => { records.push(record); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const rtf = new TextEncoder().encode("{\\rtf1 hello}");
+    const { env } = richClipEnvelope(sender, ClipKind.RTF, rtf, 4);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => records.length === 1, "RTF clip callback");
+    expect(records[0].kind).toBe(ClipKind.RTF);
+    expect(records[0].inline).toEqual(rtf);
+    await waitFor(() => transport.sentEnvelopes.length === 1, "RTF ClipAck");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
+    await session.stop();
+  });
+});
