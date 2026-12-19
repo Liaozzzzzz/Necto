@@ -80,6 +80,7 @@ go test ./core/clipboard ./core/localstore ./core/service -count=1
 
 - [x] 把 `file.upload_policy` 接入 `service.Options`（桌面 sync、CLI 全部构造点），默认 eager。
 - [x] lazy 路径：发送方只生成清单并发 `FileOffer`，不预先往 hub CAS 传块；收件人接受后才上传，接收端周期 ChunkFetch 拉块，完成 `FileDone`。不需要新协议字段。
+- [x] core-ts 跟随：`DeviceSession.sendFile` 新增 `uploadPolicy: "lazy"`；hub 模式同样等待 FileAccept 后才发送块，新增 FileAccept 前零块/接受后全块的 Jest 测试。
 - [x] lazy 的发送过程需要在线连接；发送方离线时接收端保持 active 并重试 ChunkFetch，发送方重连/重启后继续；取消会停止后续块并发送 FileCancel；没有额外超时失败。
 - [x] 发送端逐块进度：每上传一块写 `transfers.bytes_done`（条件 UPDATE，避免覆盖终态）并触发 `OnTransferChanged`；重启后按 `bytes_done` 的 manifest 前缀继续，不重复计费。
 - [x] `CancelTransfer` 覆盖 lazy 等待与上传阶段（上传循环每块检查映射/取消；终态写入可读 reason）；已有 eager 取消仍回归通过。
@@ -143,7 +144,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 86 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 87 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 
@@ -181,8 +182,8 @@ cd apps/mobile/android && ./gradlew assembleDebug
 
 ## M6 — Core-TS 跟随与全链路验收
 
-- [ ] ClipAck 发送/接收在 core-ts 落地并与 Go 互通。
-- [ ] lazy / 富格式（已实现的范围）在 core-ts 解码/最低限度兼容；不支持时明确 skipped 而不是静默丢。
+- [x] ClipAck 发送/接收在 core-ts 落地并与 Go 互通（含 clipack-01 golden vector）。
+- [x] lazy / 富格式（已实现的范围）在 core-ts 解码/最低限度兼容（Text/HTML/RTF/PNG inline；lazy hub FileAccept 后上传）；不支持时明确 skipped 而不是静默丢。
 - [ ] 更新 README、docs/core.md、docs/transfer.md、docs/security.md、docs/storage.md、docs/mobile.md、docs/testing.md 的过时“未实现”描述。
 - [ ] 全量回归：`go test ./... -count=1`、`pnpm test:core-ts`、`pnpm test:admin`、桌面 vitest/typecheck；移动端 `assembleDebug`。
 - [ ] 仅剩真机/人工验收项时，在本文勾选并明确写出未自动化覆盖的环境与步骤。

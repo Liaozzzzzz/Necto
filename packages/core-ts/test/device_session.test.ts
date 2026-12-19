@@ -3,7 +3,7 @@ import {
   ClipAckResult, ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
   decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
-  encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
+  encodeFileAccept, encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
 } from "../src";
@@ -276,6 +276,46 @@ describe("DeviceSession", () => {
     expect(result.size).toBe(data.length);
     expect(result.chunkCount).toBe(transport.chunks.length);
     expect(result.blobId).toEqual(new Uint8Array(32).fill(5));
+    await session.stop();
+  });
+
+  it("uploads hub-mode chunks only after FileAccept when uploadPolicy is lazy", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 20_000 }, (_, i) => (i * 19) & 0xff);
+    const sendPromise = session.sendFile(data, "lazy.bin", {
+      timeoutMs: 2000, uploadPolicy: "lazy",
+    });
+    await waitFor(() => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    expect(transport.chunks).toHaveLength(0);
+    const acceptEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x68),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileAccept, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileAccept({
+      transferId: offer.transferId.slice(), accept: true, needManifest: false, have: [], concurrency: 4,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(acceptEnv) });
+    await waitFor(() => transport.chunks.length === offer.chunkCount, "lazy chunks after FileAccept");
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x69),
+      sentAtMs: 1_766_000_000_002, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(6), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    const result = await sendPromise;
+    expect(result.size).toBe(data.length);
+    expect(result.chunkCount).toBe(offer.chunkCount);
     await session.stop();
   });
 

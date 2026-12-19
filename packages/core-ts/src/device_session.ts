@@ -125,6 +125,8 @@ export interface DeviceSendFileOptions {
   envelopeTtlMs?: number;
   mime?: string;
   timeoutMs?: number;
+  /** Hub file sends: "lazy" waits for FileAccept before uploading chunks. */
+  uploadPolicy?: "eager" | "lazy";
   /** Direct-peer file sends only: resend chunks after a FileDone timeout (default 2). */
   directRetries?: number;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
@@ -581,7 +583,8 @@ export class DeviceSession {
       refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
       offset += part.length;
     }
-    if (!this.directPeer) {
+    const lazy = this.directPeer || options.uploadPolicy === "lazy";
+    if (!lazy) {
       for (let i = 0; i < frames.length; i++) {
         this.transport.sendChunkFrame(frames[i]);
         options.onProgress?.(i + 1, frames.length);
@@ -616,7 +619,7 @@ export class DeviceSession {
     let accepted: Promise<FileAccept> | undefined;
     let resolveAccept: ((accept: FileAccept) => void) | undefined;
     let rejectAccept: ((err: Error) => void) | undefined;
-    if (this.directPeer) {
+    if (lazy) {
       accepted = new Promise<FileAccept>((resolve, reject) => { resolveAccept = resolve; rejectAccept = reject; });
       accepted.catch(() => undefined);
     }
@@ -649,6 +652,14 @@ export class DeviceSession {
         if (!completed) throw new DeviceSessionError("device: direct file send ended without FileDone");
         done = completed;
       } else {
+        if (lazy) {
+          const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
+          if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
+          for (let i = 0; i < frames.length; i++) {
+            this.transport.sendChunkFrame!(frames[i]);
+            options.onProgress?.(i + 1, frames.length);
+          }
+        }
         done = await withTimeout(outcome, options.timeoutMs, "FileDone");
       }
       if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
