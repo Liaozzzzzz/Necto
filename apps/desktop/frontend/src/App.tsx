@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText, hasDesktopBridge } from "./lib/bridge";
 import type {
+  DesktopDelivery,
   DesktopNotification,
   DesktopSettings,
   DesktopStatus,
@@ -170,6 +171,7 @@ export default function App() {
   const [hasMore, setHasMore] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<HistoryDetail | null>(null);
+  const [deliveries, setDeliveries] = useState<DesktopDelivery[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -322,6 +324,18 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+  }, [selectedId, detailVersion, bridgeMissing]);
+
+  useEffect(() => {
+    if (!selectedId || bridgeMissing) {
+      setDeliveries([]);
+      return;
+    }
+    let cancelled = false;
+    desktop.getEventDeliveries(selectedId)
+      .then((next) => { if (!cancelled) setDeliveries(next); })
+      .catch(() => { if (!cancelled) setDeliveries([]); });
+    return () => { cancelled = true; };
   }, [selectedId, detailVersion, bridgeMissing]);
 
   useEffect(() => {
@@ -647,6 +661,7 @@ export default function App() {
           history={history}
           selectedId={selectedId}
           detail={detail}
+          deliveries={deliveries}
           detailLoading={detailLoading}
           loading={historyLoading}
           query={query}

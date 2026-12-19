@@ -7,11 +7,33 @@ import {
   kindLabel,
   shortDeviceId,
 } from "../lib/format";
-import type { HistoryDetail, HistoryEvent } from "../lib/types";
+import type { DesktopDelivery, HistoryDetail, HistoryEvent } from "../lib/types";
 import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+
+function deliveryStateLabel(state: DesktopDelivery["state"]): string {
+  switch (state) {
+    case "queued": return "待发送";
+    case "sent": return "已发送";
+    case "acked": return "已应用";
+    case "skipped": return "已跳过";
+    case "failed": return "失败";
+    default: return "未知";
+  }
+}
+
+function deliveryStateTone(state: DesktopDelivery["state"]): string {
+  switch (state) {
+    case "acked": return "bg-moss-soft text-moss";
+    case "skipped":
+    case "failed": return "bg-danger-soft text-danger";
+    case "queued":
+    case "sent": return "bg-gold-soft text-gold";
+    default: return "bg-paper-deep text-muted";
+  }
+}
 
 function decodeBase64Text(value: string): string {
   try {
@@ -32,6 +54,7 @@ interface HistoryPageProps {
   history: HistoryEvent[];
   selectedId: string | null;
   detail: HistoryDetail | null;
+  deliveries: DesktopDelivery[];
   detailLoading: boolean;
   loading: boolean;
   query: string;
@@ -103,6 +126,7 @@ export function HistoryPage({
   history,
   selectedId,
   detail,
+  deliveries,
   detailLoading,
   loading,
   query,
@@ -397,6 +421,38 @@ export function HistoryPage({
                   <dd className="mt-0.5 text-ink-soft">{formatRelativeTime(detail.received_at_ms)}</dd>
                 </div>
               </dl>
+              {deliveries.length > 0 && (
+                <div className="mt-4 rounded-xl border border-line/70 bg-paper p-3">
+                  <p className="text-[10px] font-semibold tracking-[0.18em] text-faint">DELIVERIES · 投递</p>
+                  <ul className="mt-2 space-y-2">
+                    {deliveries.map((delivery) => (
+                      <li key={delivery.peer_id} className="flex items-start justify-between gap-3 text-[11px]">
+                        <div className="min-w-0">
+                          <p className="truncate text-ink-soft">
+                            {delivery.peer_name || shortDeviceId(delivery.peer_id)}
+                          </p>
+                          {(delivery.reason || delivery.last_error) && (
+                            <p className="mt-0.5 break-words text-[10px] text-faint">
+                              {delivery.reason || delivery.last_error}
+                            </p>
+                          )}
+                          {delivery.attempts > 0 && (
+                            <p className="mt-0.5 text-[10px] text-faint">尝试 {delivery.attempts} 次</p>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium", deliveryStateTone(delivery.state))}>
+                            {deliveryStateLabel(delivery.state)}
+                          </span>
+                          {delivery.state === "acked" && delivery.acked_at_ms > 0 && (
+                            <p className="mt-0.5 text-[10px] text-faint">{formatDateTime(delivery.acked_at_ms)}</p>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {detail.apply_state === 1 && detail.applied_at_ms > 0 && (
                 <p className="mt-3 flex items-center gap-1.5 text-[11px] text-moss">
                   <Icon name="check" size={12} />

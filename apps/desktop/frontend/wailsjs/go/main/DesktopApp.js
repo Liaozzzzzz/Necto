@@ -42,6 +42,10 @@ export function GetEvent(arg1) {
   return window['go']['main']['DesktopApp']['GetEvent'](arg1);
 }
 
+export function GetEventDeliveries(arg1) {
+  return window['go']['main']['DesktopApp']['GetEventDeliveries'](arg1);
+}
+
 export function GetFileHistory(arg1) {
   return window['go']['main']['DesktopApp']['GetFileHistory'](arg1);
 }

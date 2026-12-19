@@ -1,6 +1,7 @@
 import type {
   CaptureResult,
   ClearResult,
+  DesktopDelivery,
   DesktopDevice,
   DesktopInvitation,
   DesktopNotification,
@@ -23,6 +24,7 @@ export interface WailsDesktopBindings {
   GetStatus(): Promise<DesktopStatus>;
   GetHistory(query: HistoryQuery): Promise<HistoryEvent[]>;
   GetEvent(id: string): Promise<HistoryDetail>;
+  GetEventDeliveries(eventID: string): Promise<DesktopDelivery[]>;
   SetPinned(id: string, pinned: boolean): Promise<HistoryEvent>;
   DeleteEvent(id: string): Promise<boolean>;
   ClearHistory(): Promise<ClearResult>;
@@ -122,6 +124,9 @@ export const desktop = {
   },
   getEvent(id: string): Promise<HistoryDetail> {
     return bindings().GetEvent(id);
+  },
+  getEventDeliveries(eventID: string): Promise<DesktopDelivery[]> {
+    return bindings().GetEventDeliveries(eventID);
   },
   setPinned(id: string, pinned: boolean): Promise<HistoryEvent> {
     return bindings().SetPinned(id, pinned);

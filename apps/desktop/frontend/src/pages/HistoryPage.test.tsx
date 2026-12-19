@@ -1,14 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import { HistoryPage } from "./HistoryPage";
 import { makeDetail, makeEvent } from "../test/fixtures";
+import type { DesktopDelivery } from "../lib/types";
 
-function renderDetail(detail: ReturnType<typeof makeDetail>) {
+function renderDetail(detail: ReturnType<typeof makeDetail>, deliveries: DesktopDelivery[] = []) {
   const noop = () => undefined;
   return render(
     <HistoryPage
       history={[detail]}
       selectedId={detail.id}
       detail={detail}
+      deliveries={deliveries}
       detailLoading={false}
       loading={false}
       query=""
@@ -53,5 +55,22 @@ describe("HistoryPage rich previews", () => {
     const detail = makeDetail({ ...event, text: "", content_base64: "e1xydGYxIGhlbGxvfQ==" });
     renderDetail(detail);
     expect(screen.getByText("{\\rtf1 hello}")).toBeInTheDocument();
+  });
+});
+
+
+describe("HistoryPage delivery ledger", () => {
+  it("shows per-recipient ClipAck state, attempts and failure reason", () => {
+    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a6", preview: "synced" });
+    const detail = makeDetail({ ...event, text: "synced" });
+    const rows: DesktopDelivery[] = [
+      { peer_id: "11111111111111111111111111111111", peer_name: "客厅电脑", state: "acked", state_code: 2, attempts: 1, next_try_ms: 0, acked_at_ms: 1_766_000_001_000, expires_at_ms: 0 },
+      { peer_id: "22222222222222222222222222222222", peer_name: "书房手机", state: "failed", state_code: 4, attempts: 3, next_try_ms: 0, acked_at_ms: 0, expires_at_ms: 0, reason: "", last_error: "no applier" },
+    ];
+    renderDetail(detail, rows);
+    expect(screen.getByText("客厅电脑")).toBeInTheDocument();
+    expect(screen.getByText("已应用")).toBeInTheDocument();
+    expect(screen.getByText("尝试 3 次")).toBeInTheDocument();
+    expect(screen.getByText("no applier")).toBeInTheDocument();
   });
 });

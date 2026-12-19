@@ -1,0 +1,72 @@
+//go:build windows || darwin
+
+package main
+
+import (
+	"context"
+
+	"github.com/liaozzzzzz/necto/core/localstore"
+)
+
+// desktopDelivery is one recipient row of a clipboard event's delivery ledger.
+// It is read-only UI state: the signed envelope and retry state stay in the
+// local store and the service owns all state transitions.
+type desktopDelivery struct {
+	PeerID      string `json:"peer_id"`
+	PeerName    string `json:"peer_name"`
+	State       string `json:"state"`
+	StateCode   int    `json:"state_code"`
+	Attempts    int    `json:"attempts"`
+	NextTryMs   int64  `json:"next_try_ms"`
+	AckedAtMs   int64  `json:"acked_at_ms"`
+	Reason      string `json:"reason,omitempty"`
+	LastError   string `json:"last_error,omitempty"`
+	ExpiresAtMs int64  `json:"expires_at_ms"`
+}
+
+func deliveryStateName(state localstore.DeliveryState) string {
+	switch state {
+	case localstore.DeliveryQueued:
+		return "queued"
+	case localstore.DeliverySent:
+		return "sent"
+	case localstore.DeliveryAcked:
+		return "acked"
+	case localstore.DeliverySkipped:
+		return "skipped"
+	case localstore.DeliveryFailed:
+		return "failed"
+	default:
+		return "unknown"
+	}
+}
+
+// GetEventDeliveries returns the per-recipient ClipAck ledger for one local
+// clipboard event so the history detail can show queued/sent/acked/skipped/
+// failed state. It returns an empty list when sync has no active service.
+func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, error) {
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return []desktopDelivery{}, nil
+	}
+	ctx := context.Background()
+	rows, err := rt.service.EventDeliveries(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]desktopDelivery, 0, len(rows))
+	for _, row := range rows {
+		name := ""
+		if peer, peerErr := a.store.GetPeer(ctx, row.PeerID); peerErr == nil {
+			name = peer.Name
+		}
+		out = append(out, desktopDelivery{
+			PeerID: hexID(row.PeerID), PeerName: name,
+			State: deliveryStateName(row.State), StateCode: int(row.State),
+			Attempts: row.Attempts, NextTryMs: row.NextTryMs,
+			AckedAtMs: row.AckedAtMs, Reason: row.Reason, LastError: row.LastError,
+			ExpiresAtMs: row.ExpiresAtMs,
+		})
+	}
+	return out, nil
+}

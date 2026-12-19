@@ -334,6 +334,37 @@ export namespace main {
 	    }
 	}
 	
+	export class desktopDelivery {
+	    peer_id: string;
+	    peer_name: string;
+	    state: string;
+	    state_code: number;
+	    attempts: number;
+	    next_try_ms: number;
+	    acked_at_ms: number;
+	    reason?: string;
+	    last_error?: string;
+	    expires_at_ms: number;
+
+	    static createFrom(source: any = {}) {
+	        return new desktopDelivery(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.peer_id = source["peer_id"];
+	        this.peer_name = source["peer_name"];
+	        this.state = source["state"];
+	        this.state_code = source["state_code"];
+	        this.attempts = source["attempts"];
+	        this.next_try_ms = source["next_try_ms"];
+	        this.acked_at_ms = source["acked_at_ms"];
+	        this.reason = source["reason"];
+	        this.last_error = source["last_error"];
+	        this.expires_at_ms = source["expires_at_ms"];
+	    }
+	}
+
 	export class HistoryQuery {
 	    query: string;
 	    limit: number;

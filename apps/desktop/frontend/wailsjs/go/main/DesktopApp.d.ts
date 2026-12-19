@@ -22,6 +22,8 @@ export function GetDevices():Promise<Array<main.desktopDevice>>;
 
 export function GetEvent(arg1:string):Promise<main.HistoryDetail>;
 
+export function GetEventDeliveries(arg1:string):Promise<Array<main.desktopDelivery>>;
+
 export function GetFileHistory(arg1:main.FileHistoryQuery):Promise<main.FileHistoryResult>;
 
 export function GetHistory(arg1:main.HistoryQuery):Promise<Array<main.HistoryEvent>>;

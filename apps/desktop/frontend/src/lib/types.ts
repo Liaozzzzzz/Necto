@@ -50,6 +50,19 @@ export interface HistoryDetail extends HistoryEvent {
   content_base64?: string;
 }
 
+export interface DesktopDelivery {
+  peer_id: string;
+  peer_name: string;
+  state: "queued" | "sent" | "acked" | "skipped" | "failed" | "unknown";
+  state_code: number;
+  attempts: number;
+  next_try_ms: number;
+  acked_at_ms: number;
+  reason?: string;
+  last_error?: string;
+  expires_at_ms: number;
+}
+
 export interface HistoryQuery {
   query: string;
   limit: number;
