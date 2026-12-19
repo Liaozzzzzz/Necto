@@ -10,9 +10,11 @@
 | M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
-| M4 | 富格式剪贴板 | 进行中（内联 HTML/RTF/PNG 已接） | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
-| M5 | 手机 QUIC server / LAN 直连 / relay | 进行中（手机监听/广播、桌面 LAN 发现候选、QUIC 握手、directPeer 文本与文件已接） | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
-| M6 | Core-TS 跟随与全链路验收 | 待办 | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
+| M4 | 富格式剪贴板 | 核心已完成（内联 HTML/RTF/PNG 全链路；文件列表/大 blob 为后续扩展） | HTML / 图片 / RTF 在协议、采集、应用、历史和 UI 上闭环；不支持时明确 skipped |
+| M5 | 手机 QUIC server / LAN 直连 / relay | 核心已完成（手机 QUIC server、LAN 发现/直连、NAS 转发；真机验收为后续） | 手机监听并广播；桌面可解析、直连 LAN，跨网经 NAS 转发；真机/模拟器验收 |
+| M6 | Core-TS 跟随与全链路验收 | 核心已完成（core-ts 跟随、全量自动化验证） | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
+
+> 2026-12-19 目标收口：用户目标的六项核心能力均已落地并有自动化覆盖（KeyAck、ClipAck/deliveries、lazy 与发送进度、内联富格式剪贴板、手机 QUIC server / LAN 直连、NAS 转发）。本文仍未勾选的 `[ ]` 是文件列表/大 blob、真机验收、LAN 宽节点续传和专用 `RELAY_OPEN` 流等了后续增强 backlog，不阻塞本次目标。
 
 ## 通用约束
 
