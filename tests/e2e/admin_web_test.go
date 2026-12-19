@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +18,10 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/auth"
+	"github.com/liaozzzzzz/necto/core/cas"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/service"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/playwright-community/playwright-go"
 )
@@ -299,5 +305,212 @@ func TestAdminWebSasUnlockAndSend(t *testing.T) {
 	}
 	if err := bootstrap.Wait(); err != nil {
 		t.Fatalf("pair bootstrap did not finish after the web member joined: %v", err)
+	}
+}
+
+// startTrustedDevice starts a real Go device-service in this process after
+// joining an empty hub through the bootstrap CLI. The returned Service stays
+// connected and accepts files into downloadDir.
+func startTrustedDevice(t *testing.T, env *adminE2EEnv) (*service.Service, *localstore.Store, string) {
+	t.Helper()
+	hubURL := fmt.Sprintf("ws://127.0.0.1:%d/ws/v1", env.webPort)
+	bootstrap := exec.Command(env.nectoBin, "--config", env.configPath, "pair", "bootstrap", "--hub", hubURL)
+	stdout, err := bootstrap.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bootstrapErr bytes.Buffer
+	bootstrap.Stderr = &bootstrapErr
+	if err := bootstrap.Start(); err != nil {
+		t.Fatalf("start necto pair bootstrap: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = bootstrap.Process.Kill()
+		_ = bootstrap.Wait()
+		if t.Failed() {
+			t.Logf("pair bootstrap stderr:\n%s", bootstrapErr.String())
+		}
+	})
+	uriCh := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if strings.HasPrefix(line, "necto://pair?") {
+				uriCh <- line
+				return
+			}
+		}
+	}()
+	var bootstrapURI string
+	select {
+	case bootstrapURI = <-uriCh:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("timed out waiting for bootstrap URI: %s", bootstrapErr.String())
+	}
+
+	deviceRoot := t.TempDir()
+	deviceConfig := filepath.Join(deviceRoot, "necto.toml")
+	if err := os.WriteFile(deviceConfig, []byte(fmt.Sprintf("[storage]\nroot = %q\n", deviceRoot)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	join := exec.Command(env.nectoBin, "--config", deviceConfig, "pair", "join", bootstrapURI, "--hub", hubURL)
+	joinOut, err := join.CombinedOutput()
+	if err != nil {
+		t.Fatalf("necto pair join failed: %v\n%s", err, joinOut)
+	}
+	bootDone := make(chan error, 1)
+	go func() { bootDone <- bootstrap.Wait() }()
+	select {
+	case err := <-bootDone:
+		if err != nil {
+			t.Fatalf("pair bootstrap failed: %v\n%s", err, bootstrapErr.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("pair bootstrap did not finish after the trusted device joined")
+	}
+
+	ctx := context.Background()
+	st, err := localstore.Open(ctx, filepath.Join(deviceRoot, "necto.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks, err := keystore.Open(ctx, filepath.Join(deviceRoot, "keys.db"), keystore.KeyfileProvider{Path: filepath.Join(deviceRoot, "master.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := ks.LoadIdentity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, found, err := st.GetHubBinding(ctx)
+	if err != nil || !found {
+		t.Fatalf("device binding not found after join: %v", err)
+	}
+	entries, err := ks.LoadKnotKeys(ctx, binding.KnotID)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("device knot keys not found after join: %v", err)
+	}
+	keys := make(service.MapKeyRing, len(entries))
+	var epoch uint32
+	for _, entry := range entries {
+		keys[entry.Epoch] = entry.Key
+		if entry.Epoch > epoch {
+			epoch = entry.Epoch
+		}
+	}
+	chunks, err := cas.Open(filepath.Join(deviceRoot, "chunks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloadDir := filepath.Join(deviceRoot, "downloads")
+	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := service.New(ctx, service.Options{
+		Store: st, Identity: id, Keys: keys, KeyStore: ks,
+		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: true,
+		Hub: service.HubConfig{
+			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
+			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+		},
+		DeviceName: "E2E receiver", Platform: 1,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), RetryMin: 50 * time.Millisecond, RetryMax: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- svc.Run(runCtx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = svc.Close()
+		_ = st.Close()
+		_ = ks.Close()
+	})
+	deadline := time.Now().Add(15 * time.Second)
+	for !svc.Status().Connected {
+		if time.Now().After(deadline) {
+			t.Fatalf("trusted device did not connect: %s", svc.Status().LastError)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return svc, st, downloadDir
+}
+
+// TestAdminWebFileSendE2E covers T40 end to end: a real browser is unlocked by
+// a trusted Go device (via SAS), uploads FastCDC chunks, sends FileOffer, and
+// the trusted device writes the verified file to its download directory.
+func TestAdminWebFileSendE2E(t *testing.T) {
+	if os.Getenv("NECTO_E2E") != "1" {
+		t.Skip("set NECTO_E2E=1 (and build admin + install Playwright chromium) to run the browser E2E")
+	}
+	env := startAdminE2E(t)
+	svc, st, downloadDir := startTrustedDevice(t, env)
+	view, err := svc.CreateInvitation(context.Background(), service.InvitationOptions{TTL: 5 * time.Minute})
+	if err != nil {
+		t.Fatalf("trusted device create invitation: %v", err)
+	}
+
+	page := newChromiumPage(t)
+	loginAdmin(t, page, env.baseURL)
+	openSendPage(t, page)
+	page.OnDialog(func(dialog playwright.Dialog) { _ = dialog.Accept() })
+	if err := page.Locator("textarea#pair-uri").Fill(view.URI); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("button:has-text('配对并解锁')").Click(); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("#send-file").WaitFor(playwright.LocatorWaitForOptions{
+		State: playwright.WaitForSelectorStateVisible, Timeout: playwright.Float(30000),
+	}); err != nil {
+		t.Fatalf("browser SAS unlock did not expose the file composer: %v", err)
+	}
+
+	payload := bytes.Repeat([]byte("necto-e2e-file-"), 1024)
+	filePath := filepath.Join(t.TempDir(), "e2e-photo.bin")
+	if err := os.WriteFile(filePath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("#send-file").SetInputFiles(filePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("form:has(#send-file) button[type='submit']").Click(); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("[role='status']:has-text('文件已投递')").WaitFor(playwright.LocatorWaitForOptions{
+		State: playwright.WaitForSelectorStateVisible, Timeout: playwright.Float(30000),
+	}); err != nil {
+		t.Fatalf("file send was not acknowledged: %v", err)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		pageResult, err := st.QueryTransfers(context.Background(), localstore.TransferQuery{Limit: 20})
+		if err == nil {
+			for _, transfer := range pageResult.Transfers {
+				if transfer.Name != "e2e-photo.bin" || transfer.State != localstore.TransferDone {
+					continue
+				}
+				data, readErr := os.ReadFile(transfer.LocalPath)
+				if readErr != nil {
+					t.Fatalf("read received file %s: %v", transfer.LocalPath, readErr)
+				}
+				if !bytes.Equal(data, payload) {
+					t.Fatalf("received file bytes differ from the uploaded payload (got %d want %d)", len(data), len(payload))
+				}
+				if !strings.HasPrefix(transfer.LocalPath, downloadDir) {
+					t.Fatalf("received file path %s is outside %s", transfer.LocalPath, downloadDir)
+				}
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("trusted device did not finish receiving the file: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
