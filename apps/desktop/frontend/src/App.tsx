@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText, hasDesktopBridge } from "./lib/bridge";
 import type {
   DesktopDelivery,
+  DesktopDevice,
   DesktopNotification,
   DesktopSettings,
   DesktopStatus,
@@ -181,6 +182,8 @@ export default function App() {
   const [recent, setRecent] = useState<HistoryEvent[]>([]);
   const [pinnedQuick, setPinnedQuick] = useState<HistoryEvent[]>([]);
   const [history, setHistory] = useState<HistoryEvent[]>([]);
+  const [devices, setDevices] = useState<DesktopDevice[]>([]);
+  const [knownOrigins, setKnownOrigins] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [kindFilter, setKindFilter] = useState<number | null>(null);
@@ -275,6 +278,8 @@ export default function App() {
         if (!nextStatus.paired) {
           setSettings(null);
           setRecent([]);
+          setDevices([]);
+          setKnownOrigins([]);
           setGlobalError(null);
           setBridgeMissing(false);
           return;
@@ -308,6 +313,40 @@ export default function App() {
       cancelled = true;
     };
   }, [refreshNonce]);
+
+  useEffect(() => {
+    if (bridgeMissing || !status?.paired) return;
+    let cancelled = false;
+    async function loadDevices() {
+      try {
+        const next = await desktop.getDevices();
+        if (!cancelled) setDevices(next);
+      } catch {
+        // Device names are a best-effort label; history falls back to a short id.
+      }
+    }
+    void loadDevices();
+    const offDevices = desktop.onDevicesChanged(() => {
+      void loadDevices();
+    });
+    return () => {
+      cancelled = true;
+      offDevices();
+    };
+  }, [bridgeMissing, status?.paired]);
+
+  useEffect(() => {
+    if (!status?.paired) return;
+    const seen = new Set<string>();
+    for (const item of history) if (item.origin) seen.add(item.origin);
+    for (const item of recent) if (item.origin) seen.add(item.origin);
+    if (originFilter) seen.add(originFilter);
+    if (seen.size === 0) return;
+    setKnownOrigins((current) => {
+      const missing = [...seen].filter((origin) => !current.includes(origin));
+      return missing.length === 0 ? current : [...current, ...missing];
+    });
+  }, [status?.paired, history, recent, originFilter]);
 
   useEffect(() => {
     if (bridgeMissing || !status?.paired) return;
@@ -828,7 +867,9 @@ export default function App() {
           kindFilter={kindFilter}
           onKindFilterChange={setKindFilter}
           originFilter={originFilter}
-          originOptions={Array.from(new Set([originFilter, ...history.map((item) => item.origin), ...recent.map((item) => item.origin)].filter(Boolean)))}
+          originOptions={Array.from(new Set([originFilter, ...knownOrigins].filter(Boolean)))}
+          originLabels={Object.fromEntries(devices.map((device) => [device.device_id, device.name]))}
+          localDeviceId={status.device_id}
           onOriginFilterChange={setOriginFilter}
           timeFilter={timeFilter}
           onTimeFilterChange={setTimeFilter}

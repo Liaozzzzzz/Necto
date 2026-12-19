@@ -4,7 +4,12 @@ import App from "./App";
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
 import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "./lib/types";
 
-function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = {}) {
+const REMOTE_ORIGIN = "fedcba9876543210fedcba9876543210";
+
+function installFakeWails(options: {
+  initialStatus?: Partial<DesktopStatus>;
+  initialEvents?: HistoryEvent[];
+} = {}) {
   const first = makeEvent({
     id: "019b3dc0-0000-7000-8000-000000000001",
     preview: "hello world",
@@ -18,6 +23,7 @@ function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = 
     received_at_ms: 1_766_000_001_000,
     pinned: true,
     seq: 2,
+    origin: REMOTE_ORIGIN,
   });
   let currentStatus: DesktopStatus = makeStatus({
     paired: true,
@@ -27,15 +33,13 @@ function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = 
     ...options.initialStatus,
   });
   let currentSettings = makeSettings();
-  let events: HistoryEvent[] = [second, first];
-  const texts = new Map([
-    [first.id, "hello world"],
-    [second.id, "pinned note"],
-  ]);
+  let events: HistoryEvent[] = options.initialEvents ?? [second, first];
+  const texts = new Map(events.map((event) => [event.id, event.preview]));
 
   const GetHistory = vi.fn(async (query: HistoryQuery) => {
     let list = [...events];
     if (query.pinned_only) list = list.filter((event) => event.pinned);
+    if (query.origin) list = list.filter((event) => event.origin === query.origin);
     if (query.query.trim()) {
       const q = query.query.toLowerCase();
       list = list.filter((event) => (texts.get(event.id) ?? "").toLowerCase().includes(q));
@@ -91,6 +95,19 @@ function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = 
   const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
   const GetPendingNotifications = vi.fn(async () => [] as import("./lib/types").DesktopNotification[]);
   const ReplyNotification = vi.fn(async () => true);
+  const GetDevices = vi.fn(async () => {
+    const localId = currentStatus.device_id;
+    return [
+      {
+        device_id: localId, name: "书房电脑", platform: 1, online: true, local: true,
+        joined_at_ms: 0, last_seen_ms: 0,
+      },
+      {
+        device_id: REMOTE_ORIGIN, name: "书房手机", platform: 3, online: true, local: false,
+        joined_at_ms: 0, last_seen_ms: 0,
+      },
+    ];
+  });
   const JoinHub = vi.fn(async (_uri: string) => {
     currentStatus = {
       ...currentStatus,
@@ -128,6 +145,7 @@ function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = 
     ChooseDownloadDirectory,
     GetPendingNotifications,
     ReplyNotification,
+    GetDevices,
     JoinHub,
   };
   const EventsOn = vi.fn(() => vi.fn());
@@ -190,6 +208,56 @@ describe("Necto desktop App", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("配对码已过期");
     expect(screen.getByRole("heading", { name: /把这台电脑系到 NAS 上/ })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
+  });
+
+  it("uses named source devices in history filters and can return to all sources", async () => {
+    const user = userEvent.setup();
+    const localId = makeStatus().device_id;
+    const remoteEvents = Array.from({ length: 5 }, (_, index) =>
+      makeEvent({
+        id: `019b3dc0-0000-7000-8000-00000000010${index}`,
+        preview: `remote ${index}`,
+        origin: REMOTE_ORIGIN,
+        received_at_ms: 1_766_000_000_000 + index,
+        seq: index + 1,
+      }),
+    );
+    const localEvent = makeEvent({
+      id: "019b3dc0-0000-7000-8000-000000000200",
+      preview: "local old",
+      origin: localId,
+      received_at_ms: 1_766_000_000_500,
+      seq: 6,
+    });
+    const bindings = installFakeWails({ initialEvents: [...remoteEvents, localEvent] });
+    render(<App />);
+    await screen.findByText("剪贴板在听。");
+    await waitFor(() => expect(bindings.GetDevices).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
+    expect(await screen.findByText("local old")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
+    await user.click(await screen.findByRole("option", { name: /书房手机/ }));
+    await waitFor(() =>
+      expect(bindings.GetHistory.mock.calls.some(([query]) => query.origin === REMOTE_ORIGIN)).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByText("local old")).not.toBeInTheDocument());
+    expect(screen.getAllByText(/来自 书房手机/).length).toBeGreaterThan(0);
+
+    const callsBeforeReset = bindings.GetHistory.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
+    expect(await screen.findByRole("option", { name: /书房电脑/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /书房电脑/ }));
+    await waitFor(() => expect(bindings.GetHistory.mock.calls.slice(callsBeforeReset).some(([query]) => query.origin === localId)).toBe(true));
+    expect(await screen.findByText("local old")).toBeInTheDocument();
+
+    const callsBeforeAll = bindings.GetHistory.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
+    await user.click(await screen.findByRole("option", { name: /全部来源设备/ }));
+    await waitFor(() =>
+      expect(bindings.GetHistory.mock.calls.slice(callsBeforeAll).some(([query]) => query.origin === "")).toBe(true),
+    );
+    expect(await screen.findByText("remote 0")).toBeInTheDocument();
   });
 
   it("loads real local state, pauses monitoring and applies a history entry", async () => {

@@ -12,6 +12,23 @@ import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, inputClass, panel
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { Select, type SelectOption } from "../components/Select";
+
+const kindFilterOptions: Array<SelectOption<string>> = [
+  { value: "all", label: "全部类型" },
+  { value: "0", label: "文本" },
+  { value: "1", label: "HTML" },
+  { value: "2", label: "RTF" },
+  { value: "3", label: "图片" },
+  { value: "4", label: "文件列表" },
+];
+
+const timeFilterOptions: Array<SelectOption<"all" | "today" | "7d" | "30d">> = [
+  { value: "all", label: "全部时间" },
+  { value: "today", label: "今天" },
+  { value: "7d", label: "最近 7 天" },
+  { value: "30d", label: "最近 30 天" },
+];
 
 function deliveryStateLabel(state: DesktopDelivery["state"]): string {
   switch (state) {
@@ -77,6 +94,8 @@ interface HistoryPageProps {
   onKindFilterChange?: (value: number | null) => void;
   originFilter?: string;
   originOptions?: string[];
+  originLabels?: Record<string, string>;
+  localDeviceId?: string;
   onOriginFilterChange?: (value: string) => void;
   timeFilter?: "all" | "today" | "7d" | "30d";
   onTimeFilterChange?: (value: "all" | "today" | "7d" | "30d") => void;
@@ -163,6 +182,8 @@ export function HistoryPage({
   onKindFilterChange,
   originFilter = "",
   originOptions = [],
+  originLabels,
+  localDeviceId,
   onOriginFilterChange,
   timeFilter = "all",
   onTimeFilterChange,
@@ -177,6 +198,31 @@ export function HistoryPage({
   const searching = query.trim().length > 0;
   const filtering = searching || pinnedOnly || kindFilter !== null || originFilter !== "" || timeFilter !== "all" || excludeSensitive;
   const selectedEvent = history.find((item) => item.id === selectedId);
+  const sourceLabel = (origin: string): string => {
+    if (!origin) return "全部来源设备";
+    if (origin === localDeviceId) return originLabels?.[origin] || "本机";
+    return originLabels?.[origin] || shortDeviceId(origin);
+  };
+  const sourceDisplay = (origin: string): string => {
+    if (!origin) return "—";
+    const name = origin === localDeviceId ? "本机" : originLabels?.[origin];
+    return name ? `${name} · ${shortDeviceId(origin)}` : shortDeviceId(origin);
+  };
+  const sourceValues = originFilter && !originOptions.includes(originFilter)
+    ? [originFilter, ...originOptions]
+    : originOptions;
+  const originSelectOptions: Array<SelectOption<string>> = [
+    { value: "", label: "全部来源设备" },
+    ...sourceValues.map((origin) => {
+      const name = originLabels?.[origin];
+      const local = origin === localDeviceId;
+      return {
+        value: origin,
+        label: name || (local ? "本机" : shortDeviceId(origin)),
+        hint: name ? `${local ? "本机 · " : ""}${shortDeviceId(origin)}` : undefined,
+      };
+    }),
+  ];
   const htmlContent = detail && detail.kind === 1 && detail.content_base64
     ? decodeBase64Text(detail.content_base64)
     : "";
@@ -203,7 +249,7 @@ export function HistoryPage({
             复制过的，<em className="not-italic text-vermilion">都在这里。</em>
           </>
         }
-        description="保存这台电脑上的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
+        description="保存本机采集和同步来的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
         actions={
           <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
             <Icon
@@ -254,7 +300,7 @@ export function HistoryPage({
           </span>
         )}
         <span className="ml-auto text-[11px] text-faint">
-          {recipientFilterName || filtering ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
+          {recipientFilterName || filtering ? `筛选出 ${history.length} 条` : `共 ${history.length} 条`}
         </span>
         <button
           type="button"
@@ -270,47 +316,31 @@ export function HistoryPage({
       {(onKindFilterChange || onOriginFilterChange || onTimeFilterChange || onExcludeSensitiveChange) && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {onKindFilterChange && (
-            <select
-              aria-label="按类型筛选"
-              className={cn(inputClass, "w-auto py-2")}
-              value={kindFilter === null ? "" : String(kindFilter)}
-              onChange={(event) => onKindFilterChange(event.target.value === "" ? null : Number(event.target.value))}
-            >
-              <option value="">全部类型</option>
-              <option value="0">文本</option>
-              <option value="1">HTML</option>
-              <option value="2">RTF</option>
-              <option value="3">图片</option>
-              <option value="4">文件列表</option>
-            </select>
+            <Select
+              label="按类型筛选"
+              value={kindFilter === null ? "all" : String(kindFilter)}
+              options={kindFilterOptions}
+              onChange={(value) => onKindFilterChange(value === "all" ? null : Number(value))}
+              className="w-[128px]"
+            />
           )}
           {onTimeFilterChange && (
-            <select
-              aria-label="按时间筛选"
-              className={cn(inputClass, "w-auto py-2")}
+            <Select
+              label="按时间筛选"
               value={timeFilter}
-              onChange={(event) => onTimeFilterChange(event.target.value as "all" | "today" | "7d" | "30d")}
-            >
-              <option value="all">全部时间</option>
-              <option value="today">今天</option>
-              <option value="7d">最近 7 天</option>
-              <option value="30d">最近 30 天</option>
-            </select>
+              options={timeFilterOptions}
+              onChange={onTimeFilterChange}
+              className="w-[128px]"
+            />
           )}
           {onOriginFilterChange && originOptions.length > 0 && (
-            <select
-              aria-label="按来源设备筛选"
-              className={cn(inputClass, "w-auto py-2")}
+            <Select
+              label="按来源设备筛选"
               value={originFilter}
-              onChange={(event) => onOriginFilterChange(event.target.value)}
-            >
-              <option value="">全部来源设备</option>
-              {originOptions.map((origin) => (
-                <option key={origin} value={origin}>
-                  {shortDeviceId(origin)}
-                </option>
-              ))}
-            </select>
+              options={originSelectOptions}
+              onChange={onOriginFilterChange}
+              className="w-[196px]"
+            />
           )}
           {onExcludeSensitiveChange && (
             <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11px] text-muted">
@@ -343,13 +373,16 @@ export function HistoryPage({
         <section className={cn(panel, "min-h-[480px] overflow-hidden")}>
           <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
             <div>
-              <p className={eyebrow}>CAPTURES · 本机记录</p>
+              <p className={eyebrow}>CAPTURES · 剪贴板记录</p>
               <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
                 {filtering ? "筛选结果" : "全部历史"}
               </h2>
             </div>
-            <span className="rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
-              仅本机
+            <span
+              className="max-w-[200px] truncate rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted"
+              title={originFilter ? shortDeviceId(originFilter) : undefined}
+            >
+              {originFilter ? sourceLabel(originFilter) : "全部来源"}
             </span>
           </div>
 
@@ -392,6 +425,15 @@ export function HistoryPage({
                           <span>{kindLabel(event.kind)}</span>
                           <span className="size-0.5 rounded-full bg-faint/70" />
                           <span>{event.size_bytes} 字节</span>
+                          {event.origin && (
+                            <>
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex items-center gap-1">
+                                <Icon name={event.origin === localDeviceId ? "monitor" : "devices"} size={11} />
+                                {event.origin === localDeviceId ? "本机" : `来自 ${sourceLabel(event.origin)}`}
+                              </span>
+                            </>
+                          )}
                           {event.pinned && (
                             <>
                               <span className="size-0.5 rounded-full bg-faint/70" />
@@ -569,7 +611,9 @@ export function HistoryPage({
                 </div>
                 <div>
                   <dt className="text-[10px] text-faint">来源</dt>
-                  <dd className="mt-0.5 text-ink-soft">本机 · {shortDeviceId(detail.origin)}</dd>
+                  <dd className="mt-0.5 text-ink-soft" title={detail.origin}>
+                    {sourceDisplay(detail.origin)}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-[10px] text-faint">最近捕获</dt>

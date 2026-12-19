@@ -141,6 +141,7 @@ describe("HistoryPage history details", () => {
   });
 
   it("emits type, time and exclude-sensitive filter changes", async () => {
+    const user = userEvent.setup();
     const event = makeEvent();
     const onKindFilterChange = vi.fn();
     const onTimeFilterChange = vi.fn();
@@ -148,11 +149,48 @@ describe("HistoryPage history details", () => {
     renderDetail(makeDetail({ ...event, text: "hello" }), [], undefined, undefined, null, {
       onKindFilterChange, onTimeFilterChange, onExcludeSensitiveChange,
     });
-    await userEvent.selectOptions(screen.getByLabelText("按类型筛选"), "1");
+    await user.click(screen.getByRole("button", { name: "按类型筛选" }));
+    await user.click(await screen.findByRole("option", { name: "HTML" }));
     expect(onKindFilterChange).toHaveBeenCalledWith(1);
-    await userEvent.selectOptions(screen.getByLabelText("按时间筛选"), "7d");
+    await user.click(screen.getByRole("button", { name: "按时间筛选" }));
+    await user.click(await screen.findByRole("option", { name: "最近 7 天" }));
     expect(onTimeFilterChange).toHaveBeenCalledWith("7d");
     await userEvent.click(screen.getByLabelText("排除敏感条目"));
     expect(onExcludeSensitiveChange).toHaveBeenCalledWith(true);
+  });
+
+  it("labels source devices with names and can return to all sources", async () => {
+    const user = userEvent.setup();
+    const local = "11111111111111111111111111111111";
+    const remote = "22222222222222222222222222222222";
+    const event = makeEvent({ origin: remote, preview: "from phone" });
+    const detail = makeDetail({ ...event, text: "from phone" });
+    const onOriginFilterChange = vi.fn();
+    renderDetail(detail, [], undefined, undefined, null, {
+      originFilter: remote,
+      originOptions: [local, remote],
+      originLabels: { [local]: "书房电脑", [remote]: "书房手机" },
+      localDeviceId: local,
+      onOriginFilterChange,
+    });
+
+    expect(screen.getByText(/书房手机 · /)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "按来源设备筛选" })).toHaveTextContent("书房手机");
+    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
+    expect(await screen.findByRole("option", { name: /全部来源设备/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /书房电脑/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /全部来源设备/ }));
+    expect(onOriginFilterChange).toHaveBeenCalledWith("");
+  });
+
+  it("shows 本机 for the local source instead of a device name", () => {
+    const local = "11111111111111111111111111111111";
+    const event = makeEvent({ origin: local });
+    renderDetail(makeDetail({ ...event, text: "local" }), [], undefined, undefined, null, {
+      originOptions: [local],
+      originLabels: { [local]: "书房电脑" },
+      localDeviceId: local,
+    });
+    expect(screen.getByText(`本机 · ${local.slice(0, 8)}…${local.slice(-4)}`)).toBeInTheDocument();
   });
 });
