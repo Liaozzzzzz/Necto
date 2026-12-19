@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
 import { buttonGhost, buttonPrimary } from "../lib/ui";
 
@@ -34,8 +35,35 @@ export function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, busy, onCancel]);
 
+  useEffect(() => {
+    if (!open) return;
+    const locked: Array<{ element: HTMLElement; overflowX: string; overflowY: string }> = [];
+    const elements = [
+      document.documentElement,
+      document.body,
+      ...Array.from(document.body.querySelectorAll<HTMLElement>("*")),
+    ];
+    for (const element of elements) {
+      const style = window.getComputedStyle(element);
+      if (
+        (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        element.scrollHeight > element.clientHeight
+      ) {
+        locked.push({ element, overflowX: element.style.overflowX, overflowY: element.style.overflowY });
+        element.style.overflowX = "hidden";
+        element.style.overflowY = "hidden";
+      }
+    }
+    return () => {
+      for (const { element, overflowX, overflowY } of locked) {
+        element.style.overflowX = overflowX;
+        element.style.overflowY = overflowY;
+      }
+    };
+  }, [open]);
+
   if (!open) return null;
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] grid place-items-center bg-pine-950/35 px-6 backdrop-blur-[2px]"
       onMouseDown={(event) => {
@@ -72,6 +100,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
