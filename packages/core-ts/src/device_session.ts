@@ -164,6 +164,9 @@ interface PendingFile {
   transferId: Uint8Array;
   resolve: (done: FileDone) => void;
   reject: (err: Error) => void;
+  /** Direct-peer transfers wait for FileAccept before streaming chunks. */
+  resolveAccept?: (accept: FileAccept) => void;
+  rejectAccept?: (err: Error) => void;
 }
 
 interface IncomingFile {
@@ -508,15 +511,13 @@ export class DeviceSession {
   }
 
   /**
-   * Eager file drop: FastCDC -> seal chunks -> BLOB_CHUNK upload -> FileOffer
-   * with inline manifest. The receive pump routes FileAccept/FileDone/Cancel
-   * back to the pending transfer.
+   * File drop: FastCDC -> seal chunks -> FileOffer. In hub mode chunks are
+   * uploaded before the offer for the NAS CAS; in directPeer mode the offer
+   * carries the manifest and chunks are streamed only after FileAccept. The
+   * receive pump routes FileAccept/FileDone/Cancel back to the pending transfer.
    */
   async sendFile(data: Uint8Array, name: string, options: DeviceSendFileOptions = {}): Promise<SendFileResult> {
     this.ensureRunning();
-    if (this.directPeer) {
-      throw new DeviceSessionError("device: direct file transfer is not supported yet; use the NAS relay path");
-    }
     if (typeof this.transport.sendChunkFrame !== "function") {
       throw new DeviceSessionError("device: transport cannot upload chunks");
     }
@@ -530,17 +531,22 @@ export class DeviceSession {
     if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
     const parts = fastCdcSplit(data);
     const refs: ChunkRef[] = [];
+    const frames: Uint8Array[] = [];
     let offset = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const sealed = sealChunk(knotKey, transferId, i, offset, part);
-      const frame = encodeChunkFrame({
+      frames.push(encodeChunkFrame({
         transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
-      });
-      this.transport.sendChunkFrame(frame);
+      }));
       refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
       offset += part.length;
-      options.onProgress?.(i + 1, parts.length);
+    }
+    if (!this.directPeer) {
+      for (let i = 0; i < frames.length; i++) {
+        this.transport.sendChunkFrame(frames[i]);
+        options.onProgress?.(i + 1, frames.length);
+      }
     }
     const manifest = {
       version: 1, name, size: data.length, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
@@ -568,11 +574,28 @@ export class DeviceSession {
     outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
     // Keep the promise observed even if the ack path fails first.
     outcome.catch(() => undefined);
-    this.pendingFiles.set(transferKey, { transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome });
+    let accepted: Promise<FileAccept> | undefined;
+    let resolveAccept: ((accept: FileAccept) => void) | undefined;
+    let rejectAccept: ((err: Error) => void) | undefined;
+    if (this.directPeer) {
+      accepted = new Promise<FileAccept>((resolve, reject) => { resolveAccept = resolve; rejectAccept = reject; });
+      accepted.catch(() => undefined);
+    }
+    this.pendingFiles.set(transferKey, {
+      transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome, resolveAccept, rejectAccept,
+    });
     try {
       const ack = this.waitForAck(msgId, options.timeoutMs);
       this.transport.sendEnvelope(encodeEnvelope(env));
       await ack;
+      if (this.directPeer) {
+        const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
+        if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
+        for (let i = 0; i < frames.length; i++) {
+          this.transport.sendChunkFrame!(frames[i]);
+          options.onProgress?.(i + 1, frames.length);
+        }
+      }
       const done = await withTimeout(outcome, options.timeoutMs, "FileDone");
       if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
       return {
@@ -863,8 +886,10 @@ export class DeviceSession {
         });
       }
     });
-    for (let i = 0; i < missing.length; i += 256) {
-      this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
+    if (!this.directPeer) {
+      for (let i = 0; i < missing.length; i += 256) {
+        this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
+      }
     }
     await this.finalizeIncomingIfComplete(keyHex);
   }
@@ -944,8 +969,12 @@ export class DeviceSession {
     const pending = this.pendingFiles.get(hexBytes(accept.transferId));
     if (!pending) return;
     if (!accept.accept) {
-      pending.reject(new DeviceSessionError(`device: file offer rejected${accept.reason ? `: ${accept.reason}` : ""}`));
+      const err = new DeviceSessionError(`device: file offer rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+      pending.reject(err);
+      pending.rejectAccept?.(err);
+      return;
     }
+    pending.resolveAccept?.(accept);
   }
 
   private handleFileDone(msgBytes: Uint8Array): void {

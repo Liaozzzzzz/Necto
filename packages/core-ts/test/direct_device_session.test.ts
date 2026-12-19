@@ -28,6 +28,11 @@ class MemoryTransport implements MemberTransport {
 
   sendDeliveredAck(_ids: Uint8Array[]): void { this.delivered++; }
 
+  sendChunkFrame(payload: Uint8Array): void {
+    const handler = this.peer?.chunkHandler;
+    if (handler) void Promise.resolve(handler(payload.slice())).catch(() => undefined);
+  }
+
   setChunkHandler(handler: ((payload: Uint8Array) => void | Promise<void>) | undefined): void {
     this.chunkHandler = handler;
   }
@@ -102,7 +107,52 @@ describe("DeviceSession direct peer mode", () => {
     expect(received[0].origin).toEqual(aId.deviceId);
     expect(aTransport.delivered).toBeGreaterThan(0);
     expect(bTransport.delivered).toBeGreaterThan(0);
-    await expect(a.sendFile(new Uint8Array([1, 2, 3]), "x.bin")).rejects.toThrow(/direct file transfer/);
+    await a.stop();
+    await b.stop();
+  });
+
+  it("streams file chunks over a direct link only after FileAccept", async () => {
+    const aId = generateIdentity(counterRandom(3));
+    const bId = generateIdentity(counterRandom(130));
+    const knotId = new Uint8Array(16).fill(0x21);
+    const key = new Uint8Array(32).fill(6);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const files: { name: string; data: Uint8Array; size: number }[] = [];
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(34), nowMs: () => 1_766_000_000_100, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(64), nowMs: () => 1_766_000_000_100, capabilities: 41,
+      onFileReceived: (record) => {
+        files.push({ name: record.name, data: record.data, size: record.size });
+      },
+    });
+    a.start();
+    b.start();
+    const data = new Uint8Array(300 << 10);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 31 + Math.floor(i / 251)) & 0xff;
+    const progress: number[] = [];
+    const sent = await a.sendFile(data, "direct.bin", {
+      timeoutMs: 3000, onProgress: (uploaded) => { progress.push(uploaded); },
+    });
+    const deadline = Date.now() + 1000;
+    while (files.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe("direct.bin");
+    expect(files[0].size).toBe(data.length);
+    expect(files[0].data).toEqual(data);
+    expect(sent.size).toBe(data.length);
+    expect(sent.chunkCount).toBeGreaterThan(0);
+    expect(progress[progress.length - 1]).toBe(sent.chunkCount);
     await a.stop();
     await b.stop();
   });
