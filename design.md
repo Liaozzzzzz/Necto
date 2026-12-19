@@ -690,3 +690,5 @@ necto/
 *v0.7（2026-12-18）：admin web 登录改账号密码 + Bearer token（`Authorization`，`sessionStorage`），不再使用 cookie / admin token（ADR-0023）；新增 `admins` / `admin_sessions` 表与 `necto admin ...` 命令。*
 
 *v0.8（2026-12-18）：admin 可单独 Docker 部署（静态 SPA 镜像 + 同源反代；`[web] admin` / `allowed_origins`）——ADR-0024。*
+
+*实现备注（2026-12-19）：§12 P2 的文件夹增量同步、备份模式、冲突副本、版本/回收站与 macOS 惰性文件剪贴板已落地；配置与边界见 [docs/p2.md](docs/p2.md)。WebDAV/SMB 不在本次范围。*
