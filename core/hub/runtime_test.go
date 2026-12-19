@@ -196,6 +196,12 @@ func TestPeerLookupMapsUnknownAndRevokedDistinctly(t *testing.T) {
 	} else {
 		t.Fatalf("revoked lookup changed on repeated call: %v", err)
 	}
+	if got, err := r.PairingPeerLookup(ctx)(id); !errors.Is(err, handshake.ErrUnknownPeer) || got != nil {
+		t.Fatalf("pairing lookup for revoked device = %x, %v; want ErrUnknownPeer", got, err)
+	}
+	if got, err := r.PairingPeerLookup(ctx)(unknown); !errors.Is(err, handshake.ErrUnknownPeer) || got != nil {
+		t.Fatalf("pairing lookup for unknown device = %x, %v", got, err)
+	}
 }
 
 func TestAdvanceEpochIsSingleStepAndIdempotent(t *testing.T) {

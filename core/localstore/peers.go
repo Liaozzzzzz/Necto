@@ -1,6 +1,7 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -243,6 +244,57 @@ func (s *Store) RevokePeer(ctx context.Context, deviceID []byte, revokedAtMs int
 	}
 	if err != nil {
 		return fmt.Errorf("localstore: check revoked peer: %w", err)
+	}
+	return nil
+}
+
+// ReactivatePeer makes a revoked peer active again after the hub's active
+// DevList or a fresh pairing confirms the same knot and public keys. It is
+// intentionally separate from UpsertPeer so silent resurrection stays
+// impossible; callers must have received a new trusted admission.
+func (s *Store) ReactivatePeer(ctx context.Context, p Peer) error {
+	if p.State != PeerActive || p.RevokedAtMs != 0 {
+		return errors.New("localstore: reactivated peer must be active")
+	}
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("localstore: begin peer reactivate: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var oldKnot, oldIDPub, oldXPub []byte
+	var oldState int
+	err = tx.QueryRowContext(ctx,
+		`SELECT knot_id, id_pub, x_pub, state FROM peers WHERE device_id = ?`, p.DeviceID).
+		Scan(&oldKnot, &oldIDPub, &oldXPub, &oldState)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("localstore: read peer for reactivation: %w", err)
+	}
+	if !bytes.Equal(oldKnot, p.KnotID) || !bytes.Equal(oldIDPub, p.IDPub) || !bytes.Equal(oldXPub, p.XPub) {
+		return ErrPeerConflict
+	}
+	if PeerState(oldState) == PeerActive {
+		return nil
+	}
+	if PeerState(oldState) != PeerRevoked {
+		return fmt.Errorf("localstore: unknown peer state %d", oldState)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE peers SET state = 0, revoked_at_ms = NULL, name = ?, platform = ?,
+		        capabilities = ?, joined_at_ms = ?, last_seen_ms = ?
+		  WHERE device_id = ? AND state = 1`,
+		p.Name, p.Platform, p.Capabilities, p.JoinedAtMs, p.LastSeenMs, p.DeviceID); err != nil {
+		return fmt.Errorf("localstore: reactivate peer: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("localstore: commit peer reactivate: %w", err)
 	}
 	return nil
 }

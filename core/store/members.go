@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -316,6 +317,59 @@ func (s *Store) RevokeMember(ctx context.Context, deviceID []byte, nowMs int64, 
 		return nil
 	}
 	return s.memberStateError(ctx, deviceID)
+}
+
+// ReactivateMember re-admits a previously revoked member after a fresh,
+// invitation-authorized pairing. The device id, knot and public keys must
+// match the revoked row; profile fields and the join timestamp are refreshed.
+// An already-active member is a no-op with the same identity check.
+func (s *Store) ReactivateMember(ctx context.Context, m Member) error {
+	if m.State != 0 {
+		return fmt.Errorf("%w: reactivated member must be active", ErrInvalidMember)
+	}
+	if err := validateMember(m); err != nil {
+		return err
+	}
+	if m.RevokedAtMs != nil || len(m.RevokedBy) > 0 {
+		return fmt.Errorf("%w: active member has revocation fields", ErrInvalidMember)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin member reactivate: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var knotID, idPub, xPub []byte
+	var state int
+	err = tx.QueryRowContext(ctx,
+		`SELECT knot_id, id_pub, x_pub, state FROM members WHERE device_id = ?`, m.DeviceID).
+		Scan(&knotID, &idPub, &xPub, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotMember
+	}
+	if err != nil {
+		return fmt.Errorf("store: read member for reactivation: %w", err)
+	}
+	if !bytes.Equal(knotID, m.KnotID) || !bytes.Equal(idPub, m.IDPub) || !bytes.Equal(xPub, m.XPub) {
+		return fmt.Errorf("%w: revoked member keys or knot differ", ErrInvalidMember)
+	}
+	if state == 0 {
+		return nil
+	}
+	if state != 1 {
+		return fmt.Errorf("%w: state is %d", ErrInvalidMember, state)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE members
+		    SET state = 0, revoked_at_ms = NULL, revoked_by = NULL,
+		        name = ?, platform = ?, capabilities = ?, joined_at_ms = ?, last_seen_ms = NULL
+		  WHERE device_id = ? AND state = 1`,
+		m.Name, m.Platform, m.Capabilities, m.JoinedAtMs, m.DeviceID); err != nil {
+		return fmt.Errorf("store: reactivate member: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit member reactivate: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) memberStateError(ctx context.Context, deviceID []byte) error {

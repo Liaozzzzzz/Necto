@@ -247,7 +247,7 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 	nowMs := s.now().UnixMilli()
 	// Upserting an inviter peer is idempotent for an identical active row. If a
 	// local row exists, verify keys rather than silently replacing its name.
-	_, err := s.store.GetPeer(ctx, result.PeerDeviceID)
+	existing, err := s.store.GetPeer(ctx, result.PeerDeviceID)
 	if errors.Is(err, localstore.ErrNotFound) {
 		if err := s.store.UpsertPeer(ctx, localstore.Peer{
 			DeviceID: result.PeerDeviceID, KnotID: result.KnotID, Name: "Paired device",
@@ -260,9 +260,22 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 	} else if err != nil {
 		result.Wipe()
 		return err
-	} else if existing, getErr := s.store.GetPeer(ctx, result.PeerDeviceID); getErr == nil {
-		if existing.State != localstore.PeerActive || !bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
+	} else {
+		if !bytesEqual(existing.KnotID, result.KnotID) ||
+			!bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
 			!bytesEqual(existing.XPub, result.PeerX25519Public) {
+			result.Wipe()
+			return localstore.ErrPeerConflict
+		}
+		if existing.State == localstore.PeerRevoked {
+			existing.State = localstore.PeerActive
+			existing.RevokedAtMs = 0
+			existing.JoinedAtMs = nowMs
+			if err := s.store.ReactivatePeer(ctx, existing); err != nil {
+				result.Wipe()
+				return err
+			}
+		} else if existing.State != localstore.PeerActive {
 			result.Wipe()
 			return localstore.ErrPeerConflict
 		}
@@ -500,8 +513,48 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 			return out, fmt.Errorf("service: persist inviter peer: %w", err)
 		}
 	}
+	// The inviter's MemberAdmit travels through the hub after PairConfirm. Wait
+	// (best effort) until that admission is visible to a fresh member handshake
+	// so a just-revoked device that re-paired does not observe ERR_REVOKED on
+	// its first reconnect and undo the pairing it just completed.
+	waitForHubAdmission(ctx, hubURL, hubRes, opts.Identity, opts.Rand, opts.Timeout)
 	return JoinResult{
 		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
 		SAS: pairing.SAS(pairResult.Transcript),
 	}, nil
+}
+
+func waitForHubAdmission(ctx context.Context, hubURL string, hub *handshake.Result, id *identity.Identity, random io.Reader, timeout time.Duration) {
+	if timeout <= 0 || timeout > 5*time.Second {
+		timeout = 5 * time.Second
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	lookup := func(deviceID []byte) (ed25519.PublicKey, error) {
+		if bytesEqual(deviceID, hub.PeerDeviceID) {
+			return ed25519.PublicKey(append([]byte(nil), hub.PeerEd25519Public...)), nil
+		}
+		return nil, handshake.ErrUnknownPeer
+	}
+	for {
+		attemptCtx, cancelAttempt := context.WithTimeout(waitCtx, time.Second)
+		client, err := wss.Dial(attemptCtx, hubURL, wss.ClientConfig{
+			Identity: id, PeerLookup: lookup,
+			ExpectedServerID: append([]byte(nil), hub.PeerDeviceID...),
+			HandshakeTimeout: time.Second, Rand: random,
+		})
+		cancelAttempt()
+		if err == nil {
+			needsPairing := client.Result().NeedsPairing
+			_ = client.Close()
+			if !needsPairing {
+				return
+			}
+		}
+		select {
+		case <-waitCtx.Done():
+			return
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
 }

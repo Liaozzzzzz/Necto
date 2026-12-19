@@ -156,4 +156,19 @@ func TestDesktopReturnsToUnpairedStateAfterBeingRevoked(t *testing.T) {
 			t.Fatalf("revoked desktop kept knot keys = %d, %v", len(keys), err)
 		}
 	}
+
+	// The revoked device must be able to pair again with a fresh invitation.
+	invitation, err := f.trusted.CreateInvitation(context.Background(), service.InvitationOptions{
+		TTL: time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("create invitation for revoked desktop: %v", err)
+	}
+	if _, err := env.app.JoinHub(invitation.URI); err != nil {
+		t.Fatalf("revoked desktop re-pair: %v", err)
+	}
+	waitDesktopCondition(t, "desktop to re-pair and connect", func() bool {
+		next, err := env.app.GetStatus()
+		return err == nil && next.Paired && next.Online && !next.Revoked
+	})
 }

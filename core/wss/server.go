@@ -307,7 +307,8 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 		Identity: rt.Identity(), Binding: binding, BindingData: bindingData,
 		Capabilities: s.cfg.Capabilities, KnotID: rt.KnotID(),
 		KeyEpoch: rt.Epoch(), PeerLookup: rt.PeerLookup(ctx),
-		AllowPairing: s.cfg.AllowPairing, Rand: s.random, Now: s.now,
+		PairingPeerLookup: rt.PairingPeerLookup(ctx),
+		AllowPairing:      s.cfg.AllowPairing, Rand: s.random, Now: s.now,
 	})
 	if err != nil {
 		return fmt.Errorf("create server handshake: %w", err)
@@ -1253,8 +1254,12 @@ func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte)
 		if getErr != nil {
 			return getErr
 		}
-		if existing.State != 0 || !bytes.Equal(existing.IDPub, idPub) || !bytes.Equal(existing.XPub, xPub) {
-			return fmt.Errorf("%w: member already exists with different keys/state", store.ErrInvalidMember)
+		if !bytes.Equal(existing.IDPub, idPub) || !bytes.Equal(existing.XPub, xPub) ||
+			!bytes.Equal(existing.KnotID, member.KnotID) {
+			return fmt.Errorf("%w: member already exists with different keys or knot", store.ErrInvalidMember)
+		}
+		if err := s.cfg.Runtime.Store.ReactivateMember(ctx, member); err != nil {
+			return err
 		}
 		return nil
 	}

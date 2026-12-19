@@ -1194,7 +1194,9 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 		}
 		joined := nowMs
 		if existing, err := s.store.GetPeer(ctx, id); err == nil {
-			joined = existing.JoinedAtMs
+			if existing.State == localstore.PeerActive {
+				joined = existing.JoinedAtMs
+			}
 		} else if !errors.Is(err, localstore.ErrNotFound) {
 			continue
 		}
@@ -1205,6 +1207,13 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			JoinedAtMs: joined, LastSeenMs: lastSeen,
 		}
 		if err := s.store.UpsertPeer(ctx, peer); err != nil {
+			if errors.Is(err, localstore.ErrPeerRevoked) {
+				// The hub re-admitted this revoked member after a fresh pairing.
+				if reactivateErr := s.store.ReactivatePeer(ctx, peer); reactivateErr != nil {
+					s.logger.Debug("DevList peer reactivate failed", "error", reactivateErr)
+				}
+				continue
+			}
 			s.logger.Debug("DevList peer upsert skipped", "error", err)
 		}
 	}

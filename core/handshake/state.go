@@ -335,6 +335,12 @@ type ServerConfig struct {
 	KnotID       []byte
 	KeyEpoch     uint32
 	PeerLookup   PeerLookup
+	// PairingPeerLookup is consulted instead of PeerLookup when the client
+	// sends Hello.id_pub (the pairing-candidate marker) and AllowPairing is
+	// enabled. A hub uses it to treat a revoked member as an unknown pairing
+	// candidate after the member clears its binding; the fresh QR invitation
+	// and SAS confirmation still authorize re-admission.
+	PairingPeerLookup PeerLookup
 	// AllowPairing lets an unknown first-time client complete the handshake
 	// when Hello carries a valid Ed25519 identity key. The resulting session
 	// has NeedsPairing=true and the caller must allow only Pair* / DevList
@@ -436,7 +442,11 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 	if bytes.Equal(hello.DeviceID, s.cfg.Identity.DeviceID) {
 		return nil, fmt.Errorf("%w: client device_id equals our own", ErrBadHandshake)
 	}
-	clientPub, lookupErr := s.cfg.PeerLookup(hello.DeviceID)
+	lookup := s.cfg.PeerLookup
+	if s.cfg.AllowPairing && len(hello.IDPub) != 0 && s.cfg.PairingPeerLookup != nil {
+		lookup = s.cfg.PairingPeerLookup
+	}
+	clientPub, lookupErr := lookup(hello.DeviceID)
 	needsPairing := false
 	if lookupErr != nil {
 		if errors.Is(lookupErr, ErrUnknownPeer) && s.cfg.AllowPairing {

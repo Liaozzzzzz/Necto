@@ -239,8 +239,8 @@ func (r *Runtime) AdvanceEpoch(ctx context.Context, previous, next uint32) error
 
 // PeerLookup adapts the hub member table to handshake.ServerConfig.PeerLookup.
 // Unknown device ids map to handshake.ErrUnknownPeer so AllowPairing can admit
-// first-time devices; revoked ids return ErrPeerRevoked and must never fall
-// into the pairing path.
+// first-time devices; revoked ids return ErrPeerRevoked for authenticated
+// reconnects. Pairing candidates carrying Hello.id_pub use PairingPeerLookup.
 func (r *Runtime) PeerLookup(ctx context.Context) handshake.PeerLookup {
 	return func(deviceID []byte) (ed25519.PublicKey, error) {
 		key, err := r.Store.LookupActiveMemberKey(ctx, deviceID)
@@ -249,6 +249,26 @@ func (r *Runtime) PeerLookup(ctx context.Context) handshake.PeerLookup {
 		}
 		if errors.Is(err, store.ErrMemberRevoked) {
 			return nil, ErrPeerRevoked
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(key) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: member key is %d bytes", ErrInvalidRuntime, len(key))
+		}
+		return ed25519.PublicKey(append([]byte(nil), key...)), nil
+	}
+}
+
+// PairingPeerLookup is used only for pairing-candidate Hellos (those carrying
+// Hello.id_pub). It treats a revoked device like an unknown one so a fresh,
+// invitation-authorized pairing can re-admit it. Normal authenticated
+// reconnects still use PeerLookup and keep receiving ERR_REVOKED.
+func (r *Runtime) PairingPeerLookup(ctx context.Context) handshake.PeerLookup {
+	return func(deviceID []byte) (ed25519.PublicKey, error) {
+		key, err := r.Store.LookupActiveMemberKey(ctx, deviceID)
+		if errors.Is(err, store.ErrNotMember) || errors.Is(err, store.ErrMemberRevoked) {
+			return nil, handshake.ErrUnknownPeer
 		}
 		if err != nil {
 			return nil, err
