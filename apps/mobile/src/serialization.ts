@@ -21,12 +21,20 @@ export interface HistoryEntry {
   id: string;
   direction: 'in' | 'out';
   kind: 'text' | 'file';
+  /** Clipboard representation for kind="text" rows: text/html/rtf/png. */
+  clipKind?: 'text' | 'html' | 'rtf' | 'png';
+  /** Rich payload (base64) kept so a history row can be copied back later. */
+  payloadBase64?: string;
   text?: string;
   name?: string;
   size?: number;
   path?: string;
   atMs: number;
   from?: string;
+  pinned?: boolean;
+  sensitive?: boolean;
+  sensitiveRule?: string;
+  degradedFrom?: number;
 }
 
 export function toHex(bytes: Uint8Array): string {
@@ -178,7 +186,7 @@ export function parseHistory(text: string | null): HistoryEntry[] {
       (entry.direction === 'in' || entry.direction === 'out') &&
       (entry.kind === 'text' || entry.kind === 'file') &&
       typeof entry.atMs === 'number',
-    ).slice(0, 300);
+    ).slice(0, 5000);
   } catch {
     return [];
   }

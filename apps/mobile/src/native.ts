@@ -46,6 +46,9 @@ export interface NectoNativeModule {
   writeClipboardRich(kind: 'html' | 'png' | 'rtf', base64: string, preview: string | null): Promise<boolean>;
   sealSecret(plain: string): Promise<string>;
   unsealSecret(blob: string): Promise<string>;
+  /** SQLite-backed local clipboard history (Android); absent in older builds. */
+  historyLoad?(): Promise<string[]>;
+  historyReplaceAll?(entriesJson: string): Promise<number>;
   takePendingShare(): Promise<PendingShare | null>;
   readSharedFile(id: string): Promise<string>;
   deleteSharedFile(id: string): Promise<void>;

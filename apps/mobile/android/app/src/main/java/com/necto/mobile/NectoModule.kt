@@ -38,6 +38,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val nsdDiscovery = NsdHubDiscovery(reactApplicationContext)
     private val nsdAdvertiser = NsdLanAdvertiser(reactApplicationContext)
+    private val historyStore by lazy { HistoryStore(reactApplicationContext) }
     private var scanPromise: Promise? = null
 
     private val scanListener = object : ActivityEventListener {
@@ -189,6 +190,18 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
 
     @ReactMethod
     fun unsealSecret(blob: String, promise: Promise) = onIo(promise) { SecureStore.unseal(blob) }
+
+    @ReactMethod
+    fun historyReplaceAll(entriesJson: String, promise: Promise) = onIo(promise) {
+        historyStore.replaceAll(entriesJson)
+    }
+
+    @ReactMethod
+    fun historyLoad(promise: Promise) = onIo(promise) {
+        val array = Arguments.createArray()
+        historyStore.loadAll().forEach { array.pushString(it) }
+        array
+    }
 
     @ReactMethod
     fun takePendingShare(promise: Promise) = onIo(promise) {

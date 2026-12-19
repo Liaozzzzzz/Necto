@@ -21,15 +21,18 @@ function HistoryRow({
   busy,
   onCopy,
   onDelete,
+  onTogglePin,
 }: {
   entry: HistoryEntry;
   busy: string | null;
   onCopy: () => void;
   onDelete: () => void;
+  onTogglePin: () => void;
 }) {
   const outgoing = entry.direction === 'out';
   const copyBusy = busy === `copy:${entry.id}`;
   const deleteBusy = busy === `delete:${entry.id}`;
+  const pinBusy = busy === `pin:${entry.id}`;
   return (
     <View style={styles.entry}>
       <View style={styles.entryTop}>
@@ -41,22 +44,33 @@ function HistoryRow({
       </Text>
       <Text style={styles.meta}>
         {entry.from ? `来自 ${entry.from}` : '发送到同一 knot 的其他设备'}
+        {entry.clipKind && entry.clipKind !== 'text' ? ` · ${entry.clipKind.toUpperCase()}` : ''}
+        {entry.sensitive ? ' · 敏感' : ''}
+        {entry.pinned ? ' · 已置顶' : ''}
       </Text>
       <View style={styles.entryActions}>
         <Button
           label={copyBusy ? '复制中…' : '复制'}
           variant="secondary"
           compact
-          disabled={!entry.text || busy !== null}
-          accessibilityLabel="复制这条文字到剪贴板"
+          disabled={(!entry.text && !entry.payloadBase64) || busy !== null}
+          accessibilityLabel="复制这条记录到剪贴板"
           onPress={onCopy}
+        />
+        <Button
+          label={pinBusy ? '处理中…' : entry.pinned ? '取消置顶' : '置顶'}
+          variant="ghost"
+          compact
+          disabled={busy !== null}
+          accessibilityLabel={entry.pinned ? '取消置顶这条记录' : '置顶这条记录'}
+          onPress={onTogglePin}
         />
         <Button
           label={deleteBusy ? '删除中…' : '删除'}
           variant="ghost"
           compact
           disabled={busy !== null}
-          accessibilityLabel="删除这条文字记录"
+          accessibilityLabel="删除这条记录"
           onPress={onDelete}
         />
       </View>
@@ -83,12 +97,12 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
   const filtering = needle.length > 0;
 
   const copyEntry = async (entry: HistoryEntry) => {
-    if (!entry.text || busy !== null) return;
+    if ((!entry.text && !entry.payloadBase64) || busy !== null) return;
     setBusy(`copy:${entry.id}`);
     setError(null);
     setNotice(null);
     try {
-      await runtime.copyToClipboard(entry.text);
+      await runtime.copyHistoryEntry(entry);
       setNotice('已复制到系统剪贴板。');
     } catch (caught) {
       setError(errorText(caught));
@@ -105,6 +119,19 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
     try {
       await runtime.removeHistoryEntry(entry.id);
       setNotice('已删除这条文字记录。');
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const togglePin = async (entry: HistoryEntry) => {
+    if (busy !== null) return;
+    setBusy(`pin:${entry.id}`);
+    setError(null);
+    try {
+      await runtime.toggleHistoryPin(entry.id);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -133,7 +160,7 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
       <PageHeading
         eyebrow="HISTORY · 剪贴板"
         title="收发过的，都在这里。"
-        description="这台手机收到和发出的文字会留在本机。搜索、复制或删除，都不需要联网。"
+        description="这台手机收到和发出的文本与富剪贴板记录会留在本机，可搜索、复制、置顶或删除；置顶条目不会被自动清理。"
       />
 
       <View style={styles.toolbar}>
@@ -161,14 +188,13 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
       <Text style={styles.count}>
         {filtering
           ? `筛选出 ${filtered.length} 条`
-          : `本机保存 ${textEntries.length} 条文字`}
+          : `本机保存 ${textEntries.length} 条剪贴板记录`}
       </Text>
 
       {confirmingClear ? (
         <View style={styles.confirmBox}>
           <Text style={styles.confirmText}>
-            将清空这台手机保存的 {textEntries.length}{' '}
-            条文字记录，文件历史不受影响。此操作不能撤销。
+            将清空这台手机保存的未置顶剪贴板记录，已置顶条目和文件历史不受影响。此操作不能撤销。
           </Text>
           <View style={ui.row}>
             <Button
@@ -179,7 +205,7 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
               style={styles.flexButton}
             />
             <Button
-              label={busy === 'clear' ? '正在清空…' : '确认清空'}
+              label={busy === 'clear' ? '正在清空…' : '确认清空未置顶'}
               variant="danger"
               compact
               disabled={busy !== null}
@@ -214,6 +240,7 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
                 busy={busy}
                 onCopy={() => void copyEntry(entry)}
                 onDelete={() => void deleteEntry(entry)}
+                onTogglePin={() => void togglePin(entry)}
               />
             </View>
           ))

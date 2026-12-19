@@ -41,7 +41,8 @@ const SYNC_KEY = 'necto.sync.v1';
 const HISTORY_KEY = 'necto.history.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
-const HISTORY_LIMIT = 200;
+const HISTORY_LIMIT = 2000;
+const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Relay |
@@ -249,6 +250,19 @@ export class MobileRuntime {
         nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
       };
       this.history = parseHistory(await AsyncStorage.getItem(HISTORY_KEY));
+      if (nectoNative?.historyLoad) {
+        try {
+          const stored = await nectoNative.historyLoad();
+          if (stored.length > 0) {
+            this.history = parseHistory(JSON.stringify(stored));
+          } else if (this.history.length > 0 && nectoNative.historyReplaceAll) {
+            await nectoNative.historyReplaceAll(JSON.stringify(this.history));
+          }
+        } catch {
+          // Keep the AsyncStorage copy if the native history database is
+          // temporarily unavailable (for example an older app build).
+        }
+      }
       try {
         const rawRoutes = JSON.parse(await AsyncStorage.getItem(ROUTE_MEMORY_KEY) ?? '{}') as Record<string, unknown>;
         this.routeMemory = {};
@@ -334,6 +348,9 @@ export class MobileRuntime {
         [HISTORY_KEY, '[]'],
         [SETTINGS_KEY, JSON.stringify(this.settings)],
       ]);
+      if (nectoNative?.historyReplaceAll) {
+        void nectoNative.historyReplaceAll('[]').catch(() => undefined);
+      }
       try { await nectoNative.startService(); } catch { /* best effort */ }
       void this.startDirectServer();
       void this.startRelayListener();
@@ -539,6 +556,8 @@ export class MobileRuntime {
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
       fileResumeStore: this.fileResumeStore,
       onClip: (record) => this.handleIncomingClip(record),
+      onClipPin: (record) => this.handleRemoteClipPin(record),
+      onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
       onStateChange: (state) => this.handleDirectStateChange(state),
@@ -654,6 +673,8 @@ export class MobileRuntime {
         transport: opened.client,
         acceptedClipKinds: ACCEPTED_CLIP_KINDS,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
+        onClipPin: (record) => this.handleRemoteClipPin(record),
+        onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
         onStateChange: (state: DeviceSessionState) => this.handleStateChange(state),
@@ -792,8 +813,27 @@ export class MobileRuntime {
     void this.connect();
   }
 
+  private async handleRemoteClipPin(record: {eventId: Uint8Array; pinned: boolean}): Promise<void> {
+    const id = toHex(record.eventId);
+    const index = this.history.findIndex(entry => entry.id === id);
+    if (index < 0) return;
+    this.history = this.history.map((entry, i) => i === index ? {...entry, pinned: record.pinned} : entry);
+    await this.persistHistory();
+    this.emit();
+  }
+
+  private async handleRemoteClipDelete(eventId: Uint8Array): Promise<void> {
+    const id = toHex(eventId);
+    if (!this.history.some(entry => entry.id === id)) return;
+    this.history = this.history.filter(entry => entry.id !== id);
+    await this.persistHistory();
+    this.emit();
+  }
+
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
     let historyText = record.text;
+    let clipKind: HistoryEntry['clipKind'] = 'text';
+    let payloadBase64: string | undefined;
     if (record.kind === ClipKind.HTML || record.kind === ClipKind.RTF || record.kind === ClipKind.ImagePNG) {
       if (!record.inline || record.inline.length === 0) throw new Error('富剪贴板内容为空');
       if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
@@ -805,6 +845,8 @@ export class MobileRuntime {
       );
       if (!written) throw new Error(`写入 ${kind} 剪贴板失败`);
       historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : kind === 'rtf' ? 'RTF 剪贴板' : 'PNG 图片');
+      clipKind = kind;
+      payloadBase64 = encodeBase64(record.inline);
     } else {
       try {
         await nectoNative?.writeClipboard(record.text);
@@ -813,8 +855,9 @@ export class MobileRuntime {
       }
     }
     this.appendHistory({
-      id: toHex(record.eventId), direction: 'in', kind: 'text', text: historyText,
+      id: toHex(record.eventId), direction: 'in', kind: 'text', clipKind, payloadBase64, text: historyText,
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
+      pinned: record.pinned || undefined, sensitive: record.sensitive || undefined,
     });
   }
 
@@ -829,9 +872,21 @@ export class MobileRuntime {
     });
   }
 
+  private persistHistory(): Promise<void> {
+    const json = JSON.stringify(this.history);
+    const writes: Promise<unknown>[] = [AsyncStorage.setItem(HISTORY_KEY, json).catch(() => undefined)];
+    if (nectoNative?.historyReplaceAll) {
+      writes.push(nectoNative.historyReplaceAll(json).catch(() => undefined));
+    }
+    return Promise.all(writes).then(() => undefined);
+  }
+
   private appendHistory(entry: HistoryEntry): void {
-    this.history = [entry, ...this.history].slice(0, HISTORY_LIMIT);
-    void AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history)).catch(() => undefined);
+    const cutoff = Date.now() - HISTORY_MAX_AGE_MS;
+    this.history = [entry, ...this.history]
+      .filter(item => item.kind === 'file' || item.pinned || item.atMs >= cutoff)
+      .slice(0, HISTORY_LIMIT);
+    void this.persistHistory();
     this.emit();
   }
 
@@ -936,6 +991,8 @@ export class MobileRuntime {
     });
     this.appendHistory({
       id: toHex(result.eventId), direction: 'out', kind: 'text',
+      clipKind: choice.kind === ClipKind.HTML ? 'html' : choice.kind === ClipKind.RTF ? 'rtf' : choice.kind === ClipKind.ImagePNG ? 'png' : 'text',
+      payloadBase64: choice.kind === ClipKind.Text ? undefined : encodeBase64(choice.payload),
       text: choice.historyText, atMs: Date.now(),
     });
   }
@@ -948,21 +1005,57 @@ export class MobileRuntime {
     if (!written) throw new Error('写入系统剪贴板失败');
   }
 
+  /** Copy a rich history row back to the OS clipboard using its saved payload. */
+  async copyHistoryEntry(entry: HistoryEntry): Promise<void> {
+    if (entry.kind === 'file') throw new Error('文件记录请到文件页处理');
+    if (entry.clipKind && entry.clipKind !== 'text' && entry.payloadBase64) {
+      if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
+        throw new Error('Necto 原生模块不支持富剪贴板');
+      }
+      const written = await nectoNative.writeClipboardRich(entry.clipKind, entry.payloadBase64, entry.text ?? null);
+      if (!written) throw new Error('写入系统剪贴板失败');
+      return;
+    }
+    await this.copyToClipboard(entry.text ?? '');
+  }
+
+  /** Toggle the local pinned flag; pinned rows are excluded from retention. */
+  async toggleHistoryPin(id: string): Promise<void> {
+    const entry = this.history.find(item => item.id === id);
+    if (!entry) return;
+    entry.pinned = !entry.pinned;
+    this.history = [...this.history];
+    await this.persistHistory();
+    this.emit();
+    if (this.session && this.phase === 'online') {
+      void this.session.sendClipPin(fromHex(id), entry.pinned, {timeoutMs: 15_000}).catch(error => {
+        this.error = `置顶已保存在本机，但发送给其他设备失败：${errorText(error)}`;
+        this.emit();
+      });
+    }
+  }
+
   /** Delete one local history row; this does not affect messages already delivered. */
   async removeHistoryEntry(id: string): Promise<void> {
     const next = this.history.filter(entry => entry.id !== id);
     if (next.length === this.history.length) return;
     this.history = next;
-    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history));
+    await this.persistHistory();
     this.emit();
+    if (this.session && this.phase === 'online') {
+      void this.session.sendClipDelete(fromHex(id), {timeoutMs: 15_000}).catch(error => {
+        this.error = `已在本机删除，但发送删除通知失败：${errorText(error)}`;
+        this.emit();
+      });
+    }
   }
 
-  /** Clear local text history while leaving received/sent file records intact. */
+  /** Clear unpinned clipboard history while keeping file records and pins. */
   async clearTextHistory(): Promise<number> {
-    const removed = this.history.filter(entry => entry.kind === 'text').length;
+    const removed = this.history.filter(entry => entry.kind === 'text' && !entry.pinned).length;
     if (removed === 0) return 0;
-    this.history = this.history.filter(entry => entry.kind !== 'text');
-    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history));
+    this.history = this.history.filter(entry => entry.kind === 'file' || entry.pinned);
+    await this.persistHistory();
     this.emit();
     return removed;
   }
