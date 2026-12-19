@@ -156,6 +156,7 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		detail, getErr := s.store.GetEvent(ctx, uuid.MustParse(hexToUUID(clip.EventID)).String())

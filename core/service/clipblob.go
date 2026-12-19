@@ -290,6 +290,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 			EventID: p.clip.EventID, Origin: p.clip.Origin, Seq: p.clip.Seq,
 			ContentID: p.clip.ContentID, Text: string(data),
 			CreatedAtMs: p.clip.CreatedAtMs, ReceivedAtMs: s.now().UnixMilli(), ApplyState: 0,
+			Sensitive: p.clip.Sensitive, DegradedFrom: degradedKind(p.clip.DegradedFrom),
 		})
 		if errors.Is(err, localstore.ErrDuplicateEvent) {
 			detail, getErr := s.store.GetEvent(ctx, uuid.MustParse(hexToUUID(p.clip.EventID)).String())
@@ -340,6 +341,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 		EventID: p.clip.EventID, Origin: p.clip.Origin, Seq: p.clip.Seq, ContentID: p.clip.ContentID,
 		Kind: int(p.clip.Kind), Payload: data, Preview: preview,
 		CreatedAtMs: p.clip.CreatedAtMs, ReceivedAtMs: s.now().UnixMilli(), ApplyState: 0,
+		Sensitive: p.clip.Sensitive, DegradedFrom: degradedKind(p.clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		detail, getErr := s.store.GetEvent(ctx, uuid.MustParse(hexToUUID(p.clip.EventID)).String())

@@ -43,6 +43,7 @@ func (s *Service) handleLazyFileListClip(ctx context.Context, client hubClient, 
 		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if err != nil && !errors.Is(err, localstore.ErrDuplicateEvent) {
 		return err

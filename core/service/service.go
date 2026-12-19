@@ -189,6 +189,9 @@ type Options struct {
 	// OnEvent is invoked after a newly accepted remote event is stored (and
 	// applied, when ApplyText succeeded). It runs on the sync goroutine.
 	OnEvent func(localstore.Event)
+	// OnClipControl runs after a remote ClipPin/ClipDelete changes local
+	// history. It must not block.
+	OnClipControl func()
 	// OnPeersChanged runs after a DevList changes the peer availability view
 	// or when the hub connection goes up/down. It must not block.
 	OnPeersChanged func()
@@ -261,6 +264,7 @@ type Service struct {
 	onBlobProgress       func(done, total int64)
 	maxBlobBytes         int64
 	onEvent              func(localstore.Event)
+	onClipControl        func()
 	onPeersChanged       func()
 	onTransferChanged    func()
 	onNotification       func(IncomingNotification)
@@ -437,7 +441,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
-		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
+		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent, onClipControl: opts.OnClipControl,
 		applyClip:      opts.ApplyClip,
 		applyFileList:  opts.ApplyFileList,
 		onBlobProgress: opts.OnBlobProgress,
@@ -1258,6 +1262,9 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if env.BodyType == protocol.MsgClipAck {
 		return s.handleClipAckEnvelope(ctx, client, env, key, peer)
 	}
+	if env.BodyType == protocol.MsgClipPin || env.BodyType == protocol.MsgClipDelete {
+		return s.handleClipControlEnvelope(ctx, client, env, key, peer)
+	}
 	if env.BodyType != protocol.MsgClipPut {
 		if err := s.handleFileEnvelope(ctx, env, key, ed25519.PublicKey(peer.IDPub)); err != nil {
 			return s.settleUnusable(ctx, client, env.MsgID, "file envelope processing failed")
@@ -1305,11 +1312,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 			"already at clipboard", 0)
 	}
 	if clip.Sensitive {
-		// Sensitive content is stored nowhere until a dedicated sensitive-content
-		// store/UI exists; settle it so the hub stops retrying.
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
-		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
-			"sensitive", 0)
+		return s.handleSensitiveRemoteClip(ctx, client, env, clip, key, s.now().UnixMilli())
 	}
 	nowMs := s.now().UnixMilli()
 	if clip.Kind == protocol.KindFileList {
@@ -1326,6 +1329,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq,
 		ContentID: clip.ContentID, Text: text,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)

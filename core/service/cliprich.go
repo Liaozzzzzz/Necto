@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -85,6 +86,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(clip.Kind), Payload: clip.Payload.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
@@ -100,19 +102,43 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
-	if s.applyClip == nil {
-		if s.onEvent != nil {
-			s.onEvent(ev)
-		}
-		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
-			"no clipboard applier configured", 0)
+	var applyErr error = ErrClipboardUnsupported
+	if s.applyClip != nil {
+		applyErr = s.applyClip(ctx, clip)
 	}
-	if err := s.applyClip(ctx, clip); err != nil {
-		s.logger.Warn("apply remote rich clip failed", "kind", clip.Kind, "error", err)
+	if applyErr != nil {
+		// HTML has a well-defined lossy fallback: write its visible text when
+		// the platform has no rich HTML writer. Mark the event degraded so
+		// history is explicit rather than silently pretending nothing changed.
+		if errors.Is(applyErr, ErrClipboardUnsupported) && clip.Kind == protocol.KindHTML &&
+			len(clip.Payload.Inline) > 0 && s.apply != nil {
+			if text, ok := htmlToPlainText(clip.Payload.Inline); ok && strings.TrimSpace(text) != "" {
+				if fallbackErr := s.apply(ctx, text); fallbackErr == nil {
+					appliedAtMs := s.now().UnixMilli()
+					if err := s.store.MarkAppliedDegraded(ctx, ev.ID, int(clip.Kind), appliedAtMs); err != nil {
+						return err
+					}
+					_ = s.guard.RecordApplied(ctx, clip.ContentID)
+					ev.ApplyState = 1
+					ev.AppliedAtMs = appliedAtMs
+					ev.DegradedFrom = int(clip.Kind)
+					if s.onEvent != nil {
+						s.onEvent(ev)
+					}
+					return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied,
+						"degraded to text", appliedAtMs)
+				}
+			}
+		}
+		s.logger.Warn("apply remote rich clip failed", "kind", clip.Kind, "error", applyErr)
 		if s.onEvent != nil {
 			s.onEvent(ev)
 		}
-		if errors.Is(err, ErrClipboardUnsupported) {
+		if s.applyClip == nil {
+			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+				"no clipboard applier configured", 0)
+		}
+		if errors.Is(applyErr, ErrClipboardUnsupported) {
 			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 				"clipboard format unsupported", 0)
 		}
