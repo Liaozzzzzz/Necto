@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -48,17 +49,20 @@ type Store struct {
 // Event is the metadata for one clipboard capture (a "copy"). Text is omitted
 // from list results; use GetEvent to retrieve the full content.
 type Event struct {
-	ID           string `json:"id"`
-	Kind         int    `json:"kind"`
-	Preview      string `json:"preview"`
-	SizeBytes    int64  `json:"size_bytes"`
-	CreatedAtMs  int64  `json:"created_at_ms"`
-	ReceivedAtMs int64  `json:"received_at_ms"`
-	Pinned       bool   `json:"pinned"`
-	ApplyState   int    `json:"apply_state"`
-	AppliedAtMs  int64  `json:"applied_at_ms"`
-	Origin       string `json:"origin"`
-	Seq          uint64 `json:"seq"`
+	ID            string `json:"id"`
+	Kind          int    `json:"kind"`
+	Preview       string `json:"preview"`
+	SizeBytes     int64  `json:"size_bytes"`
+	CreatedAtMs   int64  `json:"created_at_ms"`
+	ReceivedAtMs  int64  `json:"received_at_ms"`
+	Pinned        bool   `json:"pinned"`
+	ApplyState    int    `json:"apply_state"`
+	AppliedAtMs   int64  `json:"applied_at_ms"`
+	Origin        string `json:"origin"`
+	Seq           uint64 `json:"seq"`
+	Sensitive     bool   `json:"sensitive"`
+	SensitiveRule string `json:"sensitive_rule,omitempty"`
+	DegradedFrom  int    `json:"degraded_from,omitempty"`
 }
 
 // EventDetail is an Event plus its full plaintext content.
@@ -73,6 +77,24 @@ type HistoryQuery struct {
 	Limit      int    `json:"limit"`
 	BeforeMs   int64  `json:"before_ms"`
 	PinnedOnly bool   `json:"pinned_only"`
+	// Kind filters one clipboard kind; nil means all kinds.
+	Kind *int `json:"kind,omitempty"`
+	// Origin is a 32-char lowercase hex device id, or empty for all devices.
+	Origin string `json:"origin,omitempty"`
+	// SinceMs/UntilMs filter on received_at_ms (inclusive bounds).
+	SinceMs          int64 `json:"since_ms,omitempty"`
+	UntilMs          int64 `json:"until_ms,omitempty"`
+	ExcludeSensitive bool  `json:"exclude_sensitive,omitempty"`
+}
+
+// ContentFlags are the local sensitivity/degradation markers stored with a
+// clipboard content row and exposed on its event views.
+type ContentFlags struct {
+	Sensitive     bool
+	SensitiveRule string
+	// DegradedFrom is the richer protocol kind this content was downgraded
+	// from, or 0 when the content was captured in its native kind.
+	DegradedFrom int
 }
 
 // Counts summarizes local history without exposing any content.
@@ -317,21 +339,37 @@ func Preview(text string, limit int) string {
 // even when its content is identical to an earlier event. Content metadata is
 // deduplicated by content_id.
 func (s *Store) InsertText(ctx context.Context, text string, nowMs int64) (Event, error) {
+	return s.InsertTextWithFlags(ctx, text, nowMs, ContentFlags{})
+}
+
+// InsertTextWithFlags stores one local text capture with sensitivity and
+// degradation metadata.
+func (s *Store) InsertTextWithFlags(ctx context.Context, text string, nowMs int64, flags ContentFlags) (Event, error) {
 	if text == "" {
 		return Event{}, errors.New("localstore: empty clipboard text")
 	}
-	return s.InsertContent(ctx, int(protocol.KindText), []byte(text), Preview(text, 180), nowMs)
+	return s.InsertContentWithFlags(ctx, int(protocol.KindText), []byte(text), Preview(text, 180), nowMs, flags)
 }
 
 // InsertContent stores one local clipboard capture with an arbitrary protocol
 // kind and inline payload (text, HTML, RTF or PNG). Every capture gets a new
 // event id/seq; content rows are deduplicated by (kind, payload).
 func (s *Store) InsertContent(ctx context.Context, kind int, payload []byte, preview string, nowMs int64) (Event, error) {
+	return s.InsertContentWithFlags(ctx, kind, payload, preview, nowMs, ContentFlags{})
+}
+
+// InsertContentWithFlags stores one local clipboard capture with sensitivity
+// and degradation metadata. Sensitive content stays in the local database but
+// is excluded from the FTS index.
+func (s *Store) InsertContentWithFlags(ctx context.Context, kind int, payload []byte, preview string, nowMs int64, flags ContentFlags) (Event, error) {
 	if kind < int(protocol.KindText) || kind > int(protocol.KindBinary) {
 		return Event{}, fmt.Errorf("localstore: unknown clipboard kind %d", kind)
 	}
 	if len(payload) == 0 {
 		return Event{}, errors.New("localstore: empty clipboard content")
+	}
+	if flags.DegradedFrom < 0 || flags.DegradedFrom > int(protocol.KindBinary) {
+		return Event{}, fmt.Errorf("localstore: invalid degraded_from %d", flags.DegradedFrom)
 	}
 	inline := append([]byte(nil), payload...)
 	if preview == "" {
@@ -382,13 +420,20 @@ func (s *Store) InsertContent(ctx context.Context, kind int, payload []byte, pre
 	}
 	seq++
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO clip_contents(content_id,kind,size_bytes,inline,preview,created_at_ms,last_used_ms)
-		 VALUES (?,?,?,?,?,?,?)
+		`INSERT INTO clip_contents(content_id,kind,size_bytes,inline,preview,created_at_ms,last_used_ms,
+		                           sensitive,sensitive_rule,degraded_from)
+		 VALUES (?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT(content_id) DO UPDATE SET
 		   kind=excluded.kind, size_bytes=excluded.size_bytes, inline=excluded.inline,
-		   preview=excluded.preview, last_used_ms=excluded.last_used_ms`,
-		cid, kind, int64(len(inline)), inline, preview, nowMs, nowMs); err != nil {
+		   preview=excluded.preview, last_used_ms=excluded.last_used_ms,
+		   sensitive=excluded.sensitive, sensitive_rule=excluded.sensitive_rule,
+		   degraded_from=excluded.degraded_from`,
+		cid, kind, int64(len(inline)), inline, preview, nowMs, nowMs,
+		boolIntStore(flags.Sensitive), flags.SensitiveRule, flags.DegradedFrom); err != nil {
 		return Event{}, fmt.Errorf("localstore: upsert content: %w", err)
+	}
+	if err := syncContentFTS(ctx, tx, cid, kind, inline, flags.Sensitive); err != nil {
+		return Event{}, err
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO clip_events(event_id,origin,seq,content_id,kind,created_at_ms,received_at_ms,pinned,preview)
@@ -413,7 +458,15 @@ func (s *Store) InsertContent(ctx context.Context, kind int, payload []byte, pre
 		ReceivedAtMs: nowMs,
 		Origin:       originHex,
 		Seq:          seq,
+		Sensitive:    flags.Sensitive, SensitiveRule: flags.SensitiveRule, DegradedFrom: flags.DegradedFrom,
 	}, nil
+}
+
+func boolIntStore(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func defaultContentPreview(kind int) string {
@@ -448,19 +501,22 @@ func metaLockedTx(ctx context.Context, tx *sql.Tx, key string) (string, bool, er
 }
 
 const eventColumns = `e.event_id, e.kind, e.preview, c.size_bytes, e.created_at_ms, e.received_at_ms,
-	e.pinned, e.apply_state, COALESCE(e.applied_at_ms, 0), e.origin, e.seq`
+	e.pinned, e.apply_state, COALESCE(e.applied_at_ms, 0), e.origin, e.seq,
+	c.sensitive, c.sensitive_rule, c.degraded_from`
 
 func scanEvent(scanner interface{ Scan(...any) error }) (Event, error) {
 	var (
-		eventID []byte
-		origin  []byte
-		ev      Event
-		pinned  int
-		seq     int64
+		eventID   []byte
+		origin    []byte
+		ev        Event
+		pinned    int
+		sensitive int
+		seq       int64
 	)
 	err := scanner.Scan(
 		&eventID, &ev.Kind, &ev.Preview, &ev.SizeBytes, &ev.CreatedAtMs, &ev.ReceivedAtMs,
 		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &seq,
+		&sensitive, &ev.SensitiveRule, &ev.DegradedFrom,
 	)
 	if err != nil {
 		return Event{}, err
@@ -473,6 +529,7 @@ func scanEvent(scanner interface{ Scan(...any) error }) (Event, error) {
 	ev.Pinned = pinned != 0
 	ev.Origin = hex.EncodeToString(origin)
 	ev.Seq = uint64(seq)
+	ev.Sensitive = sensitive != 0
 	return ev, nil
 }
 
@@ -488,8 +545,16 @@ func (s *Store) List(ctx context.Context, query HistoryQuery) ([]Event, error) {
 	where := []string{"1=1"}
 	args := []any{}
 	if query.Query != "" {
-		where = append(where, "instr(lower(CAST(c.inline AS TEXT)), lower(?)) > 0")
-		args = append(args, query.Query)
+		if utf8.RuneCountInString(query.Query) >= 3 {
+			where = append(where, "c.content_id IN (SELECT content_id FROM clip_fts WHERE clip_fts MATCH ?)")
+			args = append(args, ftsPhraseQuery(query.Query))
+		} else {
+			// Trigram tokens are three characters; for shorter input keep the
+			// same indexed set (text/HTML, non-sensitive) and use a substring
+			// match rather than failing to return anything.
+			where = append(where, "c.sensitive = 0 AND c.kind IN (0,1) AND instr(lower(CAST(c.inline AS TEXT)), lower(?)) > 0")
+			args = append(args, query.Query)
+		}
 	}
 	if query.BeforeMs > 0 {
 		where = append(where, "e.received_at_ms < ?")
@@ -497,6 +562,29 @@ func (s *Store) List(ctx context.Context, query HistoryQuery) ([]Event, error) {
 	}
 	if query.PinnedOnly {
 		where = append(where, "e.pinned = 1")
+	}
+	if query.Kind != nil {
+		where = append(where, "e.kind = ?")
+		args = append(args, *query.Kind)
+	}
+	if query.Origin != "" {
+		origin, err := hex.DecodeString(query.Origin)
+		if err != nil || len(origin) != 16 {
+			return nil, fmt.Errorf("localstore: invalid origin filter %q", query.Origin)
+		}
+		where = append(where, "e.origin = ?")
+		args = append(args, origin)
+	}
+	if query.SinceMs > 0 {
+		where = append(where, "e.received_at_ms >= ?")
+		args = append(args, query.SinceMs)
+	}
+	if query.UntilMs > 0 {
+		where = append(where, "e.received_at_ms <= ?")
+		args = append(args, query.UntilMs)
+	}
+	if query.ExcludeSensitive {
+		where = append(where, "c.sensitive = 0")
 	}
 	args = append(args, query.Limit)
 	rows, err := s.db.QueryContext(ctx,
@@ -531,16 +619,18 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 		 FROM clip_events e JOIN clip_contents c ON c.content_id = e.content_id
 		 WHERE e.event_id = ?`, parseEventID(id))
 	var (
-		eventID []byte
-		origin  []byte
-		pinned  int
-		seq     int64
-		inline  []byte
-		ev      Event
+		eventID   []byte
+		origin    []byte
+		pinned    int
+		sensitive int
+		seq       int64
+		inline    []byte
+		ev        Event
 	)
 	err := row.Scan(
 		&eventID, &ev.Kind, &ev.Preview, &ev.SizeBytes, &ev.CreatedAtMs, &ev.ReceivedAtMs,
-		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &seq, &inline,
+		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &seq,
+		&sensitive, &ev.SensitiveRule, &ev.DegradedFrom, &inline,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return detail, ErrNotFound
@@ -556,6 +646,7 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 	ev.Pinned = pinned != 0
 	ev.Origin = hex.EncodeToString(origin)
 	ev.Seq = uint64(seq)
+	ev.Sensitive = sensitive != 0
 	detail.Event = ev
 	if ev.Kind == int(protocol.KindText) {
 		detail.Text = string(inline)
@@ -686,6 +777,43 @@ func (s *Store) MarkApplied(ctx context.Context, id string, nowMs int64) error {
 	}
 	if affected, _ := res.RowsAffected(); affected == 0 {
 		return ErrNotFound
+	}
+	return nil
+}
+
+// MarkAppliedDegraded records that an event was applied only after degrading
+// its stored format (for example HTML content written as plain text because
+// the platform has no rich writer). It marks the event applied and records
+// the original kind in clip_contents.degraded_from.
+func (s *Store) MarkAppliedDegraded(ctx context.Context, id string, fromKind int, nowMs int64) error {
+	if fromKind <= 0 || fromKind > int(protocol.KindBinary) {
+		return fmt.Errorf("localstore: invalid degraded_from %d", fromKind)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("localstore: begin degraded apply: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var contentID []byte
+	err = tx.QueryRowContext(ctx, `SELECT content_id FROM clip_events WHERE event_id = ?`, parseEventID(id)).Scan(&contentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("localstore: get degraded event content: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE clip_events SET apply_state = 1, applied_at_ms = ? WHERE event_id = ?`, nowMs, parseEventID(id)); err != nil {
+		return fmt.Errorf("localstore: mark degraded apply: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE clip_contents SET degraded_from = ? WHERE content_id = ?`, fromKind, contentID); err != nil {
+		return fmt.Errorf("localstore: mark degraded format: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("localstore: commit degraded apply: %w", err)
 	}
 	return nil
 }

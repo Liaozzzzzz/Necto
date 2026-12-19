@@ -21,32 +21,38 @@ var ErrDuplicateEvent = errors.New("localstore: event already exists")
 // RemoteText is one authenticated ClipPut text event received from a peer.
 // EventID, Origin and ContentID are protocol byte strings, not hex text.
 type RemoteText struct {
-	EventID      []byte
-	Origin       []byte
-	Seq          uint64
-	ContentID    []byte
-	Text         string
-	CreatedAtMs  int64
-	ReceivedAtMs int64
-	ApplyState   int
-	AppliedAtMs  *int64
+	EventID       []byte
+	Origin        []byte
+	Seq           uint64
+	ContentID     []byte
+	Text          string
+	CreatedAtMs   int64
+	ReceivedAtMs  int64
+	ApplyState    int
+	AppliedAtMs   *int64
+	Sensitive     bool
+	SensitiveRule string
+	DegradedFrom  int
 }
 
 // RemoteContent is one authenticated ClipPut of any inline kind (text, HTML,
 // RTF, PNG) received from a peer. Payload is the canonical inline bytes for
 // Kind; ContentID must be ids.ContentID(Kind, Payload).
 type RemoteContent struct {
-	EventID      []byte
-	Origin       []byte
-	Seq          uint64
-	ContentID    []byte
-	Kind         int
-	Payload      []byte
-	Preview      string
-	CreatedAtMs  int64
-	ReceivedAtMs int64
-	ApplyState   int
-	AppliedAtMs  *int64
+	EventID       []byte
+	Origin        []byte
+	Seq           uint64
+	ContentID     []byte
+	Kind          int
+	Payload       []byte
+	Preview       string
+	CreatedAtMs   int64
+	ReceivedAtMs  int64
+	ApplyState    int
+	AppliedAtMs   *int64
+	Sensitive     bool
+	SensitiveRule string
+	DegradedFrom  int
 }
 
 // InsertRemoteText stores a peer text event without advancing the local
@@ -63,6 +69,7 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 		Kind: int(protocol.KindText), Payload: []byte(in.Text), Preview: Preview(in.Text, 180),
 		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs,
 		ApplyState: in.ApplyState, AppliedAtMs: in.AppliedAtMs,
+		Sensitive: in.Sensitive, SensitiveRule: in.SensitiveRule, DegradedFrom: in.DegradedFrom,
 	})
 }
 
@@ -96,6 +103,9 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	}
 	if in.ApplyState < 0 || in.ApplyState > 3 {
 		return out, fmt.Errorf("localstore: invalid apply state %d", in.ApplyState)
+	}
+	if in.DegradedFrom < 0 || in.DegradedFrom > int(protocol.KindBinary) {
+		return out, fmt.Errorf("localstore: invalid degraded_from %d", in.DegradedFrom)
 	}
 	if in.ReceivedAtMs <= 0 {
 		in.ReceivedAtMs = time.Now().UnixMilli()
@@ -134,13 +144,20 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO clip_contents(content_id, kind, size_bytes, inline, preview, created_at_ms, last_used_ms)
-		VALUES (?,?,?,?,?,?,?)
+		INSERT INTO clip_contents(content_id, kind, size_bytes, inline, preview, created_at_ms, last_used_ms,
+		                          sensitive, sensitive_rule, degraded_from)
+		VALUES (?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(content_id) DO UPDATE SET
 		  kind=excluded.kind, size_bytes=excluded.size_bytes, inline=excluded.inline,
-		  preview=excluded.preview, last_used_ms=excluded.last_used_ms`,
-		in.ContentID, in.Kind, int64(len(inline)), inline, in.Preview, in.CreatedAtMs, in.ReceivedAtMs); err != nil {
+		  preview=excluded.preview, last_used_ms=excluded.last_used_ms,
+		  sensitive=excluded.sensitive, sensitive_rule=excluded.sensitive_rule,
+		  degraded_from=excluded.degraded_from`,
+		in.ContentID, in.Kind, int64(len(inline)), inline, in.Preview, in.CreatedAtMs, in.ReceivedAtMs,
+		boolIntStore(in.Sensitive), in.SensitiveRule, in.DegradedFrom); err != nil {
 		return out, fmt.Errorf("localstore: upsert remote content: %w", err)
+	}
+	if err := syncContentFTS(ctx, tx, in.ContentID, in.Kind, inline, in.Sensitive); err != nil {
+		return out, err
 	}
 	var appliedAt any
 	if in.AppliedAtMs != nil {
@@ -162,6 +179,7 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs, Pinned: false,
 		ApplyState: in.ApplyState,
 		Origin:     fmt.Sprintf("%x", in.Origin), Seq: in.Seq,
+		Sensitive: in.Sensitive, SensitiveRule: in.SensitiveRule, DegradedFrom: in.DegradedFrom,
 	}
 	if in.AppliedAtMs != nil {
 		out.AppliedAtMs = *in.AppliedAtMs
