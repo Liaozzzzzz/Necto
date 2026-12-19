@@ -422,6 +422,23 @@ export class DeviceSession {
     };
   }
 
+  /**
+   * Merge message/event ids observed on another transport (for example a LAN
+   * direct peer session) into this session's durable dedupe sets. The runtime
+   * calls this for its hub session so a copy received directly and later via
+   * the NAS queue is applied only once.
+   */
+  mergeSeenIds(messageIds: string[], eventIds: string[]): void {
+    let changed = false;
+    for (const id of messageIds) {
+      if (this.remember(this.seenMessageSet, this.seenMessages, id)) changed = true;
+    }
+    for (const id of eventIds) {
+      if (this.remember(this.seenEventSet, this.seenEvents, id)) changed = true;
+    }
+    if (changed) this.emitState();
+  }
+
   /** Known members from the latest DevList (self excluded), in DevList order. */
   devices(): DevicePeerRecord[] {
     return [...this.peers.values()].map(clonePeer);

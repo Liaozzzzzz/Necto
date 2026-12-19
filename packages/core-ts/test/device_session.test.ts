@@ -414,3 +414,30 @@ describe("DeviceSession inbound files", () => {
     await receiverSession.stop();
   });
 });
+
+function hexId(bytes: Uint8Array): string {
+  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+describe("DeviceSession cross-transport dedupe", () => {
+  it("acknowledges but does not re-apply a ClipPut already seen on another transport", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      onClip: (record) => { records.push(record); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+
+    const { env, header, eventId } = clipEnvelope(sender, "already seen directly", 1);
+    session.mergeSeenIds([hexId(header.msgId)], [hexId(eventId)]);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => transport.delivered.length === 1, "DeliveredAck for merged seen id");
+    await waitFor(() => transport.sentEnvelopes.length === 1, "ClipAck for merged seen id");
+    expect(records).toHaveLength(0);
+    await session.stop();
+  });
+});

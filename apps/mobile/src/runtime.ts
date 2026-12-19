@@ -548,6 +548,10 @@ export class MobileRuntime {
       };
     }
     void AsyncStorage.setItem(SYNC_KEY, serializeSyncState(this.state)).catch(() => undefined);
+    this.session?.mergeSeenIds(this.state.seenMessageIds, this.state.seenEventIds);
+    for (const direct of this.directSessions) {
+      direct.mergeSeenIds(this.state.seenMessageIds, this.state.seenEventIds);
+    }
     this.emit();
   }
 

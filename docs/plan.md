@@ -132,7 +132,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 75 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong。尚未把该连接用于实际同步路由，也仍缺 relay、直接链路断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 76 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 
@@ -147,7 +147,9 @@ pnpm --filter @necto/desktop-frontend test
 - [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；当前只在 JS runtime 的 init/pair/resume 启动，pause/重配关闭。
 - [x] 桌面 mDNS 浏览 LAN 候选：`apps/desktop/lan.go` 周期 `discovery.Browse` 发现 `_necto._udp`，`GetDevices` 返回 `lan_address`，设备页显示“LAN 候选”；已用 fake browse + 设备列表测试。候选仍只是地址提示，不改变当前 hub 连接。
 - [x] 桌面 LAN 握手探测：`ProbeLanPeer` 读取 mDNS 候选和本地 peer 公钥，以 `ExpectedServerID` 固定 device_id 做 QUIC `Dial` 并发送 Ping / 等 Pong；设备页候选点击后调用并显示结果。已测成功/失败/无候选/非法 ID 和桥接测试。
-- [ ] 把探测连接用于真实 directPeer 同步路由并持久化/重连；LAN→direct→relay 的寻址/回退与 NAS relay 路由。
+- [x] 桌面 hub 离线 LAN 直投（剪贴板捕获）：`captureText` / `captureRich` 触发 `forwardClipboardEventToLAN`，从 deliveries 找到同一封 outbox 信封，按 mDNS 候选向未终结的收件 peer 发送并等 `EnvelopeAck`；不改 outbox/deliveries 状态，hub 恢复后仍按原队列补发。测试 fake send 校验 msg_id/payload/peer/地址和 outbox 保持 pending。
+- [x] 跨传输去重：`DeviceSession.mergeSeenIds` 可并入其它会话看到的 msg/event id；MobileRuntime 把合并后的 seen 集合广播给 hub 和所有 LAN 会话；新增 core-ts 测试确认已见 ClipPut 只回 Ack 不再应用。
+- [ ] 双向/常驻 directPeer 路由（当前是 hub 离线时一次性发送剪贴板信封，文件与入站尚未覆盖）、自动选择/持久化 origin 和 LAN→direct→relay 回退；NAS relay。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
 - [x] 桌面设备页/自动发现显示 LAN 候选并可做身份固定的握手探测（不交换内容/密钥）。

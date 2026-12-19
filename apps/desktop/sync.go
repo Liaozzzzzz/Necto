@@ -258,6 +258,7 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64) 
 		if err := rt.service.PublishCaptured(ctx, ev, text); err != nil {
 			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
 		}
+		go a.forwardClipboardEventToLAN(ev.ID)
 	}
 	return ev, nil
 }
@@ -291,6 +292,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 		}); err != nil {
 			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
 		}
+		go a.forwardClipboardEventToLAN(ev.ID)
 	}
 	return ev, nil
 }

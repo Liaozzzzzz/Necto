@@ -15,12 +15,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/localstore"
+
 	"github.com/liaozzzzzz/necto/core/protocol"
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
 )
@@ -184,7 +186,7 @@ func (a *DesktopApp) ProbeLanPeer(deviceID string) (bool, error) {
 	return true, nil
 }
 
-func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string) error {
+func dialLanClient(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string) (*quictransport.Client, error) {
 	client, err := quictransport.Dial(ctx, "quic://"+address, quictransport.ClientConfig{
 		Identity: id,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
@@ -198,7 +200,22 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 		HandshakeTimeout: 2 * time.Second,
 	})
 	if err != nil {
-		return fmt.Errorf("LAN 直连握手失败: %w", err)
+		return nil, fmt.Errorf("LAN 直连握手失败: %w", err)
+	}
+	return client, nil
+}
+
+func readDeadline(ctx context.Context) time.Time {
+	if deadline, ok := ctx.Deadline(); ok {
+		return deadline
+	}
+	return time.Now().Add(3 * time.Second)
+}
+
+func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string) error {
+	client, err := dialLanClient(ctx, id, peer, address)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = client.Close() }()
 	nonce := make([]byte, 8)
@@ -210,12 +227,8 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 	}); err != nil {
 		return fmt.Errorf("LAN 直连: send Ping: %w", err)
 	}
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(3 * time.Second)
-	}
 	for {
-		if err := client.SetReadDeadline(deadline); err != nil {
+		if err := client.SetReadDeadline(readDeadline(ctx)); err != nil {
 			return fmt.Errorf("LAN 直连: set read deadline: %w", err)
 		}
 		message, err := client.ReadMessage()
@@ -234,4 +247,124 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 			return nil
 		}
 	}
+}
+
+// lanSendEnvelope is replaceable in tests. It sends one existing outbox
+// envelope over a pinned direct QUIC session and waits for the peer's
+// EnvelopeAck. The hub outbox row is intentionally left pending: if the hub is
+// offline it will later deliver the same (sender,msg_id) to everyone, and the
+// phone's shared seen-state avoids re-applying the duplicate.
+var lanSendEnvelope = sendLanEnvelope
+
+func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string, msgID, payload []byte) error {
+	client, err := dialLanClient(ctx, id, peer, address)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.SendEnvelope(payload); err != nil {
+		return fmt.Errorf("LAN 直连: send envelope: %w", err)
+	}
+	for {
+		if err := client.SetReadDeadline(readDeadline(ctx)); err != nil {
+			return fmt.Errorf("LAN 直连: set read deadline: %w", err)
+		}
+		message, err := client.ReadMessage()
+		if err != nil {
+			return fmt.Errorf("LAN 直连: 等待 EnvelopeAck 失败: %w", err)
+		}
+		if message.Kind != frame.SealedControl {
+			continue
+		}
+		control, err := frame.DecodeControl(message.Payload)
+		if err != nil {
+			continue
+		}
+		switch control.Type {
+		case protocol.MsgEnvelopeAck:
+			got, err := codec.GetBytes(control.Msg, 1)
+			if err == nil && bytes.Equal(got, msgID) {
+				return nil
+			}
+		case protocol.MsgEnvelopeReject:
+			got, _ := codec.GetBytes(control.Msg, 1)
+			if bytes.Equal(got, msgID) {
+				reason, _ := codec.GetText(control.Msg, 3)
+				return fmt.Errorf("LAN 直连: envelope rejected: %s", reason)
+			}
+		}
+	}
+}
+
+// forwardClipboardEventToLAN is the LAN fallback for a just-published event
+// when the hub connection is down. It reuses the exact sealed outbox envelope
+// (same msg_id), sends it to each LAN-reachable intended peer, and leaves the
+// hub outbox/deliveries accounting untouched so the NAS still receives the
+// event once it reconnects.
+func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
+	rt := a.syncRT
+	if rt == nil || rt.identity == nil {
+		return
+	}
+	if rt.service != nil && rt.service.Status().Connected {
+		return
+	}
+	eventUUID, err := uuid.Parse(eventID)
+	if err != nil {
+		return
+	}
+	deliveries, err := a.store.DeliveriesForEvent(context.Background(), eventUUID[:])
+	if err != nil || len(deliveries) == 0 {
+		return
+	}
+	outbox, err := a.store.GetOutbox(context.Background(), deliveries[0].MsgID)
+	if err != nil || outbox.State != localstore.OutboxPending {
+		return
+	}
+	wanted := make(map[string]bool, len(deliveries))
+	for _, row := range deliveries {
+		if !row.State.Terminal() {
+			wanted[hex.EncodeToString(row.PeerID)] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return
+	}
+	addresses := a.lanAddressSnapshot()
+	for idHex, address := range addresses {
+		if !wanted[strings.ToLower(idHex)] {
+			continue
+		}
+		peerID, err := hex.DecodeString(idHex)
+		if err != nil {
+			continue
+		}
+		peer, err := a.store.GetPeer(context.Background(), peerID)
+		if err != nil || peer.State != localstore.PeerActive {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = lanSendEnvelope(ctx, rt.identity, peer, address, outbox.MsgID, outbox.Payload)
+		cancel()
+		if err != nil {
+			log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+		}
+	}
+}
+
+func (a *DesktopApp) lanAddressSnapshot() map[string]string {
+	a.lanMu.RLock()
+	defer a.lanMu.RUnlock()
+	out := make(map[string]string, len(a.lanAddresses))
+	for id, address := range a.lanAddresses {
+		out[id] = address
+	}
+	return out
+}
+
+func shortDeviceIDForLog(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
 }
