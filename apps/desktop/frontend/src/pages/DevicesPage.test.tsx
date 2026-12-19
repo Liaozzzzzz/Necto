@@ -85,7 +85,7 @@ describe("DevicesPage", () => {
     expect(screen.getByText("epoch 1")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "轮换密钥" }));
     expect(bindings.RotateKey).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "确认密钥操作" })).toHaveTextContent(/立即轮换密钥/);
+    expect(screen.getByRole("dialog", { name: "立即轮换密钥？" })).toHaveTextContent(/当前 epoch 1/);
 
     await user.click(screen.getByRole("button", { name: "确认轮换" }));
     await waitFor(() => expect(bindings.RotateKey).toHaveBeenCalledTimes(1));
@@ -105,7 +105,7 @@ describe("DevicesPage", () => {
 
     await screen.findByText("客厅电脑");
     await user.click(screen.getByRole("button", { name: "移除设备 客厅电脑" }));
-    expect(screen.getByRole("dialog", { name: "确认密钥操作" })).toHaveTextContent(/移除 客厅电脑/);
+    expect(screen.getByRole("dialog", { name: "移除 客厅电脑？" })).toHaveTextContent(/无法解密/);
 
     await user.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));

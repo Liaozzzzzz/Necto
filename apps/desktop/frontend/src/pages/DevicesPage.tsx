@@ -9,9 +9,10 @@ import type {
   DesktopStatus,
   ToastTone,
 } from "../lib/types";
-import { buttonPrimary, buttonSecondary, buttonVermilion, eyebrow, inputClass, panel } from "../lib/ui";
+import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -295,6 +296,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       await onRefreshStatus();
     } catch (caught) {
       setNotice({ text: errorText(caught), tone: "danger" });
+      setSecurityAction(null);
     } finally {
       setSecurityBusy(false);
     }
@@ -563,62 +565,26 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
         </div>
       </section>
 
-      {securityAction && (
-        <section
-          role="dialog"
-          aria-modal="true"
-          aria-label="确认密钥操作"
-          className={cn(panel, "mt-5 border-danger/25 p-5")}
-        >
-          {securityAction.kind === "rotate" ? (
-            <>
-              <p className={eyebrow}>KEY · 轮换</p>
-              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                立即轮换密钥？
-              </h2>
-              <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-                当前 epoch {status.epoch}。确认后会生成 epoch {status.epoch + 1} 的新 knot key，
-                把 KeyGrant 发给所有成员并通知 hub；旧 epoch 的 key 仍按保留期保存。
-              </p>
-            </>
-          ) : (
-            <>
-              <p className={eyebrow}>REVOKE · 移除设备</p>
-              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                移除 {securityAction.device.name || "未命名设备"}？
-              </h2>
-              <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-                该设备会立即失去成员资格，未投递的队列会被清理，并轮换到 epoch {status.epoch + 1}；
-                它无法解密之后的内容。此操作不能撤销。
-              </p>
-            </>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              className={buttonVermilion}
-              disabled={securityBusy}
-              onClick={() => void confirmSecurityAction()}
-            >
-              {securityBusy
-                ? "正在处理…"
-                : securityAction.kind === "rotate"
-                  ? "确认轮换"
-                  : "确认移除"}
-            </button>
-            <button
-              type="button"
-              className={buttonSecondary}
-              disabled={securityBusy}
-              onClick={() => setSecurityAction(null)}
-            >
-              取消
-            </button>
-          </div>
-        </section>
-      )}
-
       <NoticeBar notice={notice} />
+
+      <ConfirmDialog
+        open={securityAction !== null}
+        title={
+          securityAction?.kind === "rotate"
+            ? "立即轮换密钥？"
+            : `移除 ${securityAction?.device.name || "未命名设备"}？`
+        }
+        description={
+          securityAction?.kind === "rotate"
+            ? `当前 epoch ${status.epoch}。确认后会生成 epoch ${status.epoch + 1} 的新 knot key，把 KeyGrant 发给所有成员并通知 hub；旧 epoch 的 key 仍按保留期保存。`
+            : `该设备会立即失去成员资格，未投递的队列会被清理，并轮换到 epoch ${status.epoch + 1}；它无法解密之后的内容。此操作不能撤销。`
+        }
+        confirmLabel={securityAction?.kind === "rotate" ? "确认轮换" : "确认移除"}
+        danger={securityAction?.kind === "revoke"}
+        busy={securityBusy}
+        onConfirm={() => void confirmSecurityAction()}
+        onCancel={() => setSecurityAction(null)}
+      />
     </div>
   );
 }
