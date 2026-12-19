@@ -20,3 +20,4 @@ export * from "./member_session";
 export * from "./chunker";
 export * from "./manifest";
 export * from "./transfer";
+export * from "./quic_client";
