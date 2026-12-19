@@ -127,6 +127,41 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
+    fun isNotificationListenerEnabled(promise: Promise) = onIo(promise) {
+        val enabled = Settings.Secure.getString(
+            reactApplicationContext.contentResolver, "enabled_notification_listeners",
+        ) ?: ""
+        enabled.split(':').any { it.contains(reactApplicationContext.packageName) }
+    }
+
+    @ReactMethod
+    fun openNotificationListenerSettings(promise: Promise) = onMain(promise) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        reactApplicationContext.startActivity(intent)
+        true
+    }
+
+    @ReactMethod
+    fun takePendingNotification(promise: Promise) = onIo(promise) {
+        val item = NotificationInbox.take(reactApplicationContext) ?: return@onIo null
+        Arguments.createMap().apply {
+            putString("id", item.id)
+            putString("appName", item.appName)
+            putString("package", item.packageName)
+            if (item.title != null) putString("title", item.title)
+            if (item.text != null) putString("text", item.text)
+            putDouble("postedAtMs", item.postedAtMs.toDouble())
+            putBoolean("replyable", item.replyable)
+        }
+    }
+
+    @ReactMethod
+    fun replyNotification(notificationId: String, text: String, promise: Promise) = onIo(promise) {
+        NectoNotificationListener.reply(reactApplicationContext, notificationId, text)
+    }
+
+    @ReactMethod
     fun isIgnoringBatteryOptimizations(promise: Promise) = onIo(promise) {
         val power = reactApplicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
         power.isIgnoringBatteryOptimizations(reactApplicationContext.packageName)
