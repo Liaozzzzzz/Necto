@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/version"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -162,6 +164,7 @@ func run(args []string) int {
 	startHidden := cli.autostart && trayEnabled
 	err = wails.Run(&options.App{
 		Title:                    "Necto · 结绳",
+		Frameless:                goruntime.GOOS == "windows",
 		Width:                    1180,
 		Height:                   780,
 		MinWidth:                 1000,
@@ -211,6 +214,9 @@ func run(args []string) int {
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
 			DisableWebViewDrop: true,
+		},
+		Mac: &mac.Options{
+			TitleBar: mac.TitleBarHiddenInset(),
 		},
 		Windows: &windows.Options{
 			Theme:               windows.Light,
