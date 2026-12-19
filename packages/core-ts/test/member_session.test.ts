@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MemberSession, MessageTypes, SealedKind, blobId, decodeChunkFrame, decodeEnvelope, decodeFileOffer,
-  encodeControl, encodeFileAccept, encodeFileDone, encodeEnvelope, encodeKeyGrant, keyGrantID,
+  decodeManifest, encodeControl, encodeFileAccept, encodeFileDone, encodeEnvelope, encodeKeyGrant, keyGrantID,
   openChunk, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant,
   type MemberTransport, type SealedMessage,
 } from "../src";
@@ -306,5 +306,80 @@ describe("MemberSession.sendFileStream", () => {
     // because the declared size mismatch is detected while streaming chunks.
     await expect(session.sendFileStream((async function* () { yield new Uint8Array([1, 2, 3]); })(), 4, "bad.bin"))
       .rejects.toThrow(/declared size/);
+  });
+});
+
+
+describe("MemberSession manifest exchange", () => {
+  it("re-sends a manifest-only FileOffer when the receiver asks need_manifest", async () => {
+    const browser = generateIdentity();
+    const receiver = generateIdentity();
+    const hubId = new Uint8Array(16).fill(0xaf);
+    const hubEd = generateIdentity().ed25519Public;
+    const knotId = new Uint8Array(16).fill(0x14);
+    const k1 = new Uint8Array(32).fill(1);
+    const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 19 + 7) & 0xff);
+    const queue: SealedMessage[] = [];
+    const offers: any[] = [];
+    const transport: MemberTransport = {
+      result: { peerDeviceId: hubId, peerEd25519Public: hubEd, capabilities: 15 },
+      sendControl(type, msg) {
+        if (type === MessageTypes.Ping) {
+          queue.push(control(MessageTypes.Pong, new Map<number, any>([[1, getBytes(msg, 1)], [2, msg.get(2) ?? 0]])));
+        }
+      },
+      sendEnvelope(bytes) {
+        const env = decodeEnvelope(bytes);
+        queue.push(control(MessageTypes.EnvelopeAck, new Map<number, any>([[1, env.msgId], [2, 1]])));
+        if (env.bodyType !== MessageTypes.FileOffer) return;
+        const offer = decodeFileOffer(openEnvelope(env, k1, browser.ed25519Public).msgBytes);
+        offers.push(offer);
+        const reply = (bodyType: number, body: Uint8Array, fill: number): SealedMessage => ({
+          kind: SealedKind.Envelope,
+          payload: encodeEnvelope(sealEnvelopeCBOR({
+            knotId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
+            sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [browser.deviceId], bodyType,
+          }, k1, receiver.ed25519Seed, body)),
+        });
+        if (offers.length === 1) {
+          expect(offer.chunks).toBeUndefined();
+          expect(offer.manifest).toBeUndefined();
+          queue.push(reply(MessageTypes.FileAccept, encodeFileAccept({
+            transferId: offer.transferId, accept: true, needManifest: true, have: [], concurrency: 4,
+          }), 0xc1));
+        } else {
+          expect(offer.chunks).toBeUndefined();
+          expect(offer.manifest).toBeDefined();
+          expect(offer.manifestDigest).toEqual(offers[0].manifestDigest);
+          const manifest = decodeManifest(offer.manifest!);
+          queue.push(reply(MessageTypes.FileAccept, encodeFileAccept({
+            transferId: offer.transferId, accept: true, needManifest: false,
+            have: manifest.chunks.map((chunk) => chunk.chunkId), concurrency: 4,
+          }), 0xc2));
+          queue.push(reply(MessageTypes.FileDone, encodeFileDone({
+            transferId: offer.transferId, blobId: blobId(data), size: data.length,
+            chunkCount: offer.chunkCount, ok: true,
+          }), 0xc3));
+        }
+      },
+      sendChunkFrame() {},
+      sendDeliveredAck() {},
+      async receiveMessage() { const m = queue.shift(); if (!m) throw new Error("no queued test message"); return m; },
+      close() {},
+      setChunkHandler() {},
+    };
+    const session = await MemberSession.connect({
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+      keys: [{ epoch: 1, key: k1 }], nowMs: () => 1_766_000_000_000, transport,
+    });
+    queue.push(control(MessageTypes.DevList, new Map<number, any>([
+      [1, [new Map<number, any>([[1, receiver.deviceId], [9, receiver.ed25519Public], [10, receiver.x25519Public]])]],
+      [2, true], [3, 123],
+    ])));
+    const result = await session.sendFile(data, "manifest.bin", { inlineChunkLimit: 1 });
+    expect(offers).toHaveLength(2);
+    expect(offers[0].chunkCount).toBe(result.chunkCount);
+    expect(offers[1].chunkCount).toBe(result.chunkCount);
+    expect(result.size).toBe(data.length);
   });
 });

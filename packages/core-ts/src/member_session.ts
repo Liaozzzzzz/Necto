@@ -83,8 +83,13 @@ export interface SendFileOptions {
   envelopeTtlMs?: number | bigint;
   mime?: string;
   keepSeed?: boolean;
+  /** Override the protocol's 512-chunk inline cutoff (1..512, mostly for tests). */
+  inlineChunkLimit?: number;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
 }
+
+export const INLINE_CHUNK_LIMIT = 512;
+export const MAX_MANIFEST_BYTES = 512 << 10;
 
 export interface SendFileResult {
   msgId: Uint8Array;
@@ -112,6 +117,7 @@ interface PendingFile {
   accepted?: FileAccept;
   done?: FileDone;
   cancelled?: FileCancel;
+  manifestSent?: boolean;
 }
 
 /** A paired browser member connected over WSS. It handles KeyGrant updates on
@@ -302,7 +308,10 @@ export class MemberSession {
     const opened = openEnvelope(env, key, peer.idPub);
     if (env.bodyType === MessageTypes.FileAccept) {
       const accept = decodeFileAccept(opened.msgBytes);
-      if (equalBytes(accept.transferId, waiter.transferId)) waiter.accepted = accept;
+      if (equalBytes(accept.transferId, waiter.transferId)) {
+        waiter.accepted = accept;
+        if (accept.needManifest) waiter.manifestSent = false;
+      }
     } else if (env.bodyType === MessageTypes.FileDone) {
       const done = decodeFileDone(opened.msgBytes);
       if (equalBytes(done.transferId, waiter.transferId)) waiter.done = done;
@@ -346,11 +355,17 @@ export class MemberSession {
       mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
     };
     const manifestBytes = encodeManifest(manifest);
+    if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new MemberSessionError("member: manifest is too large for FileOffer");
     const manifestDigest = computeManifestId(manifest);
+    const inlineLimit = options.inlineChunkLimit ?? INLINE_CHUNK_LIMIT;
+    if (!Number.isInteger(inlineLimit) || inlineLimit < 1 || inlineLimit > INLINE_CHUNK_LIMIT) {
+      throw new MemberSessionError(`member: inlineChunkLimit must be 1..${INLINE_CHUNK_LIMIT}`);
+    }
+    const inline = refs.length <= inlineLimit;
     const offer: FileOffer = {
       transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
-      chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-      keepSeed: options.keepSeed ?? false, ttlMs: 0,
+      chunks: inline ? refs : undefined, manifest: inline ? manifestBytes : undefined,
+      compress: COMPRESS_NONE, mode: 0, keepSeed: options.keepSeed ?? false, ttlMs: 0,
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
@@ -371,6 +386,18 @@ export class MemberSession {
         if (waiter.cancelled) throw new MemberSessionError(`member: file transfer cancelled (${waiter.cancelled.reason})`);
         if (waiter.accepted && !waiter.accepted.accept) {
           throw new MemberSessionError(`member: file offer rejected${waiter.accepted.reason ? `: ${waiter.accepted.reason}` : ""}`);
+        }
+        if (waiter.accepted?.needManifest && !waiter.manifestSent) {
+          const followNow = this.now();
+          const followMsgId = uuidV7(followNow, this.random(10));
+          const manifestOffer: FileOffer = {...offer, chunks: undefined, manifest: manifestBytes};
+          const followEnv = sealEnvelopeCBOR({
+            knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
+            sentAtMs: followNow, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+            bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+          }, knotKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
+          this.transport.sendEnvelope(encodeEnvelope(followEnv));
+          waiter.manifestSent = true;
         }
       }
       const done = waiter.done;
@@ -430,11 +457,17 @@ export class MemberSession {
       mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
     };
     const manifestBytes = encodeManifest(manifest);
+    if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new MemberSessionError("member: manifest is too large for FileOffer");
     const manifestDigest = computeManifestId(manifest);
+    const inlineLimit = options.inlineChunkLimit ?? INLINE_CHUNK_LIMIT;
+    if (!Number.isInteger(inlineLimit) || inlineLimit < 1 || inlineLimit > INLINE_CHUNK_LIMIT) {
+      throw new MemberSessionError(`member: inlineChunkLimit must be 1..${INLINE_CHUNK_LIMIT}`);
+    }
+    const inline = refs.length <= inlineLimit;
     const offer: FileOffer = {
       transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
-      chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-      keepSeed: options.keepSeed ?? false, ttlMs: 0,
+      chunks: inline ? refs : undefined, manifest: inline ? manifestBytes : undefined,
+      compress: COMPRESS_NONE, mode: 0, keepSeed: options.keepSeed ?? false, ttlMs: 0,
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
@@ -455,6 +488,18 @@ export class MemberSession {
         if (waiter.cancelled) throw new MemberSessionError(`member: file transfer cancelled (${waiter.cancelled.reason})`);
         if (waiter.accepted && !waiter.accepted.accept) {
           throw new MemberSessionError(`member: file offer rejected${waiter.accepted.reason ? `: ${waiter.accepted.reason}` : ""}`);
+        }
+        if (waiter.accepted?.needManifest && !waiter.manifestSent) {
+          const followNow = this.now();
+          const followMsgId = uuidV7(followNow, this.random(10));
+          const manifestOffer: FileOffer = {...offer, chunks: undefined, manifest: manifestBytes};
+          const followEnv = sealEnvelopeCBOR({
+            knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
+            sentAtMs: followNow, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+            bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+          }, knotKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
+          this.transport.sendEnvelope(encodeEnvelope(followEnv));
+          waiter.manifestSent = true;
         }
       }
       const done = waiter.done;
