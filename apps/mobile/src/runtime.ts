@@ -385,6 +385,7 @@ export class MobileRuntime {
       onClip: (record) => this.handleIncomingClip(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
+      onStateChange: (state) => this.handleDirectStateChange(state),
       onError: (error) => {
         this.error = `LAN 对等连接错误：${errorText(error)}`;
         this.emit();
@@ -516,8 +517,37 @@ export class MobileRuntime {
   }
 
   private handleStateChange(state: DeviceSessionState): void {
-    this.state = state;
-    void AsyncStorage.setItem(SYNC_KEY, serializeSyncState(state)).catch(() => undefined);
+    this.applySessionState(state, true);
+  }
+
+  private handleDirectStateChange(state: DeviceSessionState): void {
+    this.applySessionState(state, false);
+  }
+
+  /**
+   * Hub and LAN sessions are separate DeviceSession instances. Merge their
+   * seen ids/keys so a message received over one path is still deduplicated
+   * after reconnecting over the other; a direct session must not replace the
+   * hub's fresher DevList peer snapshot.
+   */
+  private applySessionState(incoming: DeviceSessionState, replacePeers: boolean): void {
+    const current = this.state;
+    if (!current) {
+      this.state = incoming;
+    } else {
+      const seenMessageIds = [...new Set([...current.seenMessageIds, ...incoming.seenMessageIds])].slice(-5000);
+      const seenEventIds = [...new Set([...current.seenEventIds, ...incoming.seenEventIds])].slice(-5000);
+      const keys = new Map<number, DeviceSessionState['keys'][number]>();
+      for (const entry of current.keys) keys.set(entry.epoch, entry);
+      for (const entry of incoming.keys) keys.set(entry.epoch, entry);
+      this.state = {
+        nextSeq: Math.max(current.nextSeq, incoming.nextSeq),
+        keys: [...keys.values()].sort((a, b) => a.epoch - b.epoch),
+        seenMessageIds, seenEventIds,
+        peers: replacePeers ? incoming.peers : current.peers,
+      };
+    }
+    void AsyncStorage.setItem(SYNC_KEY, serializeSyncState(this.state)).catch(() => undefined);
     this.emit();
   }
 
