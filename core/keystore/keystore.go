@@ -550,6 +550,25 @@ func (s *Store) DeleteKnotKeysBelow(ctx context.Context, knotID []byte, beforeEp
 	return res.RowsAffected()
 }
 
+// DeleteKnotKeys removes every stored epoch key for knotID. The desktop uses
+// it when the hub revokes this device, so no key for the old knot survives a
+// return to the unpaired state.
+func (s *Store) DeleteKnotKeys(ctx context.Context, knotID []byte) (int64, error) {
+	if len(knotID) != ids.KnotIDSize {
+		return 0, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, ErrClosed
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM knot_keys WHERE knot_id = ?`, knotID)
+	if err != nil {
+		return 0, fmt.Errorf("keystore: delete knot keys: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // DeleteKnotKeysExpired removes only keys that are both strictly below
 // belowEpoch and older than storedBeforeMs (using knot_keys.stored_at_ms).
 // Callers pass currentEpoch-1 as belowEpoch so the previous epoch remains

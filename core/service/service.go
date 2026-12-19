@@ -302,6 +302,7 @@ type Service struct {
 	connected     bool
 	epoch         uint32
 	lastErr       string
+	revoked       bool
 	closed        bool
 	membersSynced bool
 	onlinePeers   map[string]bool
@@ -327,6 +328,7 @@ type Status struct {
 	Transport string
 	LastError string
 	Epoch     uint32
+	Revoked   bool
 }
 
 // New validates options, binds the derived device id into localstore and
@@ -490,7 +492,10 @@ func (s *Service) currentDownloadDir() string {
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Status{Connected: s.connected, Transport: s.transport, LastError: s.lastErr, Epoch: s.epoch}
+	return Status{
+		Connected: s.connected, Transport: s.transport, LastError: s.lastErr,
+		Epoch: s.epoch, Revoked: s.revoked,
+	}
 }
 
 // DeviceID returns a copy of this device's protocol DeviceId.
@@ -696,6 +701,12 @@ func (s *Service) Run(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+		if errors.Is(err, ErrRevoked) {
+			s.mu.Lock()
+			s.revoked = true
+			s.mu.Unlock()
+			return err
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -734,6 +745,9 @@ func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
 		if err == nil {
 			return client, "quic", nil
 		}
+		if IsRevokedError(err) {
+			return nil, "", wrapRevokedError(err)
+		}
 		lastErr = err
 		s.logger.Warn("QUIC dial failed; trying WSS fallback", "error", err)
 	}
@@ -745,6 +759,9 @@ func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
 		})
 		if err == nil {
 			return client, "wss", nil
+		}
+		if IsRevokedError(err) {
+			return nil, "", wrapRevokedError(err)
 		}
 		lastErr = err
 		s.logger.Warn("WSS fallback failed", "error", err)

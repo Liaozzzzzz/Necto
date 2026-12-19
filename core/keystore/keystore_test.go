@@ -271,6 +271,38 @@ func TestKnotKeyPersistenceRotationAndIsolation(t *testing.T) {
 	}
 }
 
+func TestDeleteKnotKeysRemovesAllEpochs(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "keys.db")
+	st := openTestKeystore(t, path, testKEK())
+	knot := seq(0x0a, 16)
+	other := seq(0x0b, 16)
+	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{
+		{Epoch: 1, Key: seq(0xa1, 32)},
+		{Epoch: 2, Key: seq(0xa2, 32)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StoreKnotKeys(ctx, other, []keygrant.KeyEntry{
+		{Epoch: 1, Key: seq(0xb1, 32)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := st.DeleteKnotKeys(ctx, knot)
+	if err != nil || deleted != 2 {
+		t.Fatalf("DeleteKnotKeys = %d, %v", deleted, err)
+	}
+	if got, err := st.LoadKnotKeys(ctx, knot); err != nil || len(got) != 0 {
+		t.Fatalf("deleted knot keys = %x, %v", got, err)
+	}
+	if got, err := st.LoadKnotKeys(ctx, other); err != nil || len(got) != 1 {
+		t.Fatalf("other knot keys = %x, %v", got, err)
+	}
+	if deleted, err := st.DeleteKnotKeys(ctx, knot); err != nil || deleted != 0 {
+		t.Fatalf("second DeleteKnotKeys = %d, %v", deleted, err)
+	}
+}
+
 func TestKeyfileProvider(t *testing.T) {
 	ctx := context.Background()
 	keyPath := filepath.Join(t.TempDir(), "secret", "kek.bin")

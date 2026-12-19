@@ -42,6 +42,12 @@ func TestHubBindingRoundTrip(t *testing.T) {
 		string(got.IDPub) != string(b.IDPub) || string(got.KnotID) != string(b.KnotID) {
 		t.Fatalf("binding mismatch: %+v", got)
 	}
+	if err := st.DeleteHubBinding(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.GetHubBinding(ctx); err != nil || ok {
+		t.Fatalf("binding after delete = ok:%v err:%v", ok, err)
+	}
 }
 
 func TestHubBindingValidation(t *testing.T) {

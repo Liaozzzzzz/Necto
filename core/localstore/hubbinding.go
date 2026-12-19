@@ -85,3 +85,14 @@ func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
 	}
 	return b, true, nil
 }
+
+// DeleteHubBinding removes the persisted hub binding. The desktop calls this
+// when the hub revokes this device, so a restart stays in the unpaired state.
+func (s *Store) DeleteHubBinding(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, metaHubBinding); err != nil {
+		return fmt.Errorf("localstore: delete hub binding: %w", err)
+	}
+	return nil
+}
