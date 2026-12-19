@@ -11,7 +11,7 @@
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 进行中（内联 HTML/RTF/PNG 已接） | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
-| M5 | 手机 QUIC server / LAN 直连 / relay | 待办 | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
+| M5 | 手机 QUIC server / LAN 直连 / relay | 进行中（QUIC 监听/握手原语已接） | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 待办 | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
 
 ## 通用约束
@@ -130,13 +130,15 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 已有 C ABI 的 QUIC 原语；`core-ts` 已有 `QuicClient`/`DeviceSession`；Android `NsdManager` 只会发现 NAS，手机不监听/不广播自己的 QUIC server。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 73 项 Vitest）。仍缺 DeviceSession 直接对等角色、Android 运行时 NsdManager register、桌面发现/直连/relay 和真机验收。
 
 ### 实现清单
 
-- [ ] `quicbridge` 增加 listen/accept 的 server 原语与导出函数，写 Go loopback 流/exporter/关闭测试；保持四 ABI 16 KB 页对齐构建。
-- [ ] Kotlin/JNI 适配 listen/accept/连接回调/错误语义；前台服务生命周期内监听，退后台/被系统杀时正确关闭和释放端口。
-- [ ] `core-ts` 实现 `HandshakeServer`（与 Go 握手 transcript 互操作）和 `QuicServer`/DeviceSession 服务端角色，处理 `Hello/HelloAck/Auth/AuthOk`、SEALED、envelope 入站与 KeyGrant。
+- [x] `quicbridge` 的 listen/accept 服务端原语、导出函数及 loopback accept/stream/exporter/关闭测试（已有；本轮复核）。
+- [x] Kotlin/JNI 的 `listen` / `accept` / `acceptStream` 透传（已有 `QuicBridgeModule`/`QuicBridgeNative`）。
+- [ ] Android 前台服务生命周期内调用监听，退后台/被系统杀时正确关闭和释放端口并重新 advertise。
+- [x] `core-ts.HandshakeServer`：QUIC/WSS transcript、Hello/HelloAck/Auth/AuthOk、客户端签名验证、允许首次配对、unknown peer 拒绝；`QuicServer.listen/accept` 基于 bridge listen/accept/acceptStream + TLS exporter，返回服务端 `QuicClient` 连接对象（已用 TS client 双向握手和 Ping/Pong 测试）。
+- [ ] `DeviceSession` 的服务端/直接对等角色：入站信封要生成 EnvelopeAck（当前只做 DeliveredAck），文件块在无 NAS CAS 时的直接流协议，以及对外 advertise 的 server 生命周期。
 - [ ] Android `NsdManager` register `_necto._udp` 与 browse：广播自己的临时 UDP 端口、设备 id、fingerprint；桌面 mDNS 能发现并优先级拨号。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。

@@ -3,6 +3,8 @@ import {
   type Frame,
 } from "./frame";
 import { HandshakeClient, type HandshakeClientConfig, type HandshakeResult } from "./handshake_messages";
+import { HandshakeServer } from "./handshake_server";
+import type { DeviceIdentity, RandomBytes } from "./identity";
 import { BindingMethod } from "./handshake";
 import { Session, checkPairingPolicy } from "./session";
 import { MessageTypes, SealedKind, encodeControl, type Control, type SealedMessage } from "./message";
@@ -189,6 +191,14 @@ export class QuicClient {
     }
   }
 
+  /** @internal Build a server-side connection from an accepted QUIC stream. */
+  static fromAccepted(
+    bridge: QuicBridgePort, conn: number, stream: number, result: HandshakeResult,
+    session: Session, selfDeviceId: Uint8Array, reader: QuicFrameReader,
+  ): QuicClient {
+    return new QuicClient(bridge, conn, stream, result, session, selfDeviceId, reader);
+  }
+
   get needsPairing(): boolean { return this.result.needsPairing; }
 
   private enqueue(frame: Frame): void {
@@ -300,5 +310,88 @@ export class QuicClient {
       try { this.session.close(); } catch { /* best effort */ }
       await this.releaseHandles();
     }).catch(() => undefined);
+  }
+}
+
+
+export interface QuicServerConfig {
+  identity: DeviceIdentity;
+  capabilities: number | bigint;
+  knotId?: Uint8Array;
+  keyEpoch: number;
+  peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
+  allowPairing?: boolean;
+  random?: RandomBytes;
+  nowMs?: () => number;
+  /** 0 waits until a client connects; a positive value bounds accept(). */
+  acceptTimeoutMs?: number;
+  handshakeTimeoutMs?: number;
+}
+
+/**
+ * Accepts inbound necto/1 QUIC connections on the native bridge. The listener
+ * certificate is ephemeral; the caller authenticates the peer via the necto
+ * four-message handshake (HandshakeServer) and the TLS exporter binding.
+ */
+export class QuicServer {
+  private closed = false;
+
+  private constructor(
+    private readonly bridge: QuicBridgePort,
+    private readonly listener: number,
+    readonly address: string,
+    private readonly config: QuicServerConfig,
+  ) {}
+
+  static async listen(bridge: QuicBridgePort, addr: string, config: QuicServerConfig): Promise<QuicServer> {
+    const { handle, address } = await bridge.listen(addr, QUIC_ALPN);
+    return new QuicServer(bridge, handle, address, config);
+  }
+
+  async accept(timeoutMs?: number): Promise<QuicClient> {
+    if (this.closed) throw new QuicError("quic: server is closed");
+    const handshakeTimeout = timeoutMs ?? this.config.handshakeTimeoutMs ?? DEFAULT_QUIC_HANDSHAKE_TIMEOUT_MS;
+    const acceptTimeout = this.config.acceptTimeoutMs ?? 0;
+    let conn = 0;
+    let stream = 0;
+    try {
+      conn = await this.bridge.accept(this.listener, acceptTimeout);
+      stream = await withTimeout(this.bridge.acceptStream(conn, handshakeTimeout), handshakeTimeout, "inbound stream");
+      const exporter = await this.bridge.exportKeyingMaterial(conn, QUIC_EXPORTER_LABEL, 32);
+      if (exporter.length !== 32) throw new QuicError("quic: exporter must be 32 bytes");
+      const hs = new HandshakeServer({
+        identity: this.config.identity, binding: BindingMethod.QUIC, bindingData: exporter,
+        capabilities: this.config.capabilities, knotId: this.config.knotId,
+        keyEpoch: this.config.keyEpoch, peerLookup: this.config.peerLookup,
+        allowPairing: this.config.allowPairing, random: this.config.random, nowMs: this.config.nowMs,
+      });
+      const reader = new QuicFrameReader(this.bridge, stream);
+      const helloFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, "Hello");
+      if (helloFrame.type !== FrameType.Handshake) {
+        throw new QuicError(`quic: expected HANDSHAKE(Hello), got frame ${helloFrame.type}`);
+      }
+      const ack = hs.handleHello(helloFrame.payload);
+      await writeFrame(this.bridge, stream, { type: FrameType.Handshake, flags: 0, payload: ack });
+      const authFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, "Auth");
+      if (authFrame.type !== FrameType.Handshake) {
+        throw new QuicError(`quic: expected HANDSHAKE(Auth), got frame ${authFrame.type}`);
+      }
+      const { authOk, result } = hs.handleAuth(authFrame.payload);
+      await writeFrame(this.bridge, stream, { type: FrameType.Handshake, flags: 0, payload: authOk });
+      const session = Session.server(result.c2s, result.s2c);
+      return QuicClient.fromAccepted(
+        this.bridge, conn, stream, result, session, this.config.identity.deviceId.slice(), reader,
+      );
+    } catch (err) {
+      if (stream !== 0) await this.bridge.close(stream).catch(() => undefined);
+      if (conn !== 0) await this.bridge.close(conn).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.bridge.close(this.listener);
   }
 }

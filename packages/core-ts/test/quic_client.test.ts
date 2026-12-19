@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BindingMethod, FrameType, HandshakeKind, MessageTypes, QUIC_EXPORTER_LABEL, QuicClient,
+  BindingMethod, FrameType, HandshakeKind, MessageTypes, QUIC_EXPORTER_LABEL, QuicClient, QuicServer,
   SealedKind, Session, decodeControl, decodeFrame, decodeHandshakeMessage, deriveSessionKeys,
   encodeFrame, encodeHandshakeMessage, encodeHelloAckBody, parseQuicEndpoint, signEd25519,
   transcriptHash, verifyEd25519,
@@ -363,5 +363,65 @@ describe("QuicClient over the native bridge boundary", () => {
     expect(() => parseQuicEndpoint("wss://example/ws/v1")).toThrow(/unsupported endpoint scheme/);
     expect(() => parseQuicEndpoint("example")).toThrow(/needs host:port/);
     expect(() => parseQuicEndpoint("")).toThrow(/empty endpoint/);
+  });
+});
+
+
+describe("QuicServer", () => {
+  it("accepts a pinned QUIC client, completes the handshake and carries sealed controls", async () => {
+    const bridge = new FakeQuicBridge();
+    const clientIdentity = generateIdentity();
+    const serverIdentity = generateIdentity();
+    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x70);
+    const server = await QuicServer.listen(bridge, "hub.test:4444", {
+      identity: serverIdentity, capabilities: 0x1b, knotId, keyEpoch: 3,
+      peerLookup: (id) => id.every((b, i) => b === clientIdentity.deviceId[i]) ? clientIdentity.ed25519Public : undefined,
+    });
+    const acceptedPromise = server.accept(1000);
+    const client = await QuicClient.connect(bridge, `quic://${server.address}`, {
+      identity: clientIdentity, capabilities: 0x1b,
+      peerLookup: (id) => id.every((b, i) => b === serverIdentity.deviceId[i]) ? serverIdentity.ed25519Public : undefined,
+    });
+    const accepted = await acceptedPromise;
+    expect(accepted.result.peerDeviceId).toEqual(clientIdentity.deviceId);
+    expect(client.result.peerDeviceId).toEqual(serverIdentity.deviceId);
+    expect(accepted.result.keyEpoch).toBe(3);
+    expect(accepted.result.needsPairing).toBe(false);
+    expect(accepted.result.c2s).toEqual(client.result.c2s);
+    expect(accepted.result.s2c).toEqual(client.result.s2c);
+    expect(accepted.selfDeviceId).toEqual(serverIdentity.deviceId);
+
+    const nonce = Uint8Array.from({ length: 8 }, (_, i) => i + 1);
+    client.sendControl(MessageTypes.Ping, new Map<number, any>([[1, nonce], [2, 123]]));
+    const received = await accepted.receiveMessage();
+    expect(received.kind).toBe(SealedKind.Control);
+    expect(decodeControl(received.payload).type).toBe(MessageTypes.Ping);
+    accepted.sendControl(MessageTypes.Pong, new Map<number, any>([[1, nonce], [2, 123]]));
+    const pong = await client.receiveMessage();
+    expect(pong.kind).toBe(SealedKind.Control);
+    expect(decodeControl(pong.payload).type).toBe(MessageTypes.Pong);
+
+    client.close();
+    accepted.close();
+    await server.close();
+    await expect(server.accept(1)).rejects.toThrow(/server is closed/);
+  });
+
+  it("rejects an unknown client unless the server allows pairing", async () => {
+    const bridge = new FakeQuicBridge();
+    const clientIdentity = generateIdentity();
+    const serverIdentity = generateIdentity();
+    const server = await QuicServer.listen(bridge, "hub.test:4445", {
+      identity: serverIdentity, capabilities: 1, keyEpoch: 1, peerLookup: () => undefined,
+      acceptTimeoutMs: 500, handshakeTimeoutMs: 500,
+    });
+    const acceptedPromise = server.accept(500);
+    const clientPromise = QuicClient.connect(bridge, `quic://${server.address}`, {
+      identity: clientIdentity, capabilities: 1,
+      peerLookup: (id) => id.every((b, i) => b === serverIdentity.deviceId[i]) ? serverIdentity.ed25519Public : undefined,
+    });
+    await expect(acceptedPromise).rejects.toThrow(/peer/);
+    await expect(clientPromise).rejects.toThrow();
+    await server.close();
   });
 });
