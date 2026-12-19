@@ -31,7 +31,7 @@ func TestOutgoingKeyGrantTrackingRetryAndOfflineReceiptReplay(t *testing.T) {
 	waitConnected(t, a.svc)
 	waitFor(t, func() bool {
 		peers, err := a.ls.ListPeers(ctx, false)
-		return err == nil && len(peers) == 2
+		return err == nil && len(peers) == 2 && a.svc.MembersSynced()
 	}, "A to learn B and C before rotating")
 
 	if epoch, err := a.svc.Rotate(ctx, RotateOptions{}); err != nil || epoch != 2 {
