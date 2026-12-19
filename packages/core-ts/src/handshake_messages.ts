@@ -327,8 +327,9 @@ export class HandshakeClient {
     if (cfg.binding === BindingMethod.WSS) {
       const eph = random(32);
       if (eph.length < 32) throw new HandshakeError("handshake: random source returned too few bytes");
-      this.ephPrivate = eph.slice(0, 32);
-      ephPub = x25519.getPublicKey(this.ephPrivate);
+      const ephPrivate = eph.slice(0, 32);
+      this.ephPrivate = ephPrivate;
+      ephPub = x25519.getPublicKey(ephPrivate);
     }
     this.cfg = cfg;
     this.hello = {
