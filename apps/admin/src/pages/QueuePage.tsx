@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { QueueItem } from "@necto/web-shared";
 import type { DashboardData } from "../lib/types";
-import { bodyTypeLabel, formatBytes, formatDateTime, shortId } from "../lib/format";
-import { presentQueueItem } from "../lib/queue";
+import { formatBytes, formatDateTime, shortId } from "../lib/format";
+import { presentQueueItem, queueItemLabel } from "../lib/queue";
 import { PageHeader, PanelHeading, EmptyState, StatusBadge } from "../components/Ui";
 import { panel } from "../components/uiStyles";
 import { Icon } from "../components/Icon";
@@ -84,6 +84,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                   const counted = item.recipient_count > 0;
                   const presentation = presentQueueItem(item);
                   const progress = counted ? (presentation.received / item.recipient_count) * 100 : 0;
+                  const itemLabel = queueItemLabel(item);
                   return (
                     <tr key={item.envelope_id} className="transition-colors hover:bg-paper/55">
                       <td className={tableCell}>
@@ -93,7 +94,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                           </span>
                           <div>
                             <strong className="block text-xs font-semibold leading-[1.35]">
-                              {bodyTypeLabel(item.body_type)}
+                              {itemLabel}
                             </strong>
                             <code
                               className="mt-0.5 block text-[10px] leading-[1.5] text-muted"
@@ -101,11 +102,6 @@ export function QueuePage({ data }: { data: DashboardData }) {
                             >
                               {shortId(item.msg_id, 16)}
                             </code>
-                            {item.envelope_count > 1 && (
-                              <span className="mt-0.5 block text-[9px] leading-[1.5] text-faint">
-                                共 {item.envelope_count} 条协议消息
-                              </span>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -124,7 +120,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                         <button
                           type="button"
                           className="group flex min-w-[135px] cursor-pointer flex-col gap-[5px] rounded-[10px] px-2 py-1.5 text-left text-[10px] text-muted transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/40"
-                          aria-label={`查看 ${bodyTypeLabel(item.body_type)} ${shortId(item.msg_id, 16)} 的收件进度与详细日志`}
+                          aria-label={`查看 ${itemLabel} ${shortId(item.msg_id, 16)} 的收件进度与详细日志`}
                           title="查看各设备收件进度与详细日志"
                           onClick={() => setSelected(item)}
                         >

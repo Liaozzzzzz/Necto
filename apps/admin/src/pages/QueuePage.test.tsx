@@ -119,7 +119,7 @@ describe("QueuePage", () => {
     expect(screen.getByTitle("bb".repeat(16))).toHaveTextContent("设备 bbbbbbbbbb…");
   });
 
-  it("shows one file row whose dialog lists offer, accept and done steps per device", async () => {
+  it("shows one 文件投递 row and per-device 受理/完成 operations", async () => {
     const item = makeItem({
       envelope_id: 77,
       body_type: 0x20,
@@ -170,14 +170,18 @@ describe("QueuePage", () => {
     });
     const user = userEvent.setup();
     render(<QueuePage data={makeData([item])} />);
-    expect(screen.getByText("共 3 条协议消息")).toBeInTheDocument();
+    expect(screen.getByText("文件投递")).toBeInTheDocument();
+    expect(screen.queryByText("文件受理")).not.toBeInTheDocument();
+    expect(screen.queryByText("共 3 条协议消息")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
     const dialog = await screen.findByRole("dialog", { name: /文件投递/ });
     await within(dialog).findByText("Bob Mac");
-    expect(within(dialog).getByText("文件受理")).toBeInTheDocument();
-    expect(within(dialog).getByText("文件完成")).toBeInTheDocument();
-    expect(within(dialog).getAllByText("文件投递").length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByRole("heading", { name: "文件投递" })).toBeInTheDocument();
+    expect(within(dialog).getByText("已受理")).toBeInTheDocument();
+    expect(within(dialog).getByText("待完成")).toBeInTheDocument();
+    expect(within(dialog).queryByText("文件受理")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("文件完成")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: /详细日志/ }));
     expect(within(dialog).getAllByText("已写入 NAS 持久队列，等待收件设备领取")).toHaveLength(3);

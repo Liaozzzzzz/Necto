@@ -2,8 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { QueueDetail, QueueEvent, QueueItem, QueueRecipient } from "@necto/web-shared";
 import { fetchQueueDetail } from "../lib/api";
-import { bodyTypeLabel, formatDateTime, platformLabel, shortId } from "../lib/format";
-import { presentQueueEvent, presentQueueItem, presentRecipientState } from "../lib/queue";
+import { formatDateTime, platformLabel, shortId } from "../lib/format";
+import {
+  fileRecipientOperations,
+  isFileMessageType,
+  presentFileOperation,
+  presentQueueEvent,
+  presentQueueItem,
+  presentRecipientState,
+  queueEventTypeLabel,
+  queueItemLabel,
+  type FileRecipientOperation,
+} from "../lib/queue";
 import { cn } from "../lib/cn";
 import { StatusBadge } from "../components/Ui";
 import { iconButton, textLink } from "../components/uiStyles";
@@ -19,7 +29,61 @@ interface QueueProgressDialogProps {
   onClose: () => void;
 }
 
-function RecipientRow({ recipient }: { recipient: QueueRecipient }) {
+function FileOperation({
+  operation,
+  cancelled,
+}: {
+  operation: FileRecipientOperation;
+  cancelled: boolean;
+}) {
+  const state = presentFileOperation(operation, cancelled);
+  const step = operation.step;
+  const at = step?.acked_at_ms ?? step?.delivered_at_ms ?? step?.sent_at_ms;
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-line/70 bg-paper px-3 py-2.5",
+        operation.key === "cancel" && "col-span-2",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft">
+          <span
+            className={cn(
+              "grid size-5 place-items-center rounded-full",
+              state.tone === "success" && "bg-moss-soft text-moss",
+              state.tone === "danger" && "bg-danger-soft text-danger",
+              state.tone === "warning" && "bg-gold-soft text-gold",
+              state.tone === "neutral" && "bg-paper-deep text-muted",
+              state.tone === "info" && "bg-info-soft text-info",
+            )}
+          >
+            <Icon
+              name={state.tone === "success" ? "check" : operation.key === "cancel" ? "close" : "clock"}
+              size={11}
+            />
+          </span>
+          {operation.label}
+        </span>
+        <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+      </div>
+      {step && at ? (
+        <p className="mt-2 text-[10px] leading-[1.5] text-muted">
+          {step.acked_at_ms !== null
+            ? `确认于 ${formatDateTime(step.acked_at_ms)}`
+            : step.delivered_at_ms !== null
+              ? `送达于 ${formatDateTime(step.delivered_at_ms)}`
+              : `入队于 ${formatDateTime(step.sent_at_ms)}`}
+        </p>
+      ) : (
+        <p className="mt-2 text-[10px] leading-[1.5] text-faint">等待接收设备回传这一步。</p>
+      )}
+    </div>
+  );
+}
+
+function RecipientRow({ recipient, file }: { recipient: QueueRecipient; file: boolean }) {
+  const fileCancelled = recipient.steps.some((step) => step.message_type === 0x24);
   return (
     <li className="flex items-start gap-2.5 py-3">
       <span
@@ -36,7 +100,17 @@ function RecipientRow({ recipient }: { recipient: QueueRecipient }) {
           {platformLabel(recipient.platform)} ·{" "}
           <code title={recipient.device_id}>设备 {shortId(recipient.device_id, 10)}</code>
         </span>
-        {recipient.steps.length === 0 ? (
+        {file ? (
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            {fileRecipientOperations(recipient.steps).map((operation) => (
+              <FileOperation
+                key={operation.key}
+                operation={operation}
+                cancelled={fileCancelled}
+              />
+            ))}
+          </div>
+        ) : recipient.steps.length === 0 ? (
           <p className="mt-1.5 text-[10px] text-muted">暂无该设备的进度。</p>
         ) : (
           <ul className="mt-1.5 flex flex-col gap-1.5">
@@ -48,7 +122,7 @@ function RecipientRow({ recipient }: { recipient: QueueRecipient }) {
                   className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-[1.5]"
                 >
                   <span className="font-semibold text-ink-soft">
-                    {bodyTypeLabel(step.message_type)}
+                    {queueEventTypeLabel(step.message_type)}
                   </span>
                   <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                   {step.delivered_at_ms !== null ? (
@@ -146,7 +220,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
               id="queue-progress-title"
               className="font-display text-[24px] font-semibold leading-[1.25] tracking-[-0.025em] text-ink"
             >
-              {bodyTypeLabel(displayed.body_type)}
+              {queueItemLabel(displayed)}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] leading-[1.6] text-muted">
               <code title={displayed.msg_id}>{shortId(displayed.msg_id, 18)}</code>
@@ -154,12 +228,6 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
               <span>{formatDateTime(displayed.received_at_ms)} 入队</span>
               <span aria-hidden="true">·</span>
               <span>发件人 {displayed.sender_name.trim() || "未命名设备"}</span>
-              {displayed.envelope_count > 1 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>共 {displayed.envelope_count} 条协议消息</span>
-                </>
-              )}
             </div>
           </div>
           <button
@@ -214,7 +282,11 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
             ) : (
               <ul className="divide-y divide-line/65">
                 {load.detail.recipients.map((recipient) => (
-                  <RecipientRow key={recipient.device_id} recipient={recipient} />
+                  <RecipientRow
+                    key={recipient.device_id}
+                    recipient={recipient}
+                    file={isFileMessageType(displayed.body_type)}
+                  />
                 ))}
               </ul>
             )}
@@ -258,7 +330,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                           <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                           <div className="min-w-0 flex-1 text-muted">
                             <strong className="mr-1.5 font-semibold text-ink-soft">
-                              {bodyTypeLabel(event.message_type)}
+                              {queueEventTypeLabel(event.message_type)}
                             </strong>
                             {event.device_name && (
                               <strong className="mr-1.5 font-semibold text-ink-soft">

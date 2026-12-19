@@ -77,9 +77,12 @@ const bodyTypeLabels: Record<number, string> = {
   0x1a: "队列确认",
   0x1b: "队列拒收",
   0x20: "文件投递",
-  0x21: "文件受理",
-  0x23: "文件完成",
-  0x24: "文件取消",
+  // FileAccept/FileDone/FileCancel are protocol steps inside one logical file
+  // delivery. The queue UI always shows the merged type; per-device detail
+  // renders these as 受理/完成/取消 operations instead.
+  0x21: "文件投递",
+  0x23: "文件投递",
+  0x24: "文件投递",
   0x30: "设备列表",
   0x31: "心跳",
   0x32: "心跳回应",
