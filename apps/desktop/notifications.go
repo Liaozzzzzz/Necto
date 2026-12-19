@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/gen2brain/beeep"
 	"github.com/liaozzzzzz/necto/core/notify"
 	"github.com/liaozzzzzz/necto/core/service"
 )
@@ -60,6 +61,32 @@ func (a *DesktopApp) queueNotification(n service.IncomingNotification) {
 	}
 	a.notificationsMu.Unlock()
 	a.emit(eventNotificationReceived, view)
+	go notifyDesktop(view)
+}
+
+func truncateRunes(text string, max int) string {
+	runes := []rune(text)
+	if len(runes) <= max {
+		return text
+	}
+	return string(runes[:max]) + "…"
+}
+
+// notifyDesktop shows the mirrored notification through the OS notification
+// center as a companion to the in-app reply card. It is best effort: a denied
+// notification permission must never affect sync.
+func notifyDesktop(view desktopNotification) {
+	title := view.AppName
+	if view.Title != "" {
+		title = view.Title
+	}
+	message := view.Text
+	if message == "" {
+		message = view.AppName
+	}
+	_ = beeep.Notify(
+		"Necto · "+truncateRunes(title, 80), truncateRunes(message, 300), "",
+	)
 }
 
 // GetPendingNotifications returns mirrored notifications that arrived before

@@ -33,7 +33,8 @@
   `DeviceSession.sendNotification` 发送 `NotifyPut`，`DeviceSession.sendNotificationReply` 只向来源设备发 `NotifyReply`。
   桌面 Go `service` 的 `OnNotification` / `SendNotificationReply` 经 Wails 应用内卡片展示并回复；
   手机收到回复后 `NectoNotificationListener.reply` 通过 `RemoteInput.addResultsToIntent` 注入原通知 action。
-  通知正文不写 NAS 日志；桌面只在内存中暂存。当前“弹出”是应用内卡片，不是 OS 级通知。
+  通知正文不写 NAS 日志；桌面只在内存中暂存。桌面同时用 `beeep` 发 OS 通知中心通知（best-effort），
+  应用内卡片负责展示详情与回复。
 - **手机接收文件**：`DeviceSession` 接受 `FileOffer`（缺清单时回 `FileAccept.needManifest`），按清单
   用 `ChunkFetch` 拉 `BLOB_CHUNK`，逐块校验 `ChunkID`/`cid`/AEAD，完成后再校验总大小与 `blob_id`，
   回 `FileDone`；`onFileReceived` 交给 `MobileRuntime`，由 `NectoModule.saveReceivedFile` 写入
@@ -72,7 +73,7 @@ cd android && ./gradlew assembleDebug
   每 2 秒 drain 分享/通知队列并保持同步连接。`BootReceiver` → `NectoService` → headless JS。
   真机“息屏 30 分钟 / 断网 1 小时后上线补收 / 系统杀进程后恢复”仍需实测。
 - **分享大文件**：`readSharedFile` 以 base64 整块跨 bridge 读入 JS 内存；未做边读边分块。
-- **通知镜像的 OS 级弹窗/通知中心与真机验证**：当前为应用内卡片；通知撤回、点击跳转、
+- **通知镜像真机验证与增强**：OS 通知已接入（best-effort）；通知撤回、点击跳转、
   多个 action 的选择与通知权限引导仍可补强。
 - **后台与加密的边界**：Headless JS 仅在进程尚未被厂商 ROM 完全杀死时有效；前台服务通知、
   电池优化白名单与厂商自启动设置仍需真机验证。
