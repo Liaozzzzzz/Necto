@@ -1,5 +1,7 @@
 // necto://pair QR URI parser/encoder (docs/protocol.md §4.6, v0.14).
 
+import { decodeBase64, encodeBase64 } from "./base64";
+
 export const DEFAULT_WEB_PORT = 8080;
 
 export class PairingURIError extends Error {
@@ -56,21 +58,54 @@ function base32Decode(text: string): Uint8Array {
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return encodeBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function base64UrlDecode(text: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new PairingURIError("pairing URI: invalid base64url token");
   const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (text.length % 4)) % 4);
-  let binary: string;
-  try { binary = atob(padded); } catch { throw new PairingURIError("pairing URI: invalid base64url token"); }
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  if (text.length % 4 === 1) throw new PairingURIError("pairing URI: invalid base64url token");
+  let out: Uint8Array;
+  try { out = decodeBase64(padded); } catch { throw new PairingURIError("pairing URI: invalid base64url token"); }
   if (base64UrlEncode(out) !== text) throw new PairingURIError("pairing URI: non-canonical base64url token");
   return out;
+}
+
+// React Native's built-in URL/URLSearchParams are stubs that throw on almost
+// every getter, so the pairing label parses and encodes its query directly.
+function encodeQueryComponent(value: string): string {
+  return encodeURIComponent(value)
+    .replace(/[!'()~]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
+    .replace(/%20/g, "+");
+}
+
+function decodeQueryComponent(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    throw new PairingURIError("pairing URI: malformed query");
+  }
+}
+
+function parsePairingQuery(raw: string): Map<string, string[]> {
+  const label = /^necto:\/\/pair(?=$|[/?])/i.exec(raw);
+  if (!label) throw new PairingURIError("pairing URI: expected necto://pair");
+  let rest = raw.slice(label[0].length);
+  if (rest.startsWith("/")) rest = rest.slice(1);
+  if (rest === "") return new Map();
+  if (!rest.startsWith("?")) throw new PairingURIError("pairing URI: expected necto://pair");
+  const query = rest.slice(1);
+  if (query.includes("#")) throw new PairingURIError("pairing URI: expected necto://pair");
+  const params = new Map<string, string[]>();
+  for (const part of query.split("&")) {
+    if (part === "") continue;
+    const eq = part.indexOf("=");
+    const name = decodeQueryComponent(eq < 0 ? part : part.slice(0, eq));
+    const value = decodeQueryComponent(eq < 0 ? "" : part.slice(eq + 1));
+    const values = params.get(name);
+    if (values) values.push(value);
+    else params.set(name, [value]);
+  }
+  return params;
 }
 
 function validateHostPort(s: string): void {
@@ -112,19 +147,21 @@ export function validatePairingURI(u: PairingURI): void {
 
 export function encodePairingURI(u: PairingURI): string {
   validatePairingURI(u);
-  const q = new URLSearchParams();
-  q.set("v", "1");
-  q.set("knot", base32Encode(u.knotId).toLowerCase());
-  q.set("inv", base32Encode(u.inviterDeviceId).toLowerCase());
-  q.set("t", base64UrlEncode(u.token));
-  q.set("exp", String(u.expiresAtMs));
-  if (u.host !== undefined) q.set("h", u.host);
-  if (u.webPort !== undefined) q.set("w", String(u.webPort));
-  if (u.quicPort !== undefined) q.set("q", String(u.quicPort));
-  if (u.fingerprint !== undefined) q.set("fp", [...u.fingerprint].map((b) => b.toString(16).padStart(2, "0")).join(""));
-  const sorted = new URLSearchParams();
-  for (const [k, v] of [...q.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) sorted.append(k, v);
-  return `necto://pair?${sorted.toString()}`;
+  const pairs: [string, string][] = [
+    ["v", "1"],
+    ["knot", base32Encode(u.knotId).toLowerCase()],
+    ["inv", base32Encode(u.inviterDeviceId).toLowerCase()],
+    ["t", base64UrlEncode(u.token)],
+    ["exp", String(u.expiresAtMs)],
+  ];
+  if (u.host !== undefined) pairs.push(["h", u.host]);
+  if (u.webPort !== undefined) pairs.push(["w", String(u.webPort)]);
+  if (u.quicPort !== undefined) pairs.push(["q", String(u.quicPort)]);
+  if (u.fingerprint !== undefined) {
+    pairs.push(["fp", [...u.fingerprint].map((b) => b.toString(16).padStart(2, "0")).join("")]);
+  }
+  pairs.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `necto://pair?${pairs.map(([k, v]) => `${encodeQueryComponent(k)}=${encodeQueryComponent(v)}`).join("&")}`;
 }
 
 function decodeBase32Exact(text: string, want: number): Uint8Array {
@@ -135,51 +172,48 @@ function decodeBase32Exact(text: string, want: number): Uint8Array {
 }
 
 export function parsePairingURI(raw: string): PairingURI {
-  let url: URL;
-  try { url = new URL(raw); } catch { throw new PairingURIError("pairing URI: malformed URL"); }
-  if (url.protocol !== "necto:" || url.hostname !== "pair" || url.username !== "" || url.password !== "" ||
-      url.hash !== "" || (url.pathname !== "" && url.pathname !== "/") || url.port !== "") {
-    throw new PairingURIError("pairing URI: expected necto://pair");
-  }
+  const params = parsePairingQuery(raw);
+  const get = (key: string): string | undefined => params.get(key)?.[0];
+  const has = (key: string): boolean => params.has(key);
   for (const key of ["v", "knot", "inv", "t", "exp", "h", "w", "q", "fp"]) {
-    if (url.searchParams.getAll(key).length > 1) throw new PairingURIError(`pairing URI: duplicate ${key} parameter`);
+    if ((params.get(key)?.length ?? 0) > 1) throw new PairingURIError(`pairing URI: duplicate ${key} parameter`);
   }
-  if (url.searchParams.get("v") !== "1") throw new PairingURIError("pairing URI: unsupported version");
+  if (get("v") !== "1") throw new PairingURIError("pairing URI: unsupported version");
   for (const key of ["knot", "inv", "t", "exp"]) {
-    if (!url.searchParams.get(key)) throw new PairingURIError(`pairing URI: missing ${key} parameter`);
+    if (!get(key)) throw new PairingURIError(`pairing URI: missing ${key} parameter`);
   }
-  const knotId = decodeBase32Exact(url.searchParams.get("knot")!, 16);
-  const inviterDeviceId = decodeBase32Exact(url.searchParams.get("inv")!, 16);
-  const token = base64UrlDecode(url.searchParams.get("t")!);
+  const knotId = decodeBase32Exact(get("knot")!, 16);
+  const inviterDeviceId = decodeBase32Exact(get("inv")!, 16);
+  const token = base64UrlDecode(get("t")!);
   if (token.length !== 32) throw new PairingURIError("pairing URI: join token must be 32 bytes");
-  const expText = url.searchParams.get("exp")!;
+  const expText = get("exp")!;
   if (!/^\d+$/.test(expText)) throw new PairingURIError("pairing URI: exp is not an integer");
   const expiresAtMs = Number(expText);
   if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= 0) throw new PairingURIError("pairing URI: exp must be a positive ms timestamp");
 
   const out: PairingURI = { knotId, inviterDeviceId, token, expiresAtMs };
-  if (url.searchParams.has("h")) {
-    const host = url.searchParams.get("h")!;
+  if (has("h")) {
+    const host = get("h")!;
     if (host === "") throw new PairingURIError("pairing URI: h must not be empty");
     validateHostPort(host);
     out.host = host;
   }
-  if (url.searchParams.has("w")) {
-    const text = url.searchParams.get("w")!;
+  if (has("w")) {
+    const text = get("w")!;
     if (!/^\d+$/.test(text)) throw new PairingURIError("pairing URI: w is not a valid TCP port");
     const port = Number(text);
     if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new PairingURIError("pairing URI: w is not a valid TCP port");
     out.webPort = port;
   }
-  if (url.searchParams.has("q")) {
-    const text = url.searchParams.get("q")!;
+  if (has("q")) {
+    const text = get("q")!;
     if (!/^\d+$/.test(text)) throw new PairingURIError("pairing URI: q is not a valid UDP port");
     const port = Number(text);
     if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new PairingURIError("pairing URI: q is not a valid UDP port");
     out.quicPort = port;
   }
-  if (url.searchParams.has("fp")) {
-    const text = url.searchParams.get("fp")!;
+  if (has("fp")) {
+    const text = get("fp")!;
     if (!/^[0-9a-fA-F]{16}$/.test(text)) throw new PairingURIError("pairing URI: fp must be 8 bytes of hex");
     const fp = new Uint8Array(8);
     for (let i = 0; i < 8; i++) fp[i] = Number.parseInt(text.slice(i * 2, i * 2 + 2), 16);
@@ -191,4 +225,3 @@ export function parsePairingURI(raw: string): PairingURI {
 
 export function webPortOrDefault(u: PairingURI): number { return u.webPort ?? DEFAULT_WEB_PORT; }
 export function pairingURIExpired(u: PairingURI, nowMs: number): boolean { return nowMs >= u.expiresAtMs; }
-
