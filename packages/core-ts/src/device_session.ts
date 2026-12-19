@@ -12,6 +12,7 @@ import {
 } from "./transfer";
 import { contentId, uuidV7 } from "./ids";
 import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
+import { decodeNotifyPut, decodeNotifyReply, encodeNotifyPut, encodeNotifyReply, type NotifyPut, type NotifyReply } from "./notify";
 import type { KeyEntry } from "./pairwrap";
 import type { DeviceIdentity, RandomBytes } from "./identity";
 import type { HubBindingInfo, MemberTransport, SendClipResult, SendFileResult } from "./member_session";
@@ -68,6 +69,27 @@ export interface DeviceClipRecord {
   pinned: boolean;
 }
 
+/** A NotifyPut received from another member (notification mirror). */
+export interface DeviceNotification extends NotifyPut {
+  sender: Uint8Array;
+}
+
+/** A NotifyReply addressed to this device (notification mirror reply). */
+export interface DeviceNotificationReply extends NotifyReply {
+  sender: Uint8Array;
+}
+
+export interface DeviceSendNotificationOptions {
+  recipients?: Uint8Array[];
+  envelopeTtlMs?: number;
+  timeoutMs?: number;
+}
+
+export interface DeviceNotificationSendResult {
+  msgId: Uint8Array;
+  epoch: number;
+}
+
 export interface DeviceSendTextOptions {
   seq?: number;
   recipients?: Uint8Array[];
@@ -104,6 +126,8 @@ export interface DeviceSessionConfig {
   /** Pre-connected transport (WSS/QUIC); production callers normally omit it. */
   transport?: MemberTransport;
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  onNotification?: (record: DeviceNotification) => void | Promise<void>;
+  onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   onStateChange?: (state: DeviceSessionState) => void;
   onError?: (error: Error) => void;
 }
@@ -184,6 +208,8 @@ export class DeviceSession {
   private readonly capabilities: number | bigint;
   private readonly platform: number;
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
+  private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onError?: (error: Error) => void;
 
@@ -216,6 +242,8 @@ export class DeviceSession {
     this.capabilities = config.capabilities ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
     this.platform = config.platform ?? 3;
     this.onClip = config.onClip;
+    this.onNotification = config.onNotification;
+    this.onNotificationReply = config.onNotificationReply;
     this.onStateChange = config.onStateChange;
     this.onError = config.onError;
     this.nextSeq = config.nextSeq ?? 1;
@@ -511,6 +539,49 @@ export class DeviceSession {
     }
   }
 
+  /** Publish a notification mirror record (NotifyPut) and await EnvelopeAck. */
+  async sendNotification(put: NotifyPut, options: DeviceSendNotificationOptions = {}): Promise<DeviceNotificationSendResult> {
+    this.ensureRunning();
+    const body = encodeNotifyPut(put);
+    const now = this.now();
+    const msgId = uuidV7(now, this.random(10));
+    const epoch = this.currentEpoch();
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+      bodyType: MessageTypes.NotifyPut, threadId: put.id.length === 16 ? put.id.slice() : undefined,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
+    const ack = this.waitForAck(msgId, options.timeoutMs);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+    await ack;
+    return {msgId, epoch};
+  }
+
+  /** Reply to a notification; the Envelope is addressed only to its origin device. */
+  async sendNotificationReply(
+    notificationId: Uint8Array, text: string, originDeviceId: Uint8Array,
+    options: {timeoutMs?: number; envelopeTtlMs?: number} = {},
+  ): Promise<DeviceNotificationSendResult> {
+    this.ensureRunning();
+    if (originDeviceId.length !== 16) throw new DeviceSessionError("device: notification origin must be 16 bytes");
+    const reply: NotifyReply = {notificationId: notificationId.slice(), text, sentAtMs: this.now()};
+    const body = encodeNotifyReply(reply);
+    const now = this.now();
+    const msgId = uuidV7(now, this.random(10));
+    const epoch = this.currentEpoch();
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: [originDeviceId.slice()],
+      bodyType: MessageTypes.NotifyReply, threadId: notificationId.length === 16 ? notificationId.slice() : undefined,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
+    const ack = this.waitForAck(msgId, options.timeoutMs);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+    await ack;
+    return {msgId, epoch};
+  }
+
   private ensureRunning(): void {
     if (this.closed) throw new DeviceSessionError("device: session is closed");
     if (!this.running) throw new DeviceSessionError("device: receive pump is not running; call start() first");
@@ -559,6 +630,12 @@ export class DeviceSession {
       case MessageTypes.FileCancel:
         this.handleFileCancel(opened.msgBytes);
         return;
+      case MessageTypes.NotifyPut:
+        await this.handleNotificationPut(env, opened.msgBytes);
+        return;
+      case MessageTypes.NotifyReply:
+        await this.handleNotificationReply(env, opened.msgBytes);
+        return;
       default:
         return;
     }
@@ -603,6 +680,24 @@ export class DeviceSession {
     const cancel: FileCancel = decodeFileCancel(msgBytes);
     const pending = this.pendingFiles.get(hexBytes(cancel.transferId));
     if (pending) pending.reject(new DeviceSessionError(`device: file transfer cancelled (${cancel.reason})`));
+  }
+
+  private async handleNotificationPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {
+    if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+    const put = decodeNotifyPut(msgBytes);
+    this.rememberMessage(env.msgId);
+    this.emitState();
+    const record: DeviceNotification = {...put, sender: env.sender.slice()};
+    try { await this.onNotification?.(record); } catch (err) { this.noteError(err); }
+  }
+
+  private async handleNotificationReply(env: Envelope, msgBytes: Uint8Array): Promise<void> {
+    if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+    const reply = decodeNotifyReply(msgBytes);
+    this.rememberMessage(env.msgId);
+    this.emitState();
+    const record: DeviceNotificationReply = {...reply, sender: env.sender.slice()};
+    try { await this.onNotificationReply?.(record); } catch (err) { this.noteError(err); }
   }
 
   private async handleControl(payload: Uint8Array): Promise<void> {

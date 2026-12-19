@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
-  decodeFileOffer, encodeClipPut, encodeControl, encodeEnvelope, encodeFileDone, encodeKeyGrant,
+  decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeClipPut, encodeControl, encodeEnvelope,
+  encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
 } from "../src";
@@ -251,5 +252,71 @@ describe("DeviceSession", () => {
     expect(profile!.msg.get(1)).toBe("Pixel");
     expect(profile!.msg.get(2)).toBe(3);
     expect(profile!.msg.get(3)).toBe(41);
+  });
+});
+
+describe("DeviceSession notification mirror", () => {
+  it("sends NotifyPut, receives it with dedupe and routes replies to the origin", async () => {
+    const phone = generateIdentity();
+    const laptop = generateIdentity();
+    const transport = new FakeTransport();
+    const notifications: any[] = [];
+    const replies: any[] = [];
+    const session = await baseSession(phone, transport, {
+      onNotification: record => { notifications.push(record); },
+      onNotificationReply: record => { replies.push(record); },
+    });
+    session.start();
+    transport.push(devList([laptop]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+
+    const notificationId = Uint8Array.from({length: 16}, (_, i) => i + 1);
+    const put = {
+      id: notificationId, appName: "Messages", package: "com.example.messages",
+      title: "Alice", text: "Are you there?", postedAtMs: 1_766_000_000_000, replyable: true,
+    };
+    const result = await session.sendNotification(put, {timeoutMs: 1000});
+    expect(result.epoch).toBe(1);
+    const sent = decodeEnvelope(transport.sentEnvelopes[transport.sentEnvelopes.length - 1]);
+    expect(sent.bodyType).toBe(MessageTypes.NotifyPut);
+    expect(sent.recipients).toEqual([]);
+    expect(decodeNotifyPut(openEnvelope(sent, k1, phone.ed25519Public).msgBytes)).toEqual(put);
+
+    const incoming = encodeNotifyPut({...put, text: "from laptop"});
+    const incomingEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x71),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [], bodyType: MessageTypes.NotifyPut,
+    }, k1, laptop.ed25519Seed, incoming);
+    transport.push({kind: SealedKind.Envelope, payload: encodeEnvelope(incomingEnv)});
+    await waitFor(() => notifications.length === 1, "notification callback");
+    expect(notifications[0].sender).toEqual(laptop.deviceId);
+    expect(notifications[0].text).toBe("from laptop");
+    await waitFor(() => transport.delivered.length === 1, "notification DeliveredAck");
+    transport.push({kind: SealedKind.Envelope, payload: encodeEnvelope(incomingEnv)});
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(notifications).toHaveLength(1);
+
+    const replyResult = await session.sendNotificationReply(notificationId, "On my way", laptop.deviceId, {timeoutMs: 1000});
+    expect(replyResult.epoch).toBe(1);
+    const replyEnv = decodeEnvelope(transport.sentEnvelopes[transport.sentEnvelopes.length - 1]);
+    expect(replyEnv.bodyType).toBe(MessageTypes.NotifyReply);
+    expect(replyEnv.recipients).toEqual([laptop.deviceId]);
+    const decodedReply = decodeNotifyReply(openEnvelope(replyEnv, k1, phone.ed25519Public).msgBytes);
+    expect(decodedReply.notificationId).toEqual(notificationId);
+    expect(decodedReply.text).toBe("On my way");
+
+    const incomingReply = encodeNotifyReply({
+      notificationId, text: "On my way too", sentAtMs: 1_766_000_000_002,
+    });
+    const replyIn = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x72),
+      sentAtMs: 1_766_000_000_002, ttlMs: 0, recipients: [phone.deviceId.slice()],
+      bodyType: MessageTypes.NotifyReply,
+    }, k1, laptop.ed25519Seed, incomingReply);
+    transport.push({kind: SealedKind.Envelope, payload: encodeEnvelope(replyIn)});
+    await waitFor(() => replies.length === 1, "notification reply callback");
+    expect(replies[0].sender).toEqual(laptop.deviceId);
+    expect(replies[0].text).toBe("On my way too");
+    await session.stop();
   });
 });
