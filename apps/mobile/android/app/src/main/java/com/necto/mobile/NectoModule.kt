@@ -42,7 +42,9 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
             val promise = scanPromise ?: return
             scanPromise = null
             try {
-                val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+                // The request code is custom (set below); this overload parses
+                // the result without rejecting it against IntentIntegrator's default code.
+                val result = IntentIntegrator.parseActivityResult(resultCode, data)
                 promise.resolve(result?.contents)
             } catch (error: Throwable) {
                 promise.reject("E_QR_SCAN", error.message ?: "无法读取二维码", error)
