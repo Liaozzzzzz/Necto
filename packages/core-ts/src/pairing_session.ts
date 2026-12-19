@@ -1,6 +1,6 @@
 import { asMap, decodeCbor, encodeCbor, getText, getUint } from "./cbor";
 import { WssClient, type WssClientConfig } from "./wss_client";
-import { MessageTypes, SealedKind, decodeControl, type SealedMessage } from "./message";
+import { MessageTypes, SealedKind, bytesEqual, decodeControl, type SealedMessage } from "./message";
 import { PairingClient, PairingInviterMismatchError, type PairingResult } from "./pairing_state";
 import { PairingError, pairingSAS } from "./pairing";
 import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from "./pairing_uri";
@@ -139,6 +139,7 @@ export async function joinPairingViaWss(
       sessionId: client.result.sessionId.slice(), keyEpoch: client.result.keyEpoch,
     };
     const result = await performPairingOverTransport(client, uri, identity, options);
+    await waitForHubAdmission(hub, identity, options);
     return {
       uri, inviterDeviceId: result.peerDeviceId.slice(), knotId: result.knotId.slice(),
       keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
@@ -147,5 +148,39 @@ export async function joinPairingViaWss(
     };
   } finally {
     client.close();
+  }
+}
+
+/**
+ * MemberAdmit reaches the hub after PairConfirm, so the first member reconnect
+ * can race it. Wait (best effort) until an authenticated handshake succeeds;
+ * this matters especially when a just-revoked device pairs again and would
+ * otherwise observe ERR_REVOKED on its first reconnect.
+ */
+async function waitForHubAdmission(
+  hub: PairingHubInfo,
+  identity: DeviceIdentity,
+  options: JoinPairingOptions,
+): Promise<void> {
+  const deadline = Date.now() + Math.min(options.timeoutMs ?? 5000, 5000);
+  for (;;) {
+    try {
+      const client = await WssClient.connect(hub.url, {
+        identity,
+        capabilities: options.capabilities ?? 0,
+        peerLookup: deviceId => bytesEqual(deviceId, hub.deviceId) ? hub.ed25519Public : undefined,
+        expectedServerId: hub.deviceId,
+        allowUnpaired: false,
+        random: options.random,
+        handshakeTimeoutMs: 1000,
+      });
+      const needsPairing = client.needsPairing;
+      client.close();
+      if (!needsPairing) return;
+    } catch {
+      // The hub member row may still be revoked or absent; keep polling briefly.
+    }
+    if (Date.now() >= deadline) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
   }
 }
