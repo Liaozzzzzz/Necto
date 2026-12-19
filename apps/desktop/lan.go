@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -367,4 +368,65 @@ func shortDeviceIDForLog(id string) string {
 		return id[:12]
 	}
 	return id
+}
+
+// sendFilesViaLAN is the desktop file-drop fallback when the hub connection is
+// down: send the prepared file to every active LAN peer candidate. The hub
+// ledger is intentionally not touched; the user can retry the drop again when
+// the hub returns.
+func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktopTransferResult, error) {
+	type target struct {
+		peer    localstore.Peer
+		address string
+	}
+	targets := make([]target, 0)
+	for idHex, address := range a.lanAddressSnapshot() {
+		if strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
+			continue
+		}
+		peerID, err := hex.DecodeString(idHex)
+		if err != nil || len(peerID) != 16 {
+			continue
+		}
+		peer, err := a.store.GetPeer(context.Background(), peerID)
+		if err != nil || peer.State != localstore.PeerActive {
+			continue
+		}
+		targets = append(targets, target{peer: peer, address: address})
+	}
+	if len(targets) == 0 {
+		return nil, errors.New("尚未连接到 hub，也没有可用的 LAN 文件直连候选")
+	}
+	results := make([]desktopTransferResult, 0, len(paths))
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		var first []byte
+		var lastErr error
+		for _, target := range targets {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			id, err := rt.service.SendFileToLAN(ctx, path, target.peer.DeviceID, target.address)
+			cancel()
+			if err != nil {
+				lastErr = err
+				log.Printf("necto: LAN file to %s failed: %v", shortDeviceIDForLog(hexID(target.peer.DeviceID)), err)
+				continue
+			}
+			if first == nil {
+				first = append([]byte(nil), id...)
+			}
+		}
+		if first == nil {
+			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), lastErr)
+		}
+		results = append(results, desktopTransferResult{
+			Path: path, Name: filepath.Base(path), TransferID: hexID(first),
+		})
+	}
+	if len(results) > 0 {
+		a.emit(eventTransferChanged, paths)
+	}
+	return results, nil
 }

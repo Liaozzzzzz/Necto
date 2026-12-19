@@ -1,0 +1,149 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	cryptorand "crypto/rand"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	"github.com/liaozzzzzz/necto/core/transfer"
+)
+
+type fakeLANFilePeer struct {
+	t          *testing.T
+	peer       *identity.Identity
+	recipient  *identity.Identity
+	knotID     []byte
+	epoch      uint32
+	key        []byte
+	inbox      chan frame.Message
+	transfer   []byte
+	chunkCount uint32
+	chunks     int
+}
+
+func (f *fakeLANFilePeer) SendEnvelope(payload []byte) error {
+	env, err := envelope.Decode(payload)
+	if err != nil {
+		f.t.Fatalf("decode outgoing envelope: %v", err)
+	}
+	if env.BodyType != protocol.MsgFileOffer {
+		f.t.Fatalf("outgoing body type = %s, want FileOffer", env.BodyType)
+	}
+	body, err := env.Open(f.key, f.recipient.Ed25519Public)
+	if err != nil {
+		f.t.Fatalf("open outgoing FileOffer: %v", err)
+	}
+	offer, err := transfer.DecodeFileOffer(body.MsgBytes)
+	if err != nil {
+		f.t.Fatalf("decode outgoing FileOffer: %v", err)
+	}
+	if f.transfer == nil {
+		f.transfer = append([]byte(nil), offer.TransferID...)
+		f.chunkCount = offer.ChunkCount
+	}
+	if !bytes.Equal(offer.TransferID, f.transfer) {
+		f.t.Fatalf("transfer id changed between offers")
+	}
+	accept := transfer.FileAccept{
+		TransferID: append([]byte(nil), offer.TransferID...), Accept: true,
+		NeedManifest: offer.Manifest == nil, Concurrency: 1,
+	}
+	acceptBody, err := accept.Encode()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.inbox <- frame.Message{Kind: frame.SealedEnvelope, Payload: f.seal(protocol.MsgFileAccept, acceptBody, f.transfer)}
+	return nil
+}
+
+func (f *fakeLANFilePeer) SendChunkFrame(payload []byte) error {
+	if _, err := transfer.DecodeChunkFrame(payload); err != nil {
+		f.t.Fatalf("decode outgoing ChunkFrame: %v", err)
+	}
+	f.chunks++
+	if f.chunks > int(f.chunkCount) {
+		f.t.Fatalf("received %d chunks, want %d", f.chunks, f.chunkCount)
+	}
+	if f.chunks == int(f.chunkCount) {
+		done := transfer.FileDone{
+			TransferID: append([]byte(nil), f.transfer...), BlobID: bytes.Repeat([]byte{0x5a}, 32),
+			Size: uint64(f.chunks), ChunkCount: f.chunkCount, OK: true,
+		}
+		body, err := done.Encode()
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.inbox <- frame.Message{Kind: frame.SealedEnvelope, Payload: f.seal(protocol.MsgFileDone, body, f.transfer)}
+	}
+	return nil
+}
+
+func (f *fakeLANFilePeer) seal(typ protocol.MessageType, body, threadID []byte) []byte {
+	now := time.Now().UnixMilli()
+	env, err := envelope.SealCBOR(envelope.Header{
+		Version: envelope.Version, KnotID: append([]byte(nil), f.knotID...), Epoch: f.epoch,
+		Sender: append([]byte(nil), f.peer.DeviceID...), MsgID: bytes.Repeat([]byte{byte(now)}, 16),
+		SentAtMs: now, Recipients: [][]byte{append([]byte(nil), f.recipient.DeviceID...)},
+		BodyType: typ, ThreadID: threadID,
+	}, f.key, f.peer.Ed25519Private, body, cryptorand.Reader)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	payload, err := env.Encode()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return payload
+}
+
+func (f *fakeLANFilePeer) ReadMessage() (frame.Message, error) {
+	select {
+	case message := <-f.inbox:
+		return message, nil
+	case <-time.After(3 * time.Second):
+		return frame.Message{}, context.DeadlineExceeded
+	}
+}
+
+func (f *fakeLANFilePeer) SetReadDeadline(time.Time) error { return nil }
+func (f *fakeLANFilePeer) Close() error                    { return nil }
+
+func TestSendFileToLANSendsPreparedChunks(t *testing.T) {
+	h := newTestHub(t)
+	sender := newIdentity(t)
+	peer := newIdentity(t)
+	key := bytes.Repeat([]byte{0x41}, 32)
+	dev := newDevice(t, h, sender, []*identity.Identity{peer}, key)
+	path := filepath.Join(t.TempDir(), "lan-file.bin")
+	if err := os.WriteFile(path, []byte("hello from LAN direct"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeLANFilePeer{
+		t: t, peer: peer, recipient: sender, knotID: h.rt.KnotID(), epoch: h.rt.Epoch(), key: key,
+		inbox: make(chan frame.Message, 8),
+	}
+	oldDial := dialLANFileClient
+	defer func() { dialLANFileClient = oldDial }()
+	dialLANFileClient = func(context.Context, *identity.Identity, localstore.Peer, string) (lanFileClient, error) {
+		return fake, nil
+	}
+	got, err := dev.svc.SendFileToLAN(context.Background(), path, peer.DeviceID, "192.0.2.9:4433")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, fake.transfer) {
+		t.Fatalf("transfer id = %x, want %x", got, fake.transfer)
+	}
+	if fake.chunks == 0 || fake.chunks != int(fake.chunkCount) {
+		t.Fatalf("chunks sent = %d, want %d", fake.chunks, fake.chunkCount)
+	}
+}

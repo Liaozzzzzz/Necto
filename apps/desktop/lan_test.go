@@ -196,3 +196,10 @@ func TestForwardClipboardEventToLANUsesPendingOutboxEnvelope(t *testing.T) {
 		t.Fatalf("hub outbox after LAN fallback = %+v, %v", out, err)
 	}
 }
+
+func TestSendFilesViaLANNeedsCandidate(t *testing.T) {
+	env := newAppTestEnv(t)
+	if _, err := env.app.sendFilesViaLAN(&desktopSync{}, []string{"/tmp/example.bin"}); err == nil {
+		t.Fatal("LAN file fallback without candidates succeeded")
+	}
+}

@@ -1,0 +1,270 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/codec"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
+	"github.com/liaozzzzzz/necto/core/transfer"
+)
+
+type lanFileClient interface {
+	SendEnvelope([]byte) error
+	SendChunkFrame([]byte) error
+	ReadMessage() (frame.Message, error)
+	SetReadDeadline(time.Time) error
+	Close() error
+}
+
+// dialLANFileClient is replaceable in tests. It performs the same pinned QUIC
+// handshake as a normal member connection, but the endpoint is a LAN peer.
+var dialLANFileClient = func(ctx context.Context, id *identity.Identity, peer localstore.Peer, endpoint string) (lanFileClient, error) {
+	return quictransport.Dial(ctx, "quic://"+endpoint, quictransport.ClientConfig{
+		Identity: id,
+		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
+			if bytes.Equal(deviceID, peer.DeviceID) {
+				return ed25519.PublicKey(append([]byte(nil), peer.IDPub...)), nil
+			}
+			return nil, errors.New("service: unexpected LAN file peer identity")
+		},
+		ExpectedServerID: append([]byte(nil), peer.DeviceID...),
+		Capabilities:     uint64(protocol.CapText | protocol.CapFileDrop | protocol.CapManifest | protocol.CapLazyFile),
+		HandshakeTimeout: 2 * time.Second,
+	})
+}
+
+// SendFileToLAN sends one file directly to a discovered LAN peer (no NAS in
+// the path). It sends the FileOffer, waits for FileAccept, pushes the already
+// prepared chunks over the direct QUIC connection, and waits for FileDone.
+// It deliberately does not change the hub outbox/deliveries ledger; this is an
+// explicit LAN fallback path rather than a replacement hub queue entry.
+func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte, endpoint string) ([]byte, error) {
+	if s.chunks == nil {
+		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
+	}
+	if len(peerID) != ids.DeviceIDSize || endpoint == "" {
+		return nil, fmt.Errorf("%w: LAN peer id and endpoint are required", ErrInvalidConfig)
+	}
+	peer, err := s.store.GetPeer(ctx, peerID)
+	if err != nil {
+		return nil, fmt.Errorf("service: load LAN peer: %w", err)
+	}
+	if peer.State != localstore.PeerActive {
+		return nil, errors.New("service: LAN peer is not active")
+	}
+	epoch, key, err := s.keyForSend()
+	if err != nil {
+		return nil, err
+	}
+	defer corecrypto.Wipe(key)
+	prepared, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
+		KnotKey: key, Name: filepath.Base(path), Epoch: epoch,
+		CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
+	}, s.chunks)
+	if err != nil {
+		return nil, err
+	}
+	client, err := dialLANFileClient(ctx, s.identity, peer, endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("service: dial LAN file peer: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	offerBody, err := prepared.Offer.Encode()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, offerBody, prepared.Offer.TransferID); err != nil {
+		return nil, err
+	}
+	accept, err := s.lanWaitFileAccept(ctx, client, peer, key, prepared.Offer.TransferID)
+	if err != nil {
+		return nil, err
+	}
+	if accept.NeedManifest {
+		follow, err := prepared.ManifestOffer()
+		if err != nil {
+			return nil, err
+		}
+		followBody, err := follow.Encode()
+		if err != nil {
+			return nil, err
+		}
+		if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, followBody, follow.TransferID); err != nil {
+			return nil, err
+		}
+		accept, err = s.lanWaitFileAccept(ctx, client, peer, key, follow.TransferID)
+		if err != nil {
+			return nil, err
+		}
+		if accept.NeedManifest {
+			return nil, errors.New("service: LAN peer requested the manifest twice")
+		}
+	}
+	if !accept.Accept {
+		reason := "rejected"
+		if accept.Reason != nil && *accept.Reason != "" {
+			reason = *accept.Reason
+		}
+		return nil, fmt.Errorf("service: LAN file offer rejected: %s", reason)
+	}
+	for i, ref := range prepared.Manifest.Chunks {
+		chunk, err := s.chunks.Get(ref.ChunkID)
+		if err != nil {
+			return nil, fmt.Errorf("service: read chunk %d for LAN upload: %w", i, err)
+		}
+		cf := transfer.ChunkFrame{
+			TransferID: append([]byte(nil), prepared.Offer.TransferID...), Index: uint32(i),
+			Offset: ref.Offset, ChunkLen: uint32(len(chunk)), Chunk: chunk,
+		}
+		body, err := cf.Encode()
+		if err != nil {
+			return nil, err
+		}
+		if err := client.SendChunkFrame(body); err != nil {
+			return nil, fmt.Errorf("service: send LAN chunk %d: %w", i, err)
+		}
+	}
+	done, err := s.lanWaitFileDone(ctx, client, peer, key, prepared.Offer.TransferID)
+	if err != nil {
+		return nil, err
+	}
+	if !done.OK {
+		return nil, fmt.Errorf("service: LAN file transfer failed%s", optionalReason(done.Reason))
+	}
+	return append([]byte(nil), prepared.Offer.TransferID...), nil
+}
+
+func optionalReason(reason *string) string {
+	if reason == nil || *reason == "" {
+		return ""
+	}
+	return ": " + *reason
+}
+
+func lanDeadline(ctx context.Context) time.Time {
+	if deadline, ok := ctx.Deadline(); ok {
+		return deadline
+	}
+	return time.Now().Add(30 * time.Second)
+}
+
+func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient, peer localstore.Peer, epoch uint32, key []byte, typ protocol.MessageType, body, threadID []byte) error {
+	now := s.now().UnixMilli()
+	msgID, err := ids.NewMsgID(now)
+	if err != nil {
+		return err
+	}
+	env, err := envelope.SealCBOR(envelope.Header{
+		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
+		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
+		BodyType: typ, ThreadID: append([]byte(nil), threadID...),
+	}, key, s.identity.Ed25519Private, body, s.random)
+	if err != nil {
+		return err
+	}
+	payload, err := env.Encode()
+	if err != nil {
+		return err
+	}
+	if err := client.SendEnvelope(payload); err != nil {
+		return fmt.Errorf("service: send LAN %s: %w", typ, err)
+	}
+	return nil
+}
+
+func (s *Service) lanWaitFileAccept(ctx context.Context, client lanFileClient, peer localstore.Peer, key []byte, transferID []byte) (transfer.FileAccept, error) {
+	var out transfer.FileAccept
+	deadline := lanDeadline(ctx)
+	for {
+		if err := client.SetReadDeadline(deadline); err != nil {
+			return out, err
+		}
+		message, err := client.ReadMessage()
+		if err != nil {
+			return out, fmt.Errorf("service: wait for LAN FileAccept: %w", err)
+		}
+		switch message.Kind {
+		case frame.SealedControl:
+			control, err := frame.DecodeControl(message.Payload)
+			if err == nil && control.Type == protocol.MsgEnvelopeReject {
+				reason, _ := codec.GetText(control.Msg, 3)
+				return out, fmt.Errorf("service: LAN file envelope rejected: %s", reason)
+			}
+		case frame.SealedEnvelope:
+			env, err := envelope.Decode(message.Payload)
+			if err != nil || !bytes.Equal(env.Sender, peer.DeviceID) {
+				continue
+			}
+			body, err := env.Open(key, ed25519.PublicKey(peer.IDPub))
+			if err != nil {
+				continue
+			}
+			switch env.BodyType {
+			case protocol.MsgFileAccept:
+				accept, err := transfer.DecodeFileAccept(body.MsgBytes)
+				if err != nil || !bytes.Equal(accept.TransferID, transferID) {
+					continue
+				}
+				return accept, nil
+			case protocol.MsgFileCancel:
+				cancel, err := transfer.DecodeFileCancel(body.MsgBytes)
+				if err == nil && bytes.Equal(cancel.TransferID, transferID) {
+					return out, fmt.Errorf("service: LAN file cancelled (reason %d)", cancel.Reason)
+				}
+			}
+		}
+	}
+}
+
+func (s *Service) lanWaitFileDone(ctx context.Context, client lanFileClient, peer localstore.Peer, key []byte, transferID []byte) (transfer.FileDone, error) {
+	var out transfer.FileDone
+	deadline := lanDeadline(ctx)
+	for {
+		if err := client.SetReadDeadline(deadline); err != nil {
+			return out, err
+		}
+		message, err := client.ReadMessage()
+		if err != nil {
+			return out, fmt.Errorf("service: wait for LAN FileDone: %w", err)
+		}
+		if message.Kind != frame.SealedEnvelope {
+			continue
+		}
+		env, err := envelope.Decode(message.Payload)
+		if err != nil || !bytes.Equal(env.Sender, peer.DeviceID) {
+			continue
+		}
+		body, err := env.Open(key, ed25519.PublicKey(peer.IDPub))
+		if err != nil {
+			continue
+		}
+		switch env.BodyType {
+		case protocol.MsgFileDone:
+			done, err := transfer.DecodeFileDone(body.MsgBytes)
+			if err != nil || !bytes.Equal(done.TransferID, transferID) {
+				continue
+			}
+			return done, nil
+		case protocol.MsgFileCancel:
+			cancel, err := transfer.DecodeFileCancel(body.MsgBytes)
+			if err == nil && bytes.Equal(cancel.TransferID, transferID) {
+				return out, fmt.Errorf("service: LAN file cancelled (reason %d)", cancel.Reason)
+			}
+		}
+	}
+}

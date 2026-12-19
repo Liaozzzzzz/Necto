@@ -184,7 +184,7 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 		return results, errors.New("尚未配对，无法发送文件")
 	}
 	if !rt.service.Status().Connected {
-		return results, errors.New("尚未连接到 hub，无法发送文件")
+		return a.sendFilesViaLAN(rt, paths)
 	}
 	for _, path := range paths {
 		path = strings.TrimSpace(path)
