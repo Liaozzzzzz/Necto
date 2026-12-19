@@ -98,7 +98,7 @@ interface SasRequest {
   resolve: (ok: boolean) => void;
 }
 
-function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired: () => void}) {
+function PairingCard({onPaired}: {onPaired: () => void}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -184,9 +184,6 @@ function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired:
         在已配对的桌面端「设备」页生成配对码，扫描屏幕上的二维码，或复制 necto://pair 文本粘贴到下面。
         配对时需要核对 6 位 SAS。
       </Text>
-      {snapshot.error ? (
-        <View style={styles.errorBox}><Text style={styles.errorText}>{snapshot.error}</Text></View>
-      ) : null}
       <TextInput
         style={[styles.input, styles.mono]}
         value={uri}
@@ -459,7 +456,7 @@ export default function App(): React.JSX.Element {
                 </View>
               </View>
             ) : null}
-            <PairingCard snapshot={snapshot} onPaired={() => undefined} />
+            <PairingCard onPaired={() => undefined} />
           </>
         ) : (
           <PairedScreen snapshot={snapshot} />
