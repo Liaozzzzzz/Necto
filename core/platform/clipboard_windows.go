@@ -146,6 +146,24 @@ func (windowsClipboard) Snapshot() (*RawClip, error) {
 	if raw.PNG, err = getClipboardBytes(clipboardFormat("PNG")); err != nil {
 		return nil, err
 	}
+	if len(raw.PNG) == 0 {
+		// Most Windows apps expose images as CF_DIBV5 (17) or CF_DIB (8), not
+		// the registered "PNG" format. Normalize either to PNG before the
+		// cross-platform ClipPut path sees it.
+		for _, format := range []uint32{17, 8} {
+			dib, dibErr := getClipboardBytes(format)
+			if dibErr != nil {
+				return nil, dibErr
+			}
+			if len(dib) == 0 {
+				continue
+			}
+			if pngBytes, convErr := dibToPNG(dib); convErr == nil && len(pngBytes) > 0 {
+				raw.PNG = pngBytes
+				break
+			}
+		}
+	}
 	if raw.Text == "" && len(raw.HTML) == 0 && len(raw.RTF) == 0 && len(raw.PNG) == 0 {
 		return nil, nil
 	}
