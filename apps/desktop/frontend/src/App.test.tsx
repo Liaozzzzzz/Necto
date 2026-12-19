@@ -4,7 +4,7 @@ import App from "./App";
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
 import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "./lib/types";
 
-function installFakeWails() {
+function installFakeWails(options: { initialStatus?: Partial<DesktopStatus> } = {}) {
   const first = makeEvent({
     id: "019b3dc0-0000-7000-8000-000000000001",
     preview: "hello world",
@@ -19,7 +19,13 @@ function installFakeWails() {
     pinned: true,
     seq: 2,
   });
-  let currentStatus: DesktopStatus = makeStatus();
+  let currentStatus: DesktopStatus = makeStatus({
+    paired: true,
+    online: true,
+    sync_available: true,
+    hub_url: "ws://nas:8080/ws/v1",
+    ...options.initialStatus,
+  });
   let currentSettings = makeSettings();
   let events: HistoryEvent[] = [second, first];
   const texts = new Map([
@@ -85,6 +91,22 @@ function installFakeWails() {
   const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
   const GetPendingNotifications = vi.fn(async () => [] as import("./lib/types").DesktopNotification[]);
   const ReplyNotification = vi.fn(async () => true);
+  const JoinHub = vi.fn(async (_uri: string) => {
+    currentStatus = {
+      ...currentStatus,
+      paired: true,
+      online: true,
+      sync_available: true,
+      hub_url: "quic://nas.local:4433",
+      epoch: 2,
+    };
+    return {
+      device_id: currentStatus.device_id,
+      hub_url: currentStatus.hub_url,
+      sas: "123456",
+      epoch: currentStatus.epoch,
+    };
+  });
 
   const bindings = {
     GetStatus,
@@ -106,6 +128,7 @@ function installFakeWails() {
     ChooseDownloadDirectory,
     GetPendingNotifications,
     ReplyNotification,
+    JoinHub,
   };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", {
@@ -125,6 +148,50 @@ afterEach(() => {
 });
 
 describe("Necto desktop App", () => {
+  it("shows the NAS pairing entry without running runtime reads while unpaired", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails({
+      initialStatus: { paired: false, online: false, sync_available: false, hub_url: "" },
+    });
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: /把这台电脑系到 NAS 上/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
+    expect(screen.queryByText("剪贴板在听。")).not.toBeInTheDocument();
+    expect(bindings.GetStatus).toHaveBeenCalled();
+    expect(bindings.GetSettings).not.toHaveBeenCalled();
+    expect(bindings.GetHistory).not.toHaveBeenCalled();
+    expect(bindings.GetPendingNotifications).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+    await user.click(screen.getByRole("button", { name: "配对并连接" }));
+    await waitFor(() =>
+      expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&knot=abc"),
+    );
+    expect(await screen.findByText("剪贴板在听。")).toBeInTheDocument();
+    await waitFor(() => expect(bindings.GetSettings).toHaveBeenCalledTimes(1));
+    expect(bindings.GetHistory).toHaveBeenCalled();
+  });
+
+  it("keeps the connection entry and shows join errors", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails({
+      initialStatus: { paired: false, online: false, sync_available: false, hub_url: "" },
+    });
+    bindings.JoinHub.mockRejectedValueOnce(new Error("配对码已过期"));
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /把这台电脑系到 NAS 上/ });
+    await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&knot=expired");
+    await user.click(screen.getByRole("button", { name: "配对并连接" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("配对码已过期");
+    expect(screen.getByRole("heading", { name: /把这台电脑系到 NAS 上/ })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
+  });
+
   it("loads real local state, pauses monitoring and applies a history entry", async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails();

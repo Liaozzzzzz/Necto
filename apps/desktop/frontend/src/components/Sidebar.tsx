@@ -22,6 +22,9 @@ interface SidebarProps {
 
 function watchState(status: DesktopStatus | null): { label: string; dot: string; text: string } {
   if (!status) return { label: "正在连接", dot: "bg-faint", text: "正在读取本机状态…" };
+  if (!status.paired) {
+    return { label: "未连接 NAS", dot: "bg-gold", text: "完成配对后才会开始监听" };
+  }
   if (status.paused) {
     const remaining = status.paused_until_ms
       ? `${formatPauseRemaining(status.paused_until_ms)}后恢复`
@@ -37,9 +40,7 @@ function watchState(status: DesktopStatus | null): { label: string; dot: string;
   return {
     label: "正在监听",
     dot: "bg-moss",
-    text: status.paired
-      ? status.online ? "加密同步到已配对设备" : "已配对，等待 hub 连接"
-      : "仅保存到这台设备",
+    text: status.online ? "加密同步到已配对设备" : "已配对，等待 hub 连接",
   };
 }
 
@@ -108,7 +109,7 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-paper/43">{state.text}</p>
           <div className="mt-3.5 flex items-center justify-between border-t border-paper/10 pt-3 text-[10px] text-paper/33">
-            <span>{status?.paired ? status.online ? "已连接" : "离线" : "本地模式"}</span>
+            <span>{status?.paired ? status.online ? "已连接" : "离线" : "未连接 NAS"}</span>
             <span className="font-mono">v{status?.version ?? "…"}</span>
           </div>
         </div>
@@ -117,7 +118,7 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
             ? status.online
               ? "已连接 hub，新的剪贴板与文件会端到端加密同步。"
               : "已配对但暂时离线，恢复连接后 outbox 会自动补发。"
-            : "尚未配对，本机历史不会离开这台设备。"}
+            : "尚未连接 NAS，完成配对前不会监听或同步。"}
         </p>
       </div>
     </aside>

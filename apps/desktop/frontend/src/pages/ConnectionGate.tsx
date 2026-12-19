@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { desktop, errorText } from "../lib/bridge";
+import { cn } from "../lib/cn";
+import type { DesktopStatus } from "../lib/types";
+import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
+import { Brand } from "../components/Brand";
+import { Icon } from "../components/Icon";
+import { WindowChromeOverlay } from "../components/WindowChrome";
+
+interface ConnectionGateProps {
+  status: DesktopStatus;
+  onConnected: () => void | Promise<void>;
+}
+
+/**
+ * The desktop mirror of the mobile app's pre-pairing screen. Until this device
+ * has joined a NAS it is only a connection entry: the full shell (and with it
+ * clipboard capture, history, devices and settings) stays out of reach.
+ */
+export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
+  const [uri, setUri] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function join() {
+    const candidate = uri.trim();
+    if (!candidate || joining) return;
+    setJoining(true);
+    setError(null);
+    try {
+      await desktop.joinHub(candidate);
+      setUri("");
+      await onConnected();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setJoining(false);
+    }
+  }
+
+  async function pasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard?.readText?.();
+      if (!text || !text.trim()) {
+        setError("剪贴板中没有文本。请先在可信设备上复制 necto://pair 配对码。");
+        return;
+      }
+      setUri(text.trim());
+      setError(null);
+    } catch {
+      setError("无法读取系统剪贴板，请直接在框中粘贴 necto://pair 配对码。");
+    }
+  }
+
+  return (
+    <div className="relative z-10 flex h-full min-h-0 bg-paper">
+      <WindowChromeOverlay platform={status.platform} trayAvailable={status.tray_available} />
+      <aside className="relative hidden w-[286px] shrink-0 flex-col justify-between overflow-hidden bg-pine-950 px-8 pb-8 pt-16 text-paper md:flex">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(circle_at_15%_-5%,rgba(214,90,58,0.22),transparent_57%)]" />
+        <div className="relative">
+          <Brand />
+          <p className="mt-7 max-w-[190px] font-display text-[22px] font-medium leading-snug tracking-[-0.02em] text-paper/90">
+            先把这台电脑，系到 NAS 上。
+          </p>
+        </div>
+        <div className="relative space-y-2.5 text-[11px] leading-relaxed text-paper/45">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-paper/30">连接之前</p>
+          <p>不会读取或监听剪贴板</p>
+          <p>不会启动同步与文件传输</p>
+          <p>不会扫描局域网或监听端口</p>
+        </div>
+      </aside>
+
+      <main className="min-h-0 flex-1 overflow-y-auto px-8 py-12">
+        <div className="mx-auto flex min-h-full w-full max-w-[620px] flex-col justify-center">
+          <div className="mb-5 flex items-center gap-2 text-[11px] text-muted">
+            <span className="size-2 rounded-full bg-gold" />
+            未连接 NAS · 未开始监听
+          </div>
+
+          <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
+            <p className={eyebrow}>PAIR · 配对</p>
+            <h1
+              id="connect-title"
+              className="mt-1.5 font-display text-[30px] font-semibold tracking-[-0.035em] text-ink"
+            >
+              把这台电脑系到 NAS 上
+            </h1>
+            <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
+              在一台已经配对的设备上打开「设备 → 配对新设备」，复制以 <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[10.5px]">necto://pair</code> 开头的配对码，粘贴到下面。
+              配对成功前 Necto 只显示这个连接入口，不会监听剪贴板、启动同步或扫描局域网。
+            </p>
+
+            <label htmlFor="connect-uri" className="mt-5 block text-xs font-semibold text-ink-soft">
+              配对码
+            </label>
+            <textarea
+              id="connect-uri"
+              value={uri}
+              onChange={(event) => {
+                setUri(event.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="necto://pair?v=1&knot=..."
+              className={cn(inputClass, "mt-2 min-h-[112px] resize-y font-mono text-[11px] leading-[1.7]")}
+              disabled={joining}
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+            />
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-danger"
+              >
+                <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+                <span className="break-words">{error}</span>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                className={buttonPrimary}
+                disabled={joining || !uri.trim()}
+                onClick={() => void join()}
+              >
+                <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
+                {joining ? "正在配对…" : "配对并连接"}
+              </button>
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={joining}
+                onClick={() => void pasteFromClipboard()}
+              >
+                <Icon name="copy" size={14} />
+                从剪贴板粘贴
+              </button>
+            </div>
+            <p className="mt-3 text-[11px] leading-relaxed text-muted">
+              配对码有效期 5 分钟，只能使用一次。配对成功后才会开始监听剪贴板并同步。
+            </p>
+          </section>
+
+          <p className="mt-5 text-center text-[10.5px] leading-relaxed text-faint">
+            Necto Desktop · v{status.version} · 本地优先，端到端加密
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}

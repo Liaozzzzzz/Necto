@@ -23,6 +23,7 @@ import { FileHistoryPage } from "./pages/FileHistoryPage";
 import { FoldersPage } from "./pages/FoldersPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ConnectionGate } from "./pages/ConnectionGate";
 
 const HISTORY_LIMIT = 200;
 const RECENT_LIMIT = 5;
@@ -266,13 +267,23 @@ export default function App() {
       setLoading(true);
       setFatalError(null);
       try {
-        const [nextStatus, nextSettings, nextRecent] = await Promise.all([
-          desktop.getStatus(),
+        const nextStatus = await desktop.getStatus();
+        if (cancelled) return;
+        setStatus(nextStatus);
+        // An unpaired desktop is only a connection entry. Do not read settings,
+        // history or subscribe to anything else until the NAS is connected.
+        if (!nextStatus.paired) {
+          setSettings(null);
+          setRecent([]);
+          setGlobalError(null);
+          setBridgeMissing(false);
+          return;
+        }
+        const [nextSettings, nextRecent] = await Promise.all([
           desktop.getSettings(),
           desktop.getHistory({ limit: RECENT_LIMIT }),
         ]);
         if (cancelled) return;
-        setStatus(nextStatus);
         setSettings(nextSettings);
         setRecent(nextRecent);
         setGlobalError(null);
@@ -299,7 +310,7 @@ export default function App() {
   }, [refreshNonce]);
 
   useEffect(() => {
-    if (bridgeMissing) return;
+    if (bridgeMissing || !status?.paired) return;
     let cancelled = false;
     setHistoryLoading(true);
     const sinceMs = historySinceMs(timeFilter);
@@ -343,10 +354,10 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [query, pinnedOnly, kindFilter, originFilter, timeFilter, excludeSensitive, historyVersion, bridgeMissing, recipientFilter]);
+  }, [query, pinnedOnly, kindFilter, originFilter, timeFilter, excludeSensitive, historyVersion, bridgeMissing, status?.paired, recipientFilter]);
 
   useEffect(() => {
-    if (!selectedId || bridgeMissing) {
+    if (!selectedId || bridgeMissing || !status?.paired) {
       setDetail(null);
       setDetailLoading(false);
       return;
@@ -369,10 +380,10 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId, detailVersion, bridgeMissing]);
+  }, [selectedId, detailVersion, bridgeMissing, status?.paired]);
 
   useEffect(() => {
-    if (!selectedId || bridgeMissing) {
+    if (!selectedId || bridgeMissing || !status?.paired) {
       setDeliveries([]);
       return;
     }
@@ -381,27 +392,28 @@ export default function App() {
       .then((next) => { if (!cancelled) setDeliveries(next); })
       .catch(() => { if (!cancelled) setDeliveries([]); });
     return () => { cancelled = true; };
-  }, [selectedId, detailVersion, bridgeMissing]);
+  }, [selectedId, detailVersion, bridgeMissing, status?.paired]);
 
   useEffect(() => {
     if (bridgeMissing) return;
-    const offStatus = desktop.onStatusChanged(() => {
+    return desktop.onStatusChanged(() => {
       void refreshStatusOnly();
     });
+  }, [bridgeMissing, refreshStatusOnly]);
+
+  useEffect(() => {
+    if (bridgeMissing || !status?.paired) return;
     const offHistory = desktop.onHistoryChanged(() => {
       void refreshStatusOnly();
       void refreshRecentOnly();
       setHistoryVersion((value) => value + 1);
       if (selectedIdRef.current) setDetailVersion((value) => value + 1);
     });
-    return () => {
-      offStatus();
-      offHistory();
-    };
-  }, [bridgeMissing, refreshRecentOnly, refreshStatusOnly]);
+    return offHistory;
+  }, [bridgeMissing, status?.paired, refreshRecentOnly, refreshStatusOnly]);
 
   useEffect(() => {
-    if (bridgeMissing) return;
+    if (bridgeMissing || !status?.paired) return;
     let cancelled = false;
     void desktop
       .getPendingNotifications()
@@ -426,7 +438,7 @@ export default function App() {
       cancelled = true;
       offNotification();
     };
-  }, [bridgeMissing]);
+  }, [bridgeMissing, status?.paired]);
 
   const activeNotification = notifications[0] ?? null;
 
@@ -436,7 +448,7 @@ export default function App() {
   }, [activeNotification?.id]);
 
   useEffect(() => {
-    if (bridgeMissing) return;
+    if (bridgeMissing || !status?.paired) return;
     let cancelled = false;
     desktop
       .getHistory({ query: "", pinned_only: true, limit: 9 })
@@ -447,7 +459,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [bridgeMissing, historyVersion]);
+  }, [bridgeMissing, status?.paired, historyVersion]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -753,6 +765,23 @@ export default function App() {
         />
       </div>
     );
+  }
+
+  if (!status) {
+    return (
+      <div className="relative z-10 grid h-full min-h-0 place-items-center bg-paper px-8">
+        <WindowChromeOverlay />
+        <div className="flex flex-col items-center text-center">
+          <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
+          <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在整理线头…</p>
+          <p className="mt-1 text-[12px] text-muted">正在读取本机状态。</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!status.paired) {
+    return <ConnectionGate status={status} onConnected={reloadEverything} />;
   }
 
   const contentReady = status && settings;
