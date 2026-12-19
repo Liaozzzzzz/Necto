@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 
 	"github.com/liaozzzzzz/necto/core/localstore"
 )
@@ -85,4 +86,30 @@ func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
 		return errors.New("无效的收件设备 ID")
 	}
 	return rt.service.RetryDelivery(context.Background(), eventID, peer)
+}
+
+// GetHistorySentTo returns recent local events that have a delivery row for
+// one recipient. It powers the history recipient filter; the service's ledger
+// is the source of truth (a broadcast event appears for every recipient).
+func (a *DesktopApp) GetHistorySentTo(peerID string, limit int) ([]HistoryEvent, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(peerID))
+	if err != nil || len(raw) != 16 {
+		return nil, errors.New("无效的收件设备 ID")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return []HistoryEvent{}, nil
+	}
+	events, err := rt.service.HistorySentTo(context.Background(), raw, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryEvent, 0, len(events))
+	for _, event := range events {
+		out = append(out, toHistoryEvent(event))
+	}
+	return out, nil
 }

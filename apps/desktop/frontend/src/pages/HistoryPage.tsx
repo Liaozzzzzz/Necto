@@ -59,6 +59,9 @@ interface HistoryPageProps {
   loading: boolean;
   query: string;
   pinnedOnly: boolean;
+  recipientFilterName: string | null;
+  onClearRecipientFilter: () => void;
+  onFilterRecipient: (peerID: string, peerName: string) => void;
   busy: string | null;
   hasMore: boolean;
   loadingMore: boolean;
@@ -132,6 +135,9 @@ export function HistoryPage({
   loading,
   query,
   pinnedOnly,
+  recipientFilterName,
+  onClearRecipientFilter,
+  onFilterRecipient,
   busy,
   hasMore,
   loadingMore,
@@ -214,8 +220,20 @@ export function HistoryPage({
           <Icon name={pinnedOnly ? "pinFilled" : "pin"} size={14} className={pinnedOnly ? "text-gold" : ""} />
           仅看置顶
         </button>
+        {recipientFilterName && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/30 bg-moss-soft px-2.5 py-1 text-[10.5px] text-moss">
+            只看发给 {recipientFilterName}
+            <button
+              type="button"
+              className="underline decoration-dotted underline-offset-2"
+              onClick={onClearRecipientFilter}
+            >
+              清除
+            </button>
+          </span>
+        )}
         <span className="ml-auto text-[11px] text-faint">
-          {searching || pinnedOnly ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
+          {recipientFilterName || searching || pinnedOnly ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
         </span>
         <button
           type="button"
@@ -430,9 +448,14 @@ export function HistoryPage({
                     {deliveries.map((delivery) => (
                       <li key={delivery.peer_id} className="flex items-start justify-between gap-3 text-[11px]">
                         <div className="min-w-0">
-                          <p className="truncate text-ink-soft">
+                          <button
+                            type="button"
+                            className="max-w-full truncate text-left text-ink-soft underline decoration-dotted underline-offset-2 hover:text-moss"
+                            title="只看发给这台设备的剪贴板历史"
+                            onClick={() => onFilterRecipient(delivery.peer_id, delivery.peer_name || shortDeviceId(delivery.peer_id))}
+                          >
                             {delivery.peer_name || shortDeviceId(delivery.peer_id)}
-                          </p>
+                          </button>
                           {(delivery.reason || delivery.last_error) && (
                             <p className="mt-0.5 break-words text-[10px] text-faint">
                               {delivery.reason || delivery.last_error}

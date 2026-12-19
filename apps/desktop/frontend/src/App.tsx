@@ -166,6 +166,7 @@ export default function App() {
   const [history, setHistory] = useState<HistoryEvent[]>([]);
   const [query, setQuery] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [recipientFilter, setRecipientFilter] = useState<{ peerID: string; peerName: string } | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -281,12 +282,23 @@ export default function App() {
     if (bridgeMissing) return;
     let cancelled = false;
     setHistoryLoading(true);
-    desktop
-      .getHistory({ query, pinned_only: pinnedOnly, limit: HISTORY_LIMIT })
+    const request = recipientFilter
+      ? desktop.getHistorySentTo(recipientFilter.peerID, HISTORY_LIMIT)
+      : desktop.getHistory({ query, pinned_only: pinnedOnly, limit: HISTORY_LIMIT });
+    request
       .then((items) => {
         if (cancelled) return;
-        setHistory(items);
-        setHasMore(items.length === HISTORY_LIMIT);
+        let next = items;
+        if (recipientFilter) {
+          if (pinnedOnly) next = next.filter((item) => item.pinned);
+          if (query.trim()) {
+            const needle = query.trim().toLowerCase();
+            next = next.filter((item) => item.preview.toLowerCase().includes(needle));
+          }
+          next = next.slice(0, HISTORY_LIMIT);
+        }
+        setHistory(next);
+        setHasMore(!recipientFilter && items.length === HISTORY_LIMIT);
         setGlobalError(null);
       })
       .catch((caught) => {
@@ -298,7 +310,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [query, pinnedOnly, historyVersion, bridgeMissing]);
+  }, [query, pinnedOnly, historyVersion, bridgeMissing, recipientFilter]);
 
   useEffect(() => {
     if (!selectedId || bridgeMissing) {
@@ -433,8 +445,15 @@ export default function App() {
   function openEvent(id: string) {
     setQuery("");
     setPinnedOnly(false);
+    setRecipientFilter(null);
     setSelectedId(id);
     setPage("history");
+  }
+
+  function filterHistoryByRecipient(peerID: string, peerName: string) {
+    setRecipientFilter({ peerID, peerName });
+    setQuery("");
+    setPinnedOnly(false);
   }
 
   async function togglePause() {
@@ -586,7 +605,7 @@ export default function App() {
   }
 
   async function loadMore() {
-    if (loadingMore || history.length === 0) return;
+    if (loadingMore || history.length === 0 || recipientFilter) return;
     setLoadingMore(true);
     try {
       const items = await desktop.getHistory({
@@ -686,6 +705,9 @@ export default function App() {
           loadingMore={loadingMore}
           onQueryChange={setQuery}
           onPinnedOnlyChange={setPinnedOnly}
+          recipientFilterName={recipientFilter?.peerName ?? null}
+          onClearRecipientFilter={() => setRecipientFilter(null)}
+          onFilterRecipient={filterHistoryByRecipient}
           onSelect={setSelectedId}
           onApply={(id) => void applyEvent(id)}
           onTogglePin={(event) => void togglePin(event)}

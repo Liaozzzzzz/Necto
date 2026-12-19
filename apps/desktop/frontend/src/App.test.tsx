@@ -40,6 +40,7 @@ function installFakeWails() {
   const GetSettings = vi.fn(async () => currentSettings);
   const GetEvent = vi.fn(async (id: string) => makeDetail({ ...events.find((event) => event.id === id)!, text: texts.get(id) ?? "" }));
   const GetEventDeliveries = vi.fn(async () => []);
+  const GetHistorySentTo = vi.fn(async () => []);
   const RetryEventDelivery = vi.fn(async () => undefined);
   const SetPaused = vi.fn(async (paused: boolean) => {
     currentStatus = { ...currentStatus, paused, paused_until_ms: 0 };
@@ -91,6 +92,7 @@ function installFakeWails() {
     GetHistory,
     GetEvent,
     GetEventDeliveries,
+    GetHistorySentTo,
     RetryEventDelivery,
     SetPaused,
     PauseFor,

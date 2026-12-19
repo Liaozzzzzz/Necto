@@ -59,7 +59,7 @@ go test ./core/keygrant ./core/store ./core/service ./core/wss -count=1
 - [x] 发送方验证并解出 ClipAck：只更新本机发出事件的对应 peer；applied 标 acked，skipped/failed 不重试并保留原因；不能把未知/skewed event 写入剪贴板历史。
 - [x] 重试器按退避重发未终态 deliveries 的原信封（30 s 起、上限 1 h、7 天窗口）；断线重连/重启恢复；hub 对同一 `(sender,msg_id)` 再次推送未终态收件人。
 - [x] `deliveries` 查询 API：`EventDeliveries` 按事件列出收件人状态，`HistorySentTo`/`ListEventsSentTo` 按 recipient 筛选历史，`RetryDelivery` 定向重发。
-- [x] 桌面历史详情展示 deliveries：`GetEventDeliveries` Wails 方法返回 peer/state/attempts/acked_at/reason/last_error，HistoryPage 显示每收件人的 待发送/已发送/已应用/已跳过/失败 状态并给非 acked 行提供“重试”按钮（`RetryEventDelivery` → `service.RetryDelivery`）；新增前端与 Go 状态映射/错误路径测试。移动端 UI 与按 recipient 筛选仍未做。
+- [x] 桌面历史详情展示 deliveries：`GetEventDeliveries` Wails 方法返回 peer/state/attempts/acked_at/reason/last_error，HistoryPage 显示每收件人的 待发送/已发送/已应用/已跳过/失败 状态并给非 acked 行提供“重试”按钮（`RetryEventDelivery` → `service.RetryDelivery`）；新增前端与 Go 状态映射/错误路径测试。历史详情还可点击收件人，以 `GetHistorySentTo` 过滤事件列表（复用 `service.HistorySentTo`），并支持清除筛选；移动端 UI 仍未做。
 - [x] Go 主链路接入后，`core-ts` 的 `DeviceSession` 在应用/不支持/失败后发 ClipAck（无 `onClip` 时 skipped）；admin web 的 `MemberSession` 只发送、不消费 ClipAck。
 - [x] 集成测试：A 发文本 → B 收到并 ack → A 账本 acked；C 离线保持 pending/上线后 acked；应用失败 → failed，无应用器 → skipped；`RetryDelivery` 重发同一信封 → hub 再推送 → B 只重发 ClipAck 不重复应用；未知结果/错 peer 不误改账本。
 - [x] 文档：storage.md 增加 v0008 DDL 与状态机；protocol/clipboard/readme 的相关“仍未接线”段落更新。

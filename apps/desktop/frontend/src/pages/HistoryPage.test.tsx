@@ -8,6 +8,8 @@ function renderDetail(
   detail: ReturnType<typeof makeDetail>,
   deliveries: DesktopDelivery[] = [],
   onRetryDelivery = () => undefined,
+  onFilterRecipient = () => undefined,
+  recipientFilterName: string | null = null,
 ) {
   const noop = () => undefined;
   return render(
@@ -20,6 +22,9 @@ function renderDetail(
       loading={false}
       query=""
       pinnedOnly={false}
+      recipientFilterName={recipientFilterName}
+      onClearRecipientFilter={noop}
+      onFilterRecipient={onFilterRecipient}
       busy={null}
       hasMore={false}
       loadingMore={false}
@@ -94,5 +99,21 @@ describe("HistoryPage delivery retry", () => {
     renderDetail(detail, rows, retry);
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(retry).toHaveBeenCalledWith(event.id, rows[0].peer_id);
+  });
+});
+
+
+describe("HistoryPage recipient filter", () => {
+  it("offers a recipient filter from a delivery ledger row", async () => {
+    const user = userEvent.setup();
+    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a8", preview: "filter me" });
+    const detail = makeDetail({ ...event, text: "filter me" });
+    const rows: DesktopDelivery[] = [
+      { peer_id: "44444444444444444444444444444444", peer_name: "客厅电脑", state: "acked", state_code: 2, attempts: 1, next_try_ms: 0, acked_at_ms: 1_766_000_001_000, expires_at_ms: 0 },
+    ];
+    const filter = vi.fn();
+    renderDetail(detail, rows, () => undefined, filter);
+    await user.click(screen.getByRole("button", { name: "客厅电脑" }));
+    expect(filter).toHaveBeenCalledWith("44444444444444444444444444444444", "客厅电脑");
   });
 });

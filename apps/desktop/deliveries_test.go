@@ -30,4 +30,11 @@ func TestDeliveryStateNames(t *testing.T) {
 	if err := env.app.RetryEventDelivery("019b3dc0-0000-7000-8000-000000000001", "00000000000000000000000000000000"); err == nil {
 		t.Fatal("retry without a sync service succeeded")
 	}
+	if _, err := env.app.GetHistorySentTo("not-a-device-id", 10); err == nil {
+		t.Fatal("invalid recipient filter id accepted")
+	}
+	historyRows, err := env.app.GetHistorySentTo("11111111111111111111111111111111", 10)
+	if err != nil || len(historyRows) != 0 {
+		t.Fatalf("no-service recipient history = %+v, %v", historyRows, err)
+	}
 }
