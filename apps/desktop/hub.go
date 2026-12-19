@@ -54,7 +54,14 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 		return out, errors.New("这台设备已经加入一个 knot，不能重复配对")
 	}
 	if a.syncRT != nil {
-		return out, errors.New("同步引擎已启动，不能重复配对")
+		a.mu.RLock()
+		revoked := a.revoked
+		a.mu.RUnlock()
+		if !revoked {
+			return out, errors.New("同步引擎已启动，不能重复配对")
+		}
+		a.stopSync()
+		a.syncRT = nil
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -81,6 +88,13 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	})
 	if err != nil {
 		return out, err
+	}
+	a.mu.Lock()
+	a.revoked = false
+	a.lastError = ""
+	a.mu.Unlock()
+	if err := a.store.SetMeta(context.Background(), metaHubRevoked, "0"); err != nil {
+		return out, fmt.Errorf("配对已保存，但清除撤销标记失败: %w", err)
 	}
 	if err := a.initSync(context.Background()); err != nil {
 		return out, fmt.Errorf("配对已保存，但启动同步失败: %w", err)

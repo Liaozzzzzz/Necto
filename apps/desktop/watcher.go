@@ -70,8 +70,9 @@ func (a *DesktopApp) startWatcher() {
 	}
 	a.mu.RLock()
 	enabled := a.cfg.Clipboard.Enabled
+	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled || a.syncRT == nil {
+	if !enabled || revoked || a.syncRT == nil {
 		return
 	}
 	stop := make(chan struct{})

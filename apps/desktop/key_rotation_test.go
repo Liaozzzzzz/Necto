@@ -5,8 +5,12 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/liaozzzzzz/necto/core/rotation"
+	"github.com/liaozzzzzz/necto/core/service"
 )
 
 func waitDesktopCondition(t *testing.T, what string, cond func() bool) {
@@ -92,4 +96,64 @@ func TestDesktopRotatesAndRevokesAKeyMember(t *testing.T) {
 		member, err := f.st.GetMember(context.Background(), rawID)
 		return err == nil && !member.Active()
 	})
+}
+
+func TestDesktopReturnsToUnpairedStateAfterBeingRevoked(t *testing.T) {
+	f := newDesktopPairFixture(t)
+	env := newAppTestEnv(t)
+	if _, err := env.app.JoinHub(f.inviteURI); err != nil {
+		t.Fatalf("JoinHub: %v", err)
+	}
+	waitDesktopCondition(t, "desktop to pair and connect", func() bool {
+		status, err := env.app.GetStatus()
+		return err == nil && status.Paired && status.Online
+	})
+	status, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawID, err := hex.DecodeString(status.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		_, err = f.trusted.Rotate(context.Background(), service.RotateOptions{
+			RevokedDeviceID: rawID, Reason: rotation.ReasonDeviceRemoved,
+		})
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, service.ErrUnknownMember) && !errors.Is(err, service.ErrMembersNotSynced) {
+			t.Fatalf("inviter revoke desktop: %v", err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("inviter never learned about the desktop member: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	waitDesktopCondition(t, "desktop to return to the unpaired state", func() bool {
+		next, err := env.app.GetStatus()
+		return err == nil && !next.Paired && next.Revoked && !next.Online && !next.SyncAvailable
+	})
+	after, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.ClipboardWatching {
+		t.Fatalf("revoked desktop still watches the clipboard: %+v", after)
+	}
+	if after.LastError == "" {
+		t.Fatalf("revoked desktop has no revocation message: %+v", after)
+	}
+	if _, ok, err := env.app.store.GetHubBinding(context.Background()); err != nil || ok {
+		t.Fatalf("revoked desktop kept hub binding = ok:%v err:%v", ok, err)
+	}
+	if env.app.syncRT != nil && env.app.syncRT.keyStore != nil {
+		keys, err := env.app.syncRT.keyStore.LoadKnotKeys(context.Background(), f.rt.KnotID())
+		if err != nil || len(keys) != 0 {
+			t.Fatalf("revoked desktop kept knot keys = %d, %v", len(keys), err)
+		}
+	}
 }

@@ -52,8 +52,9 @@ func (a *DesktopApp) startLanDiscovery(parent context.Context) {
 	}
 	a.mu.RLock()
 	enabled := a.cfg.Network.MDNS
+	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled {
+	if !enabled || revoked {
 		return
 	}
 	a.lanMu.Lock()

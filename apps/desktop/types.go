@@ -11,6 +11,7 @@ type DesktopStatus struct {
 	DeviceName         string `json:"device_name"`
 	Platform           string `json:"platform"`
 	Paired             bool   `json:"paired"`
+	Revoked            bool   `json:"revoked"`
 	Online             bool   `json:"online"`
 	Transport          string `json:"transport"`
 	Epoch              uint32 `json:"epoch"`

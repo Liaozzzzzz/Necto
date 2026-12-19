@@ -160,6 +160,9 @@ func (t *trayManager) refresh() {
 	label := ""
 	toggleLabel := ""
 	switch {
+	case !status.Paired && status.Revoked:
+		label = "已被撤销 · 等待重新配对"
+		toggleLabel = "重新配对后才可监听"
 	case !status.Paired:
 		label = "未连接 NAS · 等待配对"
 		toggleLabel = "连接 NAS 后才可监听"

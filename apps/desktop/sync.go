@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -77,6 +78,12 @@ func (a *DesktopApp) ensureLocalIdentity(ctx context.Context) error {
 // explicitly local keyfile until OS keystore adapters replace it.
 func (a *DesktopApp) initSync(ctx context.Context) error {
 	if !a.cfg.Hub.Enabled {
+		return nil
+	}
+	a.mu.RLock()
+	revoked := a.revoked
+	a.mu.RUnlock()
+	if revoked {
 		return nil
 	}
 	binding, ok, err := a.store.GetHubBinding(ctx)
@@ -228,11 +235,49 @@ func (a *DesktopApp) startSync() {
 	go func() {
 		defer close(done)
 		err := rt.service.Run(ctx)
+		if errors.Is(err, service.ErrRevoked) {
+			a.handleRevokedSync(rt, err)
+			return
+		}
 		if err != nil {
 			a.setLastError(err)
 		}
 		a.emit(eventStatusChanged, nil)
 	}()
+}
+
+// handleRevokedSync moves this desktop back to the unpaired state after the
+// hub rejects its handshake with ERR_REVOKED. It is called from the sync
+// goroutine after Run returns, so it must not wait on that goroutine's done
+// channel. The local identity and clipboard history are kept for a later
+// pairing, while the old hub binding and knot keys are removed.
+func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
+	ctx := context.Background()
+	a.stopWatcher()
+	a.stopLanDiscovery()
+	if err := a.store.DeleteHubBinding(ctx); err != nil {
+		log.Printf("necto: clear revoked hub binding: %v", err)
+	}
+	if rt.keyStore != nil {
+		if _, err := rt.keyStore.DeleteKnotKeys(ctx, rt.binding.KnotID); err != nil {
+			log.Printf("necto: delete revoked knot keys: %v", err)
+		}
+	}
+	if err := a.store.SetMeta(ctx, metaHubRevoked, "1"); err != nil {
+		log.Printf("necto: persist revoked state: %v", err)
+	}
+	rt.mu.Lock()
+	cancel := rt.cancel
+	rt.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	a.mu.Lock()
+	a.revoked = true
+	a.lastError = cause.Error()
+	a.mu.Unlock()
+	a.notifyStatus()
+	a.emit(eventDevicesChanged, nil)
 }
 
 func (a *DesktopApp) stopSync() {

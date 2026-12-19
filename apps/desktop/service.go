@@ -32,6 +32,7 @@ import (
 const (
 	eventStatusChanged  = "status:changed"
 	eventHistoryChanged = "history:changed"
+	metaHubRevoked      = "hub.revoked"
 )
 
 // Keep OS integration behind package vars so unit tests never touch the real
@@ -111,6 +112,7 @@ type DesktopApp struct {
 	captures          int64
 	sensitiveSkipped  int64
 	lastError         string
+	revoked           bool
 	trayAvailable     bool
 	wailsCtx          context.Context
 	hooks             appHooks
@@ -178,6 +180,10 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		_ = st.Close()
 		return nil, err
 	}
+	if err := a.loadRevocationState(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	if err := a.initSync(ctx); err != nil {
 		_ = st.Close()
 		return nil, err
@@ -193,6 +199,25 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		log.Printf("necto: prune old transfers failed: %v", err)
 	}
 	return a, nil
+}
+
+func (a *DesktopApp) loadRevocationState(ctx context.Context) error {
+	value, ok, err := a.store.GetMeta(ctx, metaHubRevoked)
+	if err != nil {
+		return err
+	}
+	if ok && value == "1" {
+		a.mu.Lock()
+		a.revoked = true
+		a.mu.Unlock()
+		// The normal revocation handler removes the binding before persisting
+		// this flag. Clear a leftover binding defensively so a restart cannot
+		// reconnect to the old knot.
+		if err := a.store.DeleteHubBinding(ctx); err != nil {
+			log.Printf("necto: clear stale revoked hub binding: %v", err)
+		}
+	}
+	return nil
 }
 
 func (a *DesktopApp) loadPauseState(ctx context.Context) error {
@@ -253,7 +278,10 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 // this device has joined a NAS hub. onStartup uses it at launch and JoinHub
 // uses it after a live pairing, so an unpaired client stays completely quiet.
 func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
-	if a.syncRT == nil {
+	a.mu.RLock()
+	revoked := a.revoked
+	a.mu.RUnlock()
+	if revoked || a.syncRT == nil {
 		return
 	}
 	a.startWatcher()
@@ -373,9 +401,13 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	captures := a.captures
 	sensitive := a.sensitiveSkipped
 	lastError := a.lastError
+	revoked := a.revoked
 	trayAvailable := a.trayAvailable
 	a.mu.RUnlock()
 	syncInfo := a.syncStatusSnapshot()
+	if revoked {
+		syncInfo = syncStatus{}
+	}
 	if syncInfo.lastError != "" && lastError == "" {
 		lastError = syncInfo.lastError
 	}
@@ -384,7 +416,9 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		hubURL = syncInfo.hubURL
 	}
 	syncNote := "尚未连接 NAS。完成配对后才会开始监听剪贴板并启动同步。"
-	if syncInfo.paired {
+	if revoked {
+		syncNote = "这台设备已被移出 knot（已撤销）。请重新获取配对码后再连接。"
+	} else if syncInfo.paired {
 		syncNote = syncInfo.note
 	}
 
@@ -410,6 +444,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		DeviceName:         cfg.Device.Name,
 		Platform:           runtime.GOOS,
 		Paired:             syncInfo.paired,
+		Revoked:            revoked,
 		Online:             syncInfo.online,
 		Transport:          syncInfo.transport,
 		Epoch:              syncInfo.epoch,
