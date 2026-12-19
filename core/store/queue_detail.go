@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 // QueueRecipientStep is one protocol-message step in a device's progress for
@@ -100,11 +102,156 @@ func (s *Store) GetQueueDetail(ctx context.Context, envelopeID int64) (QueueDeta
 		Envelope:   items[0],
 		Recipients: buildQueueRecipients(items, rowsByEnvelope),
 	}
-	for _, item := range items {
-		detail.Events = append(detail.Events, queueEvents(item, rowsByEnvelope[item.EnvelopeID])...)
+	if isFileQueueThread(items) {
+		detail.Events = fileQueueEvents(items, rowsByEnvelope, detail.Recipients)
+	} else {
+		for _, item := range items {
+			detail.Events = append(detail.Events, queueEvents(item, rowsByEnvelope[item.EnvelopeID])...)
+		}
+		sortQueueEvents(detail.Events)
 	}
-	sortQueueEvents(detail.Events)
 	return detail, nil
+}
+
+func isFileQueueThread(items []QueueItem) bool {
+	for _, item := range items {
+		switch protocol.MessageType(item.BodyType) {
+		case protocol.MsgFileOffer, protocol.MsgFileAccept, protocol.MsgFileDone, protocol.MsgFileCancel:
+			return true
+		}
+	}
+	return false
+}
+
+// fileQueueEvents returns one logical timeline for a file thread instead of
+// replaying every protocol envelope. In particular, replies from the receiver
+// back to the original sender are attributed to that receiver and collapsed
+// into one accept/complete/cancel operation; the sender never appears as a
+// recipient delivery in a file delivery log.
+func fileQueueEvents(items []QueueItem, rowsByEnvelope map[int64][]queueRecipientRow, recipients []QueueRecipient) []QueueEvent {
+	events := make([]QueueEvent, 0, 2+len(recipients)*2)
+	if len(items) == 0 {
+		return events
+	}
+	root := items[0]
+	for _, item := range items {
+		if protocol.MessageType(item.BodyType) == protocol.MsgFileOffer {
+			root = item
+			break
+		}
+	}
+	events = append(events, QueueEvent{
+		AtMs: root.ReceivedAtMs, Kind: "queued", MessageType: root.BodyType,
+		Detail: "已写入 NAS 持久队列，等待接收设备领取",
+	})
+
+	expiresAt := int64(0)
+	if root.ExpiresAtMs != nil {
+		expiresAt = *root.ExpiresAtMs
+	}
+	for _, row := range rowsByEnvelope[root.EnvelopeID] {
+		deviceID := hex.EncodeToString(row.DeviceID)
+		switch {
+		case row.AckedAtMs != nil:
+			events = append(events, QueueEvent{
+				AtMs: *row.AckedAtMs, Kind: "acked", MessageType: root.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备已确认收到文件投递",
+			})
+		case row.DeliveredAtMs != nil:
+			events = append(events, QueueEvent{
+				AtMs: *row.DeliveredAtMs, Kind: "delivered", MessageType: root.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备已收到文件投递",
+			})
+		case row.State == 3:
+			events = append(events, QueueEvent{
+				Kind: "rejected", MessageType: root.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "设备拒收文件投递",
+			})
+		case row.State == 4:
+			at := expiresAt
+			if at <= 0 {
+				at = root.ReceivedAtMs
+			}
+			events = append(events, QueueEvent{
+				AtMs: at, Kind: "expired", MessageType: root.BodyType,
+				DeviceID: deviceID, DeviceName: row.Name,
+				Detail: "文件投递过期，未送达该设备",
+			})
+		}
+	}
+	if root.State == 1 {
+		at := expiresAt
+		if at <= 0 {
+			at = root.ReceivedAtMs
+		}
+		events = append(events, QueueEvent{
+			AtMs: at, Kind: "expired", MessageType: root.BodyType,
+			Detail: "TTL 到期，文件投递已过期",
+		})
+	}
+
+	for _, recipient := range recipients {
+		if step := firstRecipientStep(recipient.Steps, protocol.MsgFileAccept); step != nil {
+			at := recipientStepDeliveryTime(step)
+			if at == 0 {
+				continue
+			}
+			events = append(events, QueueEvent{
+				AtMs: at, Kind: "accepted", MessageType: step.MessageType,
+				DeviceID: recipient.DeviceID, DeviceName: recipient.Name,
+				Detail: "设备已受理文件投递",
+			})
+		}
+		if step := firstRecipientStep(recipient.Steps, protocol.MsgFileDone); step != nil {
+			at := recipientStepDeliveryTime(step)
+			if at == 0 {
+				continue
+			}
+			events = append(events, QueueEvent{
+				AtMs: at, Kind: "completed", MessageType: step.MessageType,
+				DeviceID: recipient.DeviceID, DeviceName: recipient.Name,
+				Detail: "设备已完成文件接收",
+			})
+		}
+		if step := firstRecipientStep(recipient.Steps, protocol.MsgFileCancel); step != nil {
+			at := recipientStepDeliveryTime(step)
+			if at == 0 {
+				continue
+			}
+			events = append(events, QueueEvent{
+				AtMs: at, Kind: "cancelled", MessageType: step.MessageType,
+				DeviceID: recipient.DeviceID, DeviceName: recipient.Name,
+				Detail: "设备已取消文件接收",
+			})
+		}
+	}
+	sortQueueEvents(events)
+	return events
+}
+
+func firstRecipientStep(steps []QueueRecipientStep, typ protocol.MessageType) *QueueRecipientStep {
+	for i := range steps {
+		if steps[i].MessageType == int(typ) {
+			return &steps[i]
+		}
+	}
+	return nil
+}
+
+func recipientStepDeliveryTime(step *QueueRecipientStep) int64 {
+	if step == nil {
+		return 0
+	}
+	if step.AckedAtMs != nil {
+		return *step.AckedAtMs
+	}
+	if step.DeliveredAtMs != nil {
+		return *step.DeliveredAtMs
+	}
+	return 0
 }
 
 func (s *Store) listQueueThreadEnvelopes(ctx context.Context, threadKey []byte) ([]QueueItem, error) {
@@ -221,8 +368,11 @@ var queueEventOrder = map[string]int{
 	"queued":    0,
 	"delivered": 1,
 	"acked":     2,
-	"rejected":  3,
-	"expired":   4,
+	"accepted":  3,
+	"completed": 4,
+	"cancelled": 5,
+	"rejected":  6,
+	"expired":   7,
 }
 
 func queueEvents(item QueueItem, rows []queueRecipientRow) []QueueEvent {

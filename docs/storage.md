@@ -433,7 +433,7 @@ LIMIT ?3;
 > FileOffer / FileAccept / FileDone / FileCancel 共用 `transfer_id` 作为 thread_id，其他消息一条一行。
 > 列表行取组内最早信封（root）的摘要，并附 `thread_id` 与 `envelope_count`；`GET /api/queue/{envelope_id}`
 > 会按该信封所在 thread 返回全部信封聚合出的逐设备 `steps`（协议层仍是 FileOffer / FileAccept / FileDone / FileCancel；管理台把整个 thread 统一显示为一条“文件投递”，详情内将每台设备的步骤呈现为“受理 / 完成 / 取消”操作）
-> 以及带 `message_type` 的时间线 `events`（queued / delivered / acked / rejected / expired）。
+> 以及带 `message_type` 的时间线 `events`。文件 thread 的 `events` 合并为逻辑时间线：只保留一次入队，受理/完成/取消回执归属实际操作的收件设备，不再把 FileAccept/FileDone 的发送方（原发件设备）记成收件送达；新增事件 kind 为 `accepted` / `completed` / `cancelled`。
 > 注意：v0003 迁移只能把旧行回填为 `thread_id=msg_id`；升级前已经入队的旧文件消息没有可回溯的 transfer_id，
 > 仍各自一行。升级后新发的文件传输才会按 thread_id 合并。
 

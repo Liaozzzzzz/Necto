@@ -147,8 +147,8 @@ describe("QueuePage", () => {
               delivered_at_ms: 4, acked_at_ms: null,
             },
             {
-              envelope_id: 79, message_type: 0x23, state: 0, sent_at_ms: 5,
-              delivered_at_ms: null, acked_at_ms: null,
+              envelope_id: 79, message_type: 0x23, state: 1, sent_at_ms: 5,
+              delivered_at_ms: 6, acked_at_ms: null,
             },
           ],
         },
@@ -156,15 +156,22 @@ describe("QueuePage", () => {
       events: [
         {
           at_ms: 1, kind: "queued", message_type: 0x20,
-          detail: "已写入 NAS 持久队列，等待收件设备领取",
+          detail: "已写入 NAS 持久队列，等待接收设备领取",
         },
         {
-          at_ms: 3, kind: "queued", message_type: 0x21,
-          detail: "已写入 NAS 持久队列，等待收件设备领取",
+          at_ms: 2, kind: "delivered", message_type: 0x20,
+          device_id: "dd".repeat(16), device_name: "Bob Mac",
+          detail: "设备已收到文件投递",
         },
         {
-          at_ms: 5, kind: "queued", message_type: 0x23,
-          detail: "已写入 NAS 持久队列，等待收件设备领取",
+          at_ms: 4, kind: "accepted", message_type: 0x21,
+          device_id: "dd".repeat(16), device_name: "Bob Mac",
+          detail: "设备已受理文件投递",
+        },
+        {
+          at_ms: 6, kind: "completed", message_type: 0x23,
+          device_id: "dd".repeat(16), device_name: "Bob Mac",
+          detail: "设备已完成文件接收",
         },
       ],
     });
@@ -179,12 +186,16 @@ describe("QueuePage", () => {
     await within(dialog).findByText("Bob Mac");
     expect(within(dialog).getByRole("heading", { name: "文件投递" })).toBeInTheDocument();
     expect(within(dialog).getByText("已受理")).toBeInTheDocument();
-    expect(within(dialog).getByText("待完成")).toBeInTheDocument();
+    expect(within(dialog).getByText("已完成")).toBeInTheDocument();
     expect(within(dialog).queryByText("文件受理")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("文件完成")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: /详细日志/ }));
-    expect(within(dialog).getAllByText("已写入 NAS 持久队列，等待收件设备领取")).toHaveLength(3);
+    expect(within(dialog).getByText("已写入 NAS 持久队列，等待接收设备领取")).toBeInTheDocument();
+    expect(within(dialog).getByText("设备已收到文件投递")).toBeInTheDocument();
+    expect(within(dialog).getByText("设备已受理文件投递")).toBeInTheDocument();
+    expect(within(dialog).getByText("设备已完成文件接收")).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/已写入 NAS 持久队列/)).toHaveLength(1);
   });
 
   it("opens per-device progress and its detailed log from the progress cell", async () => {

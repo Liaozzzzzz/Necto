@@ -102,7 +102,15 @@ export interface QueueRecipient {
   steps: QueueRecipientStep[];
 }
 
-export type QueueEventKind = "queued" | "delivered" | "acked" | "rejected" | "expired";
+export type QueueEventKind =
+  | "queued"
+  | "delivered"
+  | "acked"
+  | "accepted"
+  | "completed"
+  | "cancelled"
+  | "rejected"
+  | "expired";
 
 export interface QueueEvent {
   at_ms: number;

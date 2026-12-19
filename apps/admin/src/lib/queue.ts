@@ -127,6 +127,12 @@ export function presentQueueEvent(kind: string): { label: string; tone: QueueTon
       return { label: "送达", tone: "success" };
     case "acked":
       return { label: "确认", tone: "success" };
+    case "accepted":
+      return { label: "受理", tone: "success" };
+    case "completed":
+      return { label: "完成", tone: "success" };
+    case "cancelled":
+      return { label: "取消", tone: "warning" };
     case "rejected":
       return { label: "拒收", tone: "danger" };
     case "expired":

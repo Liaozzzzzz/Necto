@@ -75,6 +75,14 @@ func TestServiceSendsAndReceivesFileViaHubCAS(t *testing.T) {
 	if len(detail.Recipients) != 1 || len(detail.Recipients[0].Steps) != 3 {
 		t.Fatalf("file thread details = %+v", detail.Recipients)
 	}
+	if len(detail.Events) != 4 {
+		t.Fatalf("file thread should have one logical event per step, got %+v", detail.Events)
+	}
+	for _, event := range detail.Events {
+		if event.DeviceID == hex.EncodeToString(aID.DeviceID) {
+			t.Fatalf("sender must not receive its own file-delivery event: %+v", event)
+		}
+	}
 
 	// Empty files have no ChunkFetch round trip and must still finalize.
 	emptySrc := filepath.Join(t.TempDir(), "empty.txt")

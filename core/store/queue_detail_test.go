@@ -141,14 +141,14 @@ func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accept := testEnvelope(mac.DeviceID, knot, memberID(0x82), [][]byte{sender.DeviceID}, 200, 0)
+	accept := testEnvelope(mac.DeviceID, knot, memberID(0x82), [][]byte{sender.DeviceID}, now+200, 0)
 	accept.BodyType = protocol.MsgFileAccept
 	accept.ThreadID = threadID
 	acceptRes, err := st.EnqueueEnvelope(ctx, accept, now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := testEnvelope(mac.DeviceID, knot, memberID(0x83), [][]byte{sender.DeviceID}, 300, 0)
+	done := testEnvelope(mac.DeviceID, knot, memberID(0x83), [][]byte{sender.DeviceID}, now+300, 0)
 	done.BodyType = protocol.MsgFileDone
 	done.ThreadID = threadID
 	doneRes, err := st.EnqueueEnvelope(ctx, done, now, 0)
@@ -170,7 +170,10 @@ func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
 		t.Fatalf("grouped queue item = %+v", item)
 	}
 
-	if _, err := st.AckDelivered(ctx, sender.DeviceID, [][]byte{accept.MsgID}, now+50); err != nil {
+	if _, err := st.AckDelivered(ctx, sender.DeviceID, [][]byte{accept.MsgID}, now+250); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AckDelivered(ctx, sender.DeviceID, [][]byte{done.MsgID}, now+350); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := st.GetQueueDetail(ctx, offerRes.EnvelopeID)
@@ -191,12 +194,30 @@ func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
 			t.Fatalf("bob step %d message type = %d, want %d", i, step.MessageType, wantTypes[i])
 		}
 	}
-	if bob.Steps[0].State != 0 || bob.Steps[1].State != 1 || bob.Steps[2].State != 0 {
+	if bob.Steps[0].State != 0 || bob.Steps[1].State != 1 || bob.Steps[2].State != 1 {
 		t.Fatalf("bob step states = %+v", bob.Steps)
 	}
 	if len(detail.Recipients[1].Steps) != 1 ||
 		detail.Recipients[1].Steps[0].MessageType != int(protocol.MsgFileOffer) {
 		t.Fatalf("carol steps = %+v", detail.Recipients[1].Steps)
+	}
+	wantEventKinds := []string{"queued", "accepted", "completed"}
+	wantEventTypes := []int{
+		int(protocol.MsgFileOffer), int(protocol.MsgFileAccept), int(protocol.MsgFileDone),
+	}
+	if len(detail.Events) != len(wantEventKinds) {
+		t.Fatalf("file event log should have one logical entry per step, got %+v", detail.Events)
+	}
+	for i, event := range detail.Events {
+		if event.Kind != wantEventKinds[i] || event.MessageType != wantEventTypes[i] || event.AtMs == 0 {
+			t.Fatalf("file event %d = %+v, want kind=%s type=%d", i, event, wantEventKinds[i], wantEventTypes[i])
+		}
+		if event.DeviceID == hex.EncodeToString(sender.DeviceID) {
+			t.Fatalf("sender must not appear as a recipient delivery event: %+v", event)
+		}
+		if i > 0 && (event.DeviceID != bob.DeviceID || event.DeviceName != "Bob Mac") {
+			t.Fatalf("operation event should be attributed to receiver Bob: %+v", event)
+		}
 	}
 
 	viaAccept, err := st.GetQueueDetail(ctx, acceptRes.EnvelopeID)

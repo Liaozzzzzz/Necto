@@ -316,6 +316,10 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                   ) : (
                     load.detail.events.map((event, index) => {
                       const meta = presentQueueEvent(event.kind);
+                      const fileOperation =
+                        event.kind === "accepted" ||
+                        event.kind === "completed" ||
+                        event.kind === "cancelled";
                       return (
                         <li
                           key={`${event.kind}-${event.at_ms}-${event.message_type}-${event.device_id ?? ""}-${index}`}
@@ -329,9 +333,11 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                           </time>
                           <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                           <div className="min-w-0 flex-1 text-muted">
-                            <strong className="mr-1.5 font-semibold text-ink-soft">
-                              {queueEventTypeLabel(event.message_type)}
-                            </strong>
+                            {!fileOperation && (
+                              <strong className="mr-1.5 font-semibold text-ink-soft">
+                                {queueEventTypeLabel(event.message_type)}
+                              </strong>
+                            )}
                             {event.device_name && (
                               <strong className="mr-1.5 font-semibold text-ink-soft">
                                 {event.device_name}
