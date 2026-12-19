@@ -105,6 +105,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		s.epoch = plan.Epoch
 	}
 	s.mu.Unlock()
+	s.pruneExpiredEpochKeys(ctx)
 
 	for i, g := range plan.Grants {
 		body, err := g.Encode()

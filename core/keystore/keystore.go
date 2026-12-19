@@ -550,6 +550,28 @@ func (s *Store) DeleteKnotKeysBelow(ctx context.Context, knotID []byte, beforeEp
 	return res.RowsAffected()
 }
 
+// DeleteKnotKeysExpired removes only keys that are both strictly below
+// belowEpoch and older than storedBeforeMs (using knot_keys.stored_at_ms).
+// Callers pass currentEpoch-1 as belowEpoch so the previous epoch remains
+// decryptable for the protocol's min_accepted_epoch window.
+func (s *Store) DeleteKnotKeysExpired(ctx context.Context, knotID []byte, belowEpoch uint32, storedBeforeMs int64) (int64, error) {
+	if len(knotID) != ids.KnotIDSize {
+		return 0, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, ErrClosed
+	}
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM knot_keys WHERE knot_id = ? AND epoch < ? AND stored_at_ms < ?`,
+		knotID, belowEpoch, storedBeforeMs)
+	if err != nil {
+		return 0, fmt.Errorf("keystore: delete expired knot keys: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // Close checkpoints the WAL, closes keys.db, and wipes the in-memory KEK.
 func (s *Store) Close() error {
 	s.mu.Lock()

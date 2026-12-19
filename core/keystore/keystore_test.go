@@ -410,3 +410,43 @@ func TestOpenErrorsCloseAndMigration(t *testing.T) {
 		t.Fatal("future schema was accepted")
 	}
 }
+
+func TestDeleteKnotKeysExpiredHonorsAgeAndEpochWindow(t *testing.T) {
+	ctx := context.Background()
+	st := openTestKeystore(t, filepath.Join(t.TempDir(), "keys.db"), testKEK())
+	defer st.Close()
+	knot := seq(0x31, 16)
+	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{
+		{Epoch: 1, Key: seq(0x11, 32)},
+		{Epoch: 2, Key: seq(0x22, 32)},
+		{Epoch: 3, Key: seq(0x33, 32)},
+		{Epoch: 4, Key: seq(0x44, 32)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.ExecContext(ctx, `
+		UPDATE knot_keys SET stored_at_ms = CASE WHEN epoch < 4 THEN 1000 ELSE 5000 END
+		 WHERE knot_id = ?`, knot); err != nil {
+		t.Fatal(err)
+	}
+	// Epochs 1 and 2 are both old but epoch 3 is inside the min_accepted
+	// window, so only 1 and 2 may be deleted.
+	n, err := st.DeleteKnotKeysExpired(ctx, knot, 3, 2000)
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteKnotKeysExpired(below=3) = %d, %v; want 2, nil", n, err)
+	}
+	got, err := st.LoadKnotKeys(ctx, knot)
+	if err != nil || len(got) != 2 || got[0].Epoch != 3 || got[1].Epoch != 4 {
+		t.Fatalf("keys after first prune = %+v, %v", got, err)
+	}
+	// Epoch 4 is recent (stored_at_ms=5000), so a broad epoch cutoff must
+	// still leave it alone.
+	n, err = st.DeleteKnotKeysExpired(ctx, knot, 5, 2000)
+	if err != nil || n != 1 {
+		t.Fatalf("DeleteKnotKeysExpired(cutoff) = %d, %v; want 1 (epoch 3), nil", n, err)
+	}
+	got, err = st.LoadKnotKeys(ctx, knot)
+	if err != nil || len(got) != 1 || got[0].Epoch != 4 {
+		t.Fatalf("keys after second prune = %+v, %v", got, err)
+	}
+}

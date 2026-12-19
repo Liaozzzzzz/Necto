@@ -87,6 +87,21 @@ func (m MapKeyRing) InstallKnotKeys(entries []keygrant.KeyEntry) error {
 	return nil
 }
 
+// PruneKnotKeysBelow removes in-memory keys for epochs strictly below the
+// supplied epoch. It is used after the keystore's age-based cleanup; epochs
+// below current-1 are outside the protocol's accepted epoch window.
+func (m MapKeyRing) PruneKnotKeysBelow(epoch uint32) {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
+	for keyEpoch, key := range m {
+		if keyEpoch >= epoch {
+			continue
+		}
+		clear(key)
+		delete(m, keyEpoch)
+	}
+}
+
 type keyInstaller interface {
 	InstallKnotKeys(entries []keygrant.KeyEntry) error
 }
@@ -169,6 +184,10 @@ type Options struct {
 	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
 	RetryMin time.Duration
 	RetryMax time.Duration
+	// KeyEpochRetentionDays removes old epoch keys from keys.db and the
+	// in-memory KeyRing after this many days. Zero selects the config default
+	// (30 days); a negative value disables cleanup.
+	KeyEpochRetentionDays int
 }
 
 // Service is one device's persistent sync runtime.
@@ -190,6 +209,7 @@ type Service struct {
 	guard               *clipsync.DurableGuard
 	retryMin            time.Duration
 	retryMax            time.Duration
+	keyRetentionDays    int
 
 	mu            sync.Mutex
 	client        hubClient
@@ -275,6 +295,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if retryMax < retryMin {
 		retryMax = retryMin
 	}
+	keyRetentionDays := opts.KeyEpochRetentionDays
+	if keyRetentionDays == 0 {
+		keyRetentionDays = 30
+	}
 	capabilities := opts.Capabilities
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
@@ -296,8 +320,9 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
-		onlinePeers: make(map[string]bool),
-		deviceName:  strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
+		keyRetentionDays: keyRetentionDays,
+		onlinePeers:      make(map[string]bool),
+		deviceName:       strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
 	}, nil
@@ -578,6 +603,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 	}
 	s.lastErr = ""
 	s.mu.Unlock()
+	s.pruneExpiredEpochKeys(ctx)
 	s.notifyPeersChanged()
 	stopWatch := make(chan struct{})
 	go func() {
@@ -737,7 +763,37 @@ func (s *Service) handleKeyGrant(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return nil
 	}
+	s.pruneExpiredEpochKeys(ctx)
 	return client.SendControl(protocol.MsgKeyAck, map[uint8]any{1: g.Epoch, 2: grantID})
+}
+
+// pruneExpiredEpochKeys applies the retention policy to old epoch keys. Only
+// keys both below the protocol's accepted window (current-1) and older than
+// the retention period are removed, so the previous epoch can always decrypt
+// still-valid late content.
+func (s *Service) pruneExpiredEpochKeys(ctx context.Context) {
+	if s.keyRetentionDays <= 0 {
+		return
+	}
+	s.mu.Lock()
+	current := s.epoch
+	s.mu.Unlock()
+	if current <= 1 {
+		return
+	}
+	below := current - 1
+	cutoffMs := s.now().Add(-time.Duration(s.keyRetentionDays) * 24 * time.Hour).UnixMilli()
+	if s.keyStore != nil {
+		n, err := s.keyStore.DeleteKnotKeysExpired(ctx, s.hub.KnotID, below, cutoffMs)
+		if err != nil {
+			s.logger.Warn("prune expired epoch keys failed", "error", err)
+		} else if n > 0 {
+			s.logger.Info("pruned expired epoch keys", "count", n, "below_epoch", below)
+		}
+	}
+	if pruner, ok := s.keys.(interface{ PruneKnotKeysBelow(uint32) }); ok {
+		pruner.PruneKnotKeysBelow(below)
+	}
 }
 
 func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.Control) error {

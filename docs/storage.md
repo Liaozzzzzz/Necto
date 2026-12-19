@@ -397,7 +397,7 @@ CREATE INDEX idx_admin_sessions_user ON admin_sessions(username);
 > `body` 是完整的 KeyGrant CBOR，NAS 不解封。`EnqueueKeyGrant` 按 `grant_id = Grant.ID()` 幂等，默认
 > TTL 30 天；`ListPendingKeyGrants` 按 `grant_to` 取未 ack 未过期的队列；`AckKeyGrant` 将对应
 > recipient 的行置 `state=2`；`ExpireKeyGrants` 删除过期 queued 行。在线收件人由 WSS 连接即时推送，
-> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。手动 `Service.Rotate`/Revoke 与成员表/队列清理已接线；自动轮换、按发送方 KeyAck 跟踪和 30 天旧 epoch 清理仍未接线。
+> 离线成员在下次握手时先收到未 ack 的 KeyGrant，再收到信封。手动 `Service.Rotate`/Revoke 与成员表/队列清理已接线；旧 epoch key 的 30 天自动清理也已接线（`keystore.DeleteKnotKeysExpired` 按 `stored_at_ms`，`Service.pruneExpiredEpochKeys` 在连接/KeyGrant/Rotate 后调用，并保留 `current-1`）。自动轮换与按发送方 KeyAck 跟踪仍未接线。
 
 ### 4.2 队列查询（最主要的一条 SQL）
 

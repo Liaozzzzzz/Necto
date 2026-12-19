@@ -114,7 +114,8 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 	defer id.Wipe()
 	svc, err := service.New(ctx, service.Options{
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
-		DeviceName: cfg.Device.Name, Platform: localPlatform(),
+		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
+		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
@@ -530,6 +531,7 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 	defer tmpStore.Close()
 	svc, err := service.New(ctx, service.Options{
 		Store: tmpStore, Identity: bootstrapID, Keys: keys, KeyStore: ks,
+		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
 		Hub: service.HubConfig{
 			URL: hubURL, QUICURL: localQUICURL(cfg, hubURL),
 			DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,

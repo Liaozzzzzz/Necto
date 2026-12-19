@@ -89,7 +89,8 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	}
 	svc, err := service.New(ctx, service.Options{
 		Store: st, Identity: id, Keys: keys, KeyStore: ks, ChunkStore: chunks,
-		DeviceName: cfg.Device.Name, Platform: localPlatform(),
+		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
+		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
