@@ -35,6 +35,7 @@ apps/mobile/android/build/
 apps/mobile/android/app/build/
 apps/mobile/android/local.properties
 apps/mobile/android/app/src/main/jniLibs/**/libquicbridge.so
+apps/mobile/android/app/src/main/jniLibs/**/libquicbridge.h
 apps/mobile/ios/Pods/
 apps/mobile/ios/build/
 apps/mobile/ios/DerivedData/
