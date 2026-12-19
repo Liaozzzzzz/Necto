@@ -162,7 +162,7 @@ pnpm --filter @necto/desktop-frontend test
 - [x] 桌面 LAN 握手探测：`ProbeLanPeer` 读取 mDNS 候选和本地 peer 公钥，以 `ExpectedServerID` 固定 device_id 做 QUIC `Dial` 并发送 Ping / 等 Pong；设备页候选点击后调用并显示结果。已测成功/失败/无候选/非法 ID 和桥接测试。
 - [x] 桌面 hub 离线 LAN 直投（剪贴板捕获）：`captureText` / `captureRich` 触发 `forwardClipboardEventToLAN`，从 deliveries 找到同一封 outbox 信封，按 mDNS 候选向未终结的收件 peer 发送并等 `EnvelopeAck`；不改 outbox/deliveries 状态，hub 恢复后仍按原队列补发。测试 fake send 校验 msg_id/payload/peer/地址和 outbox 保持 pending。
 - [x] 跨传输去重：`DeviceSession.mergeSeenIds` 可并入其它会话看到的 msg/event id；MobileRuntime 把合并后的 seen 集合广播给 hub 和所有 LAN 会话；新增 core-ts 测试确认已见 ClipPut 只回 Ack 不再应用。
-- [x] 桌面 → 手机 LAN 文件直投：`Service.SendFileToLAN(ctx,path,peerID,endpoint)` 在直连 QUIC 上发 FileOffer（大清单可接 need_manifest）、等 FileAccept、按 prepared manifest 推送 BLOB_CHUNK 并等 FileDone；`DesktopApp.SendFiles` 在 hub 离线且有 LAN 候选时走 `sendFilesViaLAN`。新增 fake 直连 peer 测试覆盖 offer/accept/chunks/done 与持久化完成状态；写 `transfers` 历史并逐块更新 `bytes_done`，不写 hub outbox/deliveries。
+- [x] 桌面 → 手机 LAN 文件直投：`Service.SendFileToLAN(ctx,path,peerID,endpoint)` 在直连 QUIC 上发 FileOffer（大清单可接 need_manifest）、等 FileAccept、按 prepared manifest 推送 BLOB_CHUNK 并等 FileDone；`DesktopApp.SendFiles` 在 hub 离线且有 LAN 候选时走 `sendFilesViaLAN`。新增 fake 直连 peer 测试覆盖 offer/accept/chunks/done 与持久化完成状态；写 `transfers` 历史并逐块更新 `bytes_done`，不写 hub outbox/deliveries；桌面 `CancelTransfer` 能取消 LAN 直投并写 cancelled 终态，新增 fake peer 取消测试。
 - [ ] 双向/常驻 directPeer 路由（当前是 hub 离线时一次性发送剪贴板信封，文件与入站尚未覆盖）、自动选择/持久化 origin 和 LAN→direct→relay 回退；NAS relay。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。

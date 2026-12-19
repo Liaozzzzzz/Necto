@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	cryptorand "crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +30,9 @@ type fakeLANFilePeer struct {
 	transfer   []byte
 	chunkCount uint32
 	chunks     int
+	holdDone   bool
+	closed     chan struct{}
+	closeOnce  sync.Once
 }
 
 func (f *fakeLANFilePeer) SendEnvelope(payload []byte) error {
@@ -73,7 +78,7 @@ func (f *fakeLANFilePeer) SendChunkFrame(payload []byte) error {
 	if f.chunks > int(f.chunkCount) {
 		f.t.Fatalf("received %d chunks, want %d", f.chunks, f.chunkCount)
 	}
-	if f.chunks == int(f.chunkCount) {
+	if f.chunks == int(f.chunkCount) && !f.holdDone {
 		done := transfer.FileDone{
 			TransferID: append([]byte(nil), f.transfer...), BlobID: bytes.Repeat([]byte{0x5a}, 32),
 			Size: uint64(f.chunks), ChunkCount: f.chunkCount, OK: true,
@@ -109,13 +114,22 @@ func (f *fakeLANFilePeer) ReadMessage() (frame.Message, error) {
 	select {
 	case message := <-f.inbox:
 		return message, nil
+	case <-f.closed:
+		return frame.Message{}, errors.New("fake LAN connection closed")
 	case <-time.After(3 * time.Second):
 		return frame.Message{}, context.DeadlineExceeded
 	}
 }
 
 func (f *fakeLANFilePeer) SetReadDeadline(time.Time) error { return nil }
-func (f *fakeLANFilePeer) Close() error                    { return nil }
+func (f *fakeLANFilePeer) Close() error {
+	f.closeOnce.Do(func() {
+		if f.closed != nil {
+			close(f.closed)
+		}
+	})
+	return nil
+}
 
 func TestSendFileToLANSendsPreparedChunks(t *testing.T) {
 	h := newTestHub(t)
@@ -153,5 +167,50 @@ func TestSendFileToLANSendsPreparedChunks(t *testing.T) {
 	if record.State != localstore.TransferDone || record.BytesDone != int64(record.Size) ||
 		record.UploadPolicy != "lazy" || record.AcceptedAtMs == 0 {
 		t.Fatalf("persisted LAN transfer = %+v", record)
+	}
+}
+
+func TestCancelTransferCancelsLANFile(t *testing.T) {
+	h := newTestHub(t)
+	sender := newIdentity(t)
+	peer := newIdentity(t)
+	key := bytes.Repeat([]byte{0x42}, 32)
+	dev := newDevice(t, h, sender, []*identity.Identity{peer}, key)
+	path := filepath.Join(t.TempDir(), "cancel-lan.bin")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("cancel me"), 4000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeLANFilePeer{
+		t: t, peer: peer, recipient: sender, knotID: h.rt.KnotID(), epoch: h.rt.Epoch(), key: key,
+		inbox: make(chan frame.Message, 8), holdDone: true, closed: make(chan struct{}),
+	}
+	oldDial := dialLANFileClient
+	defer func() { dialLANFileClient = oldDial }()
+	dialLANFileClient = func(context.Context, *identity.Identity, localstore.Peer, string) (lanFileClient, error) {
+		return fake, nil
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := dev.svc.SendFileToLAN(context.Background(), path, peer.DeviceID, "192.0.2.9:4433")
+		errCh <- err
+	}()
+	waitFor(t, func() bool { return fake.chunkCount > 0 && fake.chunks == int(fake.chunkCount) }, "all LAN chunks sent")
+	if err := dev.svc.CancelTransfer(context.Background(), fake.transfer); err != nil {
+		t.Fatalf("CancelTransfer: %v", err)
+	}
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("LAN send succeeded after cancellation")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("LAN send did not stop after cancellation")
+	}
+	record, err := dev.ls.GetTransfer(context.Background(), fake.transfer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != localstore.TransferCancelled {
+		t.Fatalf("cancelled LAN transfer state = %d", record.State)
 	}
 }

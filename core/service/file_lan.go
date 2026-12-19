@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/codec"
@@ -20,6 +22,11 @@ import (
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	"github.com/liaozzzzzz/necto/core/transfer"
 )
+
+type lanTransfer struct {
+	client    lanFileClient
+	cancelled atomic.Bool
+}
 
 type lanFileClient interface {
 	SendEnvelope([]byte) error
@@ -93,19 +100,47 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 	if err := s.saveTransfer(ctx, record); err != nil {
 		return nil, fmt.Errorf("service: persist LAN transfer: %w", err)
 	}
+	keyID := hex.EncodeToString(record.TransferID)
+	activeLAN := &lanTransfer{}
+	s.filesMu.Lock()
+	if s.lanTransfers == nil {
+		s.lanTransfers = make(map[string]*lanTransfer)
+	}
+	s.lanTransfers[keyID] = activeLAN
+	s.filesMu.Unlock()
+	defer func() {
+		s.filesMu.Lock()
+		if s.lanTransfers[keyID] == activeLAN {
+			delete(s.lanTransfers, keyID)
+		}
+		s.filesMu.Unlock()
+	}()
 	persisted := true
 	defer func() {
 		if !persisted || retErr == nil {
 			return
 		}
-		record.State = localstore.TransferFailed
-		record.Error = retErr.Error()
+		if activeLAN.cancelled.Load() {
+			record.State = localstore.TransferCancelled
+			record.Error = transfer.CancelCancelled.String()
+		} else {
+			record.State = localstore.TransferFailed
+			record.Error = retErr.Error()
+		}
 		record.UpdatedAtMs = s.now().UnixMilli()
 		_ = s.saveTransfer(context.Background(), record)
 	}()
 	client, err := dialLANFileClient(ctx, s.identity, peer, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("service: dial LAN file peer: %w", err)
+	}
+	s.filesMu.Lock()
+	activeLAN.client = client
+	cancelled := activeLAN.cancelled.Load()
+	s.filesMu.Unlock()
+	if cancelled {
+		_ = client.Close()
+		return nil, errors.New("service: LAN file cancelled")
 	}
 	defer func() { _ = client.Close() }()
 

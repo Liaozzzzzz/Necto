@@ -571,8 +571,16 @@ func (s *Service) CancelTransfer(ctx context.Context, transferID []byte) error {
 	s.filesMu.Lock()
 	out := s.outgoingFiles[keyID]
 	in := s.incomingFiles[keyID]
+	lan := s.lanTransfers[keyID]
 	if out != nil {
 		delete(s.outgoingFiles, keyID)
+	}
+	if lan != nil {
+		lan.cancelled.Store(true)
+	}
+	var lanClient lanFileClient
+	if lan != nil {
+		lanClient = lan.client
 	}
 	s.filesMu.Unlock()
 
@@ -598,6 +606,12 @@ func (s *Service) CancelTransfer(ctx context.Context, transferID []byte) error {
 	}
 	if in != nil {
 		return s.cancelIncoming(ctx, in, in.sender, transferID, transfer.CancelCancelled)
+	}
+	if lan != nil {
+		if lanClient != nil {
+			_ = lanClient.Close()
+		}
+		return nil
 	}
 	return ErrTransferNotActive
 }

@@ -264,6 +264,7 @@ type Service struct {
 	filesMu         sync.Mutex
 	incomingFiles   map[string]*incomingFile
 	outgoingFiles   map[string]*outgoingFile
+	lanTransfers    map[string]*lanTransfer
 
 	flushMu sync.Mutex
 }
