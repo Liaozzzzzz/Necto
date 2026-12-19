@@ -3,7 +3,9 @@ import {
   DeviceCapabilities,
   DeviceSession,
   QuicClient,
+  QuicServer,
   WssClient,
+  blake3Parts,
   decodeBase64,
   encodeBase64,
   generateIdentity,
@@ -33,6 +35,13 @@ const HISTORY_LIMIT = 200;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
+
+function portFromListenAddress(address: string): number {
+  const match = /:(\d+)$/.exec(address);
+  if (!match) return 0;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 0;
+}
 
 export type RuntimePhase = 'loading' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'paused' | 'error';
 export type TransportKind = 'quic' | 'wss';
@@ -120,6 +129,10 @@ export class MobileRuntime {
   private batteryIgnored: boolean | null = null;
   private notificationListenerEnabled: boolean | null = null;
   private drainingNotifications = false;
+  private directServer: QuicServer | null = null;
+  private directStarting = false;
+  private directGeneration = 0;
+  private readonly directSessions = new Set<DeviceSession>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private backoffMs = RECONNECT_MIN_MS;
   private initialized = false;
@@ -215,6 +228,7 @@ export class MobileRuntime {
         this.emit();
         return;
       }
+      void this.startDirectServer();
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -230,6 +244,7 @@ export class MobileRuntime {
     if (!nectoNative) throw new Error('Necto 原生模块不可用');
     if (!this.identity) throw new Error('设备身份尚未初始化');
     if (this.session) await this.stopSession();
+    await this.stopDirectServer();
     this.clearReconnectTimer();
     this.phase = 'connecting';
     this.error = null;
@@ -255,6 +270,7 @@ export class MobileRuntime {
         [SETTINGS_KEY, JSON.stringify(this.settings)],
       ]);
       try { await nectoNative.startService(); } catch { /* best effort */ }
+      void this.startDirectServer();
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -264,6 +280,122 @@ export class MobileRuntime {
       this.emit();
       throw error;
     }
+  }
+
+  /**
+   * Listen for desktop-initiated direct QUIC connections while paired. The
+   * listener is independent of the hub connection: LAN sync can continue when
+   * the NAS is offline. mDNS advertises only the bound port and identity hint;
+   * every accepted connection is authenticated by HandshakeServer.
+   */
+  private async startDirectServer(): Promise<void> {
+    if (!quicBridge || !this.identity || !this.binding || !this.state) return;
+    if (this.paused || this.directServer || this.directStarting) return;
+    if (typeof nectoNative?.advertiseQuic !== 'function') return;
+    let keyEpoch = 0;
+    for (const entry of this.state.keys) if (entry.epoch > keyEpoch) keyEpoch = entry.epoch;
+    if (keyEpoch === 0) return;
+    this.directStarting = true;
+    const generation = ++this.directGeneration;
+    let server: QuicServer | null = null;
+    try {
+      server = await QuicServer.listen(quicBridge, '0.0.0.0:0', {
+        identity: this.identity, capabilities: CAPABILITIES, knotId: decodeBase64(this.binding.knotId), keyEpoch,
+        peerLookup: (id) => {
+          const peers = this.state?.peers ?? [];
+          return peers.find((peer) => sameBytes(peer.deviceId, id))?.idPub;
+        },
+        acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
+      });
+      if (generation !== this.directGeneration || this.paused) {
+        await server.close().catch(() => undefined);
+        return;
+      }
+      this.directServer = server;
+      const port = portFromListenAddress(server.address);
+      if (port > 0) {
+        const fingerprint = toHex(blake3Parts(this.identity.ed25519Public).slice(0, 8));
+        try {
+          await nectoNative.advertiseQuic(toHex(this.identity.deviceId), port, fingerprint);
+        } catch (error) {
+          this.error = `mDNS 广播失败：${errorText(error)}`;
+          this.emit();
+        }
+      }
+      void this.acceptDirectConnections(server);
+    } catch (error) {
+      this.error = `LAN 监听失败：${errorText(error)}`;
+      this.emit();
+    } finally {
+      if (generation === this.directGeneration) this.directStarting = false;
+      if (generation !== this.directGeneration && server && this.directServer !== server) {
+        await server.close().catch(() => undefined);
+      }
+    }
+  }
+
+  private async stopDirectServer(): Promise<void> {
+    this.directGeneration++;
+    this.directStarting = false;
+    const server = this.directServer;
+    this.directServer = null;
+    const sessions = [...this.directSessions];
+    this.directSessions.clear();
+    await Promise.allSettled(sessions.map((session) => session.stop()));
+    if (typeof nectoNative?.stopAdvertiseQuic === 'function') {
+      try { await nectoNative.stopAdvertiseQuic(); } catch { /* best effort */ }
+    }
+    if (server) await server.close().catch(() => undefined);
+  }
+
+  private async acceptDirectConnections(server: QuicServer): Promise<void> {
+    while (this.directServer === server) {
+      let transport: QuicClient;
+      try {
+        transport = await server.accept();
+      } catch (error) {
+        if (this.directServer !== server) return;
+        this.error = `LAN 接入失败：${errorText(error)}`;
+        this.emit();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      if (this.directServer !== server) { transport.close(); return; }
+      void this.attachDirectTransport(transport).catch((error) => {
+        this.error = `LAN 对等会话失败：${errorText(error)}`;
+        this.emit();
+        transport.close();
+      });
+    }
+  }
+
+  private async attachDirectTransport(transport: QuicClient): Promise<void> {
+    if (!this.identity || !this.binding || !this.state) { transport.close(); return; }
+    let session: DeviceSession | null = null;
+    session = await DeviceSession.connect({
+      identity: this.identity,
+      hub: {
+        url: '', deviceId: transport.result.peerDeviceId,
+        ed25519Public: transport.result.peerEd25519Public, knotId: decodeBase64(this.binding.knotId),
+      },
+      keys: this.state.keys, nextSeq: this.state.nextSeq,
+      seenMessageIds: this.state.seenMessageIds, seenEventIds: this.state.seenEventIds,
+      peers: this.state.peers, capabilities: CAPABILITIES,
+      deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
+      onClip: (record) => this.handleIncomingClip(record),
+      onFileReceived: (record) => this.handleIncomingFile(record),
+      onNotificationReply: (record) => this.handleNotificationReply(record),
+      onError: (error) => {
+        this.error = `LAN 对等连接错误：${errorText(error)}`;
+        this.emit();
+        if (session) {
+          this.directSessions.delete(session);
+          void session.stop().catch(() => undefined);
+        }
+      },
+    });
+    this.directSessions.add(session);
+    session.start();
   }
 
   private clearReconnectTimer(): void {
@@ -435,6 +567,7 @@ export class MobileRuntime {
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
     this.clearReconnectTimer();
     await this.stopSession();
+    await this.stopDirectServer();
     this.phase = 'paused';
     this.error = null;
     this.emit();
@@ -451,6 +584,7 @@ export class MobileRuntime {
       return;
     }
     try { await nectoNative?.startService(); } catch { /* best effort */ }
+    void this.startDirectServer();
     this.phase = 'connecting';
     this.error = null;
     this.emit();

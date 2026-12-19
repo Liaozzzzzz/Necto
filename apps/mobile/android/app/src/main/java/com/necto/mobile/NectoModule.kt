@@ -34,6 +34,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val nsdDiscovery = NsdHubDiscovery(reactApplicationContext)
+    private val nsdAdvertiser = NsdLanAdvertiser(reactApplicationContext)
     private var scanPromise: Promise? = null
 
     private val scanListener = object : ActivityEventListener {
@@ -257,6 +258,33 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                 }
             }
             if (!started) promise.reject("E_NSD", "mDNS 发现已在进行中")
+        }
+    }
+
+    @ReactMethod
+    fun advertiseQuic(deviceIdHex: String, port: Double, fingerprintHex: String, promise: Promise) {
+        if (!Regex("^[0-9a-fA-F]{32}$").matches(deviceIdHex) || !Regex("^[0-9a-fA-F]{16}$").matches(fingerprintHex)) {
+            promise.reject("E_NSD", "mDNS 广播参数无效")
+            return
+        }
+        val portValue = port.toInt()
+        if (port <= 0.0 || portValue > 65535 || port != portValue.toDouble()) {
+            promise.reject("E_NSD", "mDNS 广播端口无效")
+            return
+        }
+        mainHandler.post {
+            val started = nsdAdvertiser.advertise(deviceIdHex, portValue, fingerprintHex) { ok, reason ->
+                if (ok) promise.resolve(true) else promise.reject("E_NSD", reason ?: "mDNS 广播失败")
+            }
+            if (!started) promise.reject("E_NSD", "mDNS 广播已在进行中")
+        }
+    }
+
+    @ReactMethod
+    fun stopAdvertiseQuic(promise: Promise) {
+        mainHandler.post {
+            nsdAdvertiser.stop()
+            promise.resolve(true)
         }
     }
 
