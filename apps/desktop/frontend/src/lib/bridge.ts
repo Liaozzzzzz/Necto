@@ -25,6 +25,7 @@ export interface WailsDesktopBindings {
   GetHistory(query: HistoryQuery): Promise<HistoryEvent[]>;
   GetEvent(id: string): Promise<HistoryDetail>;
   GetEventDeliveries(eventID: string): Promise<DesktopDelivery[]>;
+  RetryEventDelivery(eventID: string, peerID: string): Promise<void>;
   SetPinned(id: string, pinned: boolean): Promise<HistoryEvent>;
   DeleteEvent(id: string): Promise<boolean>;
   ClearHistory(): Promise<ClearResult>;
@@ -127,6 +128,9 @@ export const desktop = {
   },
   getEventDeliveries(eventID: string): Promise<DesktopDelivery[]> {
     return bindings().GetEventDeliveries(eventID);
+  },
+  retryEventDelivery(eventID: string, peerID: string): Promise<void> {
+    return bindings().RetryEventDelivery(eventID, peerID);
   },
   setPinned(id: string, pinned: boolean): Promise<HistoryEvent> {
     return bindings().SetPinned(id, pinned);

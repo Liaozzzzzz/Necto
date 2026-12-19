@@ -44,6 +44,8 @@ export function ProbeLanPeer(arg1:string):Promise<boolean>;
 
 export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
+export function RetryEventDelivery(arg1:string,arg2:string):Promise<void>;
+
 export function RevokeDevice(arg1:string):Promise<number>;
 
 export function RotateKey():Promise<number>;

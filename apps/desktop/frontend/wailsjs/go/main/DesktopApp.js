@@ -86,6 +86,10 @@ export function ReplyNotification(arg1, arg2, arg3) {
   return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
 }
 
+export function RetryEventDelivery(arg1, arg2) {
+  return window['go']['main']['DesktopApp']['RetryEventDelivery'](arg1, arg2);
+}
+
 export function RevokeDevice(arg1) {
   return window['go']['main']['DesktopApp']['RevokeDevice'](arg1);
 }

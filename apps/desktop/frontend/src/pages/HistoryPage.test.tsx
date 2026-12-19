@@ -1,9 +1,14 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HistoryPage } from "./HistoryPage";
 import { makeDetail, makeEvent } from "../test/fixtures";
 import type { DesktopDelivery } from "../lib/types";
 
-function renderDetail(detail: ReturnType<typeof makeDetail>, deliveries: DesktopDelivery[] = []) {
+function renderDetail(
+  detail: ReturnType<typeof makeDetail>,
+  deliveries: DesktopDelivery[] = [],
+  onRetryDelivery = () => undefined,
+) {
   const noop = () => undefined;
   return render(
     <HistoryPage
@@ -24,6 +29,7 @@ function renderDetail(detail: ReturnType<typeof makeDetail>, deliveries: Desktop
       onApply={noop}
       onTogglePin={noop}
       onDelete={noop}
+      onRetryDelivery={onRetryDelivery}
       onClear={async () => undefined}
       onCapture={noop}
       onLoadMore={noop}
@@ -72,5 +78,21 @@ describe("HistoryPage delivery ledger", () => {
     expect(screen.getByText("已应用")).toBeInTheDocument();
     expect(screen.getByText("尝试 3 次")).toBeInTheDocument();
     expect(screen.getByText("no applier")).toBeInTheDocument();
+  });
+});
+
+
+describe("HistoryPage delivery retry", () => {
+  it("retries only the chosen recipient", async () => {
+    const user = userEvent.setup();
+    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a7", preview: "retry" });
+    const detail = makeDetail({ ...event, text: "retry" });
+    const rows: DesktopDelivery[] = [
+      { peer_id: "33333333333333333333333333333333", peer_name: "客厅电脑", state: "failed", state_code: 4, attempts: 2, next_try_ms: 0, acked_at_ms: 0, expires_at_ms: 0, last_error: "offline" },
+    ];
+    const retry = vi.fn();
+    renderDetail(detail, rows, retry);
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(retry).toHaveBeenCalledWith(event.id, rows[0].peer_id);
   });
 });

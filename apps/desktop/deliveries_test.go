@@ -27,4 +27,7 @@ func TestDeliveryStateNames(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("no-service deliveries = %+v, %v", rows, err)
 	}
+	if err := env.app.RetryEventDelivery("019b3dc0-0000-7000-8000-000000000001", "00000000000000000000000000000000"); err == nil {
+		t.Fatal("retry without a sync service succeeded")
+	}
 }

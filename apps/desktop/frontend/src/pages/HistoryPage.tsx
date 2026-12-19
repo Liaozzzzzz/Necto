@@ -68,6 +68,7 @@ interface HistoryPageProps {
   onApply: (id: string) => void;
   onTogglePin: (event: HistoryEvent) => void;
   onDelete: (id: string) => void;
+  onRetryDelivery: (eventID: string, peerID: string) => void;
   onClear: () => Promise<void>;
   onCapture: () => void;
   onLoadMore: () => void;
@@ -140,6 +141,7 @@ export function HistoryPage({
   onApply,
   onTogglePin,
   onDelete,
+  onRetryDelivery,
   onClear,
   onCapture,
   onLoadMore,
@@ -446,6 +448,16 @@ export function HistoryPage({
                           </span>
                           {delivery.state === "acked" && delivery.acked_at_ms > 0 && (
                             <p className="mt-0.5 text-[10px] text-faint">{formatDateTime(delivery.acked_at_ms)}</p>
+                          )}
+                          {delivery.state !== "acked" && (
+                            <button
+                              type="button"
+                              className="mt-1 block text-[10px] font-medium text-moss underline decoration-dotted underline-offset-2 disabled:opacity-50"
+                              disabled={busy === `retry:${detail.id}:${delivery.peer_id}`}
+                              onClick={() => onRetryDelivery(detail.id, delivery.peer_id)}
+                            >
+                              {busy === `retry:${detail.id}:${delivery.peer_id}` ? "重试中…" : "重试"}
+                            </button>
                           )}
                         </div>
                       </li>

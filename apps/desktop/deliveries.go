@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 
 	"github.com/liaozzzzzz/necto/core/localstore"
 )
@@ -69,4 +71,18 @@ func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, erro
 		})
 	}
 	return out, nil
+}
+
+// RetryEventDelivery resets one recipient's application-level delivery state
+// and immediately enqueues the original signed envelope to the hub again.
+func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return errors.New("尚未配对，无法重试投递")
+	}
+	peer, err := hex.DecodeString(peerID)
+	if err != nil || len(peer) != 16 {
+		return errors.New("无效的收件设备 ID")
+	}
+	return rt.service.RetryDelivery(context.Background(), eventID, peer)
 }

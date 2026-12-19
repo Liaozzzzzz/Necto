@@ -508,6 +508,21 @@ export default function App() {
     }
   }
 
+  async function retryDelivery(eventID: string, peerID: string) {
+    const key = `retry:${eventID}:${peerID}`;
+    if (busy === key) return;
+    setBusy(key);
+    try {
+      await desktop.retryEventDelivery(eventID, peerID);
+      showToast("已重新投递到该设备，等待收件方确认。", "success");
+      setDetailVersion((value) => value + 1);
+    } catch (caught) {
+      showToast(errorText(caught), "danger");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function togglePin(event: HistoryEvent) {
     const key = `pin:${event.id}`;
     if (busy === key) return;
@@ -675,6 +690,7 @@ export default function App() {
           onApply={(id) => void applyEvent(id)}
           onTogglePin={(event) => void togglePin(event)}
           onDelete={(id) => void deleteEvent(id)}
+          onRetryDelivery={(eventID, peerID) => void retryDelivery(eventID, peerID)}
           onClear={clearHistory}
           onCapture={() => void captureCurrent()}
           onLoadMore={() => void loadMore()}
