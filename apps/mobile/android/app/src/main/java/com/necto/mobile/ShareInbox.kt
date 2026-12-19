@@ -1,0 +1,117 @@
+package com.necto.mobile
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.util.UUID
+
+/**
+ * Durable hand-off between Android entry points (ACTION_SEND, quick tile) and
+ * the React Native JS thread. The JS core-ts code owns all protocol work; this
+ * only stores the raw share and wakes MainActivity.
+ */
+object ShareInbox {
+    data class Item(
+        val id: String,
+        val kind: String,
+        val text: String?,
+        val name: String?,
+        val mime: String?,
+        val size: Long,
+    )
+
+    private const val PREFS = "necto_share_inbox"
+    private const val KEY_QUEUE = "queue"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun read(context: Context): MutableList<Item> {
+        val raw = prefs(context).getString(KEY_QUEUE, "[]") ?: "[]"
+        val result = mutableListOf<Item>()
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                result.add(
+                    Item(
+                        id = o.getString("id"),
+                        kind = o.getString("kind"),
+                        text = if (o.isNull("text")) null else o.getString("text"),
+                        name = if (o.isNull("name")) null else o.getString("name"),
+                        mime = if (o.isNull("mime")) null else o.getString("mime"),
+                        size = o.optLong("size", 0L),
+                    ),
+                )
+            }
+        } catch (_: Exception) {
+            // A corrupted queue is dropped rather than blocking new shares forever.
+        }
+        return result
+    }
+
+    private fun write(context: Context, items: List<Item>) {
+        val array = JSONArray()
+        for (item in items) {
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("kind", item.kind)
+                    .put("text", item.text ?: JSONObject.NULL)
+                    .put("name", item.name ?: JSONObject.NULL)
+                    .put("mime", item.mime ?: JSONObject.NULL)
+                    .put("size", item.size),
+            )
+        }
+        prefs(context).edit().putString(KEY_QUEUE, array.toString()).commit()
+    }
+
+    @Synchronized
+    fun enqueueText(context: Context, text: String): Item {
+        val item = Item(
+            id = UUID.randomUUID().toString(), kind = "text", text = text,
+            name = null, mime = "text/plain", size = text.toByteArray(Charsets.UTF_8).size.toLong(),
+        )
+        val items = read(context)
+        items.add(item)
+        write(context, items)
+        return item
+    }
+
+    @Synchronized
+    fun enqueueFile(context: Context, name: String, mime: String?, input: InputStream): Item {
+        val id = UUID.randomUUID().toString()
+        val file = fileFor(context, id)
+        input.use { source -> file.outputStream().use { target -> source.copyTo(target) } }
+        val item = Item(
+            id = id, kind = "file", text = null, name = name, mime = mime,
+            size = file.length(),
+        )
+        val items = read(context)
+        items.add(item)
+        write(context, items)
+        return item
+    }
+
+    @Synchronized
+    fun take(context: Context): Item? {
+        val items = read(context)
+        if (items.isEmpty()) return null
+        val first = items.removeAt(0)
+        write(context, items)
+        return first
+    }
+
+    fun fileFor(context: Context, id: String): File {
+        val directory = File(context.applicationContext.filesDir, "share-inbox")
+        directory.mkdirs()
+        return File(directory, "$id.bin")
+    }
+
+    @Synchronized
+    fun deleteFile(context: Context, id: String) {
+        try { fileFor(context, id).delete() } catch (_: Exception) { }
+    }
+}
