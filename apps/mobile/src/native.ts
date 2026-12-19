@@ -20,6 +20,16 @@ export interface PendingShare {
   size: number;
 }
 
+export interface PendingNotification {
+  id: string;
+  appName: string;
+  package: string;
+  title?: string;
+  text?: string;
+  postedAtMs: number;
+  replyable: boolean;
+}
+
 export interface NectoNativeModule {
   readClipboard(): Promise<ClipboardRead | null>;
   writeClipboard(text: string): Promise<boolean>;
@@ -34,6 +44,10 @@ export interface NectoNativeModule {
   getDeviceModel(): Promise<string>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;
+  isNotificationListenerEnabled(): Promise<boolean>;
+  openNotificationListenerSettings(): Promise<boolean>;
+  takePendingNotification(): Promise<PendingNotification | null>;
+  replyNotification(notificationId: string, text: string): Promise<boolean>;
 }
 
 export const nectoNative = (NativeModules.Necto as NectoNativeModule | undefined) ?? null;

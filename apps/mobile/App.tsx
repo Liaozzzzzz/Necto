@@ -36,7 +36,10 @@ function useNectoRuntime(): RuntimeSnapshot {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') runtime.onAppBecameActive();
     });
-    const timer = setInterval(() => { void runtime.drainPendingShares(); }, 1500);
+    const timer = setInterval(() => {
+      void runtime.drainPendingShares();
+      void runtime.drainPendingNotifications();
+    }, 1500);
     return () => {
       subscription.remove();
       clearInterval(timer);
@@ -325,6 +328,24 @@ function PairedScreen({snapshot}: {snapshot: RuntimeSnapshot}) {
         <Text style={styles.footnote}>
           手机无网络或应用未打开时，NAS 会保留发给你的文本与文件；下次连上会补收。
         </Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.eyebrow}>NOTIFY · 通知镜像</Text>
+        <Text style={styles.cardTitle}>
+          {snapshot.notificationListenerEnabled ? '通知已允许镜像' : '还没有通知访问权限'}
+        </Text>
+        <Text style={styles.body}>
+          允许后，手机收到的通知会加密同步到其他已配对设备；带“回复”动作的通知可以在桌面直接回复。
+          通知正文不会写进 NAS 日志。
+        </Text>
+        <Pressable
+          style={[styles.button, styles.buttonQuiet]}
+          onPress={() => void runtime.openNotificationListenerSettings()}>
+          <Text style={styles.buttonQuietText}>
+            {snapshot.notificationListenerEnabled ? '管理通知访问权限' : '去开启通知访问权限'}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.card}>

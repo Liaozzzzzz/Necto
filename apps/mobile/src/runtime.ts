@@ -9,6 +9,7 @@ import {
   joinPairingViaWss,
   type DeviceClipRecord,
   type DeviceIdentity,
+  type DeviceNotificationReply,
   type DevicePeerRecord,
   type DeviceSessionState,
   type MemberTransport,
@@ -17,7 +18,7 @@ import {
 import {nectoNative, quicBridge} from './native';
 import {
   parseBinding, parseHistory, serializeIdentity, serializeSyncState,
-  storedToHub, toHex, deserializeIdentity, deserializeSyncState,
+  storedToHub, toHex, fromHex, deserializeIdentity, deserializeSyncState,
   type HistoryEntry, type StoredBinding,
 } from './serialization';
 
@@ -29,7 +30,7 @@ const SETTINGS_KEY = 'necto.settings.v1';
 const HISTORY_LIMIT = 200;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
-const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest;
+const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
 
 export type RuntimePhase = 'loading' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'paused' | 'error';
 export type TransportKind = 'quic' | 'wss';
@@ -45,6 +46,7 @@ export interface RuntimeSnapshot {
   devices: DevicePeerRecord[];
   history: HistoryEntry[];
   batteryIgnored: boolean | null;
+  notificationListenerEnabled: boolean | null;
 }
 
 interface Settings {
@@ -114,6 +116,8 @@ export class MobileRuntime {
   private transportKind: TransportKind | null = null;
   private model = 'Android';
   private batteryIgnored: boolean | null = null;
+  private notificationListenerEnabled: boolean | null = null;
+  private drainingNotifications = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private backoffMs = RECONNECT_MIN_MS;
   private initialized = false;
@@ -122,6 +126,7 @@ export class MobileRuntime {
   private current: RuntimeSnapshot = {
     phase: 'loading', paired: false, transport: null, error: null, deviceId: null,
     model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
+    notificationListenerEnabled: null,
   };
 
   getSnapshot = (): RuntimeSnapshot => this.current;
@@ -143,6 +148,7 @@ export class MobileRuntime {
       devices: this.session ? this.session.devices() : this.state?.peers ?? [],
       history: this.history,
       batteryIgnored: this.batteryIgnored,
+      notificationListenerEnabled: this.notificationListenerEnabled,
     };
     const label = this.statusLabel();
     if (nectoNative && label !== this.lastStatusLabel) {
@@ -194,6 +200,7 @@ export class MobileRuntime {
       };
       this.history = parseHistory(await AsyncStorage.getItem(HISTORY_KEY));
       this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
+      this.notificationListenerEnabled = await nectoNative.isNotificationListenerEnabled().catch(() => null);
 
       if (!this.binding) {
         this.phase = 'unpaired';
@@ -332,6 +339,7 @@ export class MobileRuntime {
         platform: 3,
         transport: opened.client,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
+        onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onStateChange: (state: DeviceSessionState) => this.handleStateChange(state),
         onError: (error: Error) => this.handleSessionError(attached, error),
       });
@@ -344,6 +352,7 @@ export class MobileRuntime {
       this.emit();
       session.start();
       void this.drainPendingShares();
+      void this.drainPendingNotifications();
     } catch (error) {
       if (transport) {
         try { transport.close(); } catch { /* ignore */ }
@@ -494,6 +503,58 @@ export class MobileRuntime {
     }
   }
 
+  private async handleNotificationReply(record: DeviceNotificationReply): Promise<void> {
+    try {
+      const delivered = await nectoNative?.replyNotification(toHex(record.notificationId), record.text);
+      if (delivered === false) {
+        this.error = '无法回复此通知：原通知已消失或不支持直接回复';
+        this.emit();
+      }
+    } catch (error) {
+      this.error = `注入通知回复失败：${errorText(error)}`;
+      this.emit();
+    }
+  }
+
+  /** Poll the Android NotificationListener queue while the app is online. */
+  async drainPendingNotifications(): Promise<void> {
+    if (this.drainingNotifications || !nectoNative || !this.session || this.phase !== 'online') return;
+    this.drainingNotifications = true;
+    try {
+      for (;;) {
+        const item = await nectoNative.takePendingNotification();
+        if (!item) break;
+        const id = fromHex(item.id);
+        if (id.length !== 16) continue;
+        try {
+          await this.session.sendNotification({
+            id, appName: item.appName || item.package || 'Android',
+            package: item.package || '', title: item.title, text: item.text,
+            postedAtMs: Math.max(0, Math.round(item.postedAtMs)), replyable: item.replyable,
+          }, {timeoutMs: 15_000});
+        } catch (error) {
+          this.error = `通知镜像发送失败：${errorText(error)}`;
+          this.emit();
+        }
+      }
+    } catch (error) {
+      this.error = errorText(error);
+      this.emit();
+    } finally {
+      this.drainingNotifications = false;
+    }
+  }
+
+  async refreshNotificationSetting(): Promise<void> {
+    if (!nectoNative) return;
+    this.notificationListenerEnabled = await nectoNative.isNotificationListenerEnabled().catch(() => null);
+    this.emit();
+  }
+
+  async openNotificationListenerSettings(): Promise<void> {
+    await nectoNative?.openNotificationListenerSettings();
+  }
+
   async refreshBatteryStatus(): Promise<void> {
     if (!nectoNative) return;
     this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
@@ -506,8 +567,10 @@ export class MobileRuntime {
 
   onAppBecameActive(): void {
     void this.refreshBatteryStatus();
+    void this.refreshNotificationSetting();
     if (this.phase === 'online') {
       void this.drainPendingShares();
+      void this.drainPendingNotifications();
     } else if (this.binding && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
       void this.connect();
     }
