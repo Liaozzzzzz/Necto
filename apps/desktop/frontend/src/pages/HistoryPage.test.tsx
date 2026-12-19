@@ -91,7 +91,8 @@ describe("HistoryPage filter layout", () => {
     });
     const panel = screen.getByRole("region", { name: "剪贴板历史筛选" });
     expect(panel.children).toHaveLength(2);
-    const [filtersRow, actionsRow] = Array.from(panel.children);
+    const filtersRow = panel.children[0] as HTMLElement;
+    const actionsRow = panel.children[1] as HTMLElement;
     expect(within(filtersRow).getByRole("searchbox", { name: "搜索剪贴板历史" })).toBeInTheDocument();
     expect(within(filtersRow).getByRole("button", { name: "按类型筛选" })).toBeInTheDocument();
     expect(within(filtersRow).getByRole("button", { name: "按时间筛选" })).toBeInTheDocument();
