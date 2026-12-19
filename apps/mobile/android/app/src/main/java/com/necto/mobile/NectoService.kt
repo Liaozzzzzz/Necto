@@ -20,6 +20,9 @@ class NectoService : Service() {
         super.onCreate()
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification(NectoStatus.label))
+        // We are a foreground service now, so starting the JS-only service is
+        // allowed even when the process was created by BootReceiver.
+        NectoHeadlessTaskService.start(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

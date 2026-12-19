@@ -14,10 +14,9 @@ import {
 } from 'react-native';
 import type {DevicePeerRecord} from '@necto/core-ts';
 import {nectoNative} from './src/native';
-import {MobileRuntime, type RuntimeSnapshot} from './src/runtime';
+import type {RuntimeSnapshot} from './src/runtime';
+import {mobileRuntime as runtime} from './src/appRuntime';
 import type {HistoryEntry} from './src/serialization';
-
-const runtime = new MobileRuntime();
 
 const C = {
   bg: '#f2eee2', card: '#fffdf6', ink: '#20372c', muted: '#6f7c72', faint: '#9aa398',

@@ -66,10 +66,14 @@ cd android && ./gradlew assembleDebug
 
 - **mDNS / NsdManager / 手机作 QUIC server 的 LAN 直连 / relay 路由**尚未接入；
   目前只做“手机作为 QUIC 客户端直连 NAS 的 `quicUrl`，失败回退 WSS”。
-- **后台 JS 生命周期**：`NectoService` 保前台进程，但没有 Headless JS task；进程被系统
-  杀掉后，`BootReceiver` 只启动原生 Service，不会拉起 RN JS 运行时。真机“息屏 30 分钟”
-  与“断网 1 小时后上线补收”还需要验证并补 Headless/重连策略。
+- **后台 JS 生命周期**：`NectoService` 前台服务启动 `NectoHeadlessTaskService`（React Native
+  `HeadlessJsTaskService`，task `NectoHeadless`，timeout=0、allowedInForeground=true）；
+  `index.js` 注册该 task，headless 与 UI 共用 `src/appRuntime.ts` 的同一个 `MobileRuntime`，
+  每 2 秒 drain 分享/通知队列并保持同步连接。`BootReceiver` → `NectoService` → headless JS。
+  真机“息屏 30 分钟 / 断网 1 小时后上线补收 / 系统杀进程后恢复”仍需实测。
 - **分享大文件**：`readSharedFile` 以 base64 整块跨 bridge 读入 JS 内存；未做边读边分块。
 - **通知镜像的 OS 级弹窗/通知中心与真机验证**：当前为应用内卡片；通知撤回、点击跳转、
   多个 action 的选择与通知权限引导仍可补强。
+- **后台与加密的边界**：Headless JS 仅在进程尚未被厂商 ROM 完全杀死时有效；前台服务通知、
+  电池优化白名单与厂商自启动设置仍需真机验证。
 - **Android Keystore 解锁策略、二维码过期/本地存储清理、测试仪器化**仍是后续项。
