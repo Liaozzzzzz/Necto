@@ -160,6 +160,9 @@ func (t *trayManager) refresh() {
 	label := ""
 	toggleLabel := ""
 	switch {
+	case !status.Paired:
+		label = "未连接 NAS · 等待配对"
+		toggleLabel = "连接 NAS 后才可监听"
 	case status.Paused && status.PausedUntilMs > 0:
 		label = fmt.Sprintf("已暂停 · %s 后恢复", humanRemaining(status.PausedUntilMs))
 		toggleLabel = "立即恢复剪贴板捕获"
@@ -181,9 +184,14 @@ func (t *trayManager) refresh() {
 	}
 	if toggleItem != nil {
 		toggleItem.SetTitle(toggleLabel)
+		if status.Paired {
+			toggleItem.Enable()
+		} else {
+			toggleItem.Disable()
+		}
 	}
 	if pause60 != nil {
-		if status.Paused {
+		if status.Paused || !status.Paired {
 			pause60.Disable()
 		} else {
 			pause60.Enable()
