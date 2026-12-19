@@ -215,55 +215,98 @@ func (windowsClipboard) WriteText(text string) error {
 	return nil
 }
 
-func (windowsClipboard) WriteClip(content ClipContent) error {
-	var format uint32
-	data := content.Payload
-	switch content.Kind {
-	case protocol.KindHTML:
-		cfhtml, err := clipboard.BuildCFHTML(data)
-		if err != nil {
-			return fmt.Errorf("clipboard: build CF_HTML: %w", err)
+type clipboardFormatData struct {
+	format uint32
+	data   []byte
+}
+
+func releaseGlobalHandles(handles []uintptr) {
+	for _, handle := range handles {
+		if handle != 0 {
+			_, _, _ = procGlobalFree.Call(handle)
 		}
-		data = cfhtml
-		format = clipboardFormat("HTML Format")
-	case protocol.KindRTF:
-		format = clipboardFormat("Rich Text Format")
-	case protocol.KindImagePNG:
-		format = clipboardFormat("PNG")
-	default:
-		return errors.New("clipboard: unsupported rich clipboard kind")
 	}
-	if format == 0 || len(data) == 0 {
-		return errors.New("clipboard: empty rich clipboard format or payload")
+}
+
+func writeClipboardFormats(items []clipboardFormatData) error {
+	if len(items) == 0 {
+		return errors.New("clipboard: no rich clipboard formats to write")
 	}
-	size := uintptr(len(data))
-	handle, _, allocErr := procGlobalAlloc.Call(gmemMoveable, size)
-	if handle == 0 {
-		return fmt.Errorf("clipboard: GlobalAlloc failed: %w", allocErr)
+	handles := make([]uintptr, len(items))
+	for i, item := range items {
+		if item.format == 0 {
+			releaseGlobalHandles(handles)
+			return errors.New("clipboard: unknown clipboard format")
+		}
+		if len(item.data) == 0 {
+			releaseGlobalHandles(handles)
+			return errors.New("clipboard: empty rich clipboard payload")
+		}
+		handle, _, allocErr := procGlobalAlloc.Call(gmemMoveable, uintptr(len(item.data)))
+		if handle == 0 {
+			releaseGlobalHandles(handles)
+			return fmt.Errorf("clipboard: GlobalAlloc failed: %w", allocErr)
+		}
+		handles[i] = handle
+		ptr, _, _ := procGlobalLock.Call(handle)
+		if ptr == 0 {
+			releaseGlobalHandles(handles)
+			return errors.New("clipboard: GlobalLock failed")
+		}
+		copy(unsafe.Slice(bytePointer(ptr), len(item.data)), item.data)
+		_, _, _ = procGlobalUnlock.Call(handle)
 	}
-	ptr, _, _ := procGlobalLock.Call(handle)
-	if ptr == 0 {
-		_, _, _ = procGlobalFree.Call(handle)
-		return errors.New("clipboard: GlobalLock failed")
-	}
-	copy(unsafe.Slice(bytePointer(ptr), len(data)), data)
-	_, _, _ = procGlobalUnlock.Call(handle)
 	if !openClipboard() {
-		_, _, _ = procGlobalFree.Call(handle)
+		releaseGlobalHandles(handles)
 		return errors.New("clipboard: cannot open clipboard")
 	}
 	if ok, _, _ := procEmptyClipboard.Call(); ok == 0 {
 		closeClipboard()
-		_, _, _ = procGlobalFree.Call(handle)
+		releaseGlobalHandles(handles)
 		return errors.New("clipboard: EmptyClipboard failed")
 	}
-	if ok, _, setErr := procSetClipboardData.Call(uintptr(format), handle); ok == 0 {
-		closeClipboard()
-		_, _, _ = procGlobalFree.Call(handle)
-		return fmt.Errorf("clipboard: SetClipboardData failed: %w", setErr)
+	for i, item := range items {
+		if ok, _, setErr := procSetClipboardData.Call(uintptr(item.format), handles[i]); ok == 0 {
+			closeClipboard()
+			releaseGlobalHandles(handles[i:])
+			return fmt.Errorf("clipboard: SetClipboardData failed: %w", setErr)
+		}
+		handles[i] = 0 // ownership transferred to the clipboard
 	}
 	closeClipboard()
 	return nil
+}
+
+func (windowsClipboard) WriteClip(content ClipContent) error {
+	switch content.Kind {
+	case protocol.KindHTML:
+		cfhtml, err := clipboard.BuildCFHTML(content.Payload)
+		if err != nil {
+			return fmt.Errorf("clipboard: build CF_HTML: %w", err)
+		}
+		return writeClipboardFormats([]clipboardFormatData{{
+			format: clipboardFormat("HTML Format"), data: cfhtml,
+		}})
+	case protocol.KindRTF:
+		return writeClipboardFormats([]clipboardFormatData{{
+			format: clipboardFormat("Rich Text Format"), data: content.Payload,
+		}})
+	case protocol.KindImagePNG:
+		if len(content.Payload) == 0 {
+			return errors.New("clipboard: empty PNG payload")
+		}
+		dib, err := pngToDIBV5(content.Payload)
+		if err != nil {
+			return fmt.Errorf("clipboard: convert PNG to CF_DIBV5: %w", err)
+		}
+		items := []clipboardFormatData{{format: 17, data: dib}} // CF_DIBV5
+		if pngFormat := clipboardFormat("PNG"); pngFormat != 0 {
+			items = append(items, clipboardFormatData{format: pngFormat, data: content.Payload})
+		}
+		return writeClipboardFormats(items)
+	default:
+		return errors.New("clipboard: unsupported rich clipboard kind")
+	}
 }
 
 var _ ClipboardBackend = windowsClipboard{}

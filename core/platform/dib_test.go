@@ -3,6 +3,7 @@ package platform
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
 	"image/color"
 	"image/png"
 	"testing"
@@ -100,5 +101,45 @@ func TestDIBRejectsBadInput(t *testing.T) {
 	binary.LittleEndian.PutUint32(bad[16:20], 0)
 	if _, err := dibToPNG(bad); err == nil {
 		t.Fatal("8bpp DIB accepted")
+	}
+}
+
+func TestPNGToDIBV5RoundTrip(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	src.SetNRGBA(0, 0, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
+	src.SetNRGBA(1, 0, color.NRGBA{R: 0, G: 255, B: 0, A: 128})
+	src.SetNRGBA(0, 1, color.NRGBA{R: 0, G: 0, B: 255, A: 255})
+	src.SetNRGBA(1, 1, color.NRGBA{R: 255, G: 255, B: 255, A: 0})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, src); err != nil {
+		t.Fatal(err)
+	}
+	dib, err := pngToDIBV5(encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dib) != 124+2*2*4 || binary.LittleEndian.Uint32(dib[0:4]) != 124 ||
+		binary.LittleEndian.Uint32(dib[16:20]) != 3 {
+		t.Fatalf("DIB header fields are wrong: % x", dib[:24])
+	}
+	roundTrip, err := dibToPNG(dib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(roundTrip))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			want := src.NRGBAAt(x, y)
+			got := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			if got != want {
+				t.Fatalf("pixel %d,%d = %+v want %+v", x, y, got, want)
+			}
+		}
+	}
+	if _, err := pngToDIBV5([]byte("not a png")); err == nil {
+		t.Fatal("invalid PNG accepted")
 	}
 }

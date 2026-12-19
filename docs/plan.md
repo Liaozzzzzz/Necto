@@ -96,7 +96,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M4 — 富格式剪贴板
 
-现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读 CF_HTML / Rich Text Format / 已注册 PNG 格式并写回，另把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）归一化为 PNG。文件列表、>256 KiB 的 blob/ClipFetch、Windows CF_DIB 写回/HDROP、Linux、Android/`core-ts`、富内容真实 UI 渲染与真机验收仍未完成。
+现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux、Android/`core-ts`、富内容真实 UI 渲染与真机验收仍未完成。
 
 ### 本轮已完成（内联富格式）
 
@@ -113,7 +113,8 @@ pnpm --filter @necto/desktop-frontend test
 - [ ] 文件列表：定义清单 payload 格式、文件传输/惰性引用、各平台 HDROP / file-url 的采集与应用。
 - [ ] >256 KiB 富内容：走 blob 通道（BlobPut/FileOffer/ClipFetch 视需要），不能塞 inline；补齐进度/取消和配额。
 - [x] Windows 图像读取：CF_DIB / CF_DIBV5 → PNG 归一化（24/32 位、BI_RGB/BI_BITFIELDS，纯 Go 解码 + 测试 + Windows 交叉编译）。
-- [ ] Windows 写回 CF_DIB/CF_DIBV5（当前只写注册 PNG）；DragQueryFileW/CF_HDROP 文件列表。
+- [x] Windows 图像写回：PNG → CF_DIBV5（32 位 BGRA、top-down、RGBA bitfields、LCS_sRGB）+ 注册 PNG，同一次 `EmptyClipboard` 写入；纯 Go 往返测试与 Windows 交叉编译通过。
+- [ ] Windows 文件列表：`DragQueryFileW` / `CF_HDROP` 采集与写回。
 - [ ] macOS/Linux/Android：富文本往返真机验收；Linux 后端仍 unsupported；`core-ts` 富格式编解码与 DeviceSession 应用/降级。
 - [ ] 真正富 UI：HTML 安全渲染、图片预览、文件列表操作；当前仅弱预览和 kind 标签。
 - [ ] 跨端互操作：Go golden vector、core-ts 编解码、真实 hub 往返（HTML/图片/文件列表各一条，含 >256 KiB blob）。
