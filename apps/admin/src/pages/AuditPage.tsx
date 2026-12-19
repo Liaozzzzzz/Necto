@@ -5,6 +5,7 @@ import { cn } from "../lib/cn";
 import { PageHeader, PanelHeading, EmptyState, AuditTable } from "../components/Ui";
 import { buttonQuiet, buttonSmall, panel } from "../components/uiStyles";
 import { Icon } from "../components/Icon";
+import { Select } from "../components/Select";
 
 const filters: { value: string; label: string; matches: (action: string) => boolean }[] = [
   { value: "all", label: "全部活动", matches: () => true },
@@ -71,18 +72,13 @@ export function AuditPage({ data }: { data: DashboardData }) {
           }
         />
         <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
-          <label className="flex flex-col gap-[7px]">
-            <span className="sr-only">按活动类型筛选</span>
-            <select
-              className="h-10 min-w-[170px] rounded-[10px] border border-line bg-[#fffdf8] px-3 text-[13px] text-ink-soft outline-none focus:border-pine-700 focus:ring-4 focus:ring-pine-700/10"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            >
-              {filters.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="按活动类型筛选"
+            value={filter}
+            options={filters.map((item) => ({ value: item.value, label: item.label }))}
+            onChange={setFilter}
+            className="w-[190px]"
+          />
           <label className="relative flex min-w-[230px] flex-1 items-center">
             <span className="sr-only">搜索审计记录</span>
             <Icon name="search" size={18} className="pointer-events-none absolute left-3 text-muted" />

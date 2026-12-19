@@ -23,6 +23,15 @@ export type IconName =
   | "database"
   | "spark"
   | "chevronRight"
+  | "chevronDown"
+  | "folder"
+  | "file"
+  | "files"
+  | "download"
+  | "upload"
+  | "minimize"
+  | "maximize"
+  | "restore"
   | "spinner";
 
 const paths: Record<IconName, ReactNode> = {
@@ -140,6 +149,47 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   chevronRight: <path d="m9 5 7 7-7 7" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  folder: (
+    <>
+      <path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z" />
+      <path d="M3 10h18" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M6 3h8l4 4v14H6V3Z" />
+      <path d="M14 3v5h4" />
+      <path d="M9 13h6M9 17h4" />
+    </>
+  ),
+  files: (
+    <>
+      <path d="M8 3h6l5 5v10H8V3Z" />
+      <path d="M14 3v5h5" />
+      <path d="M5 7v14h11" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" />
+      <path d="M4 20h16" />
+    </>
+  ),
+  upload: (
+    <>
+      <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5" />
+      <path d="M4 20h16" />
+    </>
+  ),
+  minimize: <path d="M5 12h14" />,
+  maximize: <rect x="5" y="5" width="14" height="14" rx="1.5" />,
+  restore: (
+    <>
+      <rect x="4" y="8" width="12" height="12" rx="1.5" />
+      <path d="M8 8V4h12v12h-4" />
+    </>
+  ),
   spinner: <path d="M21 12a9 9 0 1 1-6.2-8.6" />,
 };
 
