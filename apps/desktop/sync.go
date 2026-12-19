@@ -151,10 +151,25 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	if downloadDir == "" {
 		return errors.New("resolve desktop download dir: system Downloads directory is unavailable")
 	}
+	folderOpts, err := service.FoldersFromConfig(a.cfg.Folders)
+	if err != nil {
+		return err
+	}
+	_, lazyFileClipboard := a.clipboard.(platform.LazyFileClipboard)
+	var onLazyFileList func(context.Context, string, []service.LazyFileListEntry) error
+	if lazyFileClipboard {
+		onLazyFileList = a.applyLazyFileList
+	}
 	svc, err := service.New(ctx, service.Options{
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
-		UploadPolicy:          a.cfg.File.UploadPolicy,
+		UploadPolicy:         a.cfg.File.UploadPolicy,
+		Folders:              folderOpts,
+		TrashDays:            a.cfg.Retention.TrashDays,
+		VersionRetentionDays: a.cfg.Retention.VersionDays,
+		OnFoldersChanged: func() {
+			a.emit("folders:changed", nil)
+		},
 		RelayListener:         true,
 		KeyEpochRetentionDays: a.cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    a.cfg.Security.RotateIntervalDays,
@@ -163,10 +178,12 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
 		},
 		DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
-		ApplyText:     a.applyRemoteText,
-		ApplyClip:     a.applyRemoteClip,
-		ApplyFileList: a.applyRemoteFileList,
-		MaxBlobBytes:  a.cfg.Clipboard.MaxCaptureBytes,
+		ApplyText:         a.applyRemoteText,
+		ApplyClip:         a.applyRemoteClip,
+		ApplyFileList:     a.applyRemoteFileList,
+		MaxBlobBytes:      a.cfg.Clipboard.MaxCaptureBytes,
+		LazyFileClipboard: lazyFileClipboard,
+		OnLazyFileList:    onLazyFileList,
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
@@ -382,6 +399,51 @@ func (a *DesktopApp) applyRemoteFileList(ctx context.Context, clip clipboard.Cli
 		return err
 	}
 	a.recordClipboardWriteLocked(strings.Join(files, "\x00"))
+	return nil
+}
+
+// applyLazyFileList installs an OS-level promise for a received file-list
+// ClipPut. No file bytes are fetched until the user pastes; the platform's
+// provider callback then calls service.MaterializeFileList and returns the
+// materialized path for the requested entry.
+func (a *DesktopApp) applyLazyFileList(ctx context.Context, eventID string, entries []service.LazyFileListEntry) error {
+	backend, ok := a.clipboard.(platform.LazyFileClipboard)
+	if !ok {
+		return fmt.Errorf("%w: lazy file-list clipboard", service.ErrClipboardUnsupported)
+	}
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return errors.New("同步服务尚未就绪，无法设置惰性文件剪贴板")
+	}
+	files := make([]platform.LazyFile, len(entries))
+	for i, entry := range entries {
+		files[i] = platform.LazyFile{Name: entry.Name, Size: entry.Size}
+	}
+	fetch := func(index int) (string, error) {
+		if index < 0 || index >= len(entries) {
+			return "", fmt.Errorf("lazy file index %d out of range", index)
+		}
+		// The paste may happen long after the sync connection that delivered
+		// the descriptor; never tie materialization to that old ctx lifetime.
+		paths, err := rt.service.MaterializeFileList(context.Background(), eventID, 5*time.Minute)
+		if err != nil {
+			return "", err
+		}
+		if index >= len(paths) {
+			return "", fmt.Errorf("lazy file index %d missing after materialize", index)
+		}
+		return paths[index], nil
+	}
+	a.clipMu.Lock()
+	defer a.clipMu.Unlock()
+	if err := backend.WriteLazyFiles(files, fetch); err != nil {
+		return err
+	}
+	names := make([]string, len(entries))
+	for i := range entries {
+		names[i] = entries[i].Name
+	}
+	a.recordClipboardWriteLocked(strings.Join(names, "\x00"))
 	return nil
 }
 

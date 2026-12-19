@@ -69,6 +69,20 @@ type RichClipboard interface {
 	WriteClip(ClipContent) error
 }
 
+// LazyFile is one promised file on the clipboard. The bytes do not exist at
+// clipboard-write time; Fetch is called only when the user pastes.
+type LazyFile struct {
+	Name string
+	Size uint64
+}
+
+// LazyFileClipboard is implemented by backends that can expose files whose
+// bytes are fetched on paste. Fetch(index) blocks until the file is available
+// locally and returns its path; it may invoke the network sync engine.
+type LazyFileClipboard interface {
+	WriteLazyFiles(files []LazyFile, fetch func(index int) (string, error)) error
+}
+
 // ClipboardBackend reads and writes the system clipboard. The base interface
 // always supports plain text; rich formats are advertised by RichClipboard.
 type ClipboardBackend interface {

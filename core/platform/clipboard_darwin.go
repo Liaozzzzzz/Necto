@@ -15,6 +15,7 @@ bool nectoClipboardWrite(const char *bytes, long length);
 bool nectoClipboardWriteData(int kind, const char *bytes, long length);
 char *nectoClipboardReadFiles(long *length);
 bool nectoClipboardWriteFiles(const char *bytes, long length);
+bool nectoClipboardIsLazy(void);
 */
 import "C"
 
@@ -34,6 +35,12 @@ func newClipboardBackend() ClipboardBackend { return darwinClipboard{} }
 // ConcealedType marker is checked before reading the string, matching the
 // mandatory sensitive-content order in docs/clipboard.md §3.5.
 func (darwinClipboard) Snapshot() (*RawClip, error) {
+	if bool(C.nectoClipboardIsLazy()) {
+		// A Necto lazy file promise is on the clipboard. Reading the file URLs
+		// would invoke the provider and download bytes immediately, defeating
+		// lazy paste; the promise is internal state, not a user copy.
+		return nil, nil
+	}
 	var length C.long
 	var sensitive C.bool
 	ptr := C.nectoClipboardRead(&length, &sensitive)

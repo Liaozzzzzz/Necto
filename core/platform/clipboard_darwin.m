@@ -212,3 +212,99 @@ bool nectoClipboardWriteFiles(const char *bytes, long length) {
     });
     return result;
 }
+
+// ---------------------------------------------------------------
+// P2 lazy file clipboard: NSPasteboardItemDataProvider promises.
+// The moment a receiving app asks for the file URL, we block until the sync
+// engine has materialized the file, then return the URL of the real path.
+// ---------------------------------------------------------------
+
+extern char *nectoGoMaterializeFile(long long handle, int index, long *outLen, char **outErr);
+static NSString *const nectoLazyMarkerType = @"org.necto.lazy-files";
+static NSMutableArray *nectoLazyProviders = nil;
+
+@interface NectoNSPromiseProvider : NSObject <NSPasteboardItemDataProvider>
+@property (nonatomic, assign) long long handle;
+@property (nonatomic, assign) int index;
+@end
+
+@implementation NectoNSPromiseProvider
+- (void)pasteboard:(NSPasteboard *)pasteboard item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    if (![type isEqualToString:@"public.file-url"]) {
+        return;
+    }
+    long outLen = 0;
+    char *err = NULL;
+    char *rawPath = nectoGoMaterializeFile(self.handle, self.index, &outLen, &err);
+    if (rawPath == NULL) {
+        if (err != NULL) {
+            NSLog(@"Necto lazy file materialize failed: %s", err);
+            free(err);
+        }
+        return;
+    }
+    NSString *path = [NSString stringWithUTF8String:rawPath];
+    free(rawPath);
+    if (path == nil) return;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    NSString *absolute = [url absoluteString];
+    NSData *data = [absolute dataUsingEncoding:NSUTF8StringEncoding];
+    if (data != nil) {
+        [item setData:data forType:type];
+    }
+}
+@end
+
+bool nectoClipboardWriteLazyFiles(const char *names, long length, long long handle) {
+    if (length <= 0) return false;
+    __block bool result = false;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            if (nectoLazyProviders == nil) {
+                nectoLazyProviders = [[NSMutableArray alloc] init];
+            }
+            [nectoLazyProviders removeAllObjects];
+            NSMutableArray<NSPasteboardItem *> *items = [NSMutableArray array];
+            const char *cursor = names;
+            const char *end = names + length;
+            int index = 0;
+            while (cursor < end) {
+                const char *nul = memchr(cursor, 0, (size_t)(end - cursor));
+                size_t n = nul ? (size_t)(nul - cursor) : (size_t)(end - cursor);
+                if (n > 0) {
+                    NSString *name = [[NSString alloc] initWithBytes:cursor length:n encoding:NSUTF8StringEncoding];
+                    NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+                    NectoNSPromiseProvider *provider = [[NectoNSPromiseProvider alloc] init];
+                    provider.handle = handle;
+                    provider.index = index;
+                    [nectoLazyProviders addObject:provider];
+                    [item setDataProvider:provider forTypes:@[@"public.file-url"]];
+                    [item setData:[[NSData alloc] init] forType:nectoLazyMarkerType];
+                    if (name != nil) {
+                        [item setString:name forType:NSPasteboardTypeString];
+                    }
+                    [items addObject:item];
+                    index++;
+                }
+                if (!nul) break;
+                cursor = nul + 1;
+            }
+            if (items.count == 0) return;
+            NSPasteboard *pb = [NSPasteboard generalPasteboard];
+            [pb clearContents];
+            result = [pb writeObjects:items] == YES;
+        }
+    });
+    return result;
+}
+
+bool nectoClipboardIsLazy(void) {
+    __block bool result = false;
+    nectoClipboardOnMain(^{
+        @autoreleasepool {
+            NSArray<NSPasteboardType> *types = [[NSPasteboard generalPasteboard] types];
+            result = [types containsObject:nectoLazyMarkerType];
+        }
+    });
+    return result;
+}
