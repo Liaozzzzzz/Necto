@@ -1,0 +1,134 @@
+import React from 'react';
+import ReactTestRenderer, {act} from 'react-test-renderer';
+import {ConnectedShell} from '../src/connected/ConnectedShell';
+import type {RuntimeSnapshot} from '../src/runtime';
+
+function snapshot(): RuntimeSnapshot {
+  return {
+    phase: 'online',
+    paired: true,
+    transport: 'quic',
+    error: null,
+    deviceId: 'a'.repeat(32),
+    model: 'vivo V2509A',
+    deviceName: 'Android · vivo V2509A',
+    devices: [
+      {
+        deviceId: Uint8Array.from({length: 16}, (_, index) => index + 1),
+        name: 'MacBookPro',
+        online: true,
+        platform: 1,
+        capabilities: 1,
+      },
+    ],
+    history: [
+      {
+        id: 'text-1',
+        direction: 'in',
+        kind: 'text',
+        text: '测试文字',
+        atMs: Date.now(),
+        from: '998dd6d4',
+      },
+      {
+        id: 'file-1',
+        direction: 'in',
+        kind: 'file',
+        name: '报告.pdf',
+        size: 2048,
+        path: '/Download/Necto/报告.pdf',
+        atMs: Date.now() - 1000,
+        from: '998dd6d4',
+      },
+    ],
+    batteryIgnored: false,
+    notificationListenerEnabled: true,
+  };
+}
+
+function findTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
+  return renderer.root.findAll(
+    node =>
+      node.props.testID === `tab-${key}` &&
+      node.props.accessibilityRole === 'tab' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+}
+
+async function pressTab(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  key: string,
+) {
+  await act(async () => {
+    findTab(renderer, key).props.onPress();
+  });
+}
+
+function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
+  return renderer.root.findAll(
+    node =>
+      typeof node.props.onChangeText === 'function' &&
+      typeof node.props.placeholder === 'string' &&
+      node.props.placeholder.includes('输入要同步'),
+  )[0];
+}
+
+test('a connected phone gets five Wails-like bottom tabs', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const tabs = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'tab' &&
+      typeof node.props.onPress === 'function',
+  );
+  expect([...new Set(tabs.map(tab => tab.props.accessibilityLabel))]).toEqual([
+    '总览',
+    '历史',
+    '文件',
+    '设备',
+    '设置',
+  ]);
+  expect(findTab(renderer, 'overview').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(JSON.stringify(renderer.toJSON())).toContain('把今天，系在一起。');
+  const composer = findComposer(renderer);
+  await act(async () => {
+    composer.props.onChangeText('还没发送的草稿');
+  });
+
+  await pressTab(renderer, 'history');
+  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(JSON.stringify(renderer.toJSON())).toContain('收发过的，都在这里。');
+  expect(JSON.stringify(renderer.toJSON())).toContain('测试文字');
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('报告.pdf');
+
+  await pressTab(renderer, 'files');
+  expect(JSON.stringify(renderer.toJSON())).toContain('传过来的，都放好了。');
+  expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
+
+  await pressTab(renderer, 'devices');
+  expect(JSON.stringify(renderer.toJSON())).toContain('这根绳上，不止你一个。');
+  expect(JSON.stringify(renderer.toJSON())).toContain('MacBookPro');
+
+  await pressTab(renderer, 'settings');
+  expect(JSON.stringify(renderer.toJSON())).toContain(
+    '让 Necto 按你的方式运行。',
+  );
+  expect(JSON.stringify(renderer.toJSON())).toContain('通知已允许镜像');
+
+  await pressTab(renderer, 'overview');
+  expect(findComposer(renderer).props.value).toBe('还没发送的草稿');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});

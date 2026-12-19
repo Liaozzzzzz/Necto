@@ -494,6 +494,33 @@ export class MobileRuntime {
     });
   }
 
+  /** Put a locally stored history entry back on the system clipboard. */
+  async copyToClipboard(text: string): Promise<void> {
+    if (!text) throw new Error('没有可复制的文本');
+    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    const written = await nectoNative.writeClipboard(text);
+    if (!written) throw new Error('写入系统剪贴板失败');
+  }
+
+  /** Delete one local history row; this does not affect messages already delivered. */
+  async removeHistoryEntry(id: string): Promise<void> {
+    const next = this.history.filter(entry => entry.id !== id);
+    if (next.length === this.history.length) return;
+    this.history = next;
+    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history));
+    this.emit();
+  }
+
+  /** Clear local text history while leaving received/sent file records intact. */
+  async clearTextHistory(): Promise<number> {
+    const removed = this.history.filter(entry => entry.kind === 'text').length;
+    if (removed === 0) return 0;
+    this.history = this.history.filter(entry => entry.kind !== 'text');
+    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history));
+    this.emit();
+    return removed;
+  }
+
   /** Push any pending ACTION_SEND / quick-tile text or files while connected. */
   async drainPendingShares(): Promise<void> {
     if (this.drainingShares || !nectoNative || !this.session || this.phase !== 'online') return;

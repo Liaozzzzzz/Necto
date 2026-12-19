@@ -28,8 +28,13 @@
   - `NectoService`：`dataSync` 前台服务（常驻通知），`BootReceiver` 在开机时尝试启动；
     `NectoStatus` 把已连接 / 离线 / 暂停同步到常驻通知和磁贴状态。
   - `NectoModule` 还用 `NectoStatus.update` / `TileService.requestListeningState` 刷新磁贴。
-- **界面**：状态/传输、配对（含 SAS 确认）、设备列表、发送文字、本机收发历史、
-  暂停/恢复、立即重连、电池优化设置入口与通知访问权限入口。收到文本会写入系统剪贴板并记入历史。
+- **界面**：未配对时保留原来的单屏配对页（二维码/粘贴配对码、SAS 确认）。配对后把 Wails
+  侧栏的五个区域适配成底部标签：**总览**（连接状态、统计、发送文字/读剪贴板、最近往来）、
+  **历史**（搜索、复制回剪贴板、删除、清空文字记录）、**文件**（收发筛选、文件保存路径）、
+  **设备**（本机身份、已配对设备在线状态、立即重连）和 **设置**（同步暂停/恢复、通知镜像、
+  电池优化、关于）。配对卡本身不出现标签栏；`MobileRuntime.copyToClipboard` /
+  `removeHistoryEntry` / `clearTextHistory` 为标签页的历史操作提供本地能力。收到文本仍会
+  写入系统剪贴板并记入历史。
 - **通知镜像（P1 端到端）**：`NectoNotificationListener` 过滤自身/常驻/group summary 通知，
   以 `sbn.key` 的 SHA-256 前 16 字节作为通知 ID；`NotificationInbox` 排队交给 JS。
   `DeviceSession.sendNotification` 发送 `NotifyPut`，`DeviceSession.sendNotificationReply` 只向来源设备发 `NotifyReply`。
@@ -64,7 +69,8 @@ cd android && ./gradlew assembleDebug
 ```
 
 本次已执行：`go test ./...`、`pnpm test:core-ts`（65 个测试）、`pnpm test:desktop`（28 个测试）、
-移动端 `tsc`、Jest（6 个测试）、Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
+移动端 `tsc`、Jest（7 个测试，含未配对不显示标签栏和配对后五标签切换）、
+Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
 （release APK 含 Hermes bundle 和四个 ABI 的 `libquicbridge.so`）。
 通知镜像新增了 Go `core/notify` codec + `notify-01.json` golden vector、
 `core/service` 真实 hub 往返测试与桌面 App 通知卡片测试。
@@ -76,6 +82,11 @@ cd android && ./gradlew assembleDebug
 已跑通；文件、分享、磁贴、通知镜像、断网补收与息屏保活仍未做真机验收。
 真机也验证了 `WAKE_LOCK` 权限、release 的 LAN `ws://` 明文策略以及 Hermes 所需的
 `getRandomValues`、`TextDecoder`（含 fatal 模式）补全。仪器化测试尚未执行。
+
+2026-12-19 覆盖安装含底部标签栏的 release APK（保留已配对数据）：强停重开后仍连接真实
+Wails hub，显示“在线 · QUIC”；总览 / 历史 / 文件 / 设备 / 设置五个标签逐一切换正常，
+原有收到文本和 MacBookPro / DESKTOP-77955RB 设备列表仍在。未清空数据复测首次配对；
+未配对时只显示配对卡、不出现标签栏由 Jest 的 `App.test.tsx` 覆盖。
 
 ## 3. 未完成 / 未验证的缺口
 
