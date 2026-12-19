@@ -64,6 +64,8 @@ export interface DeviceClipRecord {
   receivedAtMs: number;
   kind: number;
   text: string;
+  /** Inline payload for a rich ClipPut accepted by the caller. */
+  inline?: Uint8Array;
   preview?: string;
   mime?: string;
   sensitive: boolean;
@@ -144,6 +146,8 @@ export interface DeviceSessionConfig {
    * implemented yet and throw a clear error.
    */
   directPeer?: boolean;
+  /** Clipboard kinds this caller can apply. Defaults to plain text only. */
+  acceptedClipKinds?: number[];
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -244,6 +248,7 @@ export class DeviceSession {
   private readonly now: () => number;
   private readonly capabilities: number | bigint;
   private readonly platform: number;
+  private readonly acceptedClipKinds: Set<number>;
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -283,6 +288,7 @@ export class DeviceSession {
     this.now = now;
     this.capabilities = config.capabilities ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
     this.platform = config.platform ?? 3;
+    this.acceptedClipKinds = new Set(config.acceptedClipKinds ?? [ClipKind.Text]);
     this.onClip = config.onClip;
     this.onNotification = config.onNotification;
     this.onNotificationReply = config.onNotificationReply;
@@ -772,8 +778,12 @@ export class DeviceSession {
       else this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate event");
       return;
     }
-    if (clip.kind !== ClipKind.Text || clip.payload.inline === undefined) {
+    if (clip.payload.inline === undefined) {
       sendOutcome(ClipAckResult.Skipped, "unsupported clip kind or payload");
+      return;
+    }
+    if (!this.acceptedClipKinds.has(clip.kind)) {
+      sendOutcome(ClipAckResult.Skipped, "unsupported clip kind");
       return;
     }
     if (clip.sensitive) {
@@ -784,12 +794,12 @@ export class DeviceSession {
       sendOutcome(ClipAckResult.Skipped, "no clipboard handler configured");
       return;
     }
-    const text = new TextDecoder().decode(clip.payload.inline);
+    const text = clip.kind === ClipKind.Text ? new TextDecoder().decode(clip.payload.inline) : "";
     const record: DeviceClipRecord = {
       eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: Number(clip.seq),
       contentId: clip.contentId.slice(), createdAtMs: clip.createdAtMs, receivedAtMs: this.now(),
-      kind: clip.kind, text, preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive,
-      pinned: clip.pinned,
+      kind: clip.kind, text, inline: clip.payload.inline.slice(),
+      preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive, pinned: clip.pinned,
     };
     try {
       await this.onClip(record);

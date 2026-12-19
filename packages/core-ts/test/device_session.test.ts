@@ -441,3 +441,69 @@ describe("DeviceSession cross-transport dedupe", () => {
     await session.stop();
   });
 });
+
+function richClipEnvelope(sender: DeviceIdentity, kind: number, inline: Uint8Array, seq: number): {
+  env: ReturnType<typeof sealEnvelopeCBOR>; header: EnvelopeHeader; eventId: Uint8Array;
+} {
+  const now = 1_766_000_000_000;
+  const eventId = uuidV7(now, new Uint8Array(10).fill(seq + 80));
+  const msgId = uuidV7(now, new Uint8Array(10).fill(seq + 90));
+  const cid = contentId(kind, inline);
+  const body = encodeClipPut({
+    eventId, origin: sender.deviceId.slice(), seq, createdAtMs: now,
+    contentId: cid, kind, payload: { inline, len: inline.length },
+    sensitive: false, preview: "rich preview", mime: undefined, pinned: false, ttlMs: 0, ts: now, schema: 1,
+  });
+  const header: EnvelopeHeader = {
+    knotId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
+    recipients: [], bodyType: MessageTypes.ClipPut,
+  };
+  return { env: sealEnvelopeCBOR(header, k1, sender.ed25519Seed, body), header, eventId };
+}
+
+describe("DeviceSession inline rich ClipPut", () => {
+  it("dispatches inline HTML when the caller accepts that kind", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      acceptedClipKinds: [ClipKind.Text, ClipKind.HTML],
+      onClip: (record) => { records.push(record); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const html = new TextEncoder().encode("<p>rich <b>text</b></p>");
+    const { env } = richClipEnvelope(sender, ClipKind.HTML, html, 1);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => records.length === 1, "rich clip callback");
+    expect(records[0].kind).toBe(ClipKind.HTML);
+    expect(records[0].text).toBe("");
+    expect(records[0].inline).toEqual(html);
+    await waitFor(() => transport.sentEnvelopes.length === 1, "rich ClipAck");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
+    await session.stop();
+  });
+
+  it("skips inline HTML when the caller only accepts text", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    let applied = 0;
+    const session = await baseSession(receiver, transport, {
+      onClip: () => { applied += 1; },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const { env } = richClipEnvelope(sender, ClipKind.HTML, new TextEncoder().encode("<b>nope</b>"), 2);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => transport.sentEnvelopes.length === 1, "skipped ClipAck");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Skipped);
+    expect(applied).toBe(0);
+    await session.stop();
+  });
+});

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  ClipKind,
   DeviceCapabilities,
   DeviceSession,
   QuicClient,
@@ -35,6 +36,7 @@ const HISTORY_LIMIT = 200;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
+const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML];
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -382,6 +384,7 @@ export class MobileRuntime {
       seenMessageIds: this.state.seenMessageIds, seenEventIds: this.state.seenEventIds,
       peers: this.state.peers, capabilities: CAPABILITIES,
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
+      acceptedClipKinds: ACCEPTED_CLIP_KINDS,
       onClip: (record) => this.handleIncomingClip(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
@@ -487,6 +490,7 @@ export class MobileRuntime {
         deviceName: this.settings.deviceName,
         platform: 3,
         transport: opened.client,
+        acceptedClipKinds: ACCEPTED_CLIP_KINDS,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
@@ -626,13 +630,26 @@ export class MobileRuntime {
   }
 
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
-    try {
-      await nectoNative?.writeClipboard(record.text);
-    } catch (error) {
-      this.error = `写入剪贴板失败：${errorText(error)}`;
+    let historyText = record.text;
+    if (record.kind === ClipKind.HTML) {
+      if (!record.inline || record.inline.length === 0) throw new Error('HTML 剪贴板内容为空');
+      if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
+        throw new Error('Necto 原生模块不支持 HTML 剪贴板');
+      }
+      const written = await nectoNative.writeClipboardRich(
+        'html', encodeBase64(record.inline), record.preview ?? null,
+      );
+      if (!written) throw new Error('写入 HTML 剪贴板失败');
+      historyText = record.preview ?? 'HTML 剪贴板';
+    } else {
+      try {
+        await nectoNative?.writeClipboard(record.text);
+      } catch (error) {
+        this.error = `写入剪贴板失败：${errorText(error)}`;
+      }
     }
     this.appendHistory({
-      id: toHex(record.eventId), direction: 'in', kind: 'text', text: record.text,
+      id: toHex(record.eventId), direction: 'in', kind: 'text', text: historyText,
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
     });
   }

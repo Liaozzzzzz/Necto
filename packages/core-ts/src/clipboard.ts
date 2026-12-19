@@ -8,8 +8,11 @@ export const MAX_PREVIEW_RUNES = 200;
 
 export const ClipKind = {
   Text: 0,
+  HTML: 1,
+  RTF: 2,
   ImagePNG: 3,
   FileList: 4,
+  Binary: 5,
 } as const;
 
 export class ClipboardError extends Error {

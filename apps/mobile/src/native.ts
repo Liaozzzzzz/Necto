@@ -40,6 +40,7 @@ export interface DiscoveredHub {
 export interface NectoNativeModule {
   readClipboard(): Promise<ClipboardRead | null>;
   writeClipboard(text: string): Promise<boolean>;
+  writeClipboardRich(kind: 'html', base64: string, preview: string | null): Promise<boolean>;
   sealSecret(plain: string): Promise<string>;
   unsealSecret(blob: string): Promise<string>;
   takePendingShare(): Promise<PendingShare | null>;

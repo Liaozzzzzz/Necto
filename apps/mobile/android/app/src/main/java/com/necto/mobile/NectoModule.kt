@@ -104,6 +104,18 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
+    fun writeClipboardRich(kind: String, base64: String, preview: String?, promise: Promise) = onMain(promise) {
+        if (kind.lowercase() != "html") throw IllegalArgumentException("Android 剪贴板暂只支持 HTML 富文本")
+        val html = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+        if (html.isEmpty()) throw IllegalArgumentException("HTML 剪贴板内容为空")
+        val plain = preview?.takeIf { it.isNotBlank() }
+            ?: html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+        val manager = reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newHtmlText("Necto", plain, html))
+        true
+    }
+
+    @ReactMethod
     fun sealSecret(plain: String, promise: Promise) = onIo(promise) { SecureStore.seal(plain) }
 
     @ReactMethod

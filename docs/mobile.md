@@ -92,6 +92,7 @@ Wails hub，显示“在线 · QUIC”；总览 / 历史 / 文件 / 设备 / 设
 
 - **手机作 QUIC server、桌面 LAN 直连与 relay 路由**仍未接入：`core-ts` 已新增 `HandshakeServer` / `QuicServer`（基于原生 bridge 的 listen/accept/acceptStream 和 TLS exporter，已完成双向握手与 Ping/Pong 测试），`DeviceSession` 的 `directPeer` 模式也已支持直接文本/文件收发并回 `EnvelopeAck`（直连文件为 offer→accept 后再流块；断点续传/重试尚未做）。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听（`0.0.0.0:0`），用 `NsdLanAdvertiser` 通过 `NsdManager.registerService` 广播 `_necto._udp` 的 `id/v/fp` TXT；accept 的桌面连接会建立 `DeviceSession directPeer` 会话（直接文本/文件，直连文件仍无断点续传），暂停/重新配对时注销并关闭。桌面端已能 mDNS 浏览、在设备行显示手机 LAN 候选（`lan_address`）并点击做固定手机身份公钥的 QUIC 握手 + Ping/Pong 探测（`ProbeLanPeer`）；hub 离线时新捕获的剪贴板文本/富内容会经同一封 outbox 信封一次性 LAN 直投手机。`DeviceSession.mergeSeenIds` 把其它会话的 Seen 集合并入 hub 会话，runtime 广播给全部 LAN 会话，避免 hub 恢复后重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、LAN→direct→relay 回退与真机验收。NsdManager 已能发现 NAS 的
   `_necto._udp` 地址并用它重试 QUIC。
+- **富格式剪贴板**：`DeviceSession` 新增 `acceptedClipKinds`（默认仅文本）；`MobileRuntime` 声明 Text+HTML，收到内联 HTML ClipPut 时通过 `NectoModule.writeClipboardRich('html', base64, preview)` 用 `ClipData.newHtmlText` 写入系统剪贴板，并记录预览历史；RTF/PNG 仍被跳过，手机剪贴板富格式采集/发送尚未做。
 - **后台 JS 生命周期**：`NectoService` 前台服务启动 `NectoHeadlessTaskService`（React Native
   `HeadlessJsTaskService`，task `NectoHeadless`，timeout=0、allowedInForeground=true）；
   `index.js` 注册该 task，headless 与 UI 共用 `src/appRuntime.ts` 的同一个 `MobileRuntime`，
