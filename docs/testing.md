@@ -255,7 +255,7 @@ type Transport interface { Dial(addr) / Accept() / OpenStream() / SendFrame() / 
 | Windows（windows-latest） | 同 + `clipboard` 的 Win 后端（FakeClipboard 抽象之上）+ 命名管道 + Wails 桌面 `wails build` + WebView2 打包检查 |
 | macOS（macos-latest） | 同 + 轮询逻辑单测（mock pasteboard）+ `wails build`（WKWebView） |
 | Linux + `core-ts`（Node） | `pnpm --filter ./packages/core-ts test`（Vitest 单测 + golden 双实现 + WSS 互操作）；`tsc --noEmit` |
-| Linux + Android | `GOOS=android go build -buildmode=c-shared ./cmd/quicbridge`（4 ABI，NDK）→ `cd apps/mobile && pnpm install --frozen-lockfile && ./gradlew assembleDebug`；Kotlin JUnit + Jest |
+| Linux + Android | `sh apps/mobile/scripts/build-quicbridge.sh`（4 ABI，NDK）→ `cd apps/mobile && npm install && npm test -- --runInBand && cd android && ./gradlew assembleDebug`；Kotlin JUnit + Jest |
 | Linux + Web | `pnpm build:admin`；`pnpm --filter ./apps/desktop/frontend build`；embedded 资源进 `nectod` 后 `healthz` 200 |
 | Docker（linux/amd64） | 镜像构建 + `GET /healthz` + `/` 返回 React 页面 |
 

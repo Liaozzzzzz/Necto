@@ -1,0 +1,48 @@
+import {NativeModules} from 'react-native';
+import {
+  nativeQuicBridge,
+  type NativeQuicBridgeModule,
+  type QuicBridgePort,
+} from '@necto/core-ts';
+
+export interface ClipboardRead {
+  hasText: boolean;
+  sensitive: boolean;
+  text: string | null;
+}
+
+export interface PendingShare {
+  id: string;
+  kind: 'text' | 'file';
+  text?: string;
+  name?: string;
+  mime?: string;
+  size: number;
+}
+
+export interface NectoNativeModule {
+  readClipboard(): Promise<ClipboardRead | null>;
+  writeClipboard(text: string): Promise<boolean>;
+  sealSecret(plain: string): Promise<string>;
+  unsealSecret(blob: string): Promise<string>;
+  takePendingShare(): Promise<PendingShare | null>;
+  readSharedFile(id: string): Promise<string>;
+  deleteSharedFile(id: string): Promise<void>;
+  startService(): Promise<boolean>;
+  stopService(): Promise<boolean>;
+  updateStatus(label: string, active: boolean): Promise<void>;
+  getDeviceModel(): Promise<string>;
+  isIgnoringBatteryOptimizations(): Promise<boolean>;
+  openBatteryOptimizationSettings(): Promise<boolean>;
+}
+
+export const nectoNative = (NativeModules.Necto as NectoNativeModule | undefined) ?? null;
+
+export const quicBridge: QuicBridgePort | null = NativeModules.QuicBridge
+  ? nativeQuicBridge(NativeModules.QuicBridge as NativeQuicBridgeModule)
+  : null;
+
+export function requireNectoNative(): NectoNativeModule {
+  if (!nectoNative) throw new Error('Necto 原生模块不可用');
+  return nectoNative;
+}

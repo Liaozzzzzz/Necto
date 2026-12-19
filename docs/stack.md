@@ -182,7 +182,7 @@ necto/
 | Admin 静态镜像（可选） | `docker buildx build -f deploy/docker/Dockerfile.admin .` → `necto-admin:<version>`（node build → nginx 只发静态 dist，ADR-0024） | — |
 | TS 核心 | `pnpm --filter ./packages/core-ts test` + `tsc --noEmit` | — |
 | Android QUIC 桥 | `GOOS=android go build -buildmode=c-shared -o libquicbridge.so ./cmd/quicbridge`（arm64-v8a / armeabi-v7a / x86_64 / x86，NDK） | Android |
-| APK | `cd apps/mobile && pnpm install --frozen-lockfile && pnpm exec react-native run-android` / `./gradlew assembleRelease` | Android |
+| APK | `cd apps/mobile && npm install && sh scripts/build-quicbridge.sh && npm exec react-native run-android` / `cd android && ./gradlew assembleRelease` | Android |
 | iOS 壳 | `cd apps/mobile/ios && pod install`，Xcode 打开可编译（无业务） | iOS |
 
 - Wails 用 `wails.json` 指定 `frontend:install` / `frontend:build`；产物是单个 `.exe` / `.app`。

@@ -1,0 +1,515 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  DeviceCapabilities,
+  DeviceSession,
+  QuicClient,
+  WssClient,
+  decodeBase64,
+  generateIdentity,
+  joinPairingViaWss,
+  type DeviceClipRecord,
+  type DeviceIdentity,
+  type DevicePeerRecord,
+  type DeviceSessionState,
+  type MemberTransport,
+  type PairingURI,
+} from '@necto/core-ts';
+import {nectoNative, quicBridge} from './native';
+import {
+  parseBinding, parseHistory, serializeIdentity, serializeSyncState,
+  storedToHub, toHex, deserializeIdentity, deserializeSyncState,
+  type HistoryEntry, type StoredBinding,
+} from './serialization';
+
+const IDENTITY_KEY = 'necto.identity.v1';
+const BINDING_KEY = 'necto.binding.v1';
+const SYNC_KEY = 'necto.sync.v1';
+const HISTORY_KEY = 'necto.history.v1';
+const SETTINGS_KEY = 'necto.settings.v1';
+const HISTORY_LIMIT = 200;
+const RECONNECT_MIN_MS = 2000;
+const RECONNECT_MAX_MS = 30000;
+const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest;
+
+export type RuntimePhase = 'loading' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'paused' | 'error';
+export type TransportKind = 'quic' | 'wss';
+
+export interface RuntimeSnapshot {
+  phase: RuntimePhase;
+  paired: boolean;
+  transport: TransportKind | null;
+  error: string | null;
+  deviceId: string | null;
+  model: string;
+  deviceName: string;
+  devices: DevicePeerRecord[];
+  history: HistoryEntry[];
+  batteryIgnored: boolean | null;
+}
+
+interface Settings {
+  deviceName: string;
+  paused: boolean;
+}
+
+function errorText(value: unknown): string {
+  return value instanceof Error ? value.message : String(value);
+}
+
+function parseSettings(text: string | null): Settings | null {
+  if (!text) return null;
+  try {
+    const raw = JSON.parse(text) as Partial<Settings>;
+    if (typeof raw.deviceName !== 'string' || typeof raw.paused !== 'boolean') return null;
+    return {deviceName: raw.deviceName, paused: raw.paused};
+  } catch {
+    return null;
+  }
+}
+
+function hostOnly(hostPort: string): string | null {
+  if (hostPort.startsWith('[')) {
+    const end = hostPort.indexOf(']');
+    return end > 1 ? hostPort.slice(1, end) : null;
+  }
+  const index = hostPort.lastIndexOf(':');
+  if (index <= 0) return null;
+  return hostPort.slice(0, index);
+}
+
+function quicUrlFromURI(uri: PairingURI): string | undefined {
+  if (!uri.quicPort || !uri.host) return undefined;
+  const host = hostOnly(uri.host);
+  if (!host) return undefined;
+  const bracketed = host.includes(':') ? `[${host}]` : host;
+  return `quic://${bracketed}:${uri.quicPort}`;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+/**
+ * Owns the paired-device lifecycle for the Android app: Keystore-sealed
+ * identity, persisted DeviceSessionState, QUIC-first/WSS-fallback transport,
+ * reconnect backoff and the native share inbox hand-off.
+ */
+export class MobileRuntime {
+  private readonly listeners = new Set<(snapshot: RuntimeSnapshot) => void>();
+
+  private identity: DeviceIdentity | null = null;
+  private binding: StoredBinding | null = null;
+  private state: DeviceSessionState | null = null;
+  private settings: Settings = {deviceName: 'Android', paused: false};
+  private history: HistoryEntry[] = [];
+
+  private session: DeviceSession | null = null;
+  private connecting = false;
+  private paused = false;
+  private phase: RuntimePhase = 'loading';
+  private error: string | null = null;
+  private transportKind: TransportKind | null = null;
+  private model = 'Android';
+  private batteryIgnored: boolean | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private backoffMs = RECONNECT_MIN_MS;
+  private initialized = false;
+  private drainingShares = false;
+  private lastStatusLabel = '';
+  private current: RuntimeSnapshot = {
+    phase: 'loading', paired: false, transport: null, error: null, deviceId: null,
+    model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
+  };
+
+  getSnapshot = (): RuntimeSnapshot => this.current;
+
+  subscribe = (listener: (snapshot: RuntimeSnapshot) => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private emit(): void {
+    this.current = {
+      phase: this.phase,
+      paired: this.binding !== null,
+      transport: this.transportKind,
+      error: this.error,
+      deviceId: this.identity ? toHex(this.identity.deviceId) : null,
+      model: this.model,
+      deviceName: this.settings.deviceName,
+      devices: this.session ? this.session.devices() : this.state?.peers ?? [],
+      history: this.history,
+      batteryIgnored: this.batteryIgnored,
+    };
+    const label = this.statusLabel();
+    if (nectoNative && label !== this.lastStatusLabel) {
+      this.lastStatusLabel = label;
+      void nectoNative.updateStatus(label, this.phase === 'online').catch(() => undefined);
+    }
+    for (const listener of [...this.listeners]) listener(this.current);
+  }
+
+  private statusLabel(): string {
+    switch (this.phase) {
+      case 'online':
+        return `已连接 · ${(this.transportKind ?? 'wss').toUpperCase()}`;
+      case 'connecting':
+        return '正在连接…';
+      case 'paused':
+        return '已暂停';
+      case 'unpaired':
+        return '未配对';
+      default:
+        return '离线 · 点击重连';
+    }
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    try {
+      if (!nectoNative) throw new Error('Necto 原生模块不可用');
+      this.model = await nectoNative.getDeviceModel().catch(() => 'Android');
+      this.settings = parseSettings(await AsyncStorage.getItem(SETTINGS_KEY)) ?? {
+        deviceName: `Android · ${this.model}`, paused: false,
+      };
+      this.paused = this.settings.paused;
+
+      const sealed = await AsyncStorage.getItem(IDENTITY_KEY);
+      if (sealed) {
+        this.identity = deserializeIdentity(await nectoNative.unsealSecret(sealed));
+      } else {
+        this.identity = generateIdentity();
+        await AsyncStorage.setItem(
+          IDENTITY_KEY, await nectoNative.sealSecret(serializeIdentity(this.identity)),
+        );
+      }
+
+      this.binding = parseBinding(await AsyncStorage.getItem(BINDING_KEY));
+      this.state = deserializeSyncState(await AsyncStorage.getItem(SYNC_KEY)) ?? {
+        nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
+      };
+      this.history = parseHistory(await AsyncStorage.getItem(HISTORY_KEY));
+      this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
+
+      if (!this.binding) {
+        this.phase = 'unpaired';
+        this.emit();
+        return;
+      }
+      try { await nectoNative.startService(); } catch { /* service may be restricted in background */ }
+      if (this.paused) {
+        this.phase = 'paused';
+        this.emit();
+        return;
+      }
+      this.phase = 'connecting';
+      this.emit();
+      void this.connect();
+    } catch (error) {
+      this.phase = 'error';
+      this.error = errorText(error);
+      this.emit();
+    }
+  }
+
+  /** Pair by scanning/pasting a necto://pair URI. confirmSAS runs before confirm_C. */
+  async pair(uriText: string, confirmSAS: (sas: string) => boolean | Promise<boolean>): Promise<void> {
+    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    if (!this.identity) throw new Error('设备身份尚未初始化');
+    if (this.session) await this.stopSession();
+    this.clearReconnectTimer();
+    this.phase = 'connecting';
+    this.error = null;
+    this.emit();
+    try {
+      const result = await joinPairingViaWss(uriText.trim(), this.identity, {
+        confirmSAS, capabilities: CAPABILITIES, timeoutMs: 60_000,
+      });
+      this.binding = {
+        url: result.hub.url,
+        quicUrl: quicUrlFromURI(result.uri),
+        deviceId: toHex(result.hub.deviceId),
+        ed25519Public: toHex(result.hub.ed25519Public),
+        knotId: toHex(result.knotId),
+      };
+      this.state = {
+        nextSeq: 1,
+        keys: result.keys.map(entry => ({epoch: entry.epoch, key: entry.key.slice()})),
+        seenMessageIds: [], seenEventIds: [], peers: [],
+      };
+      this.history = [];
+      this.transportKind = null;
+      this.paused = false;
+      this.settings.paused = false;
+      await AsyncStorage.multiSet([
+        [BINDING_KEY, JSON.stringify(this.binding)],
+        [SYNC_KEY, serializeSyncState(this.state)],
+        [HISTORY_KEY, '[]'],
+        [SETTINGS_KEY, JSON.stringify(this.settings)],
+      ]);
+      try { await nectoNative.startService(); } catch { /* best effort */ }
+      this.phase = 'connecting';
+      this.emit();
+      void this.connect();
+    } catch (error) {
+      this.error = errorText(error);
+      this.phase = this.binding ? 'offline' : 'unpaired';
+      this.emit();
+      throw error;
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.paused || !this.binding || this.reconnectTimer !== null) return;
+    const delay = this.backoffMs;
+    this.backoffMs = Math.min(this.backoffMs * 2, RECONNECT_MAX_MS);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+  }
+
+  private async openTransport(): Promise<{kind: TransportKind; client: MemberTransport}> {
+    if (!this.identity || !this.binding) throw new Error('尚未配对');
+    const hub = storedToHub(this.binding);
+    const peerLookup = (id: Uint8Array) =>
+      sameBytes(id, hub.deviceId) ? hub.ed25519Public : undefined;
+
+    if (this.binding.quicUrl && quicBridge) {
+      try {
+        const client = await QuicClient.connect(quicBridge, this.binding.quicUrl, {
+          identity: this.identity, capabilities: CAPABILITIES, peerLookup,
+          expectedServerId: hub.deviceId, allowUnpaired: false,
+          handshakeTimeoutMs: 3500, dialTimeoutMs: 3500,
+        });
+        return {kind: 'quic', client};
+      } catch {
+        // UDP blocked or no QUIC listener: fall back to the WSS binding.
+      }
+    }
+    const client = await WssClient.connect(this.binding.url, {
+      identity: this.identity, capabilities: CAPABILITIES, peerLookup,
+      expectedServerId: hub.deviceId, allowUnpaired: false,
+    });
+    return {kind: 'wss', client};
+  }
+
+  private async connect(): Promise<void> {
+    if (this.connecting || this.paused || !this.binding || !this.identity || !this.state) return;
+    this.connecting = true;
+    this.clearReconnectTimer();
+    if (this.phase === 'error') this.phase = 'connecting';
+    this.phase = 'connecting';
+    this.error = null;
+    this.emit();
+
+    let transport: MemberTransport | null = null;
+    let attached: DeviceSession | null = null;
+    try {
+      const opened = await this.openTransport();
+      transport = opened.client;
+      const session = await DeviceSession.connect({
+        identity: this.identity,
+        hub: storedToHub(this.binding),
+        keys: this.state.keys,
+        nextSeq: this.state.nextSeq,
+        seenMessageIds: this.state.seenMessageIds,
+        seenEventIds: this.state.seenEventIds,
+        peers: this.state.peers,
+        capabilities: CAPABILITIES,
+        deviceName: this.settings.deviceName,
+        platform: 3,
+        transport: opened.client,
+        onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
+        onStateChange: (state: DeviceSessionState) => this.handleStateChange(state),
+        onError: (error: Error) => this.handleSessionError(attached, error),
+      });
+      attached = session;
+      this.session = session;
+      this.transportKind = opened.kind;
+      this.phase = 'online';
+      this.error = null;
+      this.backoffMs = RECONNECT_MIN_MS;
+      this.emit();
+      session.start();
+      void this.drainPendingShares();
+    } catch (error) {
+      if (transport) {
+        try { transport.close(); } catch { /* ignore */ }
+      }
+      this.error = errorText(error);
+      this.phase = this.binding ? 'offline' : 'unpaired';
+      this.emit();
+      this.scheduleReconnect();
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  private handleStateChange(state: DeviceSessionState): void {
+    this.state = state;
+    void AsyncStorage.setItem(SYNC_KEY, serializeSyncState(state)).catch(() => undefined);
+    this.emit();
+  }
+
+  private handleSessionError(session: DeviceSession | null, error: Error): void {
+    if (this.session !== session) return;
+    this.error = errorText(error);
+    this.emit();
+    setTimeout(() => {
+      if (session && this.session === session && !session.isRunning && !this.paused) {
+        void this.handleDisconnected(session);
+      }
+    }, 0);
+  }
+
+  private async handleDisconnected(session: DeviceSession): Promise<void> {
+    if (this.session !== session) return;
+    this.session = null;
+    this.transportKind = null;
+    this.phase = 'offline';
+    this.emit();
+    await session.stop().catch(() => undefined);
+    this.scheduleReconnect();
+  }
+
+  private async stopSession(): Promise<void> {
+    this.clearReconnectTimer();
+    const session = this.session;
+    this.session = null;
+    this.transportKind = null;
+    if (session) await session.stop().catch(() => undefined);
+  }
+
+  async reconnectNow(): Promise<void> {
+    if (this.paused || !this.binding) return;
+    this.clearReconnectTimer();
+    if (this.session) await this.stopSession();
+    this.phase = 'connecting';
+    this.error = null;
+    this.emit();
+    void this.connect();
+  }
+
+  async pause(): Promise<void> {
+    if (this.paused) return;
+    this.paused = true;
+    this.settings = {...this.settings, paused: true};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.clearReconnectTimer();
+    await this.stopSession();
+    this.phase = 'paused';
+    this.error = null;
+    this.emit();
+  }
+
+  async resume(): Promise<void> {
+    if (!this.paused) return;
+    this.paused = false;
+    this.settings = {...this.settings, paused: false};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    if (!this.binding) {
+      this.phase = 'unpaired';
+      this.emit();
+      return;
+    }
+    try { await nectoNative?.startService(); } catch { /* best effort */ }
+    this.phase = 'connecting';
+    this.error = null;
+    this.emit();
+    void this.connect();
+  }
+
+  private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
+    try {
+      await nectoNative?.writeClipboard(record.text);
+    } catch (error) {
+      this.error = `写入剪贴板失败：${errorText(error)}`;
+    }
+    this.appendHistory({
+      id: toHex(record.eventId), direction: 'in', kind: 'text', text: record.text,
+      atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
+    });
+  }
+
+  private appendHistory(entry: HistoryEntry): void {
+    this.history = [entry, ...this.history].slice(0, HISTORY_LIMIT);
+    void AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(this.history)).catch(() => undefined);
+    this.emit();
+  }
+
+  async sendText(text: string): Promise<void> {
+    if (!this.session || this.phase !== 'online') throw new Error('尚未连接，请稍候重试');
+    const result = await this.session.sendText(text, {timeoutMs: 15_000});
+    this.appendHistory({
+      id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
+    });
+  }
+
+  /** Push any pending ACTION_SEND / quick-tile text or files while connected. */
+  async drainPendingShares(): Promise<void> {
+    if (this.drainingShares || !nectoNative || !this.session || this.phase !== 'online') return;
+    this.drainingShares = true;
+    try {
+      for (;;) {
+        const item = await nectoNative.takePendingShare();
+        if (!item) break;
+        try {
+          if (item.kind === 'text' && item.text) {
+            await this.sendText(item.text);
+          } else if (item.kind === 'file') {
+            const base64 = await nectoNative.readSharedFile(item.id);
+            const bytes = decodeBase64(base64);
+            const result = await this.session.sendFile(bytes, item.name || 'shared-file', {
+              mime: item.mime, timeoutMs: 120_000,
+            });
+            this.appendHistory({
+              id: toHex(result.msgId), direction: 'out', kind: 'file',
+              name: item.name, size: item.size, atMs: Date.now(),
+            });
+          }
+          await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
+        } catch (error) {
+          this.error = `分享发送失败：${errorText(error)}`;
+          this.emit();
+          await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
+        }
+      }
+    } catch (error) {
+      this.error = errorText(error);
+      this.emit();
+    } finally {
+      this.drainingShares = false;
+    }
+  }
+
+  async refreshBatteryStatus(): Promise<void> {
+    if (!nectoNative) return;
+    this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
+    this.emit();
+  }
+
+  async openBatterySettings(): Promise<void> {
+    await nectoNative?.openBatteryOptimizationSettings();
+  }
+
+  onAppBecameActive(): void {
+    void this.refreshBatteryStatus();
+    if (this.phase === 'online') {
+      void this.drainPendingShares();
+    } else if (this.binding && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
+      void this.connect();
+    }
+  }
+}

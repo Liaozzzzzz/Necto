@@ -1,0 +1,163 @@
+import {
+  decodeBase64,
+  encodeBase64,
+  identityFromSecrets,
+  type DeviceIdentity,
+  type DevicePeerRecord,
+  type DeviceSessionState,
+  type HubBindingInfo,
+} from '@necto/core-ts';
+
+export interface StoredBinding {
+  url: string;
+  quicUrl?: string;
+  deviceId: string;
+  ed25519Public: string;
+  knotId: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  direction: 'in' | 'out';
+  kind: 'text' | 'file';
+  text?: string;
+  name?: string;
+  size?: number;
+  atMs: number;
+  from?: string;
+}
+
+export function toHex(bytes: Uint8Array): string {
+  let out = '';
+  for (const byte of bytes) out += byte.toString(16).padStart(2, '0');
+  return out;
+}
+
+export function serializeIdentity(identity: DeviceIdentity): string {
+  return JSON.stringify({
+    ed25519Seed: encodeBase64(identity.ed25519Seed),
+    x25519Private: encodeBase64(identity.x25519Private),
+  });
+}
+
+export function deserializeIdentity(text: string): DeviceIdentity {
+  const raw = JSON.parse(text) as {ed25519Seed?: unknown; x25519Private?: unknown};
+  if (typeof raw.ed25519Seed !== 'string' || typeof raw.x25519Private !== 'string') {
+    throw new Error('identity record is missing secrets');
+  }
+  return identityFromSecrets(decodeBase64(raw.ed25519Seed), decodeBase64(raw.x25519Private));
+}
+
+export function parseBinding(text: string | null): StoredBinding | null {
+  if (!text) return null;
+  try {
+    const raw = JSON.parse(text) as Partial<StoredBinding>;
+    if (
+      typeof raw.url !== 'string' ||
+      typeof raw.deviceId !== 'string' ||
+      typeof raw.ed25519Public !== 'string' ||
+      typeof raw.knotId !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      url: raw.url,
+      quicUrl: typeof raw.quicUrl === 'string' ? raw.quicUrl : undefined,
+      deviceId: raw.deviceId,
+      ed25519Public: raw.ed25519Public,
+      knotId: raw.knotId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function storedToHub(binding: StoredBinding): HubBindingInfo {
+  return {
+    url: binding.url,
+    deviceId: decodeBase64(binding.deviceId),
+    ed25519Public: decodeBase64(binding.ed25519Public),
+    knotId: decodeBase64(binding.knotId),
+  };
+}
+
+function serializePeer(peer: DevicePeerRecord) {
+  return {
+    deviceId: encodeBase64(peer.deviceId),
+    name: peer.name,
+    online: peer.online,
+    platform: peer.platform,
+    capabilities: typeof peer.capabilities === 'bigint'
+      ? `big:${peer.capabilities.toString()}`
+      : peer.capabilities,
+    idPub: peer.idPub ? encodeBase64(peer.idPub) : undefined,
+    xPub: peer.xPub ? encodeBase64(peer.xPub) : undefined,
+  };
+}
+
+function parseCapabilities(value: unknown): number | bigint {
+  if (typeof value === 'number' || typeof value === 'bigint') return value;
+  if (typeof value === 'string' && value.startsWith('big:')) {
+    try { return BigInt(value.slice(4)); } catch { return 0; }
+  }
+  return 0;
+}
+
+/** Serialize the durable DeviceSessionState to JSON-safe base64 strings. */
+export function serializeSyncState(state: DeviceSessionState): string {
+  return JSON.stringify({
+    nextSeq: state.nextSeq,
+    keys: state.keys.map(entry => ({epoch: entry.epoch, key: encodeBase64(entry.key)})),
+    seenMessageIds: state.seenMessageIds,
+    seenEventIds: state.seenEventIds,
+    peers: state.peers.map(serializePeer),
+  });
+}
+
+export function deserializeSyncState(text: string | null): DeviceSessionState | null {
+  if (!text) return null;
+  try {
+    const raw = JSON.parse(text) as any;
+    if (!raw || typeof raw.nextSeq !== 'number' || !Array.isArray(raw.keys)) return null;
+    const peers: DevicePeerRecord[] = [];
+    for (const p of Array.isArray(raw.peers) ? raw.peers : []) {
+      if (!p || typeof p.deviceId !== 'string') continue;
+      peers.push({
+        deviceId: decodeBase64(p.deviceId),
+        name: typeof p.name === 'string' ? p.name : undefined,
+        online: Boolean(p.online),
+        platform: typeof p.platform === 'number' ? p.platform : 0,
+        capabilities: parseCapabilities(p.capabilities),
+        idPub: typeof p.idPub === 'string' ? decodeBase64(p.idPub) : undefined,
+        xPub: typeof p.xPub === 'string' ? decodeBase64(p.xPub) : undefined,
+      });
+    }
+    return {
+      nextSeq: raw.nextSeq,
+      keys: raw.keys
+        .filter((k: any) => k && typeof k.epoch === 'number' && typeof k.key === 'string')
+        .map((k: any) => ({epoch: k.epoch, key: decodeBase64(k.key)})),
+      seenMessageIds: Array.isArray(raw.seenMessageIds) ? raw.seenMessageIds.filter(String) : [],
+      seenEventIds: Array.isArray(raw.seenEventIds) ? raw.seenEventIds.filter(String) : [],
+      peers,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseHistory(text: string | null): HistoryEntry[] {
+  if (!text) return [];
+  try {
+    const raw = JSON.parse(text);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((entry: any) =>
+      entry && typeof entry.id === 'string' &&
+      (entry.direction === 'in' || entry.direction === 'out') &&
+      (entry.kind === 'text' || entry.kind === 'file') &&
+      typeof entry.atMs === 'number',
+    ).slice(0, 300);
+  } catch {
+    return [];
+  }
+}
