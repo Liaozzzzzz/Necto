@@ -8,7 +8,7 @@
 | 阶段 | 内容 | 状态 | 验收信号 |
 |---|---|---|---|
 | M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
-| M2 | ClipAck 与 `deliveries` 投递账本 | 待办 | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
+| M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 待办 | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 待办 | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
 | M5 | 手机 QUIC server / LAN 直连 / relay | 待办 | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
@@ -53,15 +53,15 @@ go test ./core/keygrant ./core/store ./core/service ./core/wss -count=1
 
 ### 实现清单
 
-- [ ] 设备侧迁移新增 `deliveries(event_id, peer_id, state, updated_at_ms, attempts, next_try_ms, last_error, acked_at_ms)`；状态覆盖 queued/sent/acked/skipped/failed，主键 `(event_id, peer_id)`。
-- [ ] 发布事件时为当时所有 active 收件人登记 deliveries；重复发布同内容按 `(origin, seq)` / content 规则处理，但绝不因为同内容重复就无脑重发已 acked 的设备。
-- [ ] 收端在事件**持久化后**（应用成功/不支持/应用失败分别对应 applied/skipped/failed）发送 ClipAck 信封，带回 `event_id, origin, seq, result, reason, applied_at_ms`；去重，避免 ack 风暴。
-- [ ] 发送方验证并解出 ClipAck：只更新本机发出事件的对应 peer；applied 标 acked，skipped/failed 不重试并保留原因；不能把未知/skewed event 写入剪贴板历史。
-- [ ] 重试器与 M1 共用退避/调度基础设施：对未 ack 且未 skipped/failed 的 deliveries 重发原事件（幂等），TTL 后标记 exhausted；断线重连/重启恢复。
-- [ ] `deliveries` 查询 API：按事件列出收件人状态；提供按 recipient 筛选历史和定向重发所需的最小接口。
-- [ ] Go 主链路接入完成后处理 core-ts 发送端/接收端兼容：至少确保未回 ClipAck 的旧客户端不会造成无限重发。
-- [ ] 集成测试：A 发文本 → B 收到并 ack → A 账本 acked；B 不应用/格式不支持 → skipped；A/B 断网重连 → 只补未 ack 的设备，已 acked 的不重复；恶意/错 grant 的 ack 不误改账本。
-- [ ] 文档：storage.md 增加 v000x DDL 与状态机；protocol/clipboard/transfer 的相关“仍未接线”段落更新。
+- [x] 设备侧迁移新增 `deliveries(event_id, peer_id, state, updated_at_ms, attempts, next_try_ms, last_error, acked_at_ms)`；状态覆盖 queued/sent/acked/skipped/failed，主键 `(event_id, peer_id)`。
+- [x] 发布事件时为当时所有本地已知 active peers 登记 deliveries（广播信封仍由 hub 按当时成员表解析）；同一 `(event_id, peer)` 重插不重置 terminal/重试进度。新加入或尚未出现在 DevList 的成员不在该事件账本中。
+- [x] 收端在事件**持久化后**（应用成功/不支持/应用失败分别对应 applied/skipped/failed）发送 ClipAck 信封，带回 `event_id, origin, seq, result, reason, applied_at_ms`；重复消息只重发 ClipAck，不重复应用。
+- [x] 发送方验证并解出 ClipAck：只更新本机发出事件的对应 peer；applied 标 acked，skipped/failed 不重试并保留原因；不能把未知/skewed event 写入剪贴板历史。
+- [x] 重试器按退避重发未终态 deliveries 的原信封（30 s 起、上限 1 h、7 天窗口）；断线重连/重启恢复；hub 对同一 `(sender,msg_id)` 再次推送未终态收件人。
+- [x] `deliveries` 查询 API：`EventDeliveries` 按事件列出收件人状态，`HistorySentTo`/`ListEventsSentTo` 按 recipient 筛选历史，`RetryDelivery` 定向重发；桌面/移动 UI 展示留待后续。
+- [x] Go 主链路接入后，`core-ts` 的 `DeviceSession` 在应用/不支持/失败后发 ClipAck（无 `onClip` 时 skipped）；admin web 的 `MemberSession` 只发送、不消费 ClipAck。
+- [x] 集成测试：A 发文本 → B 收到并 ack → A 账本 acked；C 离线保持 pending/上线后 acked；应用失败 → failed，无应用器 → skipped；`RetryDelivery` 重发同一信封 → hub 再推送 → B 只重发 ClipAck 不重复应用；未知结果/错 peer 不误改账本。
+- [x] 文档：storage.md 增加 v0008 DDL 与状态机；protocol/clipboard/readme 的相关“仍未接线”段落更新。
 
 ### 验收
 

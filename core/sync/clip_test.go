@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/ids"
@@ -154,6 +155,49 @@ func TestSealAndOpenClipPut(t *testing.T) {
 	wrongHeader.Sender = seq(0x60, 16)
 	if _, err := SealClipPut(wrongHeader, knotKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); !errors.Is(err, ErrBadClipSync) {
 		t.Errorf("header/clip origin mismatch error = %v", err)
+	}
+}
+
+func TestSealAndOpenClipAck(t *testing.T) {
+	reader, err := identity.Generate(bytes.NewReader(seq(0, 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := seq(0x11, 16)
+	reason := "already at clipboard"
+	ack := clipboard.ClipAck{
+		EventID: seq(0x21, 16), Origin: origin, Seq: 9,
+		Result: clipboard.AckApplied, Reason: &reason, AppliedAtMs: 1766000000123,
+	}
+	header := envelope.Header{
+		Version: envelope.Version, KnotID: seq(0x20, 16), Epoch: 3,
+		Sender: reader.DeviceID, MsgID: seq(0x30, 16),
+		SentAtMs: 1766000000000, TTLMs: 604800000,
+		Recipients: [][]byte{origin}, BodyType: protocol.MsgClipAck,
+	}
+	knotKey := seq(0x40, 32)
+	env, err := SealClipAck(header, knotKey, reader.Ed25519Private, ack, bytes.NewReader(seq(0x50, 24)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := OpenClipAck(env, knotKey, reader.Ed25519Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, ack) {
+		t.Fatalf("opened ack differs:\n got %#v\nwant %#v", got, ack)
+	}
+	wrongType := env
+	wrongType.BodyType = protocol.MsgClipPut
+	if _, err := OpenClipAck(wrongType, knotKey, reader.Ed25519Public); !errors.Is(err, ErrBadClipSync) {
+		t.Fatalf("wrong type error = %v", err)
+	}
+	other, err := identity.Generate(bytes.NewReader(seq(0x60, 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SealClipAck(header, knotKey, other.Ed25519Private, ack, bytes.NewReader(seq(0x51, 24))); err == nil {
+		t.Fatal("SealClipAck accepted a body signed under another sender identity")
 	}
 }
 

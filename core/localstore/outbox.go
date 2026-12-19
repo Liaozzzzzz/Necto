@@ -140,6 +140,53 @@ func (s *Store) GetOutbox(ctx context.Context, msgID []byte) (OutboxEntry, error
 	return e, nil
 }
 
+// ListOutbox returns due and historical outbox rows, optionally filtered by
+// kind. It is used for diagnostics and tests that need to observe sends after
+// the row has been acknowledged.
+func (s *Store) ListOutbox(ctx context.Context, kind string, limit int) ([]OutboxEntry, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	query := `SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts,
+	                 next_try_ms, COALESCE(last_error, '')
+	            FROM outbox`
+	args := []any{}
+	if kind != "" {
+		query += ` WHERE kind = ?`
+		args = append(args, kind)
+	}
+	query += ` ORDER BY created_at_ms DESC, msg_id LIMIT ?`
+	args = append(args, limit)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("localstore: list outbox: %w", err)
+	}
+	defer rows.Close()
+	out := make([]OutboxEntry, 0)
+	for rows.Next() {
+		var e OutboxEntry
+		var next sql.NullInt64
+		if err := rows.Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs,
+			&e.State, &e.Attempts, &next, &e.LastError); err != nil {
+			return nil, fmt.Errorf("localstore: scan outbox: %w", err)
+		}
+		if next.Valid {
+			v := next.Int64
+			e.NextTryMs = &v
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("localstore: list outbox: %w", err)
+	}
+	return out, nil
+}
+
 // AckOutbox marks one row as acknowledged so it is never resent after the
 // hub's durable EnvelopeAck.
 func (s *Store) AckOutbox(ctx context.Context, msgID []byte) error {

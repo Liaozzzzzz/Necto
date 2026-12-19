@@ -292,6 +292,40 @@ func (s *Store) ListQueuedEnvelopes(ctx context.Context, deviceID []byte, nowMs 
 	return out, nil
 }
 
+// PushableEnvelopeRecipients returns active recipients of an unexpired
+// envelope that should be offered again when its sender retries the same
+// (sender,msg_id) envelope. Delivered-but-not-application-acked rows (state 1)
+// are included because the original application-level ClipAck may have been
+// lost; the receiver's durable guard makes the second delivery harmless.
+func (s *Store) PushableEnvelopeRecipients(ctx context.Context, envelopeID, nowMs int64) ([][]byte, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT r.device_id
+		  FROM envelope_recipients r
+		  JOIN envelopes e ON e.envelope_id = r.envelope_id
+		  JOIN members m ON m.device_id = r.device_id
+		 WHERE r.envelope_id = ? AND r.state IN (0,1)
+		   AND e.state = 0
+		   AND (e.expires_at_ms IS NULL OR e.expires_at_ms > ?)
+		   AND m.state = 0
+		 ORDER BY r.device_id`, envelopeID, nowMs)
+	if err != nil {
+		return nil, fmt.Errorf("store: pushable envelope recipients: %w", err)
+	}
+	defer rows.Close()
+	out := make([][]byte, 0)
+	for rows.Next() {
+		var id []byte
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: scan pushable envelope recipient: %w", err)
+		}
+		out = append(out, append([]byte(nil), id...))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: pushable envelope recipients: %w", err)
+	}
+	return out, nil
+}
+
 // AckDelivered applies a device's DeliveredAck batch: queued rows become
 // delivered and get a delivered_at_ms. Repeated ids are harmless. A maximum of
 // 64 message ids is accepted per protocol §7.11. It returns the number of rows

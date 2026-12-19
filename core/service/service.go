@@ -195,6 +195,10 @@ type Options struct {
 	// KeyGrantRetryInterval is how often pending outgoing KeyGrants are
 	// retried until the recipient's KeyAck receipt arrives. Zero selects 30 s.
 	KeyGrantRetryInterval time.Duration
+	// DeliveryRetryInterval is the base backoff for resending clipboard events
+	// that still have a recipient without an application-level ClipAck. Zero
+	// selects 30 s.
+	DeliveryRetryInterval time.Duration
 }
 
 // Service is one device's persistent sync runtime.
@@ -221,6 +225,8 @@ type Service struct {
 	autoRotateMu        sync.Mutex
 	keyGrantRetry       time.Duration
 	keyGrantRetryMu     sync.Mutex
+	deliveryRetry       time.Duration
+	deliveryRetryMu     sync.Mutex
 
 	mu            sync.Mutex
 	client        hubClient
@@ -314,6 +320,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if keyGrantRetry <= 0 {
 		keyGrantRetry = 30 * time.Second
 	}
+	deliveryRetry := opts.DeliveryRetryInterval
+	if deliveryRetry <= 0 {
+		deliveryRetry = 30 * time.Second
+	}
 	capabilities := opts.Capabilities
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
@@ -338,6 +348,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		keyRetentionDays:   keyRetentionDays,
 		rotateIntervalDays: opts.RotateIntervalDays,
 		keyGrantRetry:      keyGrantRetry,
+		deliveryRetry:      deliveryRetry,
 		onlinePeers:        make(map[string]bool),
 		deviceName:         strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
@@ -443,6 +454,17 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 	if err != nil {
 		return fmt.Errorf("service: generate message id: %w", err)
 	}
+	peers, err := s.store.ListPeers(ctx, false)
+	if err != nil {
+		return err
+	}
+	recipients := make([][]byte, 0, len(peers))
+	for _, peer := range peers {
+		if bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
+			continue
+		}
+		recipients = append(recipients, append([]byte(nil), peer.DeviceID...))
+	}
 	env, err := clipsync.SealClipPut(envelope.Header{
 		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
 		Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
@@ -455,9 +477,16 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 	if err != nil {
 		return err
 	}
-	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: nowMs,
-	}); err != nil {
+	outbox := localstore.OutboxEntry{
+		MsgID: msgID, Kind: "clip", Recipients: len(recipients), Payload: payload, CreatedAtMs: nowMs,
+	}
+	if len(recipients) > 0 {
+		err = s.store.EnqueueOutboxWithDeliveries(ctx, outbox, u[:], recipients,
+			nowMs+s.deliveryRetry.Milliseconds(), nowMs+clipDeliveryRetryTTLMs)
+	} else {
+		err = s.store.EnqueueOutbox(ctx, outbox)
+	}
+	if err != nil {
 		return err
 	}
 	// A failed immediate send leaves the durable row pending; Run will flush it
@@ -670,6 +699,22 @@ func (s *Service) runOnce(ctx context.Context) error {
 			}
 		}
 	}()
+	stopDeliveryRetry := make(chan struct{})
+	defer close(stopDeliveryRetry)
+	go func() {
+		ticker := time.NewTicker(s.deliveryRetry)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stopDeliveryRetry:
+				return
+			case <-ticker.C:
+				s.retryPendingDeliveries(ctx, false)
+			}
+		}
+	}()
 	defer func() {
 		s.mu.Lock()
 		if s.client == client {
@@ -692,6 +737,7 @@ func (s *Service) runOnce(ctx context.Context) error {
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("flush outbox after connect failed", "error", err)
 	}
+	s.retryPendingDeliveries(ctx, true)
 	if err := s.flushPendingAdmits(ctx, client); err != nil {
 		s.logger.Debug("flush pending MemberAdmit after connect failed", "error", err)
 	}
@@ -865,6 +911,10 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		}
 		if err := s.store.AckOutbox(ctx, msgID); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
 			return err
+		} else if err == nil {
+			if _, err := s.store.MarkDeliveriesSent(ctx, msgID, s.now().UnixMilli()); err != nil {
+				return err
+			}
 		}
 		// The ack frees space in the current batch; drain another batch if the
 		// outbox has more than 64 rows.
@@ -876,6 +926,9 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		}
 		reason, _ := codec.GetText(c.Msg, 3)
 		if err := s.store.FailOutbox(ctx, msgID, reason); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
+			return err
+		}
+		if _, err := s.store.FailDeliveriesByMessage(ctx, msgID, reason, s.now().UnixMilli()); err != nil {
 			return err
 		}
 		return nil
@@ -1037,6 +1090,9 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		}
 		return s.sendDeliveredAck(ctx, client, env.MsgID)
 	}
+	if env.BodyType == protocol.MsgClipAck {
+		return s.handleClipAckEnvelope(ctx, client, env, key, peer)
+	}
 	if env.BodyType != protocol.MsgClipPut {
 		if err := s.handleFileEnvelope(ctx, env, key, ed25519.PublicKey(peer.IDPub)); err != nil {
 			return s.settleUnusable(ctx, client, env.MsgID, "file envelope processing failed")
@@ -1048,7 +1104,9 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope verification failed")
 	}
 	if clip.Kind != protocol.KindText || clip.Payload.Inline == nil {
-		return s.settleUnusable(ctx, client, env.MsgID, "unsupported clip kind or payload")
+		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"unsupported clip kind or payload", 0)
 	}
 	text := string(clip.Payload.Inline)
 	decision, err := s.guard.Evaluate(ctx, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
@@ -1057,18 +1115,25 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	switch decision {
 	case clipboard.DecisionSelfOrigin:
-		return s.sendDeliveredAck(ctx, client, env.MsgID)
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"clip origin is self", 0)
 	case clipboard.DecisionDuplicate:
-		return s.sendDeliveredAck(ctx, client, env.MsgID)
+		result, reason, appliedAtMs, err := s.clipAckOutcomeForStoredClip(ctx, clip)
+		if err != nil {
+			return err
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, result, reason, appliedAtMs)
 	case clipboard.DecisionRecentlyApplied:
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
-		return s.sendDeliveredAck(ctx, client, env.MsgID)
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied,
+			"already at clipboard", 0)
 	}
 	if clip.Sensitive {
 		// Sensitive content is stored nowhere until a dedicated sensitive-content
 		// store/UI exists; settle it so the hub stops retrying.
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
-		return s.sendDeliveredAck(ctx, client, env.MsgID)
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"sensitive", 0)
 	}
 	nowMs := s.now().UnixMilli()
 	ev, err := s.store.InsertRemoteText(ctx, localstore.RemoteText{
@@ -1078,7 +1143,11 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
-		return s.sendDeliveredAck(ctx, client, env.MsgID)
+		result, reason, appliedAtMs, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
+		if outcomeErr != nil {
+			return outcomeErr
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, result, reason, appliedAtMs)
 	}
 	if err != nil {
 		return err
@@ -1086,22 +1155,32 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
-	if s.apply != nil {
-		if err := s.apply(ctx, text); err != nil {
-			s.logger.Warn("apply remote text failed", "error", err)
-		} else {
-			if err := s.store.MarkApplied(ctx, ev.ID, nowMs); err != nil {
-				return err
-			}
-			_ = s.guard.RecordApplied(ctx, clip.ContentID)
-			ev.ApplyState = 1
-			ev.AppliedAtMs = nowMs
+	if s.apply == nil {
+		if s.onEvent != nil {
+			s.onEvent(ev)
 		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"no clipboard applier configured", 0)
 	}
+	if err := s.apply(ctx, text); err != nil {
+		s.logger.Warn("apply remote text failed", "error", err)
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckFailed,
+			"clipboard apply failed", 0)
+	}
+	appliedAtMs := s.now().UnixMilli()
+	if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
+		return err
+	}
+	_ = s.guard.RecordApplied(ctx, clip.ContentID)
+	ev.ApplyState = 1
+	ev.AppliedAtMs = appliedAtMs
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}
-	return s.sendDeliveredAck(ctx, client, env.MsgID)
+	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied, "", appliedAtMs)
 }
 
 func (s *Service) settleUnusable(ctx context.Context, client hubClient, msgID []byte, reason string) error {

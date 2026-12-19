@@ -493,6 +493,17 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 		}
 		if !enq.Duplicate {
 			s.pushEnvelopeToOnline(enq.Recipients, m.Payload)
+		} else {
+			// A sender retry of the same msg_id can recover a lost
+			// application-level ClipAck. Re-offer it to recipients that are
+			// still pending or were delivered but never acknowledged.
+			recipients, pushErr := s.cfg.Runtime.Store.PushableEnvelopeRecipients(
+				ctx, enq.EnvelopeID, s.now().UnixMilli())
+			if pushErr != nil {
+				s.logger.Debug("duplicate envelope recipients lookup failed", "error", pushErr)
+			} else {
+				s.pushEnvelopeToOnline(recipients, m.Payload)
+			}
 		}
 	case frame.SealedControl:
 		c, err := frame.DecodeControl(m.Payload)

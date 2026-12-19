@@ -163,7 +163,7 @@ func TestNewerSchemaRefusedAndDeviceIDStable(t *testing.T) {
 		t.Fatalf("device id changed: %q %q", id1, id2)
 	}
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 7 {
+	if err != nil || version != 8 {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if _, err := st.db.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {

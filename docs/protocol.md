@@ -125,7 +125,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
-> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck（含发送方持久跟踪与重试）与手动轮换/撤销。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径；`ClipAck` 与每设备投递账本仍未接线。
+> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck（含发送方持久跟踪与重试）与手动轮换/撤销；Go 同步引擎已收发 ClipAck 并维护每设备 deliveries 账本。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径，`DeviceSession` 也已在文本应用后发 ClipAck；admin web 的 `MemberSession` 仍不消费 ClipAck，每设备投递明细的 UI 尚未接线。
 
 ---
 

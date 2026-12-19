@@ -185,7 +185,7 @@ CREATE TABLE audit_ring (
 > `knot_id` 存在后不可改，`UpsertPeer` 不会复活已撤销成员，撤销只经 `RevokePeer`。`online`、`is_self`、`removed_at`
 > 等设计列尚未加入。旧库的随机 `device_id` 不会被 `BindDeviceID` 悄悄替换；身份接入时必须先绑定；
 > 已经写入随机值的库需要显式迁移/重建。
-> `core/localstore` 迁移 v0006 已加入 `transfers`（方向/状态、FileOffer/manifest、blob/path/error）；`core/service.resumeTransfers` 重启后从 CAS 重建可用块并只拉缺口。迁移 v0007 新增 `key_grants_out(grant_id, knot_id, epoch, grant_to, body, state, attempts, next_try_ms, created_at_ms, expires_at_ms, acked_at_ms, last_error)`：保存本机作为发起方发出的 KeyGrant 原 seal body，`state` 为 pending(0)/acked(1)/expired(2)，`Rotate` 先落账再发送，重连/周期 ticker 按退避重发；只有匹配 grant_id 与 epoch 的 KeyAck 才置 acked，30 天到期置 expired。`deliveries` 每设备投递明细仍未建。
+> `core/localstore` 迁移 v0006 已加入 `transfers`（方向/状态、FileOffer/manifest、blob/path/error）；`core/service.resumeTransfers` 重启后从 CAS 重建可用块并只拉缺口。迁移 v0007 新增 `key_grants_out(grant_id, knot_id, epoch, grant_to, body, state, attempts, next_try_ms, created_at_ms, expires_at_ms, acked_at_ms, last_error)`：保存本机作为发起方发出的 KeyGrant 原 seal body，`state` 为 pending(0)/acked(1)/expired(2)，`Rotate` 先落账再发送，重连/周期 ticker 按退避重发；只有匹配 grant_id 与 epoch 的 KeyAck 才置 acked，30 天到期置 expired。迁移 v0008 建 `deliveries(event_id, peer_id, msg_id, state, attempts, next_try_ms, created_at_ms, updated_at_ms, expires_at_ms, acked_at_ms, reason, last_error)`，主键 `(event_id, peer_id)`：发送时对本地已知 active peers 每人登记一行，`state` 为 queued(0)/sent(1)/acked(2)/skipped(3)/failed(4)；`EnvelopeAck` 只把 queued 推进到 sent，只有收件人的应用层 ClipAck 才置终态。`EnqueueOutboxWithDeliveries` 在同一事务里写 outbox 与 deliveries。
 > 迁移 v0004 会把旧的本机 `SHA-256(kind‖0‖inline)` 地址重写为 necto/1 的 BLAKE3 `ContentId`（Go 迁移钩子在同一事务内执行）；`InsertRemoteText` 写入远端事件但不改本地 `seq.next`，重复 `event_id` 或 `(origin,seq)` 返回 `ErrDuplicateEvent`。迁移 v0005 新增 `outbox` 及待发/退避/ack/fail 接口，供同步引擎在收到 NAS 的 EnvelopeAck 前保留完整信封。
 
 ### 3.2 索引与查询
@@ -424,8 +424,7 @@ LIMIT ?3;
 > 只返回 `r.state=0 AND e.state=0` 且未过期的行，按 `(sent_at_ms, envelope_id)` 排序并限制批量；
 > `AckDelivered` 把对应 recipient 行置为 `state=1`（已有 `delivered_at_ms` 保留），每批最多 64 个 msg_id；
 > `ExpireEnvelopes` 标记过期信封，并把仍未送达的 recipient 行置为 `state=4`（已送达/已确认的历史保留，供管理台查看）。
-> NAS 不验签/不解内容。应用层 `ClipAck` 的 ack 关联、
-> 全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。因此管理台队列页的“收件进度”按
+> NAS 不验签/不解内容，因此它不知道应用层 `ClipAck` 对应哪个原事件：应用层 ack 的关联由发送设备的 `deliveries` 账本完成（收端新建一封仅发给 origin 的 ClipAck 信封，发送端验签后更新对应 `(event_id, peer_id)`），NAS 的 `envelope_recipients` 仍只到 delivered。发送方重试同一 `(sender,msg_id)` 时，hub 用 `PushableEnvelopeRecipients` 把未过期且 state 0/1 的收件人再推送一遍（不重置其状态），用于恢复丢失的 ClipAck。全 acked 后的 body 回收和配额/GC 仍待上层传输/同步逻辑接线。因此管理台队列页的“收件进度”按
 > `delivered + acked`（设备已通过 `DeliveredAck` 确认收到并持久化）展示，全部收件人送达后显示
 > “全部送达”；信封行 `envelopes.state` 仍只在过期或全部 acked 时变化，不能单独作为页面状态。
 > 管理台 `GET /api/queue` 的每条信封还带 `sender_name`（按 `members.device_id = envelopes.sender` 左连接取成员名），
@@ -535,3 +534,4 @@ migrations/
 | v0003 | 2026-12-19 | hub `envelopes.thread_id` + 索引，旧行回填 `msg_id`；管理台按 thread 合并文件队列行 |
 | v0004 | 2026-12-19 | hub 新增 `key_ack_receipts`（给 KeyGrant 发起方的持久回执，随 `key_grants` 级联删除） |
 | local v0007 | 2026-12-19 | 设备新增 `key_grants_out`（发送方 KeyGrant/KeyAck 跟踪与重试账本） |
+| local v0008 | 2026-12-19 | 设备新增 `deliveries`（每事件/收件人的 queued/sent/acked/skipped/failed 投递账本、重试与手工重发） |

@@ -155,6 +155,56 @@ export function openClipPut(env: Envelope, knotKey: Uint8Array, senderPub: Uint8
   return decodeClipPut(opened.msgBytes);
 }
 
+export const ClipAckResult = {
+  Applied: 0,
+  Skipped: 1,
+  Failed: 2,
+} as const;
+
+/** 0x0011 ClipAck: one device's application-level acknowledgement. */
+export interface ClipAck {
+  eventId: Uint8Array;
+  origin: Uint8Array;
+  seq: number | bigint;
+  result: number;
+  reason?: string;
+  appliedAtMs: number;
+}
+
+export function validateClipAck(a: ClipAck): void {
+  if (a.eventId.length !== 16) throw new ClipboardError("clipboard: ack event_id must be 16 bytes");
+  if (a.origin.length !== 16) throw new ClipboardError("clipboard: ack origin must be 16 bytes");
+  if (a.result !== ClipAckResult.Applied && a.result !== ClipAckResult.Skipped &&
+      a.result !== ClipAckResult.Failed) {
+    throw new ClipboardError("clipboard: unknown ClipAck result");
+  }
+  if (!Number.isSafeInteger(a.appliedAtMs)) throw new ClipboardError("clipboard: invalid applied_at_ms");
+}
+
+export function encodeClipAck(a: ClipAck): Uint8Array {
+  validateClipAck(a);
+  return encodeCbor(new Map<number, CborValue>([
+    [1, a.eventId], [2, a.origin], [3, a.seq], [4, a.result],
+    [5, a.reason ?? null], [6, a.appliedAtMs],
+  ]));
+}
+
+export function decodeClipAck(data: Uint8Array): ClipAck {
+  const map = asMap(decodeCbor(data));
+  const a: ClipAck = {
+    eventId: getBytes(map, 1), origin: getBytes(map, 2), seq: getBigUint(map, 3),
+    result: getUint(map, 4), reason: getOptionalText(map, 5), appliedAtMs: getInt(map, 6),
+  };
+  validateClipAck(a);
+  return a;
+}
+
+export function openClipAck(env: Envelope, knotKey: Uint8Array, senderPub: Uint8Array): ClipAck {
+  if (env.bodyType !== 0x0011) throw new ClipboardError("clipboard: envelope body_type is not ClipAck");
+  const opened = openEnvelope(env, knotKey, senderPub);
+  return decodeClipAck(opened.msgBytes);
+}
+
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

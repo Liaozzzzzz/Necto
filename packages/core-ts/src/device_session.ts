@@ -2,7 +2,7 @@ import { asMap, decodeCbor, getBool, getBytes, getText, getUint } from "./cbor";
 import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./message";
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
-import { ClipKind, decodeClipPut, encodeClipPut, type ClipPut } from "./clipboard";
+import { ClipAckResult, ClipKind, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
@@ -246,6 +246,7 @@ export class DeviceSession {
   private readonly peers = new Map<string, DevicePeerRecord>();
   private readonly seenMessageSet = new Set<string>();
   private readonly seenEventSet = new Set<string>();
+  private readonly clipOutcomes = new Map<string, { result: number; reason?: string; appliedAtMs: number }>();
   private seenMessages: string[];
   private seenEvents: string[];
   private readonly pendingAcks = new Map<string, PendingAck>();
@@ -680,13 +681,42 @@ export class DeviceSession {
   private async acceptClipPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {
     const clip = decodeClipPut(msgBytes);
     if (!equalBytes(clip.origin, env.sender)) throw new DeviceSessionError("device: ClipPut origin does not match envelope sender");
-    if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+    const outcomeKey = hexBytes(clip.eventId);
+    const sendOutcome = (result: number, reason?: string, appliedAtMs = this.now()) => {
+      this.clipOutcomes.set(outcomeKey, { result, reason, appliedAtMs });
+      if (this.clipOutcomes.size > MAX_SEEN) {
+        const oldest = this.clipOutcomes.keys().next().value;
+        if (oldest !== undefined) this.clipOutcomes.delete(oldest);
+      }
+      this.sendClipAck(env, clip, result, reason, appliedAtMs);
+    };
+    if (this.seenMessageSet.has(hexBytes(env.msgId))) {
+      const prior = this.clipOutcomes.get(outcomeKey);
+      if (prior) this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
+      else this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate or already handled");
+      return;
+    }
     const freshMessage = this.rememberMessage(env.msgId);
     const freshEvent = this.rememberEvent(clip.eventId);
     if (freshMessage) this.emitState();
-    if (!freshEvent) return;
-    if (clip.kind !== ClipKind.Text || clip.payload.inline === undefined) return;
-    if (clip.sensitive) return;
+    if (!freshEvent) {
+      const prior = this.clipOutcomes.get(outcomeKey);
+      if (prior) this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
+      else this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate event");
+      return;
+    }
+    if (clip.kind !== ClipKind.Text || clip.payload.inline === undefined) {
+      sendOutcome(ClipAckResult.Skipped, "unsupported clip kind or payload");
+      return;
+    }
+    if (clip.sensitive) {
+      sendOutcome(ClipAckResult.Skipped, "sensitive");
+      return;
+    }
+    if (!this.onClip) {
+      sendOutcome(ClipAckResult.Skipped, "no clipboard handler configured");
+      return;
+    }
     const text = new TextDecoder().decode(clip.payload.inline);
     const record: DeviceClipRecord = {
       eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: Number(clip.seq),
@@ -694,7 +724,30 @@ export class DeviceSession {
       kind: clip.kind, text, preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive,
       pinned: clip.pinned,
     };
-    try { await this.onClip?.(record); } catch (err) { this.noteError(err); }
+    try {
+      await this.onClip(record);
+      sendOutcome(ClipAckResult.Applied);
+    } catch (err) {
+      this.noteError(err);
+      sendOutcome(ClipAckResult.Failed, "clipboard apply failed");
+    }
+  }
+
+  private sendClipAck(env: Envelope, clip: ClipPut, result: number, reason?: string, appliedAtMs = this.now()): void {
+    const key = this.keys.get(env.epoch);
+    if (!key) return;
+    const ack: ClipAck = {
+      eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: clip.seq,
+      result, reason, appliedAtMs,
+    };
+    const now = this.now();
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch: env.epoch, sender: this.identity.deviceId.slice(),
+      msgId: uuidV7(now, this.random(10)), sentAtMs: now, ttlMs: 0,
+      recipients: [clip.origin.slice()], bodyType: MessageTypes.ClipAck,
+    };
+    const ackEnv = sealEnvelopeCBOR(header, key, this.identity.ed25519Seed, encodeClipAck(ack));
+    this.transport.sendEnvelope(encodeEnvelope(ackEnv));
   }
 
   private async sendFileBody(

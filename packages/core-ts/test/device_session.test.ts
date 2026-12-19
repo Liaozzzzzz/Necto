@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
+  ClipAckResult, ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
   decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
-  encodeClipPut, encodeControl, encodeEnvelope,
+  encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
   encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
@@ -145,18 +145,32 @@ describe("DeviceSession", () => {
     expect(records[0].origin).toEqual(sender.deviceId);
     expect(records[0].seq).toBe(1);
     expect(transport.delivered[0]).toEqual([header.msgId]);
+    await waitFor(() => transport.sentEnvelopes.length === 1, "ClipAck envelope");
+    const ackEnv = decodeEnvelope(transport.sentEnvelopes[0]);
+    expect(ackEnv.bodyType).toBe(MessageTypes.ClipAck);
+    const ack = openClipAck(ackEnv, k1, receiver.ed25519Public);
+    expect(ack.origin).toEqual(sender.deviceId);
+    expect(ack.seq).toBe(1);
+    expect(ack.result).toBe(ClipAckResult.Applied);
 
     // The same envelope delivered twice must not be applied twice, but it is
     // still acknowledged so the hub can drop the duplicate.
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
     await waitFor(() => transport.delivered.length === 2, "second DeliveredAck");
     expect(records).toHaveLength(1);
+    await waitFor(() => transport.sentEnvelopes.length === 2, "second ClipAck");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[1]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
 
     // Sensitive clips are acknowledged and never stored or applied.
     const sensitive = clipEnvelope(sender, "secret", 2, true);
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sensitive.env) });
     await waitFor(() => transport.delivered.length === 3, "sensitive DeliveredAck");
     expect(records).toHaveLength(1);
+    await waitFor(() => transport.sentEnvelopes.length === 3, "sensitive ClipAck");
+    const skipped = openClipAck(decodeEnvelope(transport.sentEnvelopes[2]), k1, receiver.ed25519Public);
+    expect(skipped.result).toBe(ClipAckResult.Skipped);
+    expect(skipped.reason).toBe("sensitive");
 
     const state = session.stateSnapshot();
     expect(state.nextSeq).toBe(1);
@@ -186,6 +200,25 @@ describe("DeviceSession", () => {
     await session.sendText("second", { timeoutMs: 1000 });
     expect(session.nextSequence).toBe(3);
     expect(decodeEnvelope(transport.sentEnvelopes[1]).bodyType).toBe(MessageTypes.ClipPut);
+    await session.stop();
+  });
+
+  it("sends a failed ClipAck when the clipboard apply callback throws", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(receiver, transport, {
+      onClip: () => { throw new Error("clipboard unavailable"); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const { env } = clipEnvelope(sender, "cannot apply", 1);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => transport.sentEnvelopes.length === 1, "failed ClipAck");
+    const ack = openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public);
+    expect(ack.result).toBe(ClipAckResult.Failed);
+    expect(ack.reason).toBe("clipboard apply failed");
     await session.stop();
   });
 

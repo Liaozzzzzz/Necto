@@ -80,7 +80,7 @@ func TestScheduledRotationRunsWhenCurrentEpochKeyIsOldEnough(t *testing.T) {
 	defer stopA()
 	waitConnected(t, a.svc)
 	waitFor(t, func() bool { return a.svc.Status().Epoch == 2 }, "scheduled rotation to advance to epoch 2")
-	if hubEpoch := h.rt.Epoch(); hubEpoch != 2 {
-		t.Fatalf("hub epoch after scheduled rotation = %d, want 2", hubEpoch)
-	}
+	// Rotate installs the new key locally before it announces KeyRotate, so
+	// the hub's epoch is applied asynchronously after the local status flips.
+	waitFor(t, func() bool { return h.rt.Epoch() == 2 }, "hub to process scheduled KeyRotate")
 }

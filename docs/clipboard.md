@@ -275,3 +275,12 @@ Windows（复制 "hi"）                           NAS                        ma
 4. 真 QUIC + NAS store-and-forward。
 5. 平台层（Win 的 message window、mac 的轮询、Android 的 share target）。
 6. 大文件（另见 [transfer.md](./transfer.md)）。
+
+---
+
+## 11. 实现现状（ClipAck / deliveries）
+
+- Go 同步引擎在本地事件成功入库后按结果回 `ClipAck`：实际写入剪贴板为 `applied`，没有可用的剪贴板应用器或敏感内容为 `skipped`，`ApplyText` 失败为 `failed`。ClipAck 是签名信封，`body_type=0x0011`，显式只发给原事件 `origin`。
+- `PublishText` / `PublishCaptured` 在发信封前给本地已知的 active peer 写 `deliveries` 行（`event_id, peer_id, msg_id, state, attempts, next_try_ms, expires_at_ms, reason, last_error`）。NAS 的 `EnvelopeAck` 只把行从 `queued` 推到 `sent`；收到并验证 ClipAck 后才变成 `acked` / `skipped` / `failed`。
+- 未终态投递从 30 s 起指数退避重发同一签名信封（上限 1 小时，窗口 7 天）。hub 对相同 `(sender,msg_id)` 幂等，并把未过期的 queued/delivered 收件人再推一次；收端用持久 DurableGuard/DeviceSession seen 集合去重，重复消息只重发 ClipAck，不再次写剪贴板。`RetryDelivery` 可手工重置某一收件人的状态并立即重试。
+- `EventDeliveries` 返回某事件每个收件人的状态；`HistorySentTo` / `ListEventsSentTo` 提供按收件人筛选历史的核心接口。桌面/移动 UI 还没有展示或筛选这些状态；`core-ts` 的 `DeviceSession` 已回 ClipAck，admin web `MemberSession` 不消费 ClipAck。
