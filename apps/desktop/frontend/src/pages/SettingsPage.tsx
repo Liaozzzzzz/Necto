@@ -5,12 +5,14 @@ import type { DesktopSettings, SettingsUpdate } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 
 interface SettingsPageProps {
   settings: DesktopSettings;
   trayAvailable?: boolean;
   onSave: (input: SettingsUpdate) => Promise<DesktopSettings>;
+  onChooseDirectory?: () => Promise<string>;
 }
 
 interface SettingsDraft {
@@ -18,6 +20,7 @@ interface SettingsDraft {
   clipboard_enabled: boolean;
   poll_interval_ms: number;
   autostart_enabled: boolean;
+  download_dir: string;
 }
 
 const POLL_OPTIONS = [300, 500, 750, 1000, 1500, 2000];
@@ -28,6 +31,7 @@ function draftFrom(settings: DesktopSettings): SettingsDraft {
     clipboard_enabled: settings.clipboard_enabled,
     poll_interval_ms: settings.poll_interval_ms,
     autostart_enabled: settings.autostart_enabled,
+    download_dir: settings.download_dir,
   };
 }
 
@@ -60,9 +64,15 @@ function ReadonlyPath({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function SettingsPage({ settings, trayAvailable = true, onSave }: SettingsPageProps) {
+export function SettingsPage({
+  settings,
+  trayAvailable = true,
+  onSave,
+  onChooseDirectory,
+}: SettingsPageProps) {
   const [draft, setDraft] = useState<SettingsDraft>(() => draftFrom(settings));
   const [saving, setSaving] = useState(false);
+  const [choosingDirectory, setChoosingDirectory] = useState(false);
   const [formError, setFormError] = useState("");
 
   useEffect(() => {
@@ -74,7 +84,8 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
     draft.device_name !== settings.device_name ||
     draft.clipboard_enabled !== settings.clipboard_enabled ||
     draft.poll_interval_ms !== settings.poll_interval_ms ||
-    draft.autostart_enabled !== settings.autostart_enabled;
+    draft.autostart_enabled !== settings.autostart_enabled ||
+    draft.download_dir !== settings.download_dir;
 
   function reset() {
     setDraft(draftFrom(settings));
@@ -92,6 +103,7 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
         clipboard_enabled: draft.clipboard_enabled,
         poll_interval_ms: draft.poll_interval_ms,
         autostart_enabled: draft.autostart_enabled,
+        download_dir: draft.download_dir,
       });
     } catch (caught) {
       setFormError(errorText(caught));
@@ -103,6 +115,22 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
   const pollOptions = POLL_OPTIONS.includes(settings.poll_interval_ms)
     ? POLL_OPTIONS
     : [...POLL_OPTIONS, settings.poll_interval_ms].sort((a, b) => a - b);
+
+  async function chooseDirectory() {
+    if (!onChooseDirectory || choosingDirectory) return;
+    setChoosingDirectory(true);
+    setFormError("");
+    try {
+      const selected = await onChooseDirectory();
+      if (selected) {
+        setDraft((current) => ({ ...current, download_dir: selected }));
+      }
+    } catch (caught) {
+      setFormError(errorText(caught));
+    } finally {
+      setChoosingDirectory(false);
+    }
+  }
 
   return (
     <div className="animate-fade-up">
@@ -184,20 +212,15 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
                   title="轮询间隔"
                   description="Necto 读取剪贴板变更的频率。更短更及时，更长更省电；仅支持 300–2000 毫秒。"
                 >
-                  <select
-                    aria-label="剪贴板轮询间隔"
+                  <Select
+                    label="剪贴板轮询间隔"
                     value={draft.poll_interval_ms}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, poll_interval_ms: Number(event.target.value) }))
+                    options={pollOptions.map((value) => ({ value, label: `${value} 毫秒` }))}
+                    onChange={(value) =>
+                      setDraft((current) => ({ ...current, poll_interval_ms: value }))
                     }
-                    className={cn(inputClass, "w-[150px] py-2")}
-                  >
-                    {pollOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {value} 毫秒
-                      </option>
-                    ))}
-                  </select>
+                    className="w-[150px]"
+                  />
                 </SettingRow>
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-[11px] leading-relaxed text-pine-700">
@@ -236,6 +259,69 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
                 </p>
               )}
             </section>
+
+            <section className={cn(panel, "p-6")}>
+              <p className={eyebrow}>FILES · 文件接收</p>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+                下载到哪里
+              </h2>
+              <div className="mt-4 border-b border-line/60 pb-5">
+                <label htmlFor="download-dir" className="text-[13px] font-medium text-ink-soft">
+                  接收文件保存目录
+                </label>
+                <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-muted">
+                  默认使用系统的“下载”目录。已接收的文件不会移动；修改后，新完成的文件会直接保存到新目录，并立即生效。
+                </p>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="download-dir"
+                    type="text"
+                    aria-label="下载目录"
+                    value={draft.download_dir}
+                    onChange={(event) =>
+                      setDraft((current) => ({ ...current, download_dir: event.target.value }))
+                    }
+                    className={cn(inputClass, "min-w-0 flex-1 font-mono text-[11px]")}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                  {onChooseDirectory && (
+                    <button
+                      type="button"
+                      className={buttonSecondary}
+                      disabled={choosingDirectory || saving}
+                      onClick={() => void chooseDirectory()}
+                    >
+                      <Icon
+                        name={choosingDirectory ? "spinner" : "folder"}
+                        size={14}
+                        className={choosingDirectory ? "animate-spin" : ""}
+                      />
+                      {choosingDirectory ? "正在选择…" : "选择文件夹"}
+                    </button>
+                  )}
+                </div>
+                {draft.download_dir !== settings.default_download_dir && (
+                  <button
+                    type="button"
+                    className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-muted transition hover:text-vermilion-dark"
+                    onClick={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        download_dir: settings.default_download_dir,
+                      }))
+                    }
+                  >
+                    <Icon name="refresh" size={12} />
+                    恢复系统默认目录
+                  </button>
+                )}
+              </div>
+              <p className="mt-4 flex items-start gap-2 text-[10.5px] leading-relaxed text-faint">
+                <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
+                文件内容始终端到端加密传输，目录只决定在本机落盘的位置。
+              </p>
+            </section>
           </div>
 
           <aside className="space-y-5">
@@ -251,7 +337,7 @@ export function SettingsPage({ settings, trayAvailable = true, onSave }: Setting
                 />
               </dl>
               <p className="mt-4 text-[10.5px] leading-relaxed text-faint">
-                手动编辑 necto.toml 后重启应用即可生效。从设置页保存只会更新设备名称、监听开关和轮询间隔，不会覆盖你的其他配置。
+                手动编辑 necto.toml 后重启应用即可生效。从设置页保存只会更新设备名称、监听开关、轮询间隔和下载目录，不会覆盖你的其他配置。
               </p>
             </section>
 

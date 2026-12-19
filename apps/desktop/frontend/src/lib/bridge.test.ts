@@ -80,6 +80,23 @@ describe("Wails bridge", () => {
     });
   });
 
+  it("fills file-history filter defaults before calling the binding", async () => {
+    const GetFileHistory = vi.fn(async () => ({
+      items: [], total: 0, has_more: false,
+      summary: { sent: 0, received: 0, active: 0, failed: 0 },
+    }));
+    installBridge({ GetFileHistory });
+    await desktop.getFileHistory({ query: "report" });
+    expect(GetFileHistory).toHaveBeenCalledWith({
+      query: "report",
+      direction: "all",
+      status: "all",
+      time_range: "all",
+      limit: 50,
+      offset: 0,
+    });
+  });
+
   it("subscribes through window.runtime and returns its unsubscriber", () => {
     const fake = installBridge();
     const off = vi.fn();

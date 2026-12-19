@@ -55,6 +55,49 @@ export interface HistoryQuery {
   pinned_only: boolean;
 }
 
+export type FileDirection = "all" | "in" | "out";
+export type FileStatus = "all" | "active" | "done" | "failed" | "cancelled";
+export type FileTimeRange = "all" | "today" | "7d" | "30d";
+
+export interface FileHistoryQuery {
+  query: string;
+  direction: FileDirection;
+  status: FileStatus;
+  time_range: FileTimeRange;
+  limit: number;
+  offset: number;
+}
+
+export interface FileHistoryItem {
+  transfer_id: string;
+  direction: "in" | "out";
+  state: "waiting" | "active" | "done" | "failed" | "cancelled" | "unknown";
+  name: string;
+  size_bytes: number;
+  mime: string;
+  bytes_done: number;
+  local_path: string;
+  sender: string;
+  sender_name: string;
+  error: string;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface FileHistorySummary {
+  sent: number;
+  received: number;
+  active: number;
+  failed: number;
+}
+
+export interface FileHistoryResult {
+  items: FileHistoryItem[];
+  total: number;
+  has_more: boolean;
+  summary: FileHistorySummary;
+}
+
 export interface ClearResult {
   removed: number;
 }
@@ -71,6 +114,8 @@ export interface DesktopSettings {
   poll_interval_ms: number;
   autostart_enabled: boolean;
   autostart_supported: boolean;
+  download_dir: string;
+  default_download_dir: string;
   config_path: string;
   data_dir: string;
   hub_url: string;
@@ -84,6 +129,7 @@ export interface SettingsUpdate {
   clipboard_enabled: boolean;
   poll_interval_ms: number;
   autostart_enabled: boolean;
+  download_dir: string;
 }
 
 export interface DesktopDevice {
@@ -120,6 +166,6 @@ export interface DesktopTransferResult {
   transfer_id: string;
 }
 
-export type PageKey = "overview" | "history" | "devices" | "settings";
+export type PageKey = "overview" | "history" | "files" | "devices" | "settings";
 
 export type ToastTone = "success" | "info" | "danger";

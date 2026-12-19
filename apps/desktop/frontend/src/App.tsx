@@ -16,6 +16,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toast, type ToastState } from "./components/Toast";
 import { OverviewPage } from "./pages/OverviewPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { FileHistoryPage } from "./pages/FileHistoryPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -25,6 +26,7 @@ const RECENT_LIMIT = 5;
 const pageTitles: Record<PageKey, string> = {
   overview: "本机总览",
   history: "剪贴板历史",
+  files: "文件历史",
   devices: "设备",
   settings: "设置",
 };
@@ -586,10 +588,27 @@ export default function App() {
           onLoadMore={() => void loadMore()}
         />
       );
+    } else if (page === "files") {
+      content = (
+        <FileHistoryPage
+          downloadDir={settings.download_dir}
+          canSend={status.paired}
+          refreshToken={refreshNonce}
+          onOpenSettings={() => navigate("settings")}
+          onToast={showToast}
+        />
+      );
     } else if (page === "devices") {
       content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} />;
     } else {
-      content = <SettingsPage settings={settings} trayAvailable={status.tray_available} onSave={saveSettings} />;
+      content = (
+        <SettingsPage
+          settings={settings}
+          trayAvailable={status.tray_available}
+          onSave={saveSettings}
+          onChooseDirectory={desktop.chooseDownloadDirectory}
+        />
+      );
     }
   }
 

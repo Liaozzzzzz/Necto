@@ -8,6 +8,8 @@ import type {
   DesktopSettings,
   DesktopStatus,
   DesktopTransferResult,
+  FileHistoryQuery,
+  FileHistoryResult,
   HistoryDetail,
   HistoryEvent,
   HistoryQuery,
@@ -24,11 +26,13 @@ export interface WailsDesktopBindings {
   DeleteEvent(id: string): Promise<boolean>;
   ClearHistory(): Promise<ClearResult>;
   ApplyEvent(id: string): Promise<HistoryEvent>;
+  GetFileHistory(query: FileHistoryQuery): Promise<FileHistoryResult>;
   CaptureCurrentClipboard(): Promise<CaptureResult>;
   SetPaused(paused: boolean): Promise<DesktopStatus>;
   PauseFor(minutes: number): Promise<DesktopStatus>;
   GetSettings(): Promise<DesktopSettings>;
   UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
+  ChooseDownloadDirectory(): Promise<string>;
   GetDevices(): Promise<DesktopDevice[]>;
   JoinHub(uri: string): Promise<DesktopPairingView>;
   CreatePairingInvitation(): Promise<DesktopInvitation>;
@@ -41,6 +45,11 @@ interface WailsRuntime {
   EventsOn(eventName: string, callback: (...args: unknown[]) => void): Unsubscribe;
   OnFileDrop?(callback: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
   OnFileDropOff?(): void;
+  WindowMinimise?(): void;
+  WindowToggleMaximise?(): void;
+  WindowIsMaximised?(): Promise<boolean>;
+  WindowHide?(): void;
+  Quit?(): void;
 }
 
 declare global {
@@ -119,6 +128,16 @@ export const desktop = {
   applyEvent(id: string): Promise<HistoryEvent> {
     return bindings().ApplyEvent(id);
   },
+  getFileHistory(query: Partial<FileHistoryQuery> = {}): Promise<FileHistoryResult> {
+    return bindings().GetFileHistory({
+      query: query.query ?? "",
+      direction: query.direction ?? "all",
+      status: query.status ?? "all",
+      time_range: query.time_range ?? "all",
+      limit: query.limit ?? 50,
+      offset: query.offset ?? 0,
+    });
+  },
   captureCurrent(): Promise<CaptureResult> {
     return bindings().CaptureCurrentClipboard();
   },
@@ -133,6 +152,9 @@ export const desktop = {
   },
   updateSettings(input: SettingsUpdate): Promise<DesktopSettings> {
     return bindings().UpdateSettings(input);
+  },
+  chooseDownloadDirectory(): Promise<string> {
+    return bindings().ChooseDownloadDirectory();
   },
   getDevices(): Promise<DesktopDevice[]> {
     return bindings().GetDevices();
@@ -169,5 +191,21 @@ export const desktop = {
     if (!runtime?.OnFileDrop) return () => undefined;
     runtime.OnFileDrop((_x, _y, paths) => callback(paths), true);
     return () => runtime.OnFileDropOff?.();
+  },
+  minimiseWindow(): void {
+    window.runtime?.WindowMinimise?.();
+  },
+  toggleMaximiseWindow(): void {
+    window.runtime?.WindowToggleMaximise?.();
+  },
+  isWindowMaximised(): Promise<boolean> {
+    return window.runtime?.WindowIsMaximised?.() ?? Promise.resolve(false);
+  },
+  closeWindow(hideToTray: boolean): void {
+    if (hideToTray) {
+      window.runtime?.WindowHide?.();
+    } else {
+      window.runtime?.Quit?.();
+    }
   },
 };

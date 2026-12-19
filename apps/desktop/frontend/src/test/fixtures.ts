@@ -1,4 +1,11 @@
-import type { DesktopSettings, DesktopStatus, HistoryDetail, HistoryEvent } from "../lib/types";
+import type {
+  DesktopSettings,
+  DesktopStatus,
+  FileHistoryItem,
+  FileHistoryResult,
+  HistoryDetail,
+  HistoryEvent,
+} from "../lib/types";
 
 export function makeStatus(overrides: Partial<DesktopStatus> = {}): DesktopStatus {
   return {
@@ -41,6 +48,8 @@ export function makeSettings(overrides: Partial<DesktopSettings> = {}): DesktopS
     poll_interval_ms: 750,
     autostart_enabled: false,
     autostart_supported: true,
+    download_dir: "C:/Users/test/Downloads",
+    default_download_dir: "C:/Users/test/Downloads",
     config_path: "C:/necto/necto.toml",
     data_dir: "C:/necto",
     hub_url: "",
@@ -73,6 +82,35 @@ export function makeDetail(overrides: Partial<HistoryDetail> = {}): HistoryDetai
   return {
     ...makeEvent(),
     text: "hello world",
+    ...overrides,
+  };
+}
+
+export function makeFileItem(overrides: Partial<FileHistoryItem> = {}): FileHistoryItem {
+  return {
+    transfer_id: "019b3dc0-0000-7000-8000-000000000099",
+    direction: "out",
+    state: "done",
+    name: "季度报告.pdf",
+    size_bytes: 2_097_152,
+    mime: "application/pdf",
+    bytes_done: 2_097_152,
+    local_path: "",
+    sender: "0123456789abcdef0123456789abcdef",
+    sender_name: "书房电脑",
+    error: "",
+    created_at_ms: 1_766_000_000_000,
+    updated_at_ms: 1_766_000_005_000,
+    ...overrides,
+  };
+}
+
+export function makeFileHistoryResult(overrides: Partial<FileHistoryResult> = {}): FileHistoryResult {
+  return {
+    items: [],
+    total: 0,
+    has_more: false,
+    summary: { sent: 0, received: 0, active: 0, failed: 0 },
     ...overrides,
   };
 }

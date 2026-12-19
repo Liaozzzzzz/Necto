@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
-import { makeDetail, makeEvent, makeSettings, makeStatus } from "./test/fixtures";
+import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
 import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "./lib/types";
 
 function installFakeWails() {
@@ -74,6 +74,12 @@ function installFakeWails() {
     return { removed: before - events.length };
   });
   const CaptureCurrentClipboard = vi.fn(async () => ({ captured: false, reason: "empty", event: null }));
+  const GetFileHistory = vi.fn(async () => makeFileHistoryResult({
+    items: [makeFileItem({ name: "季度报告.pdf" })],
+    total: 1,
+    summary: { sent: 1, received: 0, active: 0, failed: 0 },
+  }));
+  const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
 
   const bindings = {
     GetStatus,
@@ -88,6 +94,8 @@ function installFakeWails() {
     UpdateSettings,
     ClearHistory,
     CaptureCurrentClipboard,
+    GetFileHistory,
+    ChooseDownloadDirectory,
   };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", {
@@ -162,6 +170,32 @@ describe("Necto desktop App", () => {
       clipboard_enabled: true,
       poll_interval_ms: 750,
       autostart_enabled: false,
+      download_dir: "C:/Users/test/Downloads",
     });
+  });
+
+  it("opens file history and changes the download directory", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+    await screen.findByText("剪贴板在听。");
+
+    await user.click(screen.getByRole("button", { name: /文件历史/ }));
+    expect(await screen.findByRole("heading", { name: /发出去的/ })).toBeInTheDocument();
+    expect(await screen.findByText("季度报告.pdf")).toBeInTheDocument();
+    expect(screen.getByText("C:/Users/test/Downloads")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /更改保存位置/ }));
+    expect(await screen.findByRole("heading", { name: /让 Necto/ })).toBeInTheDocument();
+    const downloadDir = screen.getByLabelText("下载目录");
+    expect(downloadDir).toHaveValue("C:/Users/test/Downloads");
+
+    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await waitFor(() => expect(bindings.ChooseDownloadDirectory).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(downloadDir).toHaveValue("D:/Downloads/Necto"));
+    await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+    await waitFor(() => expect(bindings.UpdateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      download_dir: "D:/Downloads/Necto",
+    })));
   });
 });
