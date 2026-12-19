@@ -54,14 +54,22 @@ describe("HistoryPage rich previews", () => {
     expect(image).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
   });
 
-  it("renders HTML only inside a scriptless, CSP-restricted sandbox", () => {
+  it("renders HTML only inside a scriptless, CSP-restricted sandbox and formats its source", async () => {
+    const user = userEvent.setup();
     const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a4", kind: 1, preview: "" });
     const detail = makeDetail({ ...event, text: "", content_base64: "PHA+aGVsbG8gPGI+cmljaDwvYj48L3A+" });
     renderDetail(detail);
     const frame = screen.getByTitle("HTML 剪贴板预览");
     expect(frame).toHaveAttribute("sandbox", "");
+    expect(frame).toHaveAttribute("scrolling", "auto");
+    expect(frame.className).toContain("max-h-[320px]");
+    expect(frame.className).toContain("overflow-y-auto");
     expect(frame.getAttribute("srcdoc")).toContain("hello <b>rich</b>");
     expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+    await user.click(screen.getByText("查看 HTML 源码"));
+    const source = screen.getByText(/hello <b>rich<\/b>/);
+    expect(source.tagName).toBe("PRE");
+    expect(source.textContent).toBe("<p>\n  hello <b>rich</b>\n</p>");
   });
 
   it("shows RTF source text when available", () => {

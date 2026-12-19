@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { cn } from "../lib/cn";
+import { formatHtmlSource } from "../lib/html";
 import {
   formatDateTime,
   formatRelativeTime,
@@ -226,6 +227,7 @@ export function HistoryPage({
   const htmlContent = detail && detail.kind === 1 && detail.content_base64
     ? decodeBase64Text(detail.content_base64)
     : "";
+  const htmlSource = useMemo(() => formatHtmlSource(htmlContent), [htmlContent]);
   const rtfContent = detail && detail.kind === 2 && detail.content_base64
     ? decodeBase64Text(detail.content_base64)
     : "";
@@ -303,6 +305,20 @@ export function HistoryPage({
               className="w-[196px]"
             />
           )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
+          <button
+            type="button"
+            aria-pressed={pinnedOnly}
+            onClick={() => onPinnedOnlyChange(!pinnedOnly)}
+            className={cn(
+              buttonSecondary,
+              pinnedOnly && "border-gold/50 bg-gold-soft text-ink hover:border-gold/60 hover:bg-gold-soft",
+            )}
+          >
+            <Icon name={pinnedOnly ? "pinFilled" : "pin"} size={14} className={pinnedOnly ? "text-gold" : ""} />
+            仅看置顶
+          </button>
           {onExcludeSensitiveChange && (
             <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11px] text-muted">
               <input
@@ -327,8 +343,32 @@ export function HistoryPage({
               清除筛选
             </button>
           )}
+          {recipientFilterName && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/30 bg-moss-soft px-2.5 py-1 text-[10.5px] text-moss">
+              只看发给 {recipientFilterName}
+              <button
+                type="button"
+                className="underline decoration-dotted underline-offset-2"
+                onClick={onClearRecipientFilter}
+              >
+                清除
+              </button>
+            </span>
+          )}
+          <span className="ml-auto text-[11px] text-faint">
+            {recipientFilterName || filtering ? `筛选出 ${history.length} 条` : `共 ${history.length} 条`}
+          </span>
+          <button
+            type="button"
+            className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
+            disabled={history.length === 0 && !searching && !pinnedOnly}
+            onClick={() => setConfirmClear(true)}
+          >
+            <Icon name="trash" size={14} />
+            清空未置顶
+          </button>
         </div>
-      )}
+      </section>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className={cn(panel, "min-h-[480px] overflow-hidden")}>
@@ -533,12 +573,13 @@ export function HistoryPage({
                     sandbox=""
                     referrerPolicy="no-referrer"
                     srcDoc={htmlPreviewDocument(htmlContent)}
-                    className="mt-4 h-[320px] w-full rounded-xl border border-line/70 bg-white"
+                    scrolling="auto"
+                    className="mt-4 block h-[320px] max-h-[320px] w-full overflow-y-auto rounded-xl border border-line/70 bg-white"
                   />
                   <details className="mt-2 text-[11px] text-muted">
                     <summary className="cursor-pointer">查看 HTML 源码</summary>
-                    <pre className="mt-2 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-[10.5px]">
-                      {htmlContent}
+                    <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-[10.5px]">
+                      {htmlSource}
                     </pre>
                   </details>
                 </>
