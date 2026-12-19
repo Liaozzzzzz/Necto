@@ -6,6 +6,7 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/liaozzzzzz/necto/core/chunk"
@@ -81,6 +82,44 @@ func ValidateName(name string) error {
 		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
 		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
 		return fmt.Errorf("%w: Windows reserved file name %q", ErrBadManifest, name)
+	}
+	return nil
+}
+
+// MaxRelPathBytes is the largest relative path accepted in folder-sync
+// manifests. It is generous for real trees while keeping one path's metadata
+// comfortably below a frame limit.
+const MaxRelPathBytes = 4096
+
+// ValidateRelPath validates a slash-separated folder-relative file path. Every
+// segment must be a safe single-segment name so a remote peer can never escape
+// the configured sync root. Backslashes are rejected rather than treated as
+// separators; paths are always normalized to forward slashes on the wire.
+func ValidateRelPath(rel string) error {
+	if rel == "" || len(rel) > MaxRelPathBytes {
+		return fmt.Errorf("%w: relative path length %d", ErrBadManifest, len(rel))
+	}
+	if strings.HasPrefix(rel, "/") || strings.HasSuffix(rel, "/") {
+		return fmt.Errorf("%w: relative path %q has a leading or trailing slash", ErrBadManifest, rel)
+	}
+	segments := strings.Split(rel, "/")
+	if len(segments) > 128 {
+		return fmt.Errorf("%w: relative path has too many segments", ErrBadManifest)
+	}
+	for _, segment := range segments {
+		if err := ValidateName(segment); err != nil {
+			return err
+		}
+		if strings.ContainsAny(segment, ":") {
+			return fmt.Errorf("%w: segment %q contains a colon", ErrBadManifest, segment)
+		}
+		if segment == ".necto" || strings.HasPrefix(segment, ".necto-") ||
+			strings.HasSuffix(segment, ".necto-part") {
+			return fmt.Errorf("%w: segment %q is reserved for Necto staging", ErrBadManifest, segment)
+		}
+	}
+	if path.Clean(rel) != rel {
+		return fmt.Errorf("%w: relative path %q is not normalized", ErrBadManifest, rel)
 	}
 	return nil
 }

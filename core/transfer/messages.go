@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path"
 
 	"github.com/liaozzzzzz/necto/core/chunk"
 	"github.com/liaozzzzzz/necto/core/codec"
@@ -17,7 +18,8 @@ import (
 // ErrBadTransfer means a transfer message is structurally invalid.
 var ErrBadTransfer = errors.New("transfer: invalid message")
 
-// Mode is FileOffer.mode. Only ModeDrop is implemented by P0.
+// Mode is FileOffer.mode. Drop is a one-off delivery, sync is a bidirectional
+// folder update and backup is a one-way versioned copy.
 type Mode uint8
 
 const (
@@ -84,6 +86,18 @@ type FileOffer struct {
 	Mode           Mode
 	KeepSeed       bool
 	TTLMs          uint64
+
+	// Folder-sync metadata (zero for ModeDrop). FolderID identifies the shared
+	// folder, RelPath is the slash-separated path inside it, BaseHash is the
+	// last content hash the sender believed both sides shared (nil for a new
+	// file), and FileHash is the hash of the offered content. Vector is an
+	// opaque canonical vector-clock value owned by core/foldersync.
+	FolderID []byte
+	RelPath  string
+	BaseHash []byte
+	FileHash []byte
+	Vector   []byte
+	MtimeMs  int64
 }
 
 // Validate checks field lengths, the safe name, inline manifest consistency,
@@ -103,6 +117,39 @@ func (o FileOffer) Validate() error {
 	}
 	if o.Size > 0 && o.ChunkCount == 0 {
 		return fmt.Errorf("%w: non-empty file has chunk_count 0", ErrBadTransfer)
+	}
+	switch o.Mode {
+	case ModeDrop, ModeSync, ModeBackup:
+	default:
+		return fmt.Errorf("%w: unknown file offer mode %d", ErrBadTransfer, o.Mode)
+	}
+	if o.Mode == ModeDrop {
+		if len(o.FolderID) != 0 || o.RelPath != "" || len(o.BaseHash) != 0 ||
+			len(o.FileHash) != 0 || len(o.Vector) != 0 || o.MtimeMs != 0 {
+			return fmt.Errorf("%w: drop offer carries folder-sync metadata", ErrBadTransfer)
+		}
+	} else {
+		if len(o.FolderID) != 16 {
+			return fmt.Errorf("%w: folder_id is %d bytes, want 16", ErrBadTransfer, len(o.FolderID))
+		}
+		if err := manifest.ValidateRelPath(o.RelPath); err != nil {
+			return fmt.Errorf("%w: %v", ErrBadTransfer, err)
+		}
+		if path.Base(o.RelPath) != o.Name {
+			return fmt.Errorf("%w: offer name %q is not the basename of %q", ErrBadTransfer, o.Name, o.RelPath)
+		}
+		if len(o.FileHash) != 32 {
+			return fmt.Errorf("%w: file_hash is %d bytes, want 32", ErrBadTransfer, len(o.FileHash))
+		}
+		if len(o.BaseHash) != 0 && len(o.BaseHash) != 32 {
+			return fmt.Errorf("%w: base_hash is %d bytes, want 0 or 32", ErrBadTransfer, len(o.BaseHash))
+		}
+		if len(o.Vector) == 0 || len(o.Vector) > 4096 {
+			return fmt.Errorf("%w: vector length %d out of range", ErrBadTransfer, len(o.Vector))
+		}
+		if o.MtimeMs < 0 {
+			return fmt.Errorf("%w: negative mtime_ms", ErrBadTransfer)
+		}
 	}
 	if o.Chunks != nil {
 		if uint64(len(o.Chunks)) != uint64(o.ChunkCount) {
@@ -159,7 +206,7 @@ func (o FileOffer) toMap() map[uint8]any {
 	if o.Manifest != nil {
 		man = o.Manifest
 	}
-	return map[uint8]any{
+	out := map[uint8]any{
 		1:  o.TransferID,
 		2:  o.Name,
 		3:  o.Size,
@@ -173,6 +220,25 @@ func (o FileOffer) toMap() map[uint8]any {
 		11: o.KeepSeed,
 		12: o.TTLMs,
 	}
+	if len(o.FolderID) != 0 {
+		out[13] = o.FolderID
+	}
+	if o.RelPath != "" {
+		out[14] = o.RelPath
+	}
+	if len(o.BaseHash) != 0 {
+		out[15] = o.BaseHash
+	}
+	if len(o.FileHash) != 0 {
+		out[16] = o.FileHash
+	}
+	if len(o.Vector) != 0 {
+		out[17] = o.Vector
+	}
+	if o.MtimeMs != 0 {
+		out[18] = o.MtimeMs
+	}
+	return out
 }
 
 // Encode returns canonical CBOR for FileOffer.
@@ -244,6 +310,28 @@ func DecodeFileOffer(data []byte) (FileOffer, error) {
 	}
 	if o.TTLMs, err = codec.GetUint(m, 12); err != nil {
 		return o, err
+	}
+	if o.FolderID, _, err = codec.GetOptionalBytes(m, 13); err != nil {
+		return o, err
+	}
+	if v, ok := m[14]; ok && v != nil {
+		if o.RelPath, err = codec.AsText(v); err != nil {
+			return o, err
+		}
+	}
+	if o.BaseHash, _, err = codec.GetOptionalBytes(m, 15); err != nil {
+		return o, err
+	}
+	if o.FileHash, _, err = codec.GetOptionalBytes(m, 16); err != nil {
+		return o, err
+	}
+	if o.Vector, _, err = codec.GetOptionalBytes(m, 17); err != nil {
+		return o, err
+	}
+	if v, ok := m[18]; ok && v != nil {
+		if o.MtimeMs, err = codec.AsInt(v); err != nil {
+			return o, err
+		}
 	}
 	if err := o.Validate(); err != nil {
 		return o, err

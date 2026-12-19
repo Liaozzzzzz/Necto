@@ -511,12 +511,10 @@ func TestReceiverRejectsUnsupportedAndOversize(t *testing.T) {
 	}
 	badMode := prepared.Offer
 	badMode.Mode = ModeSync
-	a, err = r.HandleOffer(badMode)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.Accept || a.Reason == nil || *a.Reason != "unsupported" {
-		t.Fatalf("unsupported mode accept = %#v", a)
+	// Sync/backup offers are supported, but they must carry complete folder
+	// metadata. A drop offer merely relabelled as sync is malformed.
+	if _, err = r.HandleOffer(badMode); err == nil {
+		t.Fatal("sync offer without folder metadata was accepted")
 	}
 	compressed := prepared.Offer
 	compressed.Compress = manifest.CompressZstd

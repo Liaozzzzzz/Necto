@@ -118,6 +118,79 @@ func Open(knotKey, transferID []byte, index uint32, offset uint64, ciphertext, c
 	return plain, nil
 }
 
+// syncAAD domain-separates folder-sync chunks from single-transfer chunks.
+// Sync chunks deliberately carry no transfer id, index or offset in their
+// AEAD input: their ciphertext is addressed only by its plaintext, so the
+// same chunk can be reused at any position in any file (and across file
+// versions). The per-chunk key is derived from the full plaintext CID and
+// the nonce is fixed all-zero, exactly like the drop chunk scheme.
+var syncAAD = []byte("necto/1/sync-chunk")
+
+// SealContent encrypts one folder-sync chunk with a position-independent,
+// content-addressed address. Files with unchanged regions therefore keep the
+// same ChunkID even when an insertion shifts later chunk offsets.
+func SealContent(knotKey, plaintext []byte) (Sealed, error) {
+	var zero Sealed
+	if len(plaintext) == 0 {
+		return zero, fmt.Errorf("%w: empty chunk", ErrBadChunk)
+	}
+	if len(plaintext) > MaxSize {
+		return zero, fmt.Errorf("%w: plaintext is %d bytes, max %d", ErrBadChunk, len(plaintext), MaxSize)
+	}
+	cid := ids.CID(uint32(len(plaintext)), plaintext)
+	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	if err != nil {
+		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
+	}
+	defer crypto.Wipe(key)
+	nonce := make([]byte, crypto.NonceSize)
+	ciphertext, err := crypto.Seal(key, nonce, plaintext, syncAAD)
+	if err != nil {
+		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
+	}
+	return Sealed{
+		CID:        cid,
+		ChunkID:    ids.ChunkID(ciphertext),
+		Ciphertext: ciphertext,
+		PlainLen:   uint32(len(plaintext)),
+	}, nil
+}
+
+// OpenContent verifies and decrypts a folder-sync chunk produced by
+// SealContent. It performs the same AEAD, plaintext length and CID checks as
+// Open; callers must still verify BLAKE3(ciphertext) == manifest.ChunkID.
+func OpenContent(knotKey, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+	if len(cid) != 32 {
+		return nil, fmt.Errorf("%w: cid is %d bytes, want 32", ErrBadChunk, len(cid))
+	}
+	if len(ciphertext) <= crypto.TagSize {
+		return nil, fmt.Errorf("%w: ciphertext is too short", ErrBadChunk)
+	}
+	if len(ciphertext) > MaxSize+crypto.TagSize {
+		return nil, fmt.Errorf("%w: ciphertext is too long", ErrBadChunk)
+	}
+	if int(plainLen) > MaxSize {
+		return nil, fmt.Errorf("%w: plain_len %d exceeds max", ErrBadChunk, plainLen)
+	}
+	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadChunk, err)
+	}
+	defer crypto.Wipe(key)
+	nonce := make([]byte, crypto.NonceSize)
+	plain, err := crypto.Open(key, nonce, ciphertext, syncAAD)
+	if err != nil {
+		return nil, err
+	}
+	if len(plain) != int(plainLen) {
+		return nil, fmt.Errorf("%w: decrypted length %d != plain_len %d", ErrBadChunk, len(plain), plainLen)
+	}
+	if !bytesEqual(ids.CID(plainLen, plain), cid) {
+		return nil, fmt.Errorf("%w: decrypted chunk cid mismatch", ErrBadChunk)
+	}
+	return plain, nil
+}
+
 func bytesEqual(a, b []byte) bool {
 	if len(a) != len(b) {
 		return false

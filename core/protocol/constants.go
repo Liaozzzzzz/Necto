@@ -68,6 +68,11 @@ const (
 	// signed Envelopes (not Control), so notification text stays encrypted.
 	MsgNotifyPut   MessageType = 0x0080
 	MsgNotifyReply MessageType = 0x0081
+
+	// P2 folder sync. A file update itself travels as a FileOffer with
+	// ModeSync/ModeBackup and the folder metadata fields; delete tombstones
+	// use this dedicated signed envelope body.
+	MsgFolderDelete MessageType = 0x0090
 )
 
 // Known reports whether t is a defined message type in this version.
@@ -81,7 +86,8 @@ func (t MessageType) Known() bool {
 		MsgDevList, MsgPing, MsgPong, MsgPresence, MsgDeliveredAck, MsgError,
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
 		MsgMemberAdmit, MsgMemberProfile,
-		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply:
+		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply,
+		MsgFolderDelete:
 		return true
 	default:
 		return false
@@ -162,6 +168,8 @@ func (t MessageType) String() string {
 		return "ManifestExchange"
 	case MsgSyncConflict:
 		return "SyncConflict"
+	case MsgFolderDelete:
+		return "FolderDelete"
 	case MsgNotifyPut:
 		return "NotifyPut"
 	case MsgNotifyReply:

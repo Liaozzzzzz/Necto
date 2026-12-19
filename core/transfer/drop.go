@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -68,6 +69,19 @@ type DropOptions struct {
 	CreatedAtMs int64
 	TTLMs       uint64
 	KeepSeed    bool
+	// Mode selects the chunk addressing scheme: ModeDrop keeps the per-drop
+	// AEAD AAD (transfer/index/offset), while ModeSync and ModeBackup use
+	// content-addressed chunks so unchanged regions are reusable across file
+	// versions and across peers. Zero is ModeDrop.
+	Mode Mode
+	// Folder-sync metadata used when Mode is ModeSync or ModeBackup. FileHash
+	// is computed from the plaintext stream when left nil.
+	FolderID []byte
+	RelPath  string
+	BaseHash []byte
+	FileHash []byte
+	Vector   []byte
+	MtimeMs  int64
 }
 
 // PreparedDrop is a fully chunked, encrypted and sealed local seed. Offer is
@@ -99,8 +113,10 @@ func RestorePreparedDrop(offer FileOffer, manifestBytes, blobID []byte, store Ch
 	if len(blobID) != 32 {
 		return out, fmt.Errorf("%w: blob_id is %d bytes, want 32", ErrBadTransfer, len(blobID))
 	}
-	if offer.Mode != ModeDrop {
-		return out, fmt.Errorf("%w: restored mode %s is not a drop", ErrBadTransfer, offer.Mode)
+	switch offer.Mode {
+	case ModeDrop, ModeSync, ModeBackup:
+	default:
+		return out, fmt.Errorf("%w: restored offer has unknown mode %d", ErrBadTransfer, offer.Mode)
 	}
 	if offer.Compress != manifest.CompressNone {
 		return out, fmt.Errorf("%w: restored compressed manifests are unsupported", ErrBadTransfer)
@@ -207,6 +223,34 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 	if len(opts.KnotKey) != crypto.KeySize {
 		return out, fmt.Errorf("%w: knot key is %d bytes, want %d", ErrBadTransfer, len(opts.KnotKey), crypto.KeySize)
 	}
+	switch opts.Mode {
+	case ModeDrop, ModeSync, ModeBackup:
+	default:
+		return out, fmt.Errorf("%w: unknown drop mode %d", ErrBadTransfer, opts.Mode)
+	}
+	if opts.Mode != ModeDrop {
+		if len(opts.FolderID) != 16 {
+			return out, fmt.Errorf("%w: folder_id is %d bytes, want 16", ErrBadTransfer, len(opts.FolderID))
+		}
+		if err := manifest.ValidateRelPath(opts.RelPath); err != nil {
+			return out, fmt.Errorf("%w: %v", ErrBadTransfer, err)
+		}
+		if path.Base(opts.RelPath) != opts.Name {
+			return out, fmt.Errorf("%w: name %q is not the basename of %q", ErrBadTransfer, opts.Name, opts.RelPath)
+		}
+		if len(opts.FileHash) != 0 && len(opts.FileHash) != 32 {
+			return out, fmt.Errorf("%w: file_hash is %d bytes, want 0 or 32", ErrBadTransfer, len(opts.FileHash))
+		}
+		if len(opts.BaseHash) != 0 && len(opts.BaseHash) != 32 {
+			return out, fmt.Errorf("%w: base_hash is %d bytes, want 0 or 32", ErrBadTransfer, len(opts.BaseHash))
+		}
+		if len(opts.Vector) == 0 || len(opts.Vector) > 4096 {
+			return out, fmt.Errorf("%w: vector length %d out of range", ErrBadTransfer, len(opts.Vector))
+		}
+		if opts.MtimeMs < 0 {
+			return out, fmt.Errorf("%w: negative mtime_ms", ErrBadTransfer)
+		}
+	}
 	if err := manifest.ValidateName(opts.Name); err != nil {
 		return out, err
 	}
@@ -249,7 +293,7 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		if uint64(len(refs)) >= uint64(^uint32(0)) {
 			return out, fmt.Errorf("%w: too many chunks", ErrBadTransfer)
 		}
-		sealed, err := chunk.Seal(opts.KnotKey, transferID, uint32(len(refs)), offset, plain)
+		sealed, err := sealChunk(opts.Mode, opts.KnotKey, transferID, uint32(len(refs)), offset, plain)
 		if err != nil {
 			return out, fmt.Errorf("transfer: seal chunk %d: %w", len(refs), err)
 		}
@@ -311,9 +355,20 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		Chunks:         inlineChunks,
 		Manifest:       inlineManifest,
 		Compress:       manifest.CompressNone,
-		Mode:           ModeDrop,
+		Mode:           opts.Mode,
 		KeepSeed:       opts.KeepSeed,
 		TTLMs:          opts.TTLMs,
+	}
+	if opts.Mode != ModeDrop {
+		offer.FolderID = append([]byte(nil), opts.FolderID...)
+		offer.RelPath = opts.RelPath
+		offer.BaseHash = append([]byte(nil), opts.BaseHash...)
+		offer.FileHash = append([]byte(nil), opts.FileHash...)
+		if len(offer.FileHash) == 0 {
+			offer.FileHash = append([]byte(nil), hash.Sum(nil)...)
+		}
+		offer.Vector = append([]byte(nil), opts.Vector...)
+		offer.MtimeMs = opts.MtimeMs
 	}
 	if err := offer.Validate(); err != nil {
 		return out, err
@@ -430,7 +485,9 @@ func (r *Receiver) HandleOffer(o FileOffer) (FileAccept, error) {
 	} else if r.offer != nil && !sameOfferMetadata(*r.offer, o) {
 		return zero, fmt.Errorf("%w: follow-up FileOffer changed immutable metadata", ErrBadTransfer)
 	}
-	if o.Mode != ModeDrop {
+	switch o.Mode {
+	case ModeDrop, ModeSync, ModeBackup:
+	default:
 		return r.reject(o, "unsupported")
 	}
 	if o.Compress != manifest.CompressNone {
@@ -582,7 +639,7 @@ func (r *Receiver) HandleChunk(frame ChunkFrame) error {
 	if !bytes.Equal(ids.ChunkID(frame.Chunk), ref.ChunkID) {
 		return fmt.Errorf("%w: chunk %d ciphertext hash does not match manifest", ErrChunkMismatch, frame.Index)
 	}
-	plain, err := chunk.Open(r.knotKey, frame.TransferID, frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
+	plain, err := openChunk(r.offerMode(), r.knotKey, frame.TransferID, frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
 	if err != nil {
 		return fmt.Errorf("%w: chunk %d: %v", ErrChunkMismatch, frame.Index, err)
 	}
@@ -668,7 +725,7 @@ func (r *Receiver) Finalize(destDir string) (string, FileDone, error) {
 		if uint64(len(ciphertext)) != uint64(ref.Len)+crypto.TagSize {
 			return "", done, fmt.Errorf("%w: chunk %d has %d ciphertext bytes, want %d", ErrChecksum, i, len(ciphertext), uint64(ref.Len)+crypto.TagSize)
 		}
-		plain, err := chunk.Open(r.knotKey, r.offer.TransferID, uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
+		plain, err := openChunk(r.offer.Mode, r.knotKey, r.offer.TransferID, uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
 		if err != nil {
 			return "", done, fmt.Errorf("%w: chunk %d: %v", ErrChecksum, i, err)
 		}
@@ -853,7 +910,33 @@ func sameOfferMetadata(a, b FileOffer) bool {
 		bytes.Equal(a.ManifestDigest, b.ManifestDigest) &&
 		a.ChunkCount == b.ChunkCount && a.Compress == b.Compress &&
 		a.Mode == b.Mode && a.KeepSeed == b.KeepSeed && a.TTLMs == b.TTLMs &&
+		bytes.Equal(a.FolderID, b.FolderID) && a.RelPath == b.RelPath &&
+		bytes.Equal(a.BaseHash, b.BaseHash) && bytes.Equal(a.FileHash, b.FileHash) &&
+		bytes.Equal(a.Vector, b.Vector) && a.MtimeMs == b.MtimeMs &&
 		equalOptionalString(a.Mime, b.Mime)
+}
+
+func (r *Receiver) offerMode() Mode {
+	if r.offer == nil {
+		return ModeDrop
+	}
+	return r.offer.Mode
+}
+
+// sealChunk dispatches between the per-transfer drop AAD and the
+// position-independent folder-sync chunk construction.
+func sealChunk(mode Mode, knotKey, transferID []byte, index uint32, offset uint64, plain []byte) (chunk.Sealed, error) {
+	if mode == ModeDrop {
+		return chunk.Seal(knotKey, transferID, index, offset, plain)
+	}
+	return chunk.SealContent(knotKey, plain)
+}
+
+func openChunk(mode Mode, knotKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+	if mode == ModeDrop {
+		return chunk.Open(knotKey, transferID, index, offset, ciphertext, cid, plainLen)
+	}
+	return chunk.OpenContent(knotKey, ciphertext, cid, plainLen)
 }
 
 func sameManifest(a, b manifest.Manifest) bool {
