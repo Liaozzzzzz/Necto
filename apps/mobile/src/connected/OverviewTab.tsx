@@ -284,8 +284,12 @@ export function OverviewTab({
         </View>
       </View>
 
-      {snapshot.error ? <ErrorBanner message={snapshot.error} /> : null}
-      {actionError ? <ErrorBanner message={actionError} /> : null}
+      {snapshot.error ? (
+        <ErrorBanner message={snapshot.error} style={styles.errorBeforeStats} />
+      ) : null}
+      {actionError ? (
+        <ErrorBanner message={actionError} style={styles.errorBeforeStats} />
+      ) : null}
 
       <View style={styles.statsRow}>
         <StatTile
@@ -436,6 +440,7 @@ const styles = StyleSheet.create({
   },
   heroActions: {flexDirection: 'row', gap: 10, marginTop: 18},
   heroButton: {flex: 1},
+  errorBeforeStats: {marginBottom: 14},
   statsRow: {flexDirection: 'row', gap: 8, marginBottom: 14},
   statTile: {
     flex: 1,

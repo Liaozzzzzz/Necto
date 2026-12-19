@@ -1,6 +1,8 @@
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {ConnectedShell} from '../src/connected/ConnectedShell';
+import {OverviewTab} from '../src/connected/OverviewTab';
 import type {RuntimeSnapshot} from '../src/runtime';
 
 function snapshot(): RuntimeSnapshot {
@@ -129,6 +131,29 @@ test('a connected phone gets five Wails-like bottom tabs', async () => {
   await pressTab(renderer, 'overview');
   expect(findComposer(renderer).props.value).toBe('还没发送的草稿');
 
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a connection error keeps breathing room above the stat cards', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <OverviewTab
+        snapshot={{...snapshot(), error: '同步连接中断'}}
+        onNavigate={() => undefined}
+        draft=""
+        onDraftChange={() => undefined}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const alert = renderer.root.findAll(
+    node => node.props.accessibilityRole === 'alert',
+  )[0];
+  expect(StyleSheet.flatten(alert.props.style).marginBottom).toBe(14);
   await act(async () => {
     renderer?.unmount();
   });
