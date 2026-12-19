@@ -121,6 +121,8 @@ type Server struct {
 	devListEvery time.Duration
 	devListLast  time.Time
 	devListTimer *time.Timer
+
+	relay *relayHub
 }
 
 // New validates cfg and returns a WebSocket endpoint handler.
@@ -184,6 +186,7 @@ func New(cfg Config) (*Server, error) {
 		devListEvery: devListEvery,
 		online:       make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
 	}
+	s.relay = newRelayHub(2 * time.Second)
 	s.cfg.Capabilities = capabilities
 	s.upgrader = websocket.Upgrader{
 		ReadBufferSize:  4096,
@@ -877,6 +880,9 @@ func (s *Server) evictOnline(deviceID []byte) {
 	s.mu.Unlock()
 	for _, c := range targets {
 		_ = c.c.Close()
+	}
+	if s.relay != nil {
+		s.relay.drop(deviceID)
 	}
 }
 

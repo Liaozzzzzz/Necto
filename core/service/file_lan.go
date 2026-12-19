@@ -38,7 +38,9 @@ type lanFileClient interface {
 
 // dialLANFileClient is replaceable in tests. It performs the same pinned QUIC
 // handshake as a normal member connection, but the endpoint is a LAN peer.
-var dialLANFileClient = func(ctx context.Context, id *identity.Identity, peer localstore.Peer, endpoint string) (lanFileClient, error) {
+type lanFileDialer func(ctx context.Context, id *identity.Identity, peer localstore.Peer, endpoint string) (lanFileClient, error)
+
+var dialLANFileClient lanFileDialer = func(ctx context.Context, id *identity.Identity, peer localstore.Peer, endpoint string) (lanFileClient, error) {
 	return quictransport.Dial(ctx, "quic://"+endpoint, quictransport.ClientConfig{
 		Identity: id,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
@@ -59,11 +61,30 @@ var dialLANFileClient = func(ctx context.Context, id *identity.Identity, peer lo
 // It deliberately does not change the hub outbox/deliveries ledger; this is an
 // explicit LAN fallback path rather than a replacement hub queue entry.
 func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte, endpoint string) (transferID []byte, retErr error) {
+	if endpoint == "" {
+		return nil, fmt.Errorf("%w: LAN peer id and endpoint are required", ErrInvalidConfig)
+	}
+	return s.sendFileToPeer(ctx, path, peerID, endpoint, dialLANFileClient)
+}
+
+// SendFileToRelay sends a file over an authenticated NAS relay circuit. The
+// protocol/ledger semantics match SendFileToLAN: it is a transient direct-peer
+// fallback and does not create or mutate hub outbox/deliveries rows.
+func (s *Service) SendFileToRelay(ctx context.Context, path string, peerID []byte) (transferID []byte, retErr error) {
+	if s.hub.QUICURL == "" {
+		return nil, errors.New("service: hub QUIC endpoint is required for relay")
+	}
+	return s.sendFileToPeer(ctx, path, peerID, "", func(ctx context.Context, _ *identity.Identity, peer localstore.Peer, _ string) (lanFileClient, error) {
+		return s.DialRelayPeer(ctx, peer.DeviceID)
+	})
+}
+
+func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte, endpoint string, dial lanFileDialer) (transferID []byte, retErr error) {
 	if s.chunks == nil {
 		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
-	if len(peerID) != ids.DeviceIDSize || endpoint == "" {
-		return nil, fmt.Errorf("%w: LAN peer id and endpoint are required", ErrInvalidConfig)
+	if len(peerID) != ids.DeviceIDSize || dial == nil {
+		return nil, fmt.Errorf("%w: peer id and dialer are required", ErrInvalidConfig)
 	}
 	peer, err := s.store.GetPeer(ctx, peerID)
 	if err != nil {
@@ -130,7 +151,7 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 		record.UpdatedAtMs = s.now().UnixMilli()
 		_ = s.saveTransfer(context.Background(), record)
 	}()
-	client, err := dialLANFileClient(ctx, s.identity, peer, endpoint)
+	client, err := dial(ctx, s.identity, peer, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("service: dial LAN file peer: %w", err)
 	}
@@ -183,7 +204,18 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 	if err := s.saveTransfer(ctx, record); err != nil {
 		return nil, fmt.Errorf("service: persist LAN acceptance: %w", err)
 	}
+	// FileAccept.have is the receiver's durable prefix. A reconnect or a
+	// re-offer may arrive after some chunks were already verified; do not send
+	// (or account for) those again.
+	have := make(map[string]bool, len(accept.Have))
+	for _, chunkID := range accept.Have {
+		have[string(chunkID)] = true
+	}
 	for i, ref := range prepared.Manifest.Chunks {
+		if have[string(ref.ChunkID)] {
+			record.BytesDone += int64(ref.PlainLen)
+			continue
+		}
 		chunk, err := s.chunks.Get(ref.ChunkID)
 		if err != nil {
 			return nil, fmt.Errorf("service: read chunk %d for LAN upload: %w", i, err)

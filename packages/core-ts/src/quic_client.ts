@@ -61,7 +61,7 @@ export function parseQuicEndpoint(endpoint: string): string {
   return value;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   if (!Number.isFinite(ms) || ms <= 0) return promise;
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new QuicError(`quic: timeout waiting for ${what}`)), ms);
@@ -80,7 +80,7 @@ function recordFrame(frame: Frame): Uint8Array {
   return out;
 }
 
-async function writeFrame(bridge: QuicBridgePort, stream: number, frame: Frame): Promise<void> {
+export async function writeFrame(bridge: QuicBridgePort, stream: number, frame: Frame): Promise<void> {
   await bridge.write(stream, recordFrame(frame));
 }
 
@@ -88,7 +88,7 @@ async function writeFrame(bridge: QuicBridgePort, stream: number, frame: Frame):
  * Reads 4-byte big-endian length-prefixed necto frames from one QUIC
  * bidirectional stream. The bridge is byte-oriented and never frames.
  */
-class QuicFrameReader {
+export class QuicFrameReader {
   private buffer = new Uint8Array(0);
 
   constructor(private readonly bridge: QuicBridgePort, private readonly stream: number) {}

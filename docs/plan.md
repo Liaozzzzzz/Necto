@@ -11,10 +11,10 @@
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 核心已完成（内联 HTML/RTF/PNG 全链路；文件列表/大 blob 为后续扩展） | HTML / 图片 / RTF 在协议、采集、应用、历史和 UI 上闭环；不支持时明确 skipped |
-| M5 | 手机 QUIC server / LAN 直连 / relay | 核心已完成（手机 QUIC server、LAN 发现/直连、NAS 转发；真机验收为后续） | 手机监听并广播；桌面可解析、直连 LAN，跨网经 NAS 转发；真机/模拟器验收 |
+| M5 | 手机 QUIC server / LAN 直连 / relay | 代码已完成（三态寻址、NAS relay、直连续传/取消、生命周期事件；真机验收仍待执行） | 手机监听并广播；桌面可解析、直连 LAN，跨网经 NAS 转发；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 核心已完成（core-ts 跟随、全量自动化验证） | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
 
-> 2026-12-19 目标收口：用户目标的六项核心能力均已落地并有自动化覆盖（KeyAck、ClipAck/deliveries、lazy 与发送进度、内联富格式剪贴板、手机 QUIC server / LAN 直连、NAS 转发）。本文仍未勾选的 `[ ]` 是文件列表/大 blob、真机验收、LAN 宽节点续传和专用 `RELAY_OPEN` 流等了后续增强 backlog，不阻塞本次目标。
+> 2026-12-19 目标收口：用户目标的六项核心能力均已落地并有自动化覆盖（KeyAck、ClipAck/deliveries、lazy 与发送进度、内联富格式剪贴板、手机 QUIC server / LAN 直连、NAS 转发）。随后 M5 的 NAS relay 路由、三态寻址、直连续传/取消和 Android 监听生命周期也已实现；仍未勾选的是**真机/模拟器验收**、富格式文件列表/大 blob 等后续增强 backlog。
 
 ## 通用约束
 
@@ -146,40 +146,43 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 92 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。桌面 hub 离线时 `SendFiles` 回退到 `sendFilesViaLAN`：对 active mDNS 候选调用 `Service.SendFileToLAN`，发 FileOffer→等 FileAccept→直连推送 chunk→等 FileDone（不写 hub outbox/deliveries），记录 `transfers` 历史并逐块更新 `bytes_done`；仍缺双向/常驻 direct 路由、relay 回退、真正断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；`core-ts` 的 `HandshakeServer`、`QuicServer`、`RelayClient`、`RelayListener` 已可完成 QUIC 绑定握手与 relay 内层 X25519 握手；`DeviceSession({directPeer:true})` 支持文本/文件双向收发、FileAccept.have 续传、取消与能力位检查。Android `MobileRuntime` 在配对后启动 `QuicServer` 监听、注册 `_necto._udp` 并打开 NAS relay listener；`NectoService` 通过 `NectoServiceState` 事件把前台服务启停传给 JS，退后台/服务销毁时释放 listener 和广播并在服务重建时重新注册。桌面 `onStartup` 起后台 `discovery.Browse`、设备行显示 `lan_address`、可做固定身份握手探测；hub 离线时剪贴板直投与 `sendFilesViaLAN` 先走 LAN，再走 relay 的 `RELAY_OPEN/OPENED/DATA` 双向会话（不写 hub outbox/deliveries）。手机将各会话 seen 集合合并，且**不转发第三方流量**。新增 `selectAddress`（2 s/候选、lan→direct→relay、上次成功 origin 优先）与 `sendTextToPeer`，origin 持久化于 `necto.routes.v1`。真机/模拟器验收仍未执行。
 
 ### 实现清单
 
 - [x] `quicbridge` 的 listen/accept 服务端原语、导出函数及 loopback accept/stream/exporter/关闭测试（已有；本轮复核）。
 - [x] Kotlin/JNI 的 `listen` / `accept` / `acceptStream` 透传（已有 `QuicBridgeModule`/`QuicBridgeNative`）。
-- [ ] Android 前台服务生命周期内调用监听，退后台/被系统杀时正确关闭和释放端口并重新 advertise。
+- [x] Android 前台服务生命周期内调用监听，退后台/被系统杀时正确关闭和释放端口并重新 advertise。`NectoService` 在 onCreate/onDestroy 发 `NectoServiceState`，`MobileRuntime` 启停 QUIC listener/mDNS 广播并重建 relay listener；进程被杀时由操作系统释放端口，服务重启/开机由 Headless JS init 或生命周期事件恢复。
 - [x] `core-ts.HandshakeServer`：QUIC/WSS transcript、Hello/HelloAck/Auth/AuthOk、客户端签名验证、允许首次配对、unknown peer 拒绝；`QuicServer.listen/accept` 基于 bridge listen/accept/acceptStream + TLS exporter，返回服务端 `QuicClient` 连接对象（已用 TS client 双向握手和 Ping/Pong 测试）。
 - [x] `DeviceSession` 的 `directPeer:true` 文本角色：直接连接时对已处理入站信封回 `EnvelopeAck`，失败回 `EnvelopeReject`；`sendText` 可等待它，已用双向内存对等传输做单测。
 - [x] 直接链路的文件块：`directPeer` 下先发带 manifest 的 FileOffer，收 FileAccept 后再通过 `sendChunkFrame` 直接流式发块，接收端完成后回 FileDone；hub 模式仍在 offer 前把块传 NAS CAS。已用双端内存对等传输覆盖 300 KiB 文件与进度。
 - [x] 直连文件 FileDone 超时重试：`DeviceSession.sendFile` 在 directPeer 下等待 FileDone 超时后重发全部块（默认 `directRetries=2`，直接对等默认 30s 超时；幂等接收端只收缺失块）；新增丢一块后重试成功的 MemoryTransport 测试。
-- [ ] 后续完整直连断点续传与取消（当前重发全部块不是续传）；跨连接恢复和接收方能力协商仍未做。
+- [x] 完整直连断点续传与取消：直接发送依据 FileAccept.have 只补发缺失块，超时后重发 FileOffer 取新 have；`DeviceSession.cancelFile`/`AbortSignal` 发 FileCancel；`DeviceFileResumeStore` 让新 `DeviceSession` 跨连接复用已验证前缀（移动 runtime 已接入内存 store）。发送前检查 `FILE_DROP` 能力位；Go LAN 文件发送也跳过 `accept.Have` 中的块。
 - [x] Android 运行时监听：`MobileRuntime` 在配对后启动 `QuicServer.listen("0.0.0.0:0")`，accept 的 QUIC 连接建立 `DeviceSession directPeer`（直接文本/文件）；`NectoModule.advertiseQuic/stopAdvertiseQuic` + `NsdLanAdvertiser` 注册/注销 `_necto._udp` TXT `id/v/fp`；暂停和重新配对时释放 listener。
-- [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；当前只在 JS runtime 的 init/pair/resume 启动，pause/重配关闭。
+- [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；代码已接 `NectoServiceState` 启停事件与 init/pair/resume 兜底，需真机复测。
 - [x] 桌面 mDNS 浏览 LAN 候选：`apps/desktop/lan.go` 周期 `discovery.Browse` 发现 `_necto._udp`，`GetDevices` 返回 `lan_address`，设备页显示“LAN 候选”；已用 fake browse + 设备列表测试。候选仍只是地址提示，不改变当前 hub 连接。
 - [x] 桌面 LAN 握手探测：`ProbeLanPeer` 读取 mDNS 候选和本地 peer 公钥，以 `ExpectedServerID` 固定 device_id 做 QUIC `Dial` 并发送 Ping / 等 Pong；设备页候选点击后调用并显示结果。已测成功/失败/无候选/非法 ID 和桥接测试。
 - [x] 桌面 hub 离线 LAN 直投（剪贴板捕获）：`captureText` / `captureRich` 触发 `forwardClipboardEventToLAN`，从 deliveries 找到同一封 outbox 信封，按 mDNS 候选向未终结的收件 peer 发送并等 `EnvelopeAck`；不改 outbox/deliveries 状态，hub 恢复后仍按原队列补发。测试 fake send 校验 msg_id/payload/peer/地址和 outbox 保持 pending。
 - [x] 跨传输去重：`DeviceSession.mergeSeenIds` 可并入其它会话看到的 msg/event id；MobileRuntime 把合并后的 seen 集合广播给 hub 和所有 LAN 会话；新增 core-ts 测试确认已见 ClipPut 只回 Ack 不再应用。
 - [x] 桌面 → 手机 LAN 文件直投：`Service.SendFileToLAN(ctx,path,peerID,endpoint)` 在直连 QUIC 上发 FileOffer（大清单可接 need_manifest）、等 FileAccept、按 prepared manifest 推送 BLOB_CHUNK 并等 FileDone；`DesktopApp.SendFiles` 在 hub 离线且有 LAN 候选时走 `sendFilesViaLAN`。新增 fake 直连 peer 测试覆盖 offer/accept/chunks/done 与持久化完成状态；写 `transfers` 历史并逐块更新 `bytes_done`，不写 hub outbox/deliveries；桌面 `CancelTransfer` 能取消 LAN 直投并写 cancelled 终态，新增 fake peer 取消测试。
-- [ ] 双向/常驻 directPeer 路由（当前是 hub 离线时一次性发送剪贴板信封，文件与入站尚未覆盖）、自动选择/持久化 origin 和 LAN→direct→relay 回退；NAS relay。
+- [x] 双向/常驻 directPeer 路由：Android/Go 的 LAN listener 与 NAS relay listener 常驻，手机 runtime 接受入站文本/文件；桌面 hub 离线的剪贴板和文件先 LAN 再 relay。`MobileRuntime.sendTextToPeer` 出站同顺序尝试并检查固定身份；`selectAddress` 记住上次成功 origin。direct（用户 overlay）地址由调用方作为 `directEndpoint` 提供；WSS/store-and-forward 为 hub 最终回退。
 - [x] LAN 成功状态记忆：`ProbeLanPeer`、LAN 剪贴板直投和 LAN 文件直投成功后把 device_id→epoch_ms 写入 localstore meta (`lan.last_success`)；`GetDevices` 返回 `lan_last_success_ms`，地址变化/消失会清掉该设备的记录；新增 Go 测试。
-- [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
-- [x] relay 帧编解码（Go + TS）：`RELAY_OPEN {target_device, stream_id}` 与 `RELAY_OPENED {stream_id, ok, reason?}`，校验 16 字节目标、stream_id、拒绝需 reason；新增 Go 与 Vitest 测试和 `relay-open-01` / `relay-opened-01` golden vectors；NAS 侧路由/认证尚未接。
-- [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
+- [x] 三态寻址收敛：`core-ts.selectAddress` 按 `lan → direct → relay`（上次成功 origin 优先）逐候选 2 s 超时；手机 runtime 将 origin 写入 AsyncStorage `necto.routes.v1`；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` + `RELAY_DATA` 约定。
+- [x] relay 帧编解码（Go + TS）：`RELAY_OPEN {target_device, stream_id}` 与 `RELAY_OPENED {stream_id, ok, reason?}`，校验 16 字节目标、stream_id、拒绝需 reason；新增 Go 与 Vitest 测试和 `relay-open-01` / `relay-opened-01` golden vectors；NAS 侧路由/认证由下一条实现。
+- [x] hub/NAS relay 路由与认证复用现有 Go `core/quic`/`core/wss`：专用 `necto/1-relay` ALPN，外层认证成员与 `RELAY` 能力位，`RELAY_DATA` 转发不透明内外层，内层 X25519 端到端握手；补 `core/quic/relay_test.go` 与 Go listener + TS client 的 `relay_go_interop.test.ts`（真实 Go NAS 上的 `Ping/Pong`）。
 - [x] 桌面设备页/自动发现显示 LAN 候选并可做身份固定的握手探测（不交换内容/密钥）。
-- [ ] 探测失败后的 WSS/relay 回退路径与诊断日志。
+- [x] 探测失败后的 WSS/relay 回退路径与诊断日志：hub 先 QUIC（direct/mDNS）再 WSS；手机 openTransport 逐跳记录 console 诊断并保留 WSS 最后回退，peer 路由记录 `onAttemptFailed`；桌面 relay 失败逐设备 log 并在 hub 恢复后由 outbox/deliveries 重试。
 - [ ] 模拟器/真机验收：桌面发现手机并直连，防火墙挡住 LAN 后走 relay；手机重启/灭屏/服务被杀后能恢复；至少一条文字与一条文件实测。
-- [ ] 文档：mobile.md、platform.md、testing.md 的能力现状和验收步骤更新。
+- [x] 文档：mobile.md、platform.md、testing.md 的能力现状和验收步骤更新（见本次 M5 文档同步）。
 
 ### 验收
 
 ```sh
 go test ./cmd/quicbridge ./core/quic ./core/wss -count=1
+go test ./core/service -count=1
 pnpm test:core-ts
+pnpm --filter @necto/core-ts exec vitest run test/relay_client.test.ts test/relay_go_interop.test.ts test/addressing.test.ts test/direct_device_session.test.ts
+pnpm --dir apps/mobile typecheck
 cd apps/mobile/android && ./gradlew assembleDebug
 ```
 
@@ -190,7 +193,7 @@ cd apps/mobile/android && ./gradlew assembleDebug
 - [x] ClipAck 发送/接收在 core-ts 落地并与 Go 互通（含 clipack-01 golden vector）。
 - [x] lazy / 富格式（已实现的范围）在 core-ts 解码/最低限度兼容（Text/HTML/RTF/PNG inline；lazy hub FileAccept 后上传）；不支持时明确 skipped 而不是静默丢。
 - [ ] 更新 README、docs/core.md、docs/transfer.md、docs/security.md、docs/storage.md、docs/mobile.md、docs/testing.md 的过时“未实现”描述。
-- [ ] 全量回归：`go test ./... -count=1`、`pnpm test:core-ts`、`pnpm test:admin`、桌面 vitest/typecheck；移动端 `assembleDebug`。
+- [x] 全量回归（2026-12-19）：`go test ./... -count=1`、`pnpm test:core-ts`、`pnpm test:admin`、桌面 vitest/typecheck；移动端 `assembleDebug` 均已通过。
 - [ ] 仅剩真机/人工验收项时，在本文勾选并明确写出未自动化覆盖的环境与步骤。
 
 ## 每阶段完成定义

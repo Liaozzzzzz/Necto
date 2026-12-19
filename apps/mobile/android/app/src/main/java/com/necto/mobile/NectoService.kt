@@ -9,6 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
 
 /**
  * Keeps the process (and the React Native JS thread while the activity is
@@ -20,6 +23,7 @@ class NectoService : Service() {
         super.onCreate()
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification(NectoStatus.label))
+        emitState(true)
         // We are a foreground service now, so starting the JS-only service is
         // allowed even when the process was created by BootReceiver.
         NectoHeadlessTaskService.start(applicationContext)
@@ -88,6 +92,26 @@ class NectoService : Service() {
 
         @Volatile
         private var activeInstance: NectoService? = null
+
+        /** NectoModule binds its React context so the service can wake JS on lifecycle changes. */
+        @Volatile
+        private var reactContext: ReactApplicationContext? = null
+
+        fun bindReactContext(context: ReactApplicationContext) {
+            reactContext = context
+        }
+
+        private fun emitState(active: Boolean) {
+            val context = reactContext ?: return
+            try {
+                val payload = Arguments.createMap().apply { putBoolean("active", active) }
+                context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit("NectoServiceState", payload)
+            } catch (_: Throwable) {
+                // JS may not be running yet; MobileRuntime.init() also starts the
+                // listener, so a missed event is recoverable.
+            }
+        }
     }
 
     init {
@@ -96,6 +120,7 @@ class NectoService : Service() {
 
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
+        emitState(false)
         super.onDestroy()
     }
 }

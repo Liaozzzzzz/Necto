@@ -22,6 +22,8 @@ export enum FrameType {
   Pong = 0x0007,
   Close = 0x0008,
   Error = 0x0009,
+  /** One complete necto frame wrapped for a NAS relay channel. */
+  RelayData = 0x000a,
 }
 
 export interface Frame {
@@ -31,7 +33,7 @@ export interface Frame {
 }
 
 export function isKnownFrameType(type: number): boolean {
-  return type >= FrameType.Handshake && type <= FrameType.Error;
+  return (type >= FrameType.Handshake && type <= FrameType.Error) || type === FrameType.RelayData;
 }
 
 function validateFlags(flags: number): void {

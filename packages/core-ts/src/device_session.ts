@@ -30,6 +30,7 @@ export class DeviceSessionError extends Error {
 export const DeviceCapabilities = {
   Text: 1,
   FileDrop: 8,
+  Relay: 16,
   Manifest: 32,
   Notify: 128,
 } as const;
@@ -129,7 +130,28 @@ export interface DeviceSendFileOptions {
   uploadPolicy?: "eager" | "lazy";
   /** Direct-peer file sends only: resend chunks after a FileDone timeout (default 2). */
   directRetries?: number;
+  /** Direct-peer sends only: abort between chunks and send FileCancel. */
+  signal?: AbortSignal;
+  /** Reuse a transfer id when retrying the same file in a new connection. */
+  transferId?: Uint8Array;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
+}
+
+/** Persisted receiver-side prefix used to resume a direct file after reconnect. */
+export interface DeviceFileResumeState {
+  manifest: Manifest;
+  chunks: Map<number, Uint8Array>;
+}
+
+/**
+ * Optional storage hook for cross-connection direct file resume. Supplying it
+ * lets a new DeviceSession advertise already-received chunk ids in FileAccept
+ * instead of asking the sender to start over.
+ */
+export interface DeviceFileResumeStore {
+  load(sender: Uint8Array, transferId: Uint8Array): DeviceFileResumeState | undefined;
+  save(sender: Uint8Array, transferId: Uint8Array, state: DeviceFileResumeState): void;
+  remove(sender: Uint8Array, transferId: Uint8Array): void;
 }
 
 export interface DeviceSessionConfig {
@@ -164,6 +186,8 @@ export interface DeviceSessionConfig {
   onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   /** Upper bound for one incoming file (default 128 MiB). */
   maxIncomingFileBytes?: number;
+  /** Optional persistence hook for direct-peer resume across connections. */
+  fileResumeStore?: DeviceFileResumeStore;
   onStateChange?: (state: DeviceSessionState) => void;
   onError?: (error: Error) => void;
 }
@@ -180,6 +204,8 @@ interface PendingFile {
   /** Direct-peer transfers wait for FileAccept before streaming chunks. */
   resolveAccept?: (accept: FileAccept) => void;
   rejectAccept?: (err: Error) => void;
+  /** Direct peer used for FileCancel from cancelFile(). */
+  peer?: Uint8Array;
 }
 
 interface IncomingFile {
@@ -239,6 +265,17 @@ function clonePeer(peer: DevicePeerRecord): DevicePeerRecord {
   };
 }
 
+function manifestShapeMatches(a: Manifest, b: Manifest): boolean {
+  if (a.version !== b.version || a.name !== b.name || a.size !== b.size || a.epoch !== b.epoch ||
+      a.chunker !== b.chunker || a.compress !== b.compress || a.chunks.length !== b.chunks.length) return false;
+  for (let i = 0; i < a.chunks.length; i++) {
+    const x = a.chunks[i], y = b.chunks[i];
+    if (x.offset !== y.offset || x.len !== y.len || x.plainLen !== y.plainLen ||
+        !equalBytes(x.chunkId, y.chunkId) || !equalBytes(x.cid, y.cid)) return false;
+  }
+  return true;
+}
+
 /**
  * A trusted, long-lived member (the Android app) rather than a browser web
  * member. It owns the receive pump used by the app: inbound ClipPut/KeyGrant/
@@ -263,6 +300,7 @@ export class DeviceSession {
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   private readonly maxIncomingFileBytes: number;
+  private readonly fileResumeStore?: DeviceFileResumeStore;
   private readonly directPeer: boolean;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onError?: (error: Error) => void;
@@ -303,6 +341,7 @@ export class DeviceSession {
     this.onNotificationReply = config.onNotificationReply;
     this.onFileReceived = config.onFileReceived;
     this.maxIncomingFileBytes = config.maxIncomingFileBytes ?? DEFAULT_MAX_INCOMING_FILE_BYTES;
+    this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
     this.onStateChange = config.onStateChange;
     this.onError = config.onError;
@@ -562,13 +601,19 @@ export class DeviceSession {
     if (typeof this.transport.sendChunkFrame !== "function") {
       throw new DeviceSessionError("device: transport cannot upload chunks");
     }
+    if (this.directPeer) {
+      const peer = this.peers.get(hexBytes(this.hub.deviceId));
+      if (peer && (Number(peer.capabilities) & DeviceCapabilities.FileDrop) === 0) {
+        throw new DeviceSessionError("device: direct peer does not advertise FILE_DROP");
+      }
+    }
     if (this.pendingFiles.size > 0) {
       throw new DeviceSessionError("device: another file transfer is in progress");
     }
     const now = this.now();
     const epoch = this.currentEpoch();
     const knotKey = this.keyForEpoch(epoch);
-    const transferId = this.random(16);
+    const transferId = options.transferId ? options.transferId.slice() : this.random(16);
     if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
     const parts = fastCdcSplit(data);
     const refs: ChunkRef[] = [];
@@ -625,7 +670,11 @@ export class DeviceSession {
     }
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome, resolveAccept, rejectAccept,
+      peer: this.directPeer ? this.hub.deviceId.slice() : undefined,
     });
+    const ensureNotAborted = (): void => {
+      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+    };
     try {
       const ack = this.waitForAck(msgId, options.timeoutMs);
       this.transport.sendEnvelope(encodeEnvelope(env));
@@ -633,20 +682,44 @@ export class DeviceSession {
       let done: FileDone;
       if (this.directPeer) {
         const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
-        const accept = await withTimeout(accepted!, directTimeoutMs, "FileAccept");
+        let accept = await withTimeout(accepted!, directTimeoutMs, "FileAccept");
         if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
         const retries = Math.max(0, Math.min(5, options.directRetries ?? 2));
         let completed: FileDone | undefined;
         for (let attempt = 0; attempt <= retries; attempt++) {
+          ensureNotAborted();
+          const have = new Set(accept.have.map((id) => hexBytes(id)));
+          let sentThisRound = 0;
           for (let i = 0; i < frames.length; i++) {
+            ensureNotAborted();
+            // FileAccept.have is the receiver's persisted prefix. Resume by
+            // sending only missing chunk ids; a plain retry used to resend all.
+            if (have.has(hexBytes(refs[i].chunkId))) continue;
             this.transport.sendChunkFrame!(frames[i]);
-            if (attempt === 0) options.onProgress?.(i + 1, frames.length);
+            sentThisRound += 1;
+            options.onProgress?.(have.size + sentThisRound, frames.length);
           }
           try {
             completed = await withTimeout(outcome, directTimeoutMs, "FileDone");
             break;
           } catch (err) {
             if (attempt >= retries) throw err;
+            // Ask the receiver for a fresh FileAccept.have. The receiver
+            // keeps already-open chunks for the same transfer_id and manifest.
+            let resolveRetry!: (value: FileAccept) => void;
+            let rejectRetry!: (reason: Error) => void;
+            const retryAccept = new Promise<FileAccept>((resolve, reject) => {
+              resolveRetry = resolve;
+              rejectRetry = reject;
+            });
+            retryAccept.catch(() => undefined);
+            const pending = this.pendingFiles.get(transferKey);
+            if (!pending) throw err;
+            pending.resolveAccept = resolveRetry;
+            pending.rejectAccept = rejectRetry;
+            this.transport.sendEnvelope(encodeEnvelope(env));
+            accept = await withTimeout(retryAccept, directTimeoutMs, "FileAccept");
+            if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
           }
         }
         if (!completed) throw new DeviceSessionError("device: direct file send ended without FileDone");
@@ -667,10 +740,44 @@ export class DeviceSession {
         msgId, transferId: transferId.slice(), name, size: data.length, chunkCount: refs.length,
         manifestDigest, blobId: done.blobId.slice(), epoch,
       };
+    } catch (err) {
+      if (options.signal?.aborted) {
+        this.cancelFile(transferId);
+        throw new DeviceSessionError("device: file transfer cancelled");
+      }
+      throw err;
     } finally {
       this.pendingFiles.delete(transferKey);
       for (const ref of refs) ref.cid.fill(0);
     }
+  }
+
+  /**
+   * Abort one file transfer, send FileCancel to the peer and drop the local
+   * in-flight state. Safe to call for either direction; returns false when the
+   * transfer is no longer active.
+   */
+  cancelFile(transferId: Uint8Array): boolean {
+    const key = hexBytes(transferId);
+    const pending = this.pendingFiles.get(key);
+    if (pending) {
+      const peer = pending.peer ?? this.hub.deviceId;
+      this.pendingFiles.delete(key);
+      const err = new DeviceSessionError("device: file transfer cancelled");
+      pending.reject(err);
+      pending.rejectAccept?.(err);
+      const cancel: FileCancel = { transferId: transferId.slice(), reason: CancelReason.Cancelled };
+      void this.sendFileBody(peer, MessageTypes.FileCancel, encodeFileCancel(cancel), transferId)
+        .catch((failure) => this.noteError(failure));
+      return true;
+    }
+    const incoming = this.incomingFiles.get(key);
+    if (incoming) {
+      this.incomingFiles.delete(key);
+      this.fileResumeStore?.remove(incoming.sender, transferId);
+      return true;
+    }
+    return false;
   }
 
   /** Publish a notification mirror record (NotifyPut) and await EnvelopeAck. */
@@ -886,6 +993,7 @@ export class DeviceSession {
 
   private async rejectIncoming(state: IncomingFile, reason: string): Promise<void> {
     this.incomingFiles.delete(hexBytes(state.transferId));
+    this.fileResumeStore?.remove(state.sender, state.transferId);
     const accept: FileAccept = {
       transferId: state.transferId.slice(), accept: false, needManifest: false,
       have: [], reason, concurrency: 1,
@@ -895,6 +1003,7 @@ export class DeviceSession {
 
   private async failIncoming(state: IncomingFile, reason: CancelReason): Promise<void> {
     this.incomingFiles.delete(hexBytes(state.transferId));
+    this.fileResumeStore?.remove(state.sender, state.transferId);
     const cancel: FileCancel = {transferId: state.transferId.slice(), reason};
     await this.sendFileBody(state.sender, MessageTypes.FileCancel, encodeFileCancel(cancel), state.transferId);
   }
@@ -937,6 +1046,16 @@ export class DeviceSession {
     if (manifest.epoch !== env.epoch) { await this.rejectIncoming(state, "epoch mismatch"); return; }
     if (manifest.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
     state.manifest = manifest;
+    if (this.directPeer && this.fileResumeStore && state.chunks.size === 0) {
+      const saved = this.fileResumeStore.load(state.sender, state.transferId);
+      if (saved && manifestShapeMatches(saved.manifest, manifest)) {
+        for (const [index, plain] of saved.chunks) {
+          const ref = manifest.chunks[index];
+          if (!ref || plain.length !== ref.plainLen) continue;
+          state.chunks.set(index, plain.slice());
+        }
+      }
+    }
 
     const have: Uint8Array[] = [];
     for (let i = 0; i < manifest.chunks.length; i++) {
@@ -982,6 +1101,11 @@ export class DeviceSession {
     try {
       const plain = openChunk(key, frame.transferId, frame.index, frame.offset, frame.chunk, ref.cid, ref.plainLen);
       state.chunks.set(frame.index, plain);
+      if (this.directPeer && this.fileResumeStore && state.manifest) {
+        this.fileResumeStore.save(state.sender, state.transferId, {
+          manifest: state.manifest, chunks: new Map(state.chunks),
+        });
+      }
     } catch (err) {
       this.noteError(err);
       await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
@@ -1025,6 +1149,7 @@ export class DeviceSession {
       };
       await this.sendFileBody(state.sender, MessageTypes.FileDone, encodeFileDone(done), state.transferId);
       this.incomingFiles.delete(keyHex);
+      this.fileResumeStore?.remove(state.sender, state.transferId);
     } catch (err) {
       if (this.incomingFiles.has(keyHex)) {
         this.noteError(err);
@@ -1056,6 +1181,12 @@ export class DeviceSession {
     const cancel: FileCancel = decodeFileCancel(msgBytes);
     const pending = this.pendingFiles.get(hexBytes(cancel.transferId));
     if (pending) pending.reject(new DeviceSessionError(`device: file transfer cancelled (${cancel.reason})`));
+    const key = hexBytes(cancel.transferId);
+    const incoming = this.incomingFiles.get(key);
+    if (incoming) {
+      this.incomingFiles.delete(key);
+      this.fileResumeStore?.remove(incoming.sender, cancel.transferId);
+    }
   }
 
   private async handleNotificationPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {

@@ -32,6 +32,10 @@ const (
 	TypePong        Type = 0x0007
 	TypeClose       Type = 0x0008
 	TypeError       Type = 0x0009
+	// TypeRelayData wraps one complete necto frame inside a NAS relay
+	// connection. Its payload is opaque to the NAS; the two endpoints speak a
+	// second necto handshake over it (see docs/protocol.md §2.2).
+	TypeRelayData Type = 0x000A
 )
 
 // Known reports whether t is defined by this protocol version. Unknown types
@@ -39,7 +43,7 @@ const (
 func (t Type) Known() bool {
 	switch t {
 	case TypeHandshake, TypeSealed, TypeBlobChunk, TypeRelayOpen, TypeRelayOpened,
-		TypePing, TypePong, TypeClose, TypeError:
+		TypePing, TypePong, TypeClose, TypeError, TypeRelayData:
 		return true
 	default:
 		return false
@@ -67,6 +71,8 @@ func (t Type) String() string {
 		return "CLOSE"
 	case TypeError:
 		return "ERROR"
+	case TypeRelayData:
+		return "RELAY_DATA"
 	default:
 		return fmt.Sprintf("UNKNOWN(0x%04x)", uint16(t))
 	}

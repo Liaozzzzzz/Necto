@@ -118,7 +118,8 @@ func (s *Server) handleConn(ctx context.Context, conn *quicgo.Conn) {
 		return
 	}
 	state := conn.ConnectionState()
-	if state.TLS.NegotiatedProtocol != ALPN {
+	alpn := state.TLS.NegotiatedProtocol
+	if alpn != ALPN && alpn != RelayALPN {
 		_ = conn.CloseWithError(2, "unsupported ALPN")
 		return
 	}
@@ -143,7 +144,11 @@ func (s *Server) handleConn(ctx context.Context, conn *quicgo.Conn) {
 		}
 	}()
 	tr := newStreamTransport(stream)
-	err = s.cfg.Handler.ServeFrameTransport(connCtx, tr, handshake.BindingQUIC, exporter)
+	if alpn == RelayALPN {
+		err = s.cfg.Handler.ServeRelayFrameTransport(connCtx, tr, handshake.BindingQUIC, exporter)
+	} else {
+		err = s.cfg.Handler.ServeFrameTransport(connCtx, tr, handshake.BindingQUIC, exporter)
+	}
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, context.Canceled) && connCtx.Err() == nil {
 		s.logger.Debug("quic connection ended", "remote", conn.RemoteAddr().String(), "error", err)
 	}
@@ -153,10 +158,10 @@ func (s *Server) handleConn(ctx context.Context, conn *quicgo.Conn) {
 
 // TLSConfigForTest is only for package tests; production clients use
 // InsecureSkipVerify and authenticate at the application layer.
-func tlsConfigForClient() *tls.Config {
+func tlsConfigForClient(alpn string) *tls.Config {
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		InsecureSkipVerify: true, // app-layer Ed25519 + exporter binding
-		NextProtos:         []string{ALPN},
+		NextProtos:         []string{alpn},
 	}
 }

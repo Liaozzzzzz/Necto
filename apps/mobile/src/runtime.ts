@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {DeviceEventEmitter} from 'react-native';
 import {
   ClipKind,
   DeviceCapabilities,
   DeviceSession,
   QuicClient,
   QuicServer,
+  RelayListener,
+  RelayClient,
   WssClient,
   blake3Parts,
   decodeBase64,
@@ -19,7 +22,11 @@ import {
   type DeviceSessionState,
   type MemberTransport,
   type PairingURI,
+  type AddressOrigin,
+  type DeviceFileResumeState,
+  type DeviceFileResumeStore,
 } from '@necto/core-ts';
+import {selectAddress} from '@necto/core-ts';
 import {nectoNative, quicBridge} from './native';
 import {chooseClipboardContent} from './clipboard_choice';
 import {
@@ -33,10 +40,12 @@ const BINDING_KEY = 'necto.binding.v1';
 const SYNC_KEY = 'necto.sync.v1';
 const HISTORY_KEY = 'necto.history.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
+const ROUTE_MEMORY_KEY = 'necto.routes.v1';
 const HISTORY_LIMIT = 200;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 30000;
-const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
+const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Relay |
+  DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 
 function portFromListenAddress(address: string): number {
@@ -136,9 +145,31 @@ export class MobileRuntime {
   private directStarting = false;
   private directGeneration = 0;
   private readonly directSessions = new Set<DeviceSession>();
+  private relayListener: RelayListener | null = null;
+  private relayStarting = false;
+  private relayGeneration = 0;
+  private relayRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private relayBackoffMs = RECONNECT_MIN_MS;
+  private routeMemory: Record<string, AddressOrigin> = {};
+  private readonly directFileResume = new Map<string, DeviceFileResumeState>();
+  private readonly fileResumeStore: DeviceFileResumeStore = {
+    load: (sender, transferId) => {
+      const found = this.directFileResume.get(`${toHex(sender)}:${toHex(transferId)}`);
+      return found ? {manifest: found.manifest, chunks: new Map(found.chunks)} : undefined;
+    },
+    save: (sender, transferId, state) => {
+      this.directFileResume.set(`${toHex(sender)}:${toHex(transferId)}`, {
+        manifest: state.manifest, chunks: new Map(state.chunks),
+      });
+    },
+    remove: (sender, transferId) => {
+      this.directFileResume.delete(`${toHex(sender)}:${toHex(transferId)}`);
+    },
+  };
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private backoffMs = RECONNECT_MIN_MS;
   private initialized = false;
+  private serviceEventsBound = false;
   private drainingShares = false;
   private lastStatusLabel = '';
   private current: RuntimeSnapshot = {
@@ -194,6 +225,7 @@ export class MobileRuntime {
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
+    this.bindServiceLifecycle();
     try {
       if (!nectoNative) throw new Error('Necto 原生模块不可用');
       this.model = await nectoNative.getDeviceModel().catch(() => 'Android');
@@ -217,6 +249,13 @@ export class MobileRuntime {
         nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
       };
       this.history = parseHistory(await AsyncStorage.getItem(HISTORY_KEY));
+      try {
+        const rawRoutes = JSON.parse(await AsyncStorage.getItem(ROUTE_MEMORY_KEY) ?? '{}') as Record<string, unknown>;
+        this.routeMemory = {};
+        for (const [id, origin] of Object.entries(rawRoutes)) {
+          if (origin === 'lan' || origin === 'direct' || origin === 'relay') this.routeMemory[id] = origin;
+        }
+      } catch { this.routeMemory = {}; }
       this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
       this.notificationListenerEnabled = await nectoNative.isNotificationListenerEnabled().catch(() => null);
 
@@ -232,6 +271,7 @@ export class MobileRuntime {
         return;
       }
       void this.startDirectServer();
+      void this.startRelayListener();
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -240,6 +280,28 @@ export class MobileRuntime {
       this.error = errorText(error);
       this.emit();
     }
+  }
+
+  /**
+   * Android's foreground service is the lifetime authority for the inbound QUIC
+   * listener and mDNS advertisement. Native sends active=false in onDestroy,
+   * releasing the UDP port; a later service (including a boot/headless start)
+   * sends active=true so the listener and advertisement are recreated even
+   * when no Activity is resumed.
+   */
+  private bindServiceLifecycle(): void {
+    if (this.serviceEventsBound) return;
+    this.serviceEventsBound = true;
+    DeviceEventEmitter.addListener('NectoServiceState', (event: {active?: boolean} | undefined) => {
+      if (event?.active) {
+        if (!this.paused) {
+          void this.startDirectServer();
+          void this.startRelayListener();
+        }
+      } else {
+        void this.stopDirectServer();
+      }
+    });
   }
 
   /** Pair by scanning/pasting a necto://pair URI. confirmSAS runs before confirm_C. */
@@ -274,6 +336,7 @@ export class MobileRuntime {
       ]);
       try { await nectoNative.startService(); } catch { /* best effort */ }
       void this.startDirectServer();
+      void this.startRelayListener();
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -340,6 +403,7 @@ export class MobileRuntime {
   private async stopDirectServer(): Promise<void> {
     this.directGeneration++;
     this.directStarting = false;
+    this.stopRelayListener();
     const server = this.directServer;
     this.directServer = null;
     const sessions = [...this.directSessions];
@@ -349,6 +413,90 @@ export class MobileRuntime {
       try { await nectoNative.stopAdvertiseQuic(); } catch { /* best effort */ }
     }
     if (server) await server.close().catch(() => undefined);
+  }
+
+  /**
+   * Stay reachable through the NAS relay. Each listener accepts one circuit;
+   * after accept the runtime immediately registers a fresh listener, so a
+   * single lost/denied peer never disables the fallback path.
+   */
+  private async startRelayListener(): Promise<void> {
+    if (!quicBridge || !this.identity || !this.binding || !this.state) return;
+    if (this.paused || this.relayStarting || this.relayListener) return;
+    if (!this.binding.quicUrl) return;
+    let keyEpoch = 0;
+    for (const entry of this.state.keys) if (entry.epoch > keyEpoch) keyEpoch = entry.epoch;
+    if (keyEpoch === 0) return;
+    this.relayStarting = true;
+    const generation = ++this.relayGeneration;
+    let listener: RelayListener | null = null;
+    let accepted = false;
+    try {
+      const hub = storedToHub(this.binding);
+      const binding = this.binding;
+      if (!binding.quicUrl) return;
+      listener = await RelayListener.connect(quicBridge, binding.quicUrl, {
+        identity: this.identity, capabilities: CAPABILITIES, knotId: decodeBase64(binding.knotId),
+        keyEpoch, serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
+        peerLookup: (id) => {
+          const peers = this.state?.peers ?? [];
+          return peers.find((peer) => sameBytes(peer.deviceId, id))?.idPub;
+        },
+        handshakeTimeoutMs: 3500, dialTimeoutMs: 3500,
+      });
+      if (generation !== this.relayGeneration || this.paused) {
+        listener.close();
+        return;
+      }
+      this.relayListener = listener;
+      const transport = await listener.accept();
+      if (generation !== this.relayGeneration || this.paused) {
+        transport.close();
+        return;
+      }
+      this.relayListener = null;
+      accepted = true;
+      this.relayBackoffMs = RECONNECT_MIN_MS;
+      void this.attachDirectTransport(transport).catch((error) => {
+        console.warn('[necto] relay peer session failed', error);
+        try { transport.close(); } catch { /* ignore */ }
+      });
+    } catch (error) {
+      if (this.relayListener === listener) this.relayListener = null;
+      if (generation === this.relayGeneration && !this.paused) {
+        console.warn('[necto] relay listener unavailable', error);
+        this.scheduleRelayRetry(generation);
+      }
+    } finally {
+      if (generation === this.relayGeneration) this.relayStarting = false;
+    }
+    if (accepted && generation === this.relayGeneration && !this.paused) {
+      void this.startRelayListener();
+    }
+  }
+
+  private scheduleRelayRetry(generation: number): void {
+    if (this.relayRetryTimer !== null || generation !== this.relayGeneration || this.paused) return;
+    const delay = this.relayBackoffMs;
+    this.relayBackoffMs = Math.min(this.relayBackoffMs * 2, RECONNECT_MAX_MS);
+    this.relayRetryTimer = setTimeout(() => {
+      this.relayRetryTimer = null;
+      if (generation === this.relayGeneration && !this.paused) void this.startRelayListener();
+    }, delay);
+  }
+
+  private stopRelayListener(): void {
+    this.relayGeneration++;
+    this.relayStarting = false;
+    if (this.relayRetryTimer !== null) {
+      clearTimeout(this.relayRetryTimer);
+      this.relayRetryTimer = null;
+    }
+    const listener = this.relayListener;
+    this.relayListener = null;
+    if (listener) {
+      try { listener.close(); } catch { /* best effort */ }
+    }
   }
 
   private async acceptDirectConnections(server: QuicServer): Promise<void> {
@@ -372,8 +520,11 @@ export class MobileRuntime {
     }
   }
 
-  private async attachDirectTransport(transport: QuicClient): Promise<void> {
-    if (!this.identity || !this.binding || !this.state) { transport.close(); return; }
+  private async attachDirectTransport(transport: MemberTransport): Promise<DeviceSession> {
+    if (!this.identity || !this.binding || !this.state) {
+      transport.close();
+      throw new Error('设备尚未配对或 runtime 尚未初始化');
+    }
     let session: DeviceSession | null = null;
     session = await DeviceSession.connect({
       identity: this.identity,
@@ -386,6 +537,7 @@ export class MobileRuntime {
       peers: this.state.peers, capabilities: CAPABILITIES,
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
+      fileResumeStore: this.fileResumeStore,
       onClip: (record) => this.handleIncomingClip(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
@@ -401,6 +553,7 @@ export class MobileRuntime {
     });
     this.directSessions.add(session);
     session.start();
+    return session;
   }
 
   private clearReconnectTimer(): void {
@@ -425,6 +578,7 @@ export class MobileRuntime {
     const hub = storedToHub(this.binding);
     const peerLookup = (id: Uint8Array) =>
       sameBytes(id, hub.deviceId) ? hub.ed25519Public : undefined;
+    const diagnostics: string[] = [];
 
     if (this.binding.quicUrl && quicBridge) {
       try {
@@ -434,8 +588,9 @@ export class MobileRuntime {
           handshakeTimeoutMs: 3500, dialTimeoutMs: 3500,
         });
         return {kind: 'quic', client};
-      } catch {
+      } catch (error) {
         // UDP blocked, stale port, or no QUIC listener: try mDNS, then WSS.
+        diagnostics.push(`direct-quic: ${errorText(error)}`);
       }
     }
     if (quicBridge && nectoNative && typeof nectoNative.discoverHubQuic === 'function') {
@@ -454,15 +609,21 @@ export class MobileRuntime {
             this.binding.quicUrl = endpoint;
             void AsyncStorage.setItem(BINDING_KEY, JSON.stringify(this.binding)).catch(() => undefined);
             return {kind: 'quic', client};
-          } catch { /* discovered but unusable; fall back to WSS */ }
+          } catch (error) { diagnostics.push(`lan-quic: ${errorText(error)}`); }
         }
-      } catch { /* NSD can be unavailable (permission/ROM); WSS still works */ }
+      } catch (error) { diagnostics.push(`lan-discovery: ${errorText(error)}`); }
     }
-    const client = await WssClient.connect(this.binding.url, {
-      identity: this.identity, capabilities: CAPABILITIES, peerLookup,
-      expectedServerId: hub.deviceId, allowUnpaired: false,
-    });
-    return {kind: 'wss', client};
+    if (diagnostics.length > 0) console.warn('[necto] QUIC unavailable; trying WSS fallback', diagnostics);
+    try {
+      const client = await WssClient.connect(this.binding.url, {
+        identity: this.identity, capabilities: CAPABILITIES, peerLookup,
+        expectedServerId: hub.deviceId, allowUnpaired: false,
+      });
+      return {kind: 'wss', client};
+    } catch (error) {
+      console.warn('[necto] WSS fallback failed', [...diagnostics, `wss: ${errorText(error)}`]);
+      throw error;
+    }
   }
 
   private async connect(): Promise<void> {
@@ -624,6 +785,7 @@ export class MobileRuntime {
     }
     try { await nectoNative?.startService(); } catch { /* best effort */ }
     void this.startDirectServer();
+    void this.startRelayListener();
     this.phase = 'connecting';
     this.error = null;
     this.emit();
@@ -679,6 +841,80 @@ export class MobileRuntime {
     this.appendHistory({
       id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
     });
+  }
+
+  /**
+   * Send one clipboard event directly to a device. Tries LAN (mDNS), the
+   * optional direct (user-overlay) address, then NAS relay, with the last
+   * successful origin remembered per device. The hub session remains the
+   * fallback when no direct path is reachable.
+   */
+  async sendTextToPeer(deviceIdHex: string, text: string, directEndpoint?: string): Promise<AddressOrigin | 'hub'> {
+    if (!this.binding || !this.identity || !this.state) throw new Error('尚未配对');
+    const peer = this.state.peers.find((candidate) => toHex(candidate.deviceId) === deviceIdHex);
+    if (!peer || !peer.idPub) throw new Error('设备公钥尚未同步，稍后重试');
+    if (!quicBridge || !nectoNative) throw new Error('QUIC 桥不可用');
+    const bridge = quicBridge;
+    const native = nectoNative;
+    const binding = this.binding;
+    const hub = storedToHub(binding);
+    const peerLookup = (id: Uint8Array) => sameBytes(id, peer.deviceId) ? peer.idPub : undefined;
+    const candidates: {origin: AddressOrigin; endpoint: string}[] = [
+      {origin: 'lan', endpoint: 'mdns'},
+      {origin: 'relay', endpoint: binding.quicUrl ?? ''},
+    ];
+    if (directEndpoint) candidates.push({origin: 'direct', endpoint: directEndpoint});
+    try {
+      const selected = await selectAddress<MemberTransport>(candidates, {
+        preferred: this.routeMemory[deviceIdHex],
+        timeoutMs: 2000,
+        tryCandidate: async (candidate) => {
+          if (candidate.origin === 'lan') {
+            const found = await native.discoverHubQuic(deviceIdHex, 2000);
+            if (!found) throw new Error('mDNS 未发现该设备');
+            return QuicClient.connect(bridge, `quic://${found.address}`, {
+              identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+              expectedServerId: peer.deviceId, allowUnpaired: false,
+              handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+            });
+          }
+          if (candidate.origin === 'direct') {
+            return QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
+              identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+              expectedServerId: peer.deviceId, allowUnpaired: false,
+              handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+            });
+          }
+          if (!binding.quicUrl) throw new Error('未配置 NAS QUIC 地址');
+          return RelayClient.connect(bridge, binding.quicUrl, {
+            identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+            serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
+            targetDeviceId: peer.deviceId, handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+          });
+        },
+        onSelected: (candidate) => {
+          this.routeMemory[deviceIdHex] = candidate.origin;
+          void AsyncStorage.setItem(ROUTE_MEMORY_KEY, JSON.stringify(this.routeMemory)).catch(() => undefined);
+        },
+        onAttemptFailed: (attempt) => {
+          console.warn('[necto] peer route failed', attempt);
+        },
+      });
+      const session = await this.attachDirectTransport(selected.value);
+      const result = await session.sendText(text, {timeoutMs: 15_000});
+      this.appendHistory({
+        id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
+      });
+      return selected.origin;
+    } catch (error) {
+      // Last-resort path: the authenticated NAS session already provides
+      // store-and-forward even when LAN/direct/relay are all unreachable.
+      if (this.session && this.phase === 'online') {
+        await this.sendText(text);
+        return 'hub';
+      }
+      throw error;
+    }
   }
 
   /** Send the current clipboard in its richest inline form (falls back to text). */

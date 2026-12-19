@@ -153,6 +153,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
 		UploadPolicy:          a.cfg.File.UploadPolicy,
+		RelayListener:         true,
 		KeyEpochRetentionDays: a.cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    a.cfg.Security.RotateIntervalDays,
 		Hub: service.HubConfig{

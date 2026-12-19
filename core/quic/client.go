@@ -26,6 +26,17 @@ import (
 var ErrUnexpectedFrame = errors.New("quic: unexpected frame type")
 var errConnClosed = errors.New("quic: connection is closed")
 
+// frameTransport is the ordered frame boundary used by Client. A normal
+// connection uses streamTransport; a relayed connection uses
+// relayStreamTransport (which wraps frames in RELAY_DATA).
+type frameTransport interface {
+	ReadFrame() (frame.Frame, error)
+	WriteFrame(frame.Frame) error
+	SetReadDeadline(time.Time) error
+	SetWriteDeadline(time.Time) error
+	Close() error
+}
+
 // ClientConfig configures the initiator side of one QUIC binding.
 type ClientConfig struct {
 	Identity         *identity.Identity
@@ -36,13 +47,16 @@ type ClientConfig struct {
 	Rand             io.Reader
 	HandshakeTimeout time.Duration
 	Now              func() time.Time
+	// ALPN selects the ordinary necto/1 binding (default) or RelayALPN for a
+	// dedicated relay connection. Normal callers leave this empty.
+	ALPN string
 }
 
 // Client is one authenticated necto/1 QUIC session. Its API mirrors the WSS
 // client so the service can use either transport without protocol forks.
 type Client struct {
 	conn   *quicgo.Conn
-	tr     *streamTransport
+	tr     frameTransport
 	sess   *session.Session
 	res    *handshake.Result
 	selfID []byte
@@ -85,7 +99,11 @@ func Dial(ctx context.Context, endpoint string, cfg ClientConfig) (*Client, erro
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := quicgo.DialAddr(dialCtx, addr, tlsConfigForClient(), &quicgo.Config{
+	alpn := cfg.ALPN
+	if alpn == "" {
+		alpn = ALPN
+	}
+	conn, err := quicgo.DialAddr(dialCtx, addr, tlsConfigForClient(alpn), &quicgo.Config{
 		HandshakeIdleTimeout:  timeout,
 		MaxIdleTimeout:        60 * time.Second,
 		KeepAlivePeriod:       20 * time.Second,
@@ -107,8 +125,8 @@ func Dial(ctx context.Context, endpoint string, cfg ClientConfig) (*Client, erro
 		return nil, fmt.Errorf("quic: handshake timeout: %w", dialCtx.Err())
 	}
 	state := conn.ConnectionState()
-	if state.TLS.NegotiatedProtocol != ALPN {
-		return nil, fmt.Errorf("quic: server negotiated ALPN %q, want %q", state.TLS.NegotiatedProtocol, ALPN)
+	if state.TLS.NegotiatedProtocol != alpn {
+		return nil, fmt.Errorf("quic: server negotiated ALPN %q, want %q", state.TLS.NegotiatedProtocol, alpn)
 	}
 	exporter, err := state.TLS.ExportKeyingMaterial(exporterLabel, nil, 32)
 	if err != nil {
@@ -192,7 +210,7 @@ func endpointAddress(endpoint string) (string, error) {
 	return endpoint, nil
 }
 
-func writeFrame(tr *streamTransport, f frame.Frame) error {
+func writeFrame(tr frameTransport, f frame.Frame) error {
 	_ = tr.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	return tr.WriteFrame(f)
 }
@@ -378,7 +396,11 @@ func (c *Client) Close() error {
 	_ = c.tr.WriteFrame(frame.Frame{Type: frame.TypeClose})
 	// Close the send side so a frame written immediately before shutdown (for
 	// example a FileOffer) is delivered before the connection is torn down.
-	_ = c.tr.stream.Close()
+	if st, ok := c.tr.(*streamTransport); ok {
+		_ = st.stream.Close()
+	} else {
+		_ = c.tr.Close()
+	}
 	c.writeMu.Unlock()
 	c.sessMu.Lock()
 	if c.sess != nil {

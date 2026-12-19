@@ -108,6 +108,8 @@ peer 公钥，邀请 token 一次性、最长 5 分钟，未完成配对前会�
 
 **两种传输绑定的安全差异（v0.5）**：桌面 / NAS / CLI / **移动端**都走 QUIC（移动端经 `quicbridge`），握手 transcript 含 TLS exporter 做**通道绑定**；**只有 WSS 回退**（`wss://<nas>/ws/v1`，UDP 被封时）拿不到 exporter，所以 Hello / HelloAck 带 ephemeral X25519 做 DH 作为会话密钥 ikm（transcript 里 `binding_method=0x02`，`binding_data` 为 0）。在 WSS 回退路径上，主动网络中间人可把两条 TLS 连接拼起来当 relay：它能解会话层，**解不开内容层**（`knot_key` 不在链路上）；这是 §8.2 里已接受的"恶意 relay"级别风险。内容被篡改、伪造 sender 依然由内容层签名与 AEAD 保证。**移动端 QUIC 主路径与桌面同级**（有 exporter 绑定）。
 
+**NAS relay 的双层绑定（M5）**：外层每条 `necto/1-relay` QUIC 连接仍用 exporter 绑定并认证到 NAS（确认调用者是谁、RELAY 能力位与活动成员）；由于两个设备之间没有共享 TLS exporter，relay 内层握手复用 `binding_method=0x02`（ephemeral X25519 + 双方长期 Ed25519 签名）来做端到端认证与密钥派生，`RELAY_DATA` 里随后才是内层 `SEALED` 帧。被入侵的 NAS 只能看到外层身份/流量元数据并盲转发内层密文，既不能拼接两条外层 TLS/QUIC 连接冒充内层对端，也解不开信封 body；它仍可拒绝服务、限速、按大小/时间做流量分析。
+
 **为什么不用 Noise**：Noise 很香，但 QUIC 已经在跑自己的握手；我们要的是"在 QUIC 上再绑一层身份"，自组 4 条消息比把 Noise 塞进 QUIC 的 crypto stream 简单，且同样可验证。**代价**：自组协议没人审计过——它被限制在很窄的范围内（Ed25519 验签 + HKDF + exporter），评审时只看 §4.3 的 5 行。
 
 ---

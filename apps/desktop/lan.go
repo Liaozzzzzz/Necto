@@ -27,6 +27,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/protocol"
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
+	"github.com/liaozzzzzz/necto/core/service"
 )
 
 const lanLastSuccessMeta = "lan.last_success"
@@ -400,6 +401,10 @@ func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
 		return
 	}
 	addresses := a.lanAddressSnapshot()
+	relayWanted := make(map[string]bool, len(wanted))
+	for id := range wanted {
+		relayWanted[id] = true
+	}
 	for idHex, address := range addresses {
 		if !wanted[strings.ToLower(idHex)] {
 			continue
@@ -419,6 +424,66 @@ func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
 			log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
 		} else {
 			a.markLanSuccess(idHex, time.Now().UnixMilli())
+			delete(relayWanted, strings.ToLower(idHex))
+		}
+	}
+	// LAN and user-overlay direct candidates have been exhausted. Relay is the
+	// final NAT-traversal path: it still carries the end-to-end sealed envelope
+	// (the NAS only sees RELAY_DATA wrapping the inner necto session).
+	if rt.service != nil && len(relayWanted) > 0 {
+		for idHex := range relayWanted {
+			peerID, err := hex.DecodeString(idHex)
+			if err != nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err = sendEnvelopeViaRelay(ctx, rt.service, peerID, outbox.MsgID, outbox.Payload)
+			cancel()
+			if err != nil {
+				log.Printf("necto: relay fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+			}
+		}
+	}
+}
+
+func sendEnvelopeViaRelay(ctx context.Context, svc *service.Service, peerID, msgID, payload []byte) error {
+	client, err := svc.DialRelayPeer(ctx, peerID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+	if err := client.SendEnvelope(payload); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	for {
+		_ = client.SetReadDeadline(deadline)
+		message, err := client.ReadMessage()
+		if err != nil {
+			return fmt.Errorf("relay: wait for EnvelopeAck: %w", err)
+		}
+		if message.Kind != frame.SealedControl {
+			continue
+		}
+		control, err := frame.DecodeControl(message.Payload)
+		if err != nil {
+			continue
+		}
+		switch control.Type {
+		case protocol.MsgEnvelopeAck:
+			got, err := codec.GetBytes(control.Msg, 1)
+			if err == nil && bytes.Equal(got, msgID) {
+				return nil
+			}
+		case protocol.MsgEnvelopeReject:
+			got, _ := codec.GetBytes(control.Msg, 1)
+			if bytes.Equal(got, msgID) {
+				reason, _ := codec.GetText(control.Msg, 3)
+				return fmt.Errorf("relay: envelope rejected: %s", reason)
+			}
 		}
 	}
 }
@@ -448,8 +513,10 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 	type target struct {
 		peer    localstore.Peer
 		address string
+		relay   bool
 	}
 	targets := make([]target, 0)
+	lanConfigured := make(map[string]bool)
 	for idHex, address := range a.lanAddressSnapshot() {
 		if strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
 			continue
@@ -463,9 +530,22 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 			continue
 		}
 		targets = append(targets, target{peer: peer, address: address})
+		lanConfigured[strings.ToLower(idHex)] = true
+	}
+	// Every other active peer is also reachable through the NAS relay when both
+	// sides registered a listener. Relay entries are tried after the LAN
+	// candidates, preserving the LAN -> direct -> relay preference.
+	if peers, err := a.store.ListPeers(context.Background(), false); err == nil {
+		for _, peer := range peers {
+			if peer.State != localstore.PeerActive || bytes.Equal(peer.DeviceID, rt.binding.DeviceID) ||
+				lanConfigured[hexID(peer.DeviceID)] {
+				continue
+			}
+			targets = append(targets, target{peer: peer, relay: true})
+		}
 	}
 	if len(targets) == 0 {
-		return nil, errors.New("尚未连接到 hub，也没有可用的 LAN 文件直连候选")
+		return nil, errors.New("尚未连接到 hub，也没有可用的 LAN 或 relay 文件直连候选")
 	}
 	results := make([]desktopTransferResult, 0, len(paths))
 	for _, path := range paths {
@@ -477,14 +557,22 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		var lastErr error
 		for _, target := range targets {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			id, err := rt.service.SendFileToLAN(ctx, path, target.peer.DeviceID, target.address)
+			var id []byte
+			var err error
+			if target.relay {
+				id, err = rt.service.SendFileToRelay(ctx, path, target.peer.DeviceID)
+			} else {
+				id, err = rt.service.SendFileToLAN(ctx, path, target.peer.DeviceID, target.address)
+			}
 			cancel()
 			if err != nil {
 				lastErr = err
-				log.Printf("necto: LAN file to %s failed: %v", shortDeviceIDForLog(hexID(target.peer.DeviceID)), err)
+				log.Printf("necto: direct file to %s failed: %v", shortDeviceIDForLog(hexID(target.peer.DeviceID)), err)
 				continue
 			}
-			a.markLanSuccess(hexID(target.peer.DeviceID), time.Now().UnixMilli())
+			if !target.relay {
+				a.markLanSuccess(hexID(target.peer.DeviceID), time.Now().UnixMilli())
+			}
 			if first == nil {
 				first = append([]byte(nil), id...)
 			}

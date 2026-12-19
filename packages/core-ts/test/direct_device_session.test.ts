@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DeviceSession, SealedKind, encodeControl,
-  type DeviceClipRecord, type DevicePeerRecord, type MemberTransport, type SealedMessage,
+  type DeviceClipRecord, type DeviceFileResumeStore, type DevicePeerRecord, type MemberTransport,
+  type SealedMessage,
 } from "../src";
 import { generateIdentity, type DeviceIdentity, type RandomBytes } from "../src/identity";
 
@@ -192,5 +193,88 @@ describe("DeviceSession direct peer mode", () => {
     expect(files[0].data).toEqual(data);
     await a.stop();
     await b.stop();
+  });
+
+  it("resumes a direct file in a new connection using FileAccept.have and the resume store", async () => {
+    const aId = generateIdentity(counterRandom(21));
+    const bId = generateIdentity(counterRandom(41));
+    const knotId = new Uint8Array(16).fill(0x24);
+    const key = new Uint8Array(32).fill(7);
+    const data = new Uint8Array(1500 << 10);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 19 + Math.floor(i / 233)) & 0xff;
+    const transferId = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
+    const keyOf = (sender: Uint8Array, id: Uint8Array): string =>
+      [...sender, 0xff, ...id].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const saved = new Map<string, { manifest: any; chunks: Map<number, Uint8Array> }>();
+    const resumeStore: DeviceFileResumeStore = {
+      load: (sender, id) => {
+        const found = saved.get(keyOf(sender, id));
+        return found ? { manifest: found.manifest, chunks: new Map(found.chunks) } : undefined;
+      },
+      save: (sender, id, state) => {
+        saved.set(keyOf(sender, id), { manifest: state.manifest, chunks: new Map(state.chunks) });
+      },
+      remove: (sender, id) => { saved.delete(keyOf(sender, id)); },
+    };
+    const aTransport1 = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport1 = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport1.peer = bTransport1;
+    bTransport1.peer = aTransport1;
+    const a1 = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport1,
+      directPeer: true, random: counterRandom(60), nowMs: () => 1_766_000_100_000, capabilities: 41,
+    });
+    const b1 = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport1,
+      directPeer: true, random: counterRandom(80), nowMs: () => 1_766_000_100_000, capabilities: 41,
+      fileResumeStore: resumeStore,
+    });
+    a1.start();
+    b1.start();
+    aTransport1.dropChunkFrames = 1;
+    await expect(a1.sendFile(data, "resume.bin", {
+      transferId, timeoutMs: 1000, directRetries: 0, onProgress: () => undefined,
+    })).rejects.toThrow(/FileDone/);
+    expect(saved.size).toBe(1);
+    const firstSaved = [...saved.values()][0];
+    expect(firstSaved.chunks.size).toBeGreaterThan(0);
+    expect(firstSaved.chunks.size).toBeLessThan((firstSaved.manifest as any).chunks.length);
+    await a1.stop();
+    await b1.stop();
+
+    const aTransport2 = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport2 = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport2.peer = bTransport2;
+    bTransport2.peer = aTransport2;
+    const files: Uint8Array[] = [];
+    const a2 = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport2,
+      directPeer: true, random: counterRandom(101), nowMs: () => 1_766_000_200_000, capabilities: 41,
+    });
+    const b2 = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport2,
+      directPeer: true, random: counterRandom(121), nowMs: () => 1_766_000_200_000, capabilities: 41,
+      fileResumeStore: resumeStore, onFileReceived: (record) => { files.push(record.data); },
+    });
+    a2.start();
+    b2.start();
+    const progress: number[] = [];
+    const sent = await a2.sendFile(data, "resume.bin", {
+      transferId, timeoutMs: 2000, directRetries: 0,
+      onProgress: (uploaded) => { progress.push(uploaded); },
+    });
+    expect(sent.size).toBe(data.length);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toEqual(data);
+    // The sender skipped the saved prefix and its first progress value is
+    // already past it, rather than restarting at one.
+    expect(progress[0]).toBeGreaterThan(firstSaved.chunks.size);
+    expect(saved.size).toBe(0);
+    await a2.stop();
+    await b2.stop();
   });
 });

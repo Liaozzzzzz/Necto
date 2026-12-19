@@ -60,6 +60,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
 
     init {
         reactApplicationContext.addActivityEventListener(scanListener)
+        NectoService.bindReactContext(reactApplicationContext)
     }
 
     override fun getName(): String = "Necto"

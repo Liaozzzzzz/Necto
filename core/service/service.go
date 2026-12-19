@@ -212,6 +212,10 @@ type Options struct {
 	// that still have a recipient without an application-level ClipAck. Zero
 	// selects 30 s.
 	DeliveryRetryInterval time.Duration
+	// RelayListener makes this member reachable through the NAS relay path.
+	// It is opt-in so transient CLI/admin sessions do not keep an extra QUIC
+	// connection open.
+	RelayListener bool
 }
 
 // Service is one device's persistent sync runtime.
@@ -241,6 +245,7 @@ type Service struct {
 	keyGrantRetryMu     sync.Mutex
 	deliveryRetry       time.Duration
 	deliveryRetryMu     sync.Mutex
+	relayListener       bool
 	uploadPolicy        string
 	fileRetry           time.Duration
 
@@ -379,6 +384,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		rotateIntervalDays: opts.RotateIntervalDays,
 		keyGrantRetry:      keyGrantRetry,
 		deliveryRetry:      deliveryRetry,
+		relayListener:      opts.RelayListener,
 		onlinePeers:        make(map[string]bool),
 		deviceName:         strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
@@ -576,6 +582,11 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 // Run connects, serves the hub stream and reconnects with bounded backoff
 // until ctx is cancelled. It returns nil after a normal cancellation.
 func (s *Service) Run(ctx context.Context) error {
+	relayCtx, cancelRelay := context.WithCancel(ctx)
+	defer cancelRelay()
+	if s.relayListener {
+		go s.serveRelayPeers(relayCtx)
+	}
 	delay := s.retryMin
 	for {
 		if err := ctx.Err(); err != nil {
@@ -636,7 +647,7 @@ func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
 			return client, "quic", nil
 		}
 		lastErr = err
-		s.logger.Debug("QUIC dial failed; trying WSS fallback", "error", err)
+		s.logger.Warn("QUIC dial failed; trying WSS fallback", "error", err)
 	}
 	if s.hub.URL != "" {
 		client, err := wss.Dial(ctx, s.hub.URL, wss.ClientConfig{
@@ -648,6 +659,7 @@ func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
 			return client, "wss", nil
 		}
 		lastErr = err
+		s.logger.Warn("WSS fallback failed", "error", err)
 	}
 	return nil, "", lastErr
 }

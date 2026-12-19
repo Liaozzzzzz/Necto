@@ -14,6 +14,11 @@ import (
 // ALPN is the necto/1 QUIC application protocol name (protocol.md §2).
 const ALPN = "necto/1"
 
+// RelayALPN is the QUIC application protocol used by a dedicated relay
+// connection to the NAS. After the ordinary NAS handshake, the connection
+// speaks RELAY_OPEN / RELAY_DATA instead of carrying a normal hub session.
+const RelayALPN = "necto/1-relay"
+
 // selfSignedTLS creates an ephemeral TLS 1.3 certificate. The certificate is
 // deliberately not trusted: the application handshake authenticates the NAS
 // with its long-term Ed25519 key and binds this exact TLS channel via the
@@ -50,6 +55,6 @@ func selfSignedTLS() (*tls.Config, error) {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{certificate},
-		NextProtos:   []string{ALPN},
+		NextProtos:   []string{ALPN, RelayALPN},
 	}, nil
 }

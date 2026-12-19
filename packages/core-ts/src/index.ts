@@ -27,3 +27,5 @@ export * from "./base64";
 export * from "./quic_bridge_native";
 export * from "./notify";
 export * from "./relay_frame";
+export * from "./relay_client";
+export * from "./addressing";

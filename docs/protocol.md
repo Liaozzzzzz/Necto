@@ -69,10 +69,14 @@ Endpoint { origin: lan | direct | relay, addrs: [SocketAddr], device_hint: Devic
 
 ### 2.2 中继（relay）语义
 
-中继是**盲转发**：客户端连到 NAS，发 `RELAY_OPEN { target: DeviceId }`，NAS 把两个客户端的数据流对接。
+中继是**盲转发**：客户端连到 NAS，发 `RELAY_OPEN { target: DeviceId, stream_id }`，NAS 把两个客户端的中继流对接。
 
-- NAS 只能看到**信封的明文头**（§5：`knot_id/epoch/sender/recipients/msg_id/sent_at/ttl_ms/len`），看不到 body。
-- 中继流上再跑一遍帧；TLS 的 exporter 绑定按**客户端↔NAS 各一段**做，不跨段。
+- 中继使用专用 QUIC ALPN `necto/1-relay`。每条中继连接先按正常四消息握手认证到 NAS（`binding_method=0x01` + 该连接的 TLS exporter），必须是在线 active 成员并置位 `RELAY`；这条连接不进入普通在线表，也不推送队列。
+- **注册**：目标设备发 `RELAY_OPEN { target_device = 自己, stream_id = 0 }`，NAS 回 `RELAY_OPENED { stream_id=0, ok=true }`，该连接成为 listener。一个 listener 只接一个 circuit；接受后需要重新注册。
+- **发起**：发起方用随机非零 `stream_id` 发 `RELAY_OPEN { target_device = 目标, stream_id }`。NAS 把同样 stream_id 的 `RELAY_OPEN` 发给一个 listener（此时 `target_device` 是发起方）；listener 回 `RELAY_OPENED`，NAS 再把它转给发起方。任一侧缺失/拒绝时结果是 `RELAY_OPENED{ok=false, reason}`（旧对端忽略未知帧）。
+- **数据**：握手成功后，双方在各自已认证的 QUIC 连接上发送 `RELAY_DATA`（`0x000A`），payload 是**一条完整的 necto 帧**（13 字节头 + payload 原样）。NAS 只按 circuit 对拷这些不透明外层帧。
+- **端到端认证**：`RELAY_DATA` 内再跑一遍 necto 四消息握手。由于两设备没有共享的 TLS exporter，这一层复用 `binding_method=0x02` 的 ephemeral X25519 transcript（填 32 字节零 binding_data）；`Hello/Auth` 用双方长期身份签名并固定 `expectedServerId/peerLookup`。之后的内层 `SEALED` 帧只由两端会话密钥保护，NAS 无法解密；它仍可见外层连接身份和流量元数据。
+- 普通 NAS 会话的 `RELAY_*` 帧在 WSS 上无效（§2.5）；中继连接专用 ALPN 只走 QUIC。NAS 不主动拨入设备，手机也只做 relay 客户端/listener 的**被叫侧**，不转发第三方流量。
 - 直连（`lan`/`direct`）时两端直接会话握手，NAS 不在链路里——这是隐私上更优的路径，也是 NAS 离线仍能在 LAN 内工作的前提。
 
 ### 2.3 流与并发（ADR-0012）
@@ -125,7 +129,7 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 - **不能做的事（限于 WSS 这条连接）**：不做 relay（没有 `RELAY_OPEN`）、不接受服务端主动拨入、不用 mDNS（mDNS/直连走 QUIC 那条路）、不承载 QUIC 专属的 0-RTT / 连接迁移。
 - **什么时候用它**：移动端在 UDP 被封锁、只能用反向代理转发 HTTP 的场合；**admin web 始终用它**（浏览器没有 QUIC）。NAT 直通 / LAN 直连一律走 QUIC。
 
-> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck（含发送方持久跟踪与重试）与手动轮换/撤销；Go 同步引擎已收发 ClipAck 并维护每设备 deliveries 账本。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径，`DeviceSession` 也已在文本应用后发 ClipAck；admin web 的 `MemberSession` 仍不消费 ClipAck，每设备投递明细的 UI 尚未接线。
+> 实现现状：Go 侧 QUIC（`core/quic`）与 `/ws/v1`（`core/wss`）共用同一 session/队列/配对逻辑；桌面 `core/service` 已可 QUIC 优先、WSS 回退，支持 QR/SAS 配对、文本与文件 drop、`ChunkFetch`、KeyGrant/KeyAck（含发送方持久跟踪与重试）与手动轮换/撤销；Go 同步引擎已收发 ClipAck 并维护每设备 deliveries 账本。`core-ts` 已接 admin 浏览器 SAS 配对、ClipPut 签名发送、文件分块上传与 `ChunkFetch` 请求路径，`DeviceSession` 也已在文本应用后发 ClipAck；admin web 的 `MemberSession` 仍不消费 ClipAck，每设备投递明细的 UI 尚未接线。NAS 中继路由与认证（`necto/1-relay` / `RELAY_OPEN(ED)` / `RELAY_DATA`）已在 Go（`core/wss`、`core/quic`）与 `core-ts` 落地，含 Go listener + TS client 的互操作测试；手机和桌面都以 2 s 为单候选超时按 `lan → direct → relay` 选择，WSS 是 hub 的最终回退。
 
 ---
 
@@ -168,8 +172,9 @@ disconnected ──dial()──▶ connecting ──handshake──────�
 | `0x0007` | `PONG` | 同 PING 的 8 字节 | 否 | 回显 |
 | `0x0008` | `CLOSE` | CBOR `{1:code u16, 2:reason tstr}` | 否（仅关闭阶段） | 优雅关闭 |
 | `0x0009` | `ERROR` | 同 §10 | 否 | 握手期错误（会话期错误在 SEALED 里） |
+| `0x000A` | `RELAY_DATA` | 一条完整的 necto 帧（原样，不再套 CBOR） | 否（外层 QUIC 已保护；内层帧自带端到端 SEALED） | 仅 `necto/1-relay` 中继连接使用 |
 
-> P0 只实现 `HANDSHAKE` / `SEALED` / `BLOB_CHUNK` / `PING` / `PONG` / `CLOSE` / `ERROR`。`RELAY_OPEN(ED)` 属 P0 的 relay 路径（必做，否则跨网段不通）。
+> 普通连接实现 `HANDSHAKE` / `SEALED` / `BLOB_CHUNK` / `PING` / `PONG` / `CLOSE` / `ERROR`；中继连接额外使用 `RELAY_OPEN` / `RELAY_OPENED` / `RELAY_DATA`。
 
 ### 3.3 加密帧的字节布局
 
@@ -781,7 +786,7 @@ states: queued → delivered → acked
 | 1 | `HTML` | HTML 剪贴板 |
 | 2 | `IMAGE_PNG` | 图片（PNG 中转） |
 | 3 | `FILE_DROP` | 文件投递 |
-| 4 | `RELAY` | 支持经 NAS 中继（NAS 置位） |
+| 4 | `RELAY` | 支持经 NAS 中继（NAS 置位；两端也需置位才能用 relay） |
 | 5 | `MANIFEST` | 支持 FileOffer 内联清单 |
 | 6 | `LAZY_FILE` | 支持惰性粘贴（P2，spike 通过才置位） |
 | 7 | `NOTIFY` | 通知镜像（P1） |
