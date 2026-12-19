@@ -7,6 +7,7 @@ function snapshot(): RuntimeSnapshot {
   return {
     phase: 'online',
     paired: true,
+    revoked: false,
     transport: 'quic',
     error: null,
     deviceId: 'a'.repeat(32),

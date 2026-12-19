@@ -260,6 +260,16 @@ export default function App(): React.JSX.Element {
                   </View>
                 </View>
               ) : null}
+              {snapshot.revoked ? (
+                <View style={styles.card} accessibilityRole="alert">
+                  <Text style={styles.cardTitle}>这台设备已被撤销</Text>
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>
+                      它已被移出 knot，与 NAS 的连接已断开。请向管理员重新获取配对码后再连接。
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
               <PairingCard onPaired={() => undefined} />
             </>
           )}

@@ -41,6 +41,8 @@ const SYNC_KEY = 'necto.sync.v1';
 const HISTORY_KEY = 'necto.history.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
+const REVOKED_KEY = 'necto.revoked.v1';
+const REVOKED_MESSAGE = '这台设备已被移出 knot（已撤销）。请向管理员重新获取配对码后再连接。';
 const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
@@ -48,6 +50,7 @@ const RECONNECT_MAX_MS = 30000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Relay |
   DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
+const REMOTE_ERR_REVOKED = 0x0006;
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -62,6 +65,7 @@ export type TransportKind = 'quic' | 'wss';
 export interface RuntimeSnapshot {
   phase: RuntimePhase;
   paired: boolean;
+  revoked: boolean;
   transport: TransportKind | null;
   error: string | null;
   deviceId: string | null;
@@ -80,6 +84,13 @@ interface Settings {
 
 function errorText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
+}
+
+function isRevokedError(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as {code?: unknown; cause?: unknown};
+  return candidate.code === REMOTE_ERR_REVOKED ||
+    (candidate.cause !== undefined && isRevokedError(candidate.cause));
 }
 
 function parseSettings(text: string | null): Settings | null {
@@ -173,8 +184,9 @@ export class MobileRuntime {
   private serviceEventsBound = false;
   private drainingShares = false;
   private lastStatusLabel = '';
+  private revoked = false;
   private current: RuntimeSnapshot = {
-    phase: 'loading', paired: false, transport: null, error: null, deviceId: null,
+    phase: 'loading', paired: false, revoked: false, transport: null, error: null, deviceId: null,
     model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
     notificationListenerEnabled: null,
   };
@@ -190,6 +202,7 @@ export class MobileRuntime {
     this.current = {
       phase: this.phase,
       paired: this.binding !== null,
+      revoked: this.revoked,
       transport: this.transportKind,
       error: this.error,
       deviceId: this.identity ? toHex(this.identity.deviceId) : null,
@@ -246,6 +259,8 @@ export class MobileRuntime {
       }
 
       this.binding = parseBinding(await AsyncStorage.getItem(BINDING_KEY));
+      this.revoked = !this.binding && (await AsyncStorage.getItem(REVOKED_KEY)) === '1';
+      if (this.revoked) this.error = REVOKED_MESSAGE;
       this.state = deserializeSyncState(await AsyncStorage.getItem(SYNC_KEY)) ?? {
         nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
       };
@@ -341,12 +356,14 @@ export class MobileRuntime {
       this.history = [];
       this.transportKind = null;
       this.paused = false;
+      this.revoked = false;
       this.settings.paused = false;
       await AsyncStorage.multiSet([
         [BINDING_KEY, JSON.stringify(this.binding)],
         [SYNC_KEY, serializeSyncState(this.state)],
         [HISTORY_KEY, '[]'],
         [SETTINGS_KEY, JSON.stringify(this.settings)],
+        [REVOKED_KEY, '0'],
       ]);
       if (nectoNative?.historyReplaceAll) {
         void nectoNative.historyReplaceAll('[]').catch(() => undefined);
@@ -608,6 +625,7 @@ export class MobileRuntime {
         });
         return {kind: 'quic', client};
       } catch (error) {
+        if (isRevokedError(error)) throw error;
         // UDP blocked, stale port, or no QUIC listener: try mDNS, then WSS.
         diagnostics.push(`direct-quic: ${errorText(error)}`);
       }
@@ -628,9 +646,15 @@ export class MobileRuntime {
             this.binding.quicUrl = endpoint;
             void AsyncStorage.setItem(BINDING_KEY, JSON.stringify(this.binding)).catch(() => undefined);
             return {kind: 'quic', client};
-          } catch (error) { diagnostics.push(`lan-quic: ${errorText(error)}`); }
+          } catch (error) {
+            if (isRevokedError(error)) throw error;
+            diagnostics.push(`lan-quic: ${errorText(error)}`);
+          }
         }
-      } catch (error) { diagnostics.push(`lan-discovery: ${errorText(error)}`); }
+      } catch (error) {
+        if (isRevokedError(error)) throw error;
+        diagnostics.push(`lan-discovery: ${errorText(error)}`);
+      }
     }
     if (diagnostics.length > 0) console.warn('[necto] QUIC unavailable; trying WSS fallback', diagnostics);
     try {
@@ -694,6 +718,10 @@ export class MobileRuntime {
       if (transport) {
         try { transport.close(); } catch { /* ignore */ }
       }
+      if (isRevokedError(error)) {
+        await this.handleRevoked(error);
+        return;
+      }
       this.error = errorText(error);
       this.phase = this.binding ? 'offline' : 'unpaired';
       this.emit();
@@ -701,6 +729,29 @@ export class MobileRuntime {
     } finally {
       this.connecting = false;
     }
+  }
+
+  /**
+   * The hub rejected this device because its membership was revoked. Drop all
+   * knot-specific state and return to the pairing screen; the identity and
+   * local history stay on the device for a future pairing.
+   */
+  private async handleRevoked(cause: unknown): Promise<void> {
+    this.clearReconnectTimer();
+    await this.stopSession();
+    await this.stopDirectServer();
+    try { await nectoNative?.stopService(); } catch { /* best effort */ }
+    this.binding = null;
+    this.state = {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []};
+    this.routeMemory = {};
+    this.transportKind = null;
+    this.revoked = true;
+    this.phase = 'unpaired';
+    this.error = REVOKED_MESSAGE;
+    await AsyncStorage.multiRemove([BINDING_KEY, SYNC_KEY, ROUTE_MEMORY_KEY]).catch(() => undefined);
+    await AsyncStorage.setItem(REVOKED_KEY, '1').catch(() => undefined);
+    console.warn('[necto] device membership was revoked', errorText(cause));
+    this.emit();
   }
 
   private handleStateChange(state: DeviceSessionState): void {

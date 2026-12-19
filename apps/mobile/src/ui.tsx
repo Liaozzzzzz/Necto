@@ -132,6 +132,7 @@ export function statusColor(phase: RuntimeSnapshot['phase']): string {
 }
 
 export function statusLabel(snapshot: RuntimeSnapshot): string {
+  if (snapshot.revoked) return '已撤销';
   if (snapshot.phase === 'online')
     return `在线 · ${(snapshot.transport ?? 'wss').toUpperCase()}`;
   if (snapshot.phase === 'paused') return '已暂停';
@@ -142,7 +143,7 @@ export function statusLabel(snapshot: RuntimeSnapshot): string {
 }
 
 export function StatusBadge({snapshot}: {snapshot: RuntimeSnapshot}) {
-  const color = statusColor(snapshot.phase);
+  const color = snapshot.revoked ? C.danger : statusColor(snapshot.phase);
   return (
     <View
       style={[styles.badge, {borderColor: color}]}
