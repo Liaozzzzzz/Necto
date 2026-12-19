@@ -507,3 +507,29 @@ describe("DeviceSession inline rich ClipPut", () => {
     await session.stop();
   });
 });
+
+describe("DeviceSession inline PNG ClipPut", () => {
+  it("dispatches inline PNG when the caller declares that kind", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      acceptedClipKinds: [ClipKind.Text, ClipKind.ImagePNG],
+      onClip: (record) => { records.push(record); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const { env } = richClipEnvelope(sender, ClipKind.ImagePNG, png, 3);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => records.length === 1, "PNG clip callback");
+    expect(records[0].kind).toBe(ClipKind.ImagePNG);
+    expect(records[0].inline).toEqual(png);
+    await waitFor(() => transport.sentEnvelopes.length === 1, "PNG ClipAck");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
+    await session.stop();
+  });
+});

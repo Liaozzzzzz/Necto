@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -105,13 +106,32 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
 
     @ReactMethod
     fun writeClipboardRich(kind: String, base64: String, preview: String?, promise: Promise) = onMain(promise) {
-        if (kind.lowercase() != "html") throw IllegalArgumentException("Android 剪贴板暂只支持 HTML 富文本")
-        val html = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
-        if (html.isEmpty()) throw IllegalArgumentException("HTML 剪贴板内容为空")
-        val plain = preview?.takeIf { it.isNotBlank() }
-            ?: html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
         val manager = reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newHtmlText("Necto", plain, html))
+        when (kind.lowercase()) {
+            "html" -> {
+                val html = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+                if (html.isEmpty()) throw IllegalArgumentException("HTML 剪贴板内容为空")
+                val plain = preview?.takeIf { it.isNotBlank() }
+                    ?: html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+                manager.setPrimaryClip(ClipData.newHtmlText("Necto", plain, html))
+            }
+            "png" -> {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                if (bytes.isEmpty()) throw IllegalArgumentException("PNG 剪贴板内容为空")
+                val directory = File(reactApplicationContext.cacheDir, "necto-clipboard")
+                directory.mkdirs()
+                directory.listFiles()?.forEach { it.delete() }
+                val file = File(directory, "clipboard-${System.currentTimeMillis()}.png")
+                file.writeBytes(bytes)
+                val uri = FileProvider.getUriForFile(
+                    reactApplicationContext,
+                    "${reactApplicationContext.packageName}.necto.fileprovider",
+                    file,
+                )
+                manager.setPrimaryClip(ClipData.newUri(reactApplicationContext.contentResolver, "Necto 图片", uri))
+            }
+            else -> throw IllegalArgumentException("Android 剪贴板不支持该富文本类型")
+        }
         true
     }
 
