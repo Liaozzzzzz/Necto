@@ -329,6 +329,93 @@ func TestHTMLClipPutCBORVector(t *testing.T) {
 	}
 }
 
+func TestAdditionalInlineClipPutVectors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind protocol.ClipKind
+	}{
+		{name: "clip-png-01", kind: protocol.KindImagePNG},
+		{name: "clip-rtf-01", kind: protocol.KindRTF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, c := readClipPutVector(t, tc.name+".json")
+			if c.Kind != tc.kind {
+				t.Fatalf("vector kind = %d, want %d", c.Kind, tc.kind)
+			}
+			body, err := c.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hex.EncodeToString(body); got != v.BodyHex {
+				t.Fatalf("body = %s, want %s", got, v.BodyHex)
+			}
+			wantBin, err := os.ReadFile(tc.name + ".bin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(body, wantBin) {
+				t.Fatal("binary vector differs from computed body")
+			}
+			got, err := clipboard.DecodeClipPut(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Kind != c.Kind || !bytes.Equal(got.Payload.Inline, c.Payload.Inline) ||
+				!bytes.Equal(got.ContentID, c.ContentID) || got.Preview == nil || *got.Preview != *c.Preview {
+				t.Fatalf("decoded rich ClipPut differs: %#v", got)
+			}
+		})
+	}
+}
+
+type clipAckVector struct {
+	EventIDHex string  `json:"event_id_hex"`
+	OriginHex  string  `json:"origin_hex"`
+	Seq        uint64  `json:"seq"`
+	Result     uint8   `json:"result"`
+	Reason     *string `json:"reason"`
+	AppliedAt  int64   `json:"applied_at_ms"`
+	BodyHex    string  `json:"body_hex"`
+}
+
+func TestClipAckCBORVector(t *testing.T) {
+	raw, err := os.ReadFile("clipack-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v clipAckVector
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	ack := clipboard.ClipAck{
+		EventID: mustHex(t, v.EventIDHex), Origin: mustHex(t, v.OriginHex), Seq: v.Seq,
+		Result: clipboard.AckResult(v.Result), Reason: v.Reason, AppliedAtMs: v.AppliedAt,
+	}
+	body, err := ack.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(body); got != v.BodyHex {
+		t.Fatalf("ClipAck body = %s, want %s", got, v.BodyHex)
+	}
+	wantBin, err := os.ReadFile("clipack-01.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, wantBin) {
+		t.Fatal("clipack-01.bin differs from computed ClipAck body")
+	}
+	got, err := clipboard.DecodeClipAck(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Seq != ack.Seq || got.Result != ack.Result || got.AppliedAtMs != ack.AppliedAtMs ||
+		!bytes.Equal(got.EventID, ack.EventID) || !bytes.Equal(got.Origin, ack.Origin) ||
+		got.Reason == nil || ack.Reason == nil || *got.Reason != *ack.Reason {
+		t.Fatalf("decoded ClipAck differs: %#v", got)
+	}
+}
+
 type envelopeVector struct {
 	SenderSeedHex string   `json:"sender_seed_hex"`
 	SenderPubHex  string   `json:"sender_pub_hex"`

@@ -19,6 +19,9 @@ Files in this first slice:
 | `sas-01.txt` | six-digit SAS for two fixed transcripts |
 | `cbor-01.json` + `.bin` + `.hex` | canonical ClipPut message body, `body_type = 0x0010` |
 | `clip-html-01.json` + `.bin` + `.hex` | canonical inline HTML ClipPut (kind=1), content_id and preview/MIME |
+| `clip-png-01.json` + `.bin` + `.hex` | canonical inline PNG ClipPut (kind=3) |
+| `clip-rtf-01.json` + `.bin` + `.hex` | canonical inline RTF ClipPut (kind=2) |
+| `clipack-01.json` + `.bin` + `.hex` | canonical ClipAck (skipped, reason, applied_at_ms) |
 | `envelope-01.json` + `.bin` + `.hex` | complete signed/encrypted Envelope carrying the cbor-01 ClipPut |
 | `pairing-01.json` | identities, join token hash, pairing transcript, SAS, confirmations, PairHello/PairConfirm bodies |
 | `cid-01.json` + `.bin` + `.hex` | 64 KiB chunk: cid, chunk key, AAD, deterministic ciphertext and chunk_id |

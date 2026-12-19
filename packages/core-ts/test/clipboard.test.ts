@@ -72,3 +72,35 @@ describe("rich ClipPut golden vector", () => {
     expect(hex(encodeClipPut(c))).toBe(v.body_hex);
   });
 });
+
+describe("rich ClipPut golden vectors", () => {
+  it.each([
+    ["clip-png-01", 3],
+    ["clip-rtf-01", 2],
+  ])("decodes and re-encodes %s byte-for-byte", (name, kind) => {
+    const v = JSON.parse(readFileSync(fileURLToPath(new URL(`../../../tests/vectors/${name}.json`, import.meta.url)), "utf8"));
+    const body = fromHex(v.body_hex);
+    const c = decodeClipPut(body);
+    expect(c.kind).toBe(kind);
+    expect(hex(c.payload.inline!)).toBe(v.content_hex);
+    expect(hex(c.contentId)).toBe(v.content_id_hex);
+    expect(c.mime).toBe(v.mime);
+    expect(c.preview).toBe(v.preview);
+    expect(hex(encodeClipPut(c))).toBe(v.body_hex);
+  });
+});
+
+describe("ClipAck golden vector", () => {
+  it("decodes and re-encodes the skipped acknowledgement byte-for-byte", () => {
+    const v = JSON.parse(readFileSync(fileURLToPath(new URL("../../../tests/vectors/clipack-01.json", import.meta.url)), "utf8"));
+    const body = fromHex(v.body_hex);
+    const ack = decodeClipAck(body);
+    expect(hex(ack.eventId)).toBe(v.event_id_hex);
+    expect(hex(ack.origin)).toBe(v.origin_hex);
+    expect(ack.seq).toBe(v.seq);
+    expect(ack.result).toBe(v.result);
+    expect(ack.reason).toBe(v.reason);
+    expect(ack.appliedAtMs).toBe(v.applied_at_ms);
+    expect(hex(encodeClipAck(ack))).toBe(v.body_hex);
+  });
+});
