@@ -90,7 +90,7 @@ Wails hub，显示“在线 · QUIC”；总览 / 历史 / 文件 / 设备 / 设
 
 ## 3. 未完成 / 未验证的缺口
 
-- **手机作 QUIC server、桌面 LAN 直连与 relay 路由**仍未接入：`core-ts` 已新增 `HandshakeServer` / `QuicServer`（基于原生 bridge 的 listen/accept/acceptStream 和 TLS exporter，已完成双向握手与 Ping/Pong 测试），但 Android 运行时尚未把 `QuicBridgeModule.listen` 接到前台服务，也没有 `NsdManager.register` 广播自己的 `_necto._udp`；DeviceSession 仍按 NAS hub 角色使用，缺直接对等会话（入站 EnvelopeAck、无 NAS 的文件块路径）。桌面发现/直连/relay 路由同样未接。NsdManager 已能发现 NAS 的
+- **手机作 QUIC server、桌面 LAN 直连与 relay 路由**仍未接入：`core-ts` 已新增 `HandshakeServer` / `QuicServer`（基于原生 bridge 的 listen/accept/acceptStream 和 TLS exporter，已完成双向握手与 Ping/Pong 测试），`DeviceSession` 的 `directPeer` 模式也已支持直接文本收发并回 `EnvelopeAck`（无 NAS 的文件块与直接文件发送仍会被明确拒绝）。Android 运行时尚未把 `QuicBridgeModule.listen` 接到前台服务，也没有 `NsdManager.register` 广播自己的 `_necto._udp`。桌面发现/直连/relay 路由同样未接。NsdManager 已能发现 NAS 的
   `_necto._udp` 地址并用它重试 QUIC。
 - **后台 JS 生命周期**：`NectoService` 前台服务启动 `NectoHeadlessTaskService`（React Native
   `HeadlessJsTaskService`，task `NectoHeadless`，timeout=0、allowedInForeground=true）；

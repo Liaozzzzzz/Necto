@@ -137,6 +137,13 @@ export interface DeviceSessionConfig {
   nowMs?: () => number;
   /** Pre-connected transport (WSS/QUIC); production callers normally omit it. */
   transport?: MemberTransport;
+  /**
+   * Direct peer-to-peer connection (no NAS in the path). The remote peer acts
+   * as the queue/ack endpoint, so received envelopes are answered with
+   * EnvelopeAck just like a hub. File transfers over a direct link are not
+   * implemented yet and throw a clear error.
+   */
+  directPeer?: boolean;
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -239,6 +246,7 @@ export class DeviceSession {
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   private readonly maxIncomingFileBytes: number;
+  private readonly directPeer: boolean;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onError?: (error: Error) => void;
 
@@ -277,6 +285,7 @@ export class DeviceSession {
     this.onNotificationReply = config.onNotificationReply;
     this.onFileReceived = config.onFileReceived;
     this.maxIncomingFileBytes = config.maxIncomingFileBytes ?? DEFAULT_MAX_INCOMING_FILE_BYTES;
+    this.directPeer = config.directPeer ?? false;
     this.onStateChange = config.onStateChange;
     this.onError = config.onError;
     this.nextSeq = config.nextSeq ?? 1;
@@ -505,6 +514,9 @@ export class DeviceSession {
    */
   async sendFile(data: Uint8Array, name: string, options: DeviceSendFileOptions = {}): Promise<SendFileResult> {
     this.ensureRunning();
+    if (this.directPeer) {
+      throw new DeviceSessionError("device: direct file transfer is not supported yet; use the NAS relay path");
+    }
     if (typeof this.transport.sendChunkFrame !== "function") {
       throw new DeviceSessionError("device: transport cannot upload chunks");
     }
@@ -634,12 +646,27 @@ export class DeviceSession {
 
   private async handleEnvelope(payload: Uint8Array): Promise<void> {
     const env = decodeEnvelope(payload);
+    let routed = true;
     try {
       await this.routeEnvelope(env);
     } catch (err) {
+      routed = false;
       this.noteError(err);
     } finally {
       try { this.transport.sendDeliveredAck([env.msgId]); } catch (err) { this.noteError(err); }
+      if (this.directPeer) {
+        try {
+          if (routed) {
+            this.transport.sendControl(MessageTypes.EnvelopeAck, new Map<number, any>([
+              [1, env.msgId.slice()], [2, this.now()],
+            ]));
+          } else {
+            this.transport.sendControl(MessageTypes.EnvelopeReject, new Map<number, any>([
+              [1, env.msgId.slice()], [2, 0x0105], [3, "peer envelope rejected"],
+            ]));
+          }
+        } catch (err) { this.noteError(err); }
+      }
     }
   }
 
