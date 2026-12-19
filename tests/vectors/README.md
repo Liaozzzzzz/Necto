@@ -22,6 +22,8 @@ Files in this first slice:
 | `clip-png-01.json` + `.bin` + `.hex` | canonical inline PNG ClipPut (kind=3) |
 | `clip-rtf-01.json` + `.bin` + `.hex` | canonical inline RTF ClipPut (kind=2) |
 | `clipack-01.json` + `.bin` + `.hex` | canonical ClipAck (skipped, reason, applied_at_ms) |
+| `relay-open-01.json` + `.bin` + `.hex` | RELAY_OPEN frame payload: target device + stream id |
+| `relay-opened-01.json` + `.bin` + `.hex` | RELAY_OPENED frame payload: rejected with reason |
 | `envelope-01.json` + `.bin` + `.hex` | complete signed/encrypted Envelope carrying the cbor-01 ClipPut |
 | `pairing-01.json` | identities, join token hash, pairing transcript, SAS, confirmations, PairHello/PairConfirm bodies |
 | `cid-01.json` + `.bin` + `.hex` | 64 KiB chunk: cid, chunk key, AAD, deterministic ciphertext and chunk_id |

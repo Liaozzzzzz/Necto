@@ -144,7 +144,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 90 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。桌面 hub 离线时 `SendFiles` 回退到 `sendFilesViaLAN`：对 active mDNS 候选调用 `Service.SendFileToLAN`，发 FileOffer→等 FileAccept→直连推送 chunk→等 FileDone（不写 hub outbox/deliveries），记录 `transfers` 历史并逐块更新 `bytes_done`；仍缺双向/常驻 direct 路由、relay 回退、真正断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 92 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。桌面 hub 离线时 `SendFiles` 回退到 `sendFilesViaLAN`：对 active mDNS 候选调用 `Service.SendFileToLAN`，发 FileOffer→等 FileAccept→直连推送 chunk→等 FileDone（不写 hub outbox/deliveries），记录 `transfers` 历史并逐块更新 `bytes_done`；仍缺双向/常驻 direct 路由、relay 回退、真正断点续传和真机验收。
 
 ### 实现清单
 
@@ -166,7 +166,7 @@ pnpm --filter @necto/desktop-frontend test
 - [ ] 双向/常驻 directPeer 路由（当前是 hub 离线时一次性发送剪贴板信封，文件与入站尚未覆盖）、自动选择/持久化 origin 和 LAN→direct→relay 回退；NAS relay。
 - [x] LAN 成功状态记忆：`ProbeLanPeer`、LAN 剪贴板直投和 LAN 文件直投成功后把 device_id→epoch_ms 写入 localstore meta (`lan.last_success`)；`GetDevices` 返回 `lan_last_success_ms`，地址变化/消失会清掉该设备的记录；新增 Go 测试。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
-- [x] relay 帧编解码（Go + TS）：`RELAY_OPEN {target_device, stream_id}` 与 `RELAY_OPENED {stream_id, ok, reason?}`，校验 16 字节目标、stream_id、拒绝需 reason；新增 Go 与 Vitest 测试。NAS 侧路由/认证尚未接。
+- [x] relay 帧编解码（Go + TS）：`RELAY_OPEN {target_device, stream_id}` 与 `RELAY_OPENED {stream_id, ok, reason?}`，校验 16 字节目标、stream_id、拒绝需 reason；新增 Go 与 Vitest 测试和 `relay-open-01` / `relay-opened-01` golden vectors；NAS 侧路由/认证尚未接。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
 - [x] 桌面设备页/自动发现显示 LAN 候选并可做身份固定的握手探测（不交换内容/密钥）。
 - [ ] 探测失败后的 WSS/relay 回退路径与诊断日志。

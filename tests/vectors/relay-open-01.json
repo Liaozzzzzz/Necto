@@ -1,0 +1,6 @@
+{
+  "body_hex": "a20150606162636465666768696a6b6c6d6e6f02182a",
+  "note": "RELAY_OPEN frame payload, canonical CBOR {1: target_device, 2: stream_id}.",
+  "stream_id": 42,
+  "target_device_hex": "606162636465666768696a6b6c6d6e6f"
+}

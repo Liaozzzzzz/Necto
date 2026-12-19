@@ -1086,3 +1086,62 @@ func TestFirstTimeHandshakeVector(t *testing.T) {
 		}
 	}
 }
+
+func TestRelayFrameVectors(t *testing.T) {
+	raw, err := os.ReadFile("relay-open-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openVector struct {
+		TargetHex string `json:"target_device_hex"`
+		StreamID  uint64 `json:"stream_id"`
+		BodyHex   string `json:"body_hex"`
+	}
+	if err := json.Unmarshal(raw, &openVector); err != nil {
+		t.Fatal(err)
+	}
+	open, err := frame.DecodeRelayOpen(mustHex(t, openVector.BodyHex))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(open.TargetDevice, mustHex(t, openVector.TargetHex)) || open.StreamID != openVector.StreamID {
+		t.Fatalf("RelayOpen vector = %+v", open)
+	}
+	body, err := open.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(body); got != openVector.BodyHex {
+		t.Fatalf("RelayOpen body = %s, want %s", got, openVector.BodyHex)
+	}
+
+	raw, err = os.ReadFile("relay-opened-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openedVector struct {
+		StreamID uint64 `json:"stream_id"`
+		OK       bool   `json:"ok"`
+		Reason   string `json:"reason"`
+		BodyHex  string `json:"body_hex"`
+	}
+	if err := json.Unmarshal(raw, &openedVector); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := frame.DecodeRelayOpened(mustHex(t, openedVector.BodyHex))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened.StreamID != openedVector.StreamID || opened.OK != openedVector.OK ||
+		opened.Reason == nil || *opened.Reason != openedVector.Reason {
+		t.Fatalf("RelayOpened vector = %+v", opened)
+	}
+	wantOpened := frame.RelayOpened{StreamID: openedVector.StreamID, OK: openedVector.OK, Reason: &openedVector.Reason}
+	encoded, err := wantOpened.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(encoded); got != openedVector.BodyHex {
+		t.Fatalf("RelayOpened body = %s, want %s", got, openedVector.BodyHex)
+	}
+}
