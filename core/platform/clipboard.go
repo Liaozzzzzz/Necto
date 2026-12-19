@@ -100,6 +100,14 @@ type ClipboardRevisioner interface {
 	Revision() uint64
 }
 
+// ClipboardNotifier is optionally implemented by backends that can push an
+// event when the system clipboard changes (for example Windows
+// WM_CLIPBOARDUPDATE via AddClipboardFormatListener). The returned channel is
+// closed when the watcher stops.
+type ClipboardNotifier interface {
+	SubscribeChanges() (<-chan struct{}, func())
+}
+
 // Clipboard returns the OS clipboard implementation for this build.
 func Clipboard() ClipboardBackend {
 	return newClipboardBackend()
