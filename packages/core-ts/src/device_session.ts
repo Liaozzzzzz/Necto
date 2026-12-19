@@ -1,0 +1,699 @@
+import { asMap, getBool, getBytes, getText, getUint } from "./cbor";
+import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./message";
+import { WssClient, type WssClientConfig } from "./wss_client";
+import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
+import { ClipKind, decodeClipPut, encodeClipPut, type ClipPut } from "./clipboard";
+import { fastCdcSplit } from "./chunker";
+import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, encodeManifest, type ChunkRef } from "./manifest";
+import { sealChunk } from "./crypto";
+import {
+  decodeFileAccept, decodeFileCancel, decodeFileDone, encodeChunkFrame, encodeFileOffer,
+  type FileAccept, type FileCancel, type FileDone, type FileOffer,
+} from "./transfer";
+import { contentId, uuidV7 } from "./ids";
+import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
+import type { KeyEntry } from "./pairwrap";
+import type { DeviceIdentity, RandomBytes } from "./identity";
+import type { HubBindingInfo, MemberTransport, SendClipResult, SendFileResult } from "./member_session";
+import { randomBytes as nobleRandomBytes } from "@noble/hashes/utils.js";
+
+export class DeviceSessionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeviceSessionError";
+  }
+}
+
+/** Capability bits from docs/protocol.md §9.2 used by the Android app. */
+export const DeviceCapabilities = {
+  Text: 1,
+  FileDrop: 8,
+  Manifest: 32,
+  Notify: 128,
+} as const;
+
+/** A member as carried in DevList. Keys are optional for pre-v0.12 hubs. */
+export interface DevicePeerRecord {
+  deviceId: Uint8Array;
+  name?: string;
+  online: boolean;
+  platform: number;
+  capabilities: number | bigint;
+  idPub?: Uint8Array;
+  xPub?: Uint8Array;
+}
+
+/** Durable per-device sync state. Callers persist this between runs. */
+export interface DeviceSessionState {
+  nextSeq: number;
+  keys: KeyEntry[];
+  seenMessageIds: string[];
+  seenEventIds: string[];
+  peers: DevicePeerRecord[];
+}
+
+/** One decrypted ClipPut delivered to the device. Text is already decoded. */
+export interface DeviceClipRecord {
+  eventId: Uint8Array;
+  origin: Uint8Array;
+  seq: number;
+  contentId: Uint8Array;
+  createdAtMs: number;
+  receivedAtMs: number;
+  kind: number;
+  text: string;
+  preview?: string;
+  mime?: string;
+  sensitive: boolean;
+  pinned: boolean;
+}
+
+export interface DeviceSendTextOptions {
+  seq?: number;
+  recipients?: Uint8Array[];
+  ttlMs?: number;
+  envelopeTtlMs?: number;
+  preview?: string;
+  pinned?: boolean;
+  sensitive?: boolean;
+  timeoutMs?: number;
+}
+
+export interface DeviceSendFileOptions {
+  recipients?: Uint8Array[];
+  envelopeTtlMs?: number;
+  mime?: string;
+  timeoutMs?: number;
+  onProgress?: (uploadedChunks: number, totalChunks: number) => void;
+}
+
+export interface DeviceSessionConfig {
+  identity: DeviceIdentity;
+  hub: HubBindingInfo;
+  keys: KeyEntry[];
+  nextSeq?: number;
+  seenMessageIds?: string[];
+  seenEventIds?: string[];
+  peers?: DevicePeerRecord[];
+  capabilities?: number | bigint;
+  deviceName?: string;
+  /** Protocol platform id (0 win, 1 mac, 2 linux, 3 android, 4 nas, 5 web). */
+  platform?: number;
+  random?: RandomBytes;
+  nowMs?: () => number;
+  /** Pre-connected transport (WSS/QUIC); production callers normally omit it. */
+  transport?: MemberTransport;
+  onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  onStateChange?: (state: DeviceSessionState) => void;
+  onError?: (error: Error) => void;
+}
+
+interface PendingAck {
+  resolve: () => void;
+  reject: (err: Error) => void;
+}
+
+interface PendingFile {
+  transferId: Uint8Array;
+  resolve: (done: FileDone) => void;
+  reject: (err: Error) => void;
+}
+
+const MAX_SEEN = 5000;
+
+function hexBytes(bytes: Uint8Array): string {
+  let out = "";
+  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function errorFrom(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
+  if (timeoutMs === undefined || timeoutMs <= 0) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new DeviceSessionError(`device: timeout waiting for ${what}`)), timeoutMs);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+function capabilityNumber(value: unknown): number | bigint {
+  return typeof value === "number" || typeof value === "bigint" ? value : 0;
+}
+
+function clonePeer(peer: DevicePeerRecord): DevicePeerRecord {
+  return {
+    deviceId: peer.deviceId.slice(),
+    name: peer.name,
+    online: peer.online,
+    platform: peer.platform,
+    capabilities: peer.capabilities,
+    idPub: peer.idPub?.slice(),
+    xPub: peer.xPub?.slice(),
+  };
+}
+
+/**
+ * A trusted, long-lived member (the Android app) rather than a browser web
+ * member. It owns the receive pump used by the app: inbound ClipPut/KeyGrant/
+ * DevList messages are verified and acknowledged, while sendText/sendFile wait
+ * for the corresponding hub/peer acknowledgements without racing the pump.
+ *
+ * Call start() after construction so pending sends can be acknowledged. Call
+ * stateSnapshot() (or consume onStateChange) to persist keys/sequence/seen ids.
+ */
+export class DeviceSession {
+  readonly identity: DeviceIdentity;
+  readonly hub: HubBindingInfo;
+
+  private readonly transport: MemberTransport;
+  private readonly random: RandomBytes;
+  private readonly now: () => number;
+  private readonly capabilities: number | bigint;
+  private readonly platform: number;
+  private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  private readonly onStateChange?: (state: DeviceSessionState) => void;
+  private readonly onError?: (error: Error) => void;
+
+  private readonly keys = new Map<number, Uint8Array>();
+  private readonly peers = new Map<string, DevicePeerRecord>();
+  private readonly seenMessageSet = new Set<string>();
+  private readonly seenEventSet = new Set<string>();
+  private seenMessages: string[];
+  private seenEvents: string[];
+  private readonly pendingAcks = new Map<string, PendingAck>();
+  private readonly pendingFiles = new Map<string, PendingFile>();
+
+  private nextSeq: number;
+  private running = false;
+  private closed = false;
+  private loopPromise: Promise<void> | null = null;
+  private lastError: Error | null = null;
+
+  private constructor(
+    config: DeviceSessionConfig,
+    transport: MemberTransport,
+    random: RandomBytes,
+    now: () => number,
+  ) {
+    this.identity = config.identity;
+    this.hub = config.hub;
+    this.transport = transport;
+    this.random = random;
+    this.now = now;
+    this.capabilities = config.capabilities ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
+    this.platform = config.platform ?? 3;
+    this.onClip = config.onClip;
+    this.onStateChange = config.onStateChange;
+    this.onError = config.onError;
+    this.nextSeq = config.nextSeq ?? 1;
+    this.seenMessages = [];
+    this.seenEvents = [];
+    for (const entry of config.keys) this.keys.set(entry.epoch, entry.key.slice());
+    if (this.keys.size === 0) throw new DeviceSessionError("device: at least one epoch key is required");
+    for (const peer of config.peers ?? []) {
+      if (peer.deviceId.length !== 16 || equalBytes(peer.deviceId, this.identity.deviceId)) continue;
+      this.peers.set(hexBytes(peer.deviceId), clonePeer(peer));
+    }
+    for (const id of config.seenMessageIds ?? []) this.remember(this.seenMessageSet, this.seenMessages, id);
+    for (const id of config.seenEventIds ?? []) this.remember(this.seenEventSet, this.seenEvents, id);
+  }
+
+  static async connect(config: DeviceSessionConfig): Promise<DeviceSession> {
+    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.knotId.length !== 16) {
+      throw new DeviceSessionError("device: invalid identity/hub binding lengths");
+    }
+    const random = config.random ?? nobleRandomBytes;
+    const now = config.nowMs ?? (() => Date.now());
+    let transport = config.transport;
+    if (!transport) {
+      const capabilities = config.capabilities
+        ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
+      const clientConfig: WssClientConfig = {
+        identity: config.identity, capabilities, random,
+        peerLookup: (id) => equalBytes(id, config.hub.deviceId) ? config.hub.ed25519Public : undefined,
+      };
+      const client = await WssClient.connect(config.hub.url, clientConfig);
+      if (!equalBytes(client.result.peerDeviceId, config.hub.deviceId)) {
+        client.close();
+        throw new DeviceSessionError("device: connected hub device_id does not match the saved binding");
+      }
+      transport = client;
+    } else if (!equalBytes(transport.result.peerDeviceId, config.hub.deviceId)) {
+      throw new DeviceSessionError("device: transport peer device_id does not match the saved binding");
+    }
+    const session = new DeviceSession(config, transport, random, now);
+    if (config.deviceName) session.announceProfile(config.deviceName);
+    return session;
+  }
+
+  /** Starts the single receive pump. Without it, only receiveOnce() works. */
+  start(): void {
+    if (this.closed) throw new DeviceSessionError("device: session is closed");
+    if (this.running) return;
+    this.running = true;
+    this.loopPromise = this.loop();
+  }
+
+  /** Wait for one inbound message and dispatch it. Useful in tests and for a caller-owned pump. */
+  async receiveOnce(): Promise<void> {
+    if (this.closed) throw new DeviceSessionError("device: session is closed");
+    const message = await this.transport.receiveMessage();
+    await this.dispatch(message);
+  }
+
+  private async loop(): Promise<void> {
+    while (this.running) {
+      let message: SealedMessage;
+      try {
+        message = await this.transport.receiveMessage();
+      } catch (err) {
+        if (this.running) this.noteError(err);
+        break;
+      }
+      if (!this.running) break;
+      try {
+        await this.dispatch(message);
+      } catch (err) {
+        this.noteError(err);
+      }
+    }
+    this.running = false;
+  }
+
+  private async dispatch(message: SealedMessage): Promise<void> {
+    switch (message.kind) {
+      case SealedKind.KeyGrant:
+        this.handleKeyGrant(message.payload);
+        return;
+      case SealedKind.Envelope:
+        await this.handleEnvelope(message.payload);
+        return;
+      case SealedKind.Control:
+        await this.handleControl(message.payload);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private noteError(value: unknown): void {
+    const err = errorFrom(value);
+    this.lastError = err;
+    try { this.onError?.(err); } catch { /* a reporting callback must not stop the pump */ }
+  }
+
+  private announceProfile(name: string): void {
+    this.transport.sendControl(MessageTypes.MemberProfile, new Map<number, any>([
+      [1, name], [2, this.platform], [3, this.capabilities],
+    ]));
+  }
+
+  get nextSequence(): number { return this.nextSeq; }
+  get isRunning(): boolean { return this.running; }
+  get error(): Error | null { return this.lastError; }
+
+  currentEpoch(): number {
+    let epoch = 0;
+    for (const e of this.keys.keys()) if (e > epoch) epoch = e;
+    return epoch;
+  }
+
+  private keyForEpoch(epoch: number): Uint8Array {
+    const key = this.keys.get(epoch);
+    if (!key || key.length !== 32) throw new DeviceSessionError(`device: missing epoch ${epoch} key`);
+    return key;
+  }
+
+  /** A defensive snapshot of the durable sync state. */
+  stateSnapshot(): DeviceSessionState {
+    return {
+      nextSeq: this.nextSeq,
+      keys: [...this.keys.entries()].map(([epoch, key]) => ({ epoch, key: key.slice() })),
+      seenMessageIds: this.seenMessages.slice(),
+      seenEventIds: this.seenEvents.slice(),
+      peers: this.devices().map(clonePeer),
+    };
+  }
+
+  /** Known members from the latest DevList (self excluded), in DevList order. */
+  devices(): DevicePeerRecord[] {
+    return [...this.peers.values()].map(clonePeer);
+  }
+
+  private emitState(): void {
+    if (!this.onStateChange) return;
+    try { this.onStateChange(this.stateSnapshot()); } catch (err) { this.noteError(err); }
+  }
+
+  private remember(set: Set<string>, order: string[], value: string): boolean {
+    if (set.has(value)) return false;
+    set.add(value);
+    order.push(value);
+    if (order.length > MAX_SEEN) {
+      const oldest = order.shift();
+      if (oldest !== undefined) set.delete(oldest);
+    }
+    return true;
+  }
+
+  private rememberMessage(id: Uint8Array): boolean {
+    return this.remember(this.seenMessageSet, this.seenMessages, hexBytes(id));
+  }
+
+  private rememberEvent(id: Uint8Array): boolean {
+    return this.remember(this.seenEventSet, this.seenEvents, hexBytes(id));
+  }
+
+  private waitForAck(msgId: Uint8Array, timeoutMs?: number): Promise<void> {
+    const key = hexBytes(msgId);
+    return new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        this.pendingAcks.delete(key);
+      };
+      const waiter: PendingAck = {
+        resolve: () => { finish(); resolve(); },
+        reject: (err) => { finish(); reject(err); },
+      };
+      this.pendingAcks.set(key, waiter);
+      if (timeoutMs !== undefined && timeoutMs > 0) {
+        timer = setTimeout(() => waiter.reject(new DeviceSessionError("device: timeout waiting for EnvelopeAck")), timeoutMs);
+      }
+    });
+  }
+
+  /** Publish a text ClipPut and wait for the hub's EnvelopeAck. */
+  async sendText(text: string, options: DeviceSendTextOptions = {}): Promise<SendClipResult> {
+    this.ensureRunning();
+    const now = this.now();
+    const textBytes = new TextEncoder().encode(text);
+    const seq = options.seq === undefined ? this.nextSeq : options.seq;
+    if (!Number.isSafeInteger(seq) || seq < 0) {
+      throw new DeviceSessionError("device: seq must be a non-negative safe integer");
+    }
+    const eventId = uuidV7(now, this.random(10));
+    const msgId = uuidV7(now, this.random(10));
+    const cid = contentId(ClipKind.Text, textBytes);
+    const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
+    const clip: ClipPut = {
+      eventId, origin: this.identity.deviceId.slice(), seq, createdAtMs: now, contentId: cid,
+      kind: ClipKind.Text, payload: { inline: textBytes, len: textBytes.length },
+      sensitive: options.sensitive ?? false, preview, mime: "text/plain",
+      pinned: options.pinned ?? false, ttlMs: options.ttlMs ?? 0, ts: now, schema: 1,
+    };
+    const body = encodeClipPut(clip);
+    const epoch = this.currentEpoch();
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+      bodyType: MessageTypes.ClipPut,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
+    const ack = this.waitForAck(msgId, options.timeoutMs);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+    this.nextSeq = Math.max(this.nextSeq + 1, seq + 1);
+    this.emitState();
+    await ack;
+    return { msgId, eventId, seq, epoch, contentId: cid };
+  }
+
+  /** Alias with the protocol's name; the mobile UI calls it sendText. */
+  async sendClipPut(text: string, options: DeviceSendTextOptions = {}): Promise<SendClipResult> {
+    return this.sendText(text, options);
+  }
+
+  /**
+   * Eager file drop: FastCDC -> seal chunks -> BLOB_CHUNK upload -> FileOffer
+   * with inline manifest. The receive pump routes FileAccept/FileDone/Cancel
+   * back to the pending transfer.
+   */
+  async sendFile(data: Uint8Array, name: string, options: DeviceSendFileOptions = {}): Promise<SendFileResult> {
+    this.ensureRunning();
+    if (typeof this.transport.sendChunkFrame !== "function") {
+      throw new DeviceSessionError("device: transport cannot upload chunks");
+    }
+    if (this.pendingFiles.size > 0) {
+      throw new DeviceSessionError("device: another file transfer is in progress");
+    }
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const knotKey = this.keyForEpoch(epoch);
+    const transferId = this.random(16);
+    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
+    const parts = fastCdcSplit(data);
+    const refs: ChunkRef[] = [];
+    let offset = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sealed = sealChunk(knotKey, transferId, i, offset, part);
+      const frame = encodeChunkFrame({
+        transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+      });
+      this.transport.sendChunkFrame(frame);
+      refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
+      offset += part.length;
+      options.onProgress?.(i + 1, parts.length);
+    }
+    const manifest = {
+      version: 1, name, size: data.length, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
+      mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
+    };
+    const manifestBytes = encodeManifest(manifest);
+    const manifestDigest = computeManifestId(manifest);
+    const offer: FileOffer = {
+      transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
+      chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
+      keepSeed: false, ttlMs: 0,
+    };
+    const offerBody = encodeFileOffer(offer);
+    const msgId = uuidV7(now, this.random(10));
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+    };
+    const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+    const transferKey = hexBytes(transferId);
+    let outcome: Promise<FileDone>;
+    let resolveOutcome!: (done: FileDone) => void;
+    let rejectOutcome!: (err: Error) => void;
+    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    // Keep the promise observed even if the ack path fails first.
+    outcome.catch(() => undefined);
+    this.pendingFiles.set(transferKey, { transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome });
+    try {
+      const ack = this.waitForAck(msgId, options.timeoutMs);
+      this.transport.sendEnvelope(encodeEnvelope(env));
+      await ack;
+      const done = await withTimeout(outcome, options.timeoutMs, "FileDone");
+      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      return {
+        msgId, transferId: transferId.slice(), name, size: data.length, chunkCount: refs.length,
+        manifestDigest, blobId: done.blobId.slice(), epoch,
+      };
+    } finally {
+      this.pendingFiles.delete(transferKey);
+      for (const ref of refs) ref.cid.fill(0);
+    }
+  }
+
+  private ensureRunning(): void {
+    if (this.closed) throw new DeviceSessionError("device: session is closed");
+    if (!this.running) throw new DeviceSessionError("device: receive pump is not running; call start() first");
+  }
+
+  private handleKeyGrant(payload: Uint8Array): void {
+    const grant = decodeKeyGrant(payload);
+    if (!equalBytes(grant.knotId, this.hub.knotId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return;
+    const entries = openKeyGrant(grant, this.identity.x25519Private);
+    for (const entry of entries) this.keys.set(entry.epoch, entry.key.slice());
+    this.emitState();
+    this.transport.sendControl(MessageTypes.KeyAck, new Map<number, any>([
+      [1, grant.epoch], [2, keyGrantID(grant)],
+    ]));
+  }
+
+  private async handleEnvelope(payload: Uint8Array): Promise<void> {
+    const env = decodeEnvelope(payload);
+    try {
+      await this.routeEnvelope(env);
+    } catch (err) {
+      this.noteError(err);
+    } finally {
+      try { this.transport.sendDeliveredAck([env.msgId]); } catch (err) { this.noteError(err); }
+    }
+  }
+
+  private async routeEnvelope(env: Envelope): Promise<void> {
+    if (!equalBytes(env.knotId, this.hub.knotId)) return;
+    const key = this.keys.get(env.epoch);
+    if (!key) return;
+    if (equalBytes(env.sender, this.identity.deviceId)) return;
+    const peer = this.peers.get(hexBytes(env.sender));
+    if (!peer || !peer.idPub || peer.idPub.length !== 32) return;
+    const opened = openEnvelope(env, key, peer.idPub);
+    switch (env.bodyType) {
+      case MessageTypes.ClipPut:
+        await this.acceptClipPut(env, opened.msgBytes);
+        return;
+      case MessageTypes.FileAccept:
+        this.handleFileAccept(opened.msgBytes);
+        return;
+      case MessageTypes.FileDone:
+        this.handleFileDone(opened.msgBytes);
+        return;
+      case MessageTypes.FileCancel:
+        this.handleFileCancel(opened.msgBytes);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private async acceptClipPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {
+    const clip = decodeClipPut(msgBytes);
+    if (!equalBytes(clip.origin, env.sender)) throw new DeviceSessionError("device: ClipPut origin does not match envelope sender");
+    if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+    const freshMessage = this.rememberMessage(env.msgId);
+    const freshEvent = this.rememberEvent(clip.eventId);
+    if (freshMessage) this.emitState();
+    if (!freshEvent) return;
+    if (clip.kind !== ClipKind.Text || clip.payload.inline === undefined) return;
+    if (clip.sensitive) return;
+    const text = new TextDecoder().decode(clip.payload.inline);
+    const record: DeviceClipRecord = {
+      eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: Number(clip.seq),
+      contentId: clip.contentId.slice(), createdAtMs: clip.createdAtMs, receivedAtMs: this.now(),
+      kind: clip.kind, text, preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive,
+      pinned: clip.pinned,
+    };
+    try { await this.onClip?.(record); } catch (err) { this.noteError(err); }
+  }
+
+  private handleFileAccept(msgBytes: Uint8Array): void {
+    const accept: FileAccept = decodeFileAccept(msgBytes);
+    const pending = this.pendingFiles.get(hexBytes(accept.transferId));
+    if (!pending) return;
+    if (!accept.accept) {
+      pending.reject(new DeviceSessionError(`device: file offer rejected${accept.reason ? `: ${accept.reason}` : ""}`));
+    }
+  }
+
+  private handleFileDone(msgBytes: Uint8Array): void {
+    const done: FileDone = decodeFileDone(msgBytes);
+    const pending = this.pendingFiles.get(hexBytes(done.transferId));
+    if (pending) pending.resolve(done);
+  }
+
+  private handleFileCancel(msgBytes: Uint8Array): void {
+    const cancel: FileCancel = decodeFileCancel(msgBytes);
+    const pending = this.pendingFiles.get(hexBytes(cancel.transferId));
+    if (pending) pending.reject(new DeviceSessionError(`device: file transfer cancelled (${cancel.reason})`));
+  }
+
+  private async handleControl(payload: Uint8Array): Promise<void> {
+    const c = decodeControl(payload);
+    switch (c.type) {
+      case MessageTypes.Ping: {
+        const nonce = getBytes(c.msg, 1);
+        const sentAt = c.msg.get(2) ?? 0;
+        this.transport.sendControl(MessageTypes.Pong, new Map<number, any>([[1, nonce], [2, sentAt]]));
+        return;
+      }
+      case MessageTypes.Pong:
+        return;
+      case MessageTypes.EnvelopeAck: {
+        const id = getBytes(c.msg, 1);
+        const pending = this.pendingAcks.get(hexBytes(id));
+        if (pending) pending.resolve();
+        return;
+      }
+      case MessageTypes.EnvelopeReject: {
+        const id = getBytes(c.msg, 1);
+        const pending = this.pendingAcks.get(hexBytes(id));
+        if (!pending) return;
+        let code = 0;
+        let reason = "";
+        try { code = getUint(c.msg, 2); } catch { /* optional */ }
+        try { reason = getText(c.msg, 3); } catch { /* optional */ }
+        pending.reject(new DeviceSessionError(`device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        return;
+      }
+      case MessageTypes.DevList:
+        this.applyDevList(c.msg);
+        return;
+      case MessageTypes.Error: {
+        let code = 0;
+        let reason = "";
+        try { code = getUint(c.msg, 1); } catch { /* optional */ }
+        try { reason = getText(c.msg, 2); } catch { /* optional */ }
+        this.noteError(new DeviceSessionError(`device: hub error (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private applyDevList(msg: Map<number, any>): void {
+    const rawDevices = msg.get(1);
+    if (!Array.isArray(rawDevices)) return;
+    const next = new Map<string, DevicePeerRecord>();
+    for (const raw of rawDevices) {
+      try {
+        const device = asMap(raw as never);
+        const id = getBytes(device, 1);
+        if (id.length !== 16 || equalBytes(id, this.identity.deviceId)) continue;
+        const idKey = hexBytes(id);
+        const previous = this.peers.get(idKey);
+        let name: string | undefined;
+        try { name = getText(device, 2); } catch { name = previous?.name; }
+        let online = false;
+        try { online = getBool(device, 3); } catch { /* optional */ }
+        let platform = previous?.platform ?? 0;
+        try { platform = getUint(device, 6); } catch { /* optional */ }
+        const capabilities = capabilityNumber(device.get(5));
+        const rawIdPub = device.get(9);
+        const rawXPub = device.get(10);
+        const idPub = rawIdPub instanceof Uint8Array && rawIdPub.length === 32 ? rawIdPub.slice() : previous?.idPub?.slice();
+        const xPub = rawXPub instanceof Uint8Array && rawXPub.length === 32 ? rawXPub.slice() : previous?.xPub?.slice();
+        next.set(idKey, { deviceId: id.slice(), name, online, platform, capabilities, idPub, xPub });
+      } catch { /* skip malformed member */ }
+    }
+    this.peers.clear();
+    for (const [id, peer] of next) this.peers.set(id, peer);
+    this.emitState();
+  }
+
+  /** Stop the pump, reject pending waits, close the transport and wipe keys. */
+  async stop(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.running = false;
+    try { this.transport.close(); } catch { /* best effort */ }
+    const stopped = () => new DeviceSessionError("device: session stopped");
+    for (const waiter of [...this.pendingAcks.values()]) waiter.reject(stopped());
+    this.pendingAcks.clear();
+    for (const pending of [...this.pendingFiles.values()]) pending.reject(stopped());
+    this.pendingFiles.clear();
+    if (this.loopPromise) {
+      try { await this.loopPromise; } catch { /* already reported */ }
+    }
+    for (const key of this.keys.values()) key.fill(0);
+    this.keys.clear();
+  }
+}

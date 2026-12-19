@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import {
+  ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
+  decodeFileOffer, encodeClipPut, encodeControl, encodeEnvelope, encodeFileDone, encodeKeyGrant,
+  contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
+  type EnvelopeHeader, type MemberTransport, type SealedMessage,
+} from "../src";
+import { generateIdentity, type DeviceIdentity } from "../src/identity";
+
+function control(type: number, msg: Map<number, any>): SealedMessage {
+  return { kind: SealedKind.Control, payload: encodeControl({ type, msg }) };
+}
+
+class FakeTransport implements MemberTransport {
+  readonly result = { peerDeviceId: new Uint8Array(16).fill(0xab), peerEd25519Public: generateIdentity().ed25519Public, capabilities: 0x1b };
+  readonly queue: SealedMessage[] = [];
+  readonly waiters: { resolve: (msg: SealedMessage) => void; reject: (err: Error) => void }[] = [];
+  readonly sentEnvelopes: Uint8Array[] = [];
+  readonly controls: { type: number; msg: Map<number, any> }[] = [];
+  readonly delivered: Uint8Array[][] = [];
+  readonly chunks: Uint8Array[] = [];
+  closed = false;
+  autoAck = true;
+  private chunkHandler: ((payload: Uint8Array) => void | Promise<void>) | undefined;
+
+  sendControl(type: number, msg: Map<number, any>): void {
+    this.controls.push({ type, msg });
+    if (type === MessageTypes.Ping) {
+      this.push(control(MessageTypes.Pong, new Map<number, any>([[1, msg.get(1)], [2, msg.get(2) ?? 0]])));
+    }
+  }
+
+  sendEnvelope(bytes: Uint8Array): void {
+    this.sentEnvelopes.push(bytes);
+    if (!this.autoAck) return;
+    const env = decodeEnvelope(bytes);
+    this.push(control(MessageTypes.EnvelopeAck, new Map<number, any>([[1, env.msgId], [2, 1]])));
+  }
+
+  sendDeliveredAck(ids: Uint8Array[]): void { this.delivered.push(ids.map((id) => id.slice())); }
+
+  sendChunkFrame(payload: Uint8Array): void {
+    this.chunks.push(payload.slice());
+    void this.chunkHandler;
+  }
+
+  setChunkHandler(handler: ((payload: Uint8Array) => void | Promise<void>) | undefined): void {
+    this.chunkHandler = handler;
+  }
+
+  receiveMessage(): Promise<SealedMessage> {
+    const queued = this.queue.shift();
+    if (queued) return Promise.resolve(queued);
+    return new Promise((resolve, reject) => { this.waiters.push({ resolve, reject }); });
+  }
+
+  push(message: SealedMessage): void {
+    const waiter = this.waiters.shift();
+    if (waiter) waiter.resolve(message); else this.queue.push(message);
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const waiter of this.waiters.splice(0)) waiter.reject(new Error("transport closed"));
+  }
+}
+
+async function waitFor(condition: () => boolean, what = "condition", timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+const hubId = new Uint8Array(16).fill(0xab);
+const hubEd = generateIdentity().ed25519Public;
+const knotId = new Uint8Array(16).fill(0x11);
+const k1 = new Uint8Array(32).fill(1);
+
+function baseSession(
+  identity: DeviceIdentity, transport: FakeTransport, extra: Partial<Parameters<typeof DeviceSession.connect>[0]> = {},
+): Promise<DeviceSession> {
+  return DeviceSession.connect({
+    identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+    keys: [{ epoch: 1, key: k1 }], transport, nowMs: () => 1_766_000_000_000, random: (n) => new Uint8Array(n).fill(9),
+    ...extra,
+  });
+}
+
+function devList(devices: DeviceIdentity[]): SealedMessage {
+  const rows = devices.map((d) => new Map<number, any>([
+    [1, d.deviceId], [2, "Peer"], [3, true], [5, 41], [6, 3], [9, d.ed25519Public], [10, d.x25519Public],
+  ]));
+  return control(MessageTypes.DevList, new Map<number, any>([[1, rows]]));
+}
+
+function clipEnvelope(sender: DeviceIdentity, text: string, seq: number, sensitive = false): {
+  env: ReturnType<typeof sealEnvelopeCBOR>; header: EnvelopeHeader; eventId: Uint8Array;
+} {
+  const now = 1_766_000_000_000;
+  const eventId = uuidV7(now, new Uint8Array(10).fill(seq));
+  const msgId = uuidV7(now, new Uint8Array(10).fill(seq + 50));
+  const inline = new TextEncoder().encode(text);
+  const cid = contentId(ClipKind.Text, inline);
+  const body = encodeClipPut({
+    eventId, origin: sender.deviceId.slice(), seq, createdAtMs: now,
+    contentId: cid, kind: ClipKind.Text, payload: { inline, len: inline.length },
+    sensitive, preview: text, mime: "text/plain", pinned: false, ttlMs: 0, ts: now, schema: 1,
+  });
+  const header: EnvelopeHeader = {
+    knotId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
+    recipients: [], bodyType: MessageTypes.ClipPut,
+  };
+  return { env: sealEnvelopeCBOR(header, k1, sender.ed25519Seed, body), header, eventId };
+}
+
+describe("DeviceSession", () => {
+  it("verifies, dedupes and acknowledges inbound ClipPut", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const states: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      onClip: (record) => { records.push(record); },
+      onStateChange: (state) => { states.push(state); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    expect(session.devices()[0].idPub).toEqual(sender.ed25519Public);
+
+    const { env, header } = clipEnvelope(sender, "hello phone", 1);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => records.length === 1, "clip callback");
+    await waitFor(() => transport.delivered.length === 1, "DeliveredAck");
+    expect(records[0].text).toBe("hello phone");
+    expect(records[0].origin).toEqual(sender.deviceId);
+    expect(records[0].seq).toBe(1);
+    expect(transport.delivered[0]).toEqual([header.msgId]);
+
+    // The same envelope delivered twice must not be applied twice, but it is
+    // still acknowledged so the hub can drop the duplicate.
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => transport.delivered.length === 2, "second DeliveredAck");
+    expect(records).toHaveLength(1);
+
+    // Sensitive clips are acknowledged and never stored or applied.
+    const sensitive = clipEnvelope(sender, "secret", 2, true);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sensitive.env) });
+    await waitFor(() => transport.delivered.length === 3, "sensitive DeliveredAck");
+    expect(records).toHaveLength(1);
+
+    const state = session.stateSnapshot();
+    expect(state.nextSeq).toBe(1);
+    expect(state.seenMessageIds).toContain(header.msgId.reduce((s, b) => s + b.toString(16).padStart(2, "0"), ""));
+    expect(state.peers[0].deviceId).toEqual(sender.deviceId);
+    expect(states.length).toBeGreaterThan(0);
+    await session.stop();
+  });
+
+  it("sends a signed text ClipPut and advances seq only after it is queued", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(identity, transport);
+    session.start();
+    const result = await session.sendText("hello pc", { timeoutMs: 1000 });
+    expect(result.seq).toBe(1);
+    expect(result.epoch).toBe(1);
+    expect(session.nextSequence).toBe(2);
+    expect(transport.sentEnvelopes).toHaveLength(1);
+    const env = decodeEnvelope(transport.sentEnvelopes[0]);
+    expect(env.bodyType).toBe(MessageTypes.ClipPut);
+    const clip = openClipPut(env, k1, identity.ed25519Public);
+    expect(new TextDecoder().decode(clip.payload.inline!)).toBe("hello pc");
+    expect(clip.seq).toBe(1);
+    expect(clip.origin).toEqual(identity.deviceId);
+
+    await session.sendText("second", { timeoutMs: 1000 });
+    expect(session.nextSequence).toBe(3);
+    expect(decodeEnvelope(transport.sentEnvelopes[1]).bodyType).toBe(MessageTypes.ClipPut);
+    await session.stop();
+  });
+
+  it("installs a KeyGrant and returns a KeyAck", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(identity, transport);
+    session.start();
+    const k2 = new Uint8Array(32).fill(2);
+    const grant = sealKeyGrant({
+      knotId, recipientDeviceId: identity.deviceId, recipientXPub: identity.x25519Public,
+      epoch: 2, entries: [{ epoch: 2, key: k2 }], issuedAtMs: 1_766_000_000_000,
+      random: (n) => new Uint8Array(n).fill(7),
+    });
+    transport.push({ kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant) });
+    await waitFor(() => session.currentEpoch() === 2, "KeyGrant install");
+    expect(session.stateSnapshot().keys.some((k) => k.epoch === 2)).toBe(true);
+    const ack = transport.controls.find((c) => c.type === MessageTypes.KeyAck);
+    expect(ack).toBeTruthy();
+    expect(ack!.msg.get(1)).toBe(2);
+    await session.stop();
+  });
+
+  it("uploads chunks and completes a file drop on FileDone", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 20_000 }, (_, i) => (i * 17) & 0xff);
+    const progress: number[] = [];
+    const sendPromise = session.sendFile(data, "photo.bin", {
+      mime: "application/octet-stream", onProgress: (done) => progress.push(done), timeoutMs: 2000,
+    });
+    await waitFor(() => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    expect(offer.name).toBe("photo.bin");
+    expect(offer.chunks?.length).toBe(transport.chunks.length);
+    expect(progress[progress.length - 1]).toBe(transport.chunks.length);
+
+    const doneBody = encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(5), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    });
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x66),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, doneBody);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    const result = await sendPromise;
+    expect(result.size).toBe(data.length);
+    expect(result.chunkCount).toBe(transport.chunks.length);
+    expect(result.blobId).toEqual(new Uint8Array(32).fill(5));
+    await session.stop();
+  });
+
+  it("announces text/file capabilities through MemberProfile", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    await baseSession(identity, transport, {
+      deviceName: "Pixel", capabilities: DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest,
+    });
+    const profile = transport.controls.find((c) => c.type === MessageTypes.MemberProfile);
+    expect(profile).toBeTruthy();
+    expect(profile!.msg.get(1)).toBe("Pixel");
+    expect(profile!.msg.get(2)).toBe(3);
+    expect(profile!.msg.get(3)).toBe(41);
+  });
+});
