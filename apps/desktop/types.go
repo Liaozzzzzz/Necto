@@ -39,18 +39,21 @@ type DesktopStatus struct {
 
 // HistoryEvent is the list-view form of a local clipboard capture.
 type HistoryEvent struct {
-	ID           string `json:"id"`
-	Kind         int    `json:"kind"`
-	Preview      string `json:"preview"`
-	SizeBytes    int64  `json:"size_bytes"`
-	CreatedAtMs  int64  `json:"created_at_ms"`
-	ReceivedAtMs int64  `json:"received_at_ms"`
-	Pinned       bool   `json:"pinned"`
-	ApplyState   int    `json:"apply_state"`
-	AppliedAtMs  int64  `json:"applied_at_ms"`
-	Origin       string `json:"origin"`
-	Seq          uint64 `json:"seq"`
-	Local        bool   `json:"local"`
+	ID            string `json:"id"`
+	Kind          int    `json:"kind"`
+	Preview       string `json:"preview"`
+	SizeBytes     int64  `json:"size_bytes"`
+	CreatedAtMs   int64  `json:"created_at_ms"`
+	ReceivedAtMs  int64  `json:"received_at_ms"`
+	Pinned        bool   `json:"pinned"`
+	ApplyState    int    `json:"apply_state"`
+	AppliedAtMs   int64  `json:"applied_at_ms"`
+	Origin        string `json:"origin"`
+	Seq           uint64 `json:"seq"`
+	Local         bool   `json:"local"`
+	Sensitive     bool   `json:"sensitive"`
+	SensitiveRule string `json:"sensitive_rule,omitempty"`
+	DegradedFrom  int    `json:"degraded_from,omitempty"`
 }
 
 // HistoryDetail is returned on demand so list queries never ship full text for
@@ -72,10 +75,15 @@ type HistoryFile struct {
 // HistoryQuery mirrors localstore.HistoryQuery without exposing storage types
 // to the generated Wails bindings.
 type HistoryQuery struct {
-	Query      string `json:"query"`
-	Limit      int    `json:"limit"`
-	BeforeMs   int64  `json:"before_ms"`
-	PinnedOnly bool   `json:"pinned_only"`
+	Query            string `json:"query"`
+	Limit            int    `json:"limit"`
+	BeforeMs         int64  `json:"before_ms"`
+	PinnedOnly       bool   `json:"pinned_only"`
+	Kind             *int   `json:"kind,omitempty"`
+	Origin           string `json:"origin,omitempty"`
+	SinceMs          int64  `json:"since_ms,omitempty"`
+	UntilMs          int64  `json:"until_ms,omitempty"`
+	ExcludeSensitive bool   `json:"exclude_sensitive,omitempty"`
 }
 
 // FileHistoryQuery is the filter set for the local file-transfer history.

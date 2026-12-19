@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { HistoryPage } from "./HistoryPage";
 import { makeDetail, makeEvent } from "../test/fixtures";
@@ -10,6 +11,7 @@ function renderDetail(
   onRetryDelivery = () => undefined,
   onFilterRecipient = () => undefined,
   recipientFilterName: string | null = null,
+  extra: Partial<ComponentProps<typeof HistoryPage>> = {},
 ) {
   const noop = () => undefined;
   return render(
@@ -38,6 +40,7 @@ function renderDetail(
       onClear={async () => undefined}
       onCapture={noop}
       onLoadMore={noop}
+      {...extra}
     />,
   );
 }
@@ -115,5 +118,41 @@ describe("HistoryPage recipient filter", () => {
     renderDetail(detail, rows, () => undefined, filter);
     await user.click(screen.getByRole("button", { name: "客厅电脑" }));
     expect(filter).toHaveBeenCalledWith("44444444444444444444444444444444", "客厅电脑");
+  });
+});
+
+
+describe("HistoryPage history details", () => {
+  it("shows sensitive and degraded badges and uses the manual share action", async () => {
+    const detail = makeDetail({
+      kind: 1,
+      sensitive: true,
+      sensitive_rule: "password_field",
+      degraded_from: 1,
+      text: "password = hidden",
+    });
+    const onShare = vi.fn();
+    renderDetail(detail, [], undefined, undefined, null, { onShare });
+    expect(screen.getByText(/敏感内容/)).toBeInTheDocument();
+    expect(screen.getAllByText(/敏感 · 仅本机/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/已降级/).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /确认发送/ }));
+    expect(onShare).toHaveBeenCalledWith(detail.id);
+  });
+
+  it("emits type, time and exclude-sensitive filter changes", async () => {
+    const event = makeEvent();
+    const onKindFilterChange = vi.fn();
+    const onTimeFilterChange = vi.fn();
+    const onExcludeSensitiveChange = vi.fn();
+    renderDetail(makeDetail({ ...event, text: "hello" }), [], undefined, undefined, null, {
+      onKindFilterChange, onTimeFilterChange, onExcludeSensitiveChange,
+    });
+    await userEvent.selectOptions(screen.getByLabelText("按类型筛选"), "1");
+    expect(onKindFilterChange).toHaveBeenCalledWith(1);
+    await userEvent.selectOptions(screen.getByLabelText("按时间筛选"), "7d");
+    expect(onTimeFilterChange).toHaveBeenCalledWith("7d");
+    await userEvent.click(screen.getByLabelText("排除敏感条目"));
+    expect(onExcludeSensitiveChange).toHaveBeenCalledWith(true);
   });
 });

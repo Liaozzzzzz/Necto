@@ -430,6 +430,9 @@ func (a *DesktopApp) GetHistory(query HistoryQuery) ([]HistoryEvent, error) {
 		Limit:      query.Limit,
 		BeforeMs:   query.BeforeMs,
 		PinnedOnly: query.PinnedOnly,
+		Kind:       query.Kind, Origin: strings.TrimSpace(query.Origin),
+		SinceMs: query.SinceMs, UntilMs: query.UntilMs,
+		ExcludeSensitive: query.ExcludeSensitive,
 	})
 	if err != nil {
 		return nil, err
@@ -443,18 +446,21 @@ func (a *DesktopApp) GetHistory(query HistoryQuery) ([]HistoryEvent, error) {
 
 func toHistoryEvent(ev localstore.Event) HistoryEvent {
 	return HistoryEvent{
-		ID:           ev.ID,
-		Kind:         ev.Kind,
-		Preview:      ev.Preview,
-		SizeBytes:    ev.SizeBytes,
-		CreatedAtMs:  ev.CreatedAtMs,
-		ReceivedAtMs: ev.ReceivedAtMs,
-		Pinned:       ev.Pinned,
-		ApplyState:   ev.ApplyState,
-		AppliedAtMs:  ev.AppliedAtMs,
-		Origin:       ev.Origin,
-		Seq:          ev.Seq,
-		Local:        true,
+		ID:            ev.ID,
+		Kind:          ev.Kind,
+		Preview:       ev.Preview,
+		SizeBytes:     ev.SizeBytes,
+		CreatedAtMs:   ev.CreatedAtMs,
+		ReceivedAtMs:  ev.ReceivedAtMs,
+		Pinned:        ev.Pinned,
+		ApplyState:    ev.ApplyState,
+		AppliedAtMs:   ev.AppliedAtMs,
+		Origin:        ev.Origin,
+		Seq:           ev.Seq,
+		Local:         true,
+		Sensitive:     ev.Sensitive,
+		SensitiveRule: ev.SensitiveRule,
+		DegradedFrom:  ev.DegradedFrom,
 	}
 }
 
@@ -498,6 +504,14 @@ func (a *DesktopApp) GetEvent(id string) (HistoryDetail, error) {
 
 // SetPinned updates an event's pin flag.
 func (a *DesktopApp) SetPinned(id string, pinned bool) (HistoryEvent, error) {
+	if rt := a.syncRT; rt != nil && rt.service != nil {
+		ev, err := rt.service.SetPinned(context.Background(), id, pinned)
+		if err != nil {
+			return HistoryEvent{}, err
+		}
+		a.notifyHistory()
+		return toHistoryEvent(ev), nil
+	}
 	ev, err := a.store.SetPinned(context.Background(), id, pinned)
 	if err != nil {
 		return HistoryEvent{}, err
@@ -508,11 +522,37 @@ func (a *DesktopApp) SetPinned(id string, pinned bool) (HistoryEvent, error) {
 
 // DeleteEvent removes one local clipboard event.
 func (a *DesktopApp) DeleteEvent(id string) (bool, error) {
+	if rt := a.syncRT; rt != nil && rt.service != nil {
+		if err := rt.service.DeleteClipboardEvent(context.Background(), id); err != nil {
+			return false, err
+		}
+		a.notifyHistory()
+		return true, nil
+	}
 	if err := a.store.DeleteEvent(context.Background(), id); err != nil {
 		return false, err
 	}
 	a.notifyHistory()
 	return true, nil
+}
+
+// ShareEvent explicitly publishes a stored event, including sensitive local
+// captures that were deliberately not auto-published at capture time. The
+// decision applies only to this one send.
+func (a *DesktopApp) ShareEvent(id string) (HistoryEvent, error) {
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return HistoryEvent{}, errors.New("尚未连接同步服务，无法手动发送这条记录")
+	}
+	if err := rt.service.RepublishEvent(context.Background(), id); err != nil {
+		return HistoryEvent{}, err
+	}
+	detail, err := a.store.GetEvent(context.Background(), id)
+	if err != nil {
+		return HistoryEvent{}, err
+	}
+	a.notifyHistory()
+	return toHistoryEvent(detail.Event), nil
 }
 
 // ClearHistory removes all unpinned local clipboard events.

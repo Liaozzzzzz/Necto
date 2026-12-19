@@ -5,12 +5,48 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/platform"
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
+
+var foregroundAppNamesFn = platform.ForegroundAppNames
+
+func matchesBlockedApp(names, blocked []string) bool {
+	for _, name := range names {
+		base := strings.ToLower(strings.TrimSpace(filepath.Base(name)))
+		whole := strings.ToLower(strings.TrimSpace(name))
+		for _, entry := range blocked {
+			pattern := strings.ToLower(strings.TrimSpace(entry))
+			if pattern == "" {
+				continue
+			}
+			// Config examples use Windows .exe names; also match the display
+			// name without the suffix so the same list works on macOS.
+			noExe := strings.TrimSuffix(pattern, ".exe")
+			if base == pattern || whole == pattern || base == noExe || whole == noExe {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *DesktopApp) blockedByForegroundApp() bool {
+	a.mu.RLock()
+	blocked := append([]string(nil), a.cfg.Clipboard.BlockedApps...)
+	a.mu.RUnlock()
+	if len(blocked) == 0 {
+		return false
+	}
+	names := foregroundAppNamesFn()
+	return matchesBlockedApp(names, blocked)
+}
 
 func (a *DesktopApp) watcherInterval() time.Duration {
 	a.mu.RLock()
@@ -73,11 +109,19 @@ func (a *DesktopApp) runWatcher(stop <-chan struct{}, done chan<- struct{}, inte
 	_, _ = a.pollClipboard(false)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var changeCh <-chan struct{}
+	stopNotify := func() {}
+	if notifier, ok := a.clipboard.(platform.ClipboardNotifier); ok {
+		changeCh, stopNotify = notifier.SubscribeChanges()
+		defer stopNotify()
+	}
 	for {
 		select {
 		case <-stop:
 			return
 		case <-ticker.C:
+			_, _ = a.pollClipboard(false)
+		case <-changeCh:
 			_, _ = a.pollClipboard(false)
 		}
 	}
@@ -135,6 +179,10 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 	if raw != nil && !raw.Sensitive {
 		primaryKind, primaryPayload, primaryMime, hasPrimary = raw.Primary()
 	}
+	blockedApp := false
+	if raw != nil && !raw.Sensitive && hasPrimary {
+		blockedApp = a.blockedByForegroundApp()
+	}
 	nowMs := a.now().UnixMilli()
 	a.mu.Lock()
 	firstRead := !a.clipboardBaseline
@@ -162,6 +210,15 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		a.mu.Unlock()
 		a.notifyStatus()
 		return CaptureResult{Reason: "sensitive"}, nil
+	}
+	if blockedApp {
+		a.sensitiveSkipped++
+		if hasRevision {
+			a.lastRevision = revBefore
+		}
+		a.mu.Unlock()
+		a.notifyStatus()
+		return CaptureResult{Reason: "blocked"}, nil
 	}
 	if !hasPrimary {
 		if hasRevision {
@@ -200,13 +257,25 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 		return CaptureResult{Reason: "too_large"}, nil
 	}
 
+	flags := localstore.ContentFlags{}
+	if primaryKind == protocol.KindText || primaryKind == protocol.KindHTML || primaryKind == protocol.KindRTF {
+		detect := primaryPayload
+		if primaryKind != protocol.KindText && strings.TrimSpace(raw.Text) != "" {
+			detect = []byte(raw.Text)
+		}
+		if sensitive, rule := clipboard.DetectSensitive(detect); sensitive {
+			flags.Sensitive = true
+			flags.SensitiveRule = rule
+		}
+	}
+	publish := !flags.Sensitive
 	var ev localstore.Event
 	if primaryKind == protocol.KindText {
-		ev, err = a.captureText(context.Background(), string(primaryPayload), nowMs)
+		ev, err = a.captureText(context.Background(), string(primaryPayload), nowMs, flags, publish)
 	} else if primaryKind == protocol.KindFileList {
 		ev, err = a.captureFileList(context.Background(), raw.Files, nowMs)
 	} else {
-		ev, err = a.captureRich(context.Background(), primaryKind, primaryPayload, raw.Text, primaryMime, nowMs)
+		ev, err = a.captureRich(context.Background(), primaryKind, primaryPayload, raw.Text, primaryMime, nowMs, flags, publish)
 	}
 	if err != nil {
 		a.setLastError(err)

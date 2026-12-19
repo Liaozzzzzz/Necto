@@ -187,6 +187,9 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
+		OnClipControl: func() {
+			a.notifyHistory()
+		},
 		OnPeersChanged: func() {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
@@ -270,14 +273,21 @@ func (a *DesktopApp) stopSync() {
 // enqueues the corresponding signed/encrypted ClipPut envelope. Storage of the
 // local event happens before the outbox write so an offline hub cannot lose
 // the user's capture.
-func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64) (localstore.Event, error) {
-	ev, err := a.store.InsertText(ctx, text, nowMs)
+func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64, flags localstore.ContentFlags, publish bool) (localstore.Event, error) {
+	ev, err := a.store.InsertTextWithFlags(ctx, text, nowMs, flags)
 	if err != nil {
 		return ev, err
 	}
+	if !publish {
+		return ev, nil
+	}
 	rt := a.syncRT
 	if rt != nil && rt.service != nil {
-		if err := rt.service.PublishCaptured(ctx, ev, text); err != nil {
+		preview := ev.Preview
+		if err := rt.service.PublishCapturedClip(ctx, ev, service.CapturedClip{
+			Kind: protocol.KindText, Payload: []byte(text), Preview: &preview,
+			Sensitive: flags.Sensitive,
+		}); err != nil {
 			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
 		}
 		go a.forwardClipboardEventToLAN(ev.ID)
@@ -288,15 +298,18 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64) 
 // captureRich inserts a local HTML/RTF/PNG capture and publishes the same
 // kind/payload to sync. preview is typically the clipboard's plain-text
 // fallback; an empty preview gets a readable kind label in local history.
-func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, payload []byte, preview, mime string, nowMs int64) (localstore.Event, error) {
+func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, payload []byte, preview, mime string, nowMs int64, flags localstore.ContentFlags, publish bool) (localstore.Event, error) {
 	normalized, err := clipboard.Normalize(uint8(kind), payload)
 	if err != nil {
 		return localstore.Event{}, err
 	}
 	payload = normalized
-	ev, err := a.store.InsertContent(ctx, int(kind), payload, preview, nowMs)
+	ev, err := a.store.InsertContentWithFlags(ctx, int(kind), payload, preview, nowMs, flags)
 	if err != nil {
 		return ev, err
+	}
+	if !publish {
+		return ev, nil
 	}
 	rt := a.syncRT
 	if rt != nil && rt.service != nil {
@@ -311,6 +324,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 		}
 		if err := rt.service.PublishCapturedClip(ctx, ev, service.CapturedClip{
 			Kind: kind, Payload: payload, Preview: previewPtr, Mime: mimePtr,
+			Sensitive: flags.Sensitive,
 		}); err != nil {
 			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
 		}

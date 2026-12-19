@@ -66,6 +66,8 @@ export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;
 
 export function SetPinned(arg1:string,arg2:boolean):Promise<main.HistoryEvent>;
 
+export function ShareEvent(arg1:string):Promise<main.HistoryEvent>;
+
 export function SyncFoldersNow():Promise<void>;
 
 export function UpdateSettings(arg1:main.SettingsUpdate):Promise<main.DesktopSettings>;

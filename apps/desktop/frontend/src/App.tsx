@@ -27,6 +27,17 @@ import { SettingsPage } from "./pages/SettingsPage";
 const HISTORY_LIMIT = 200;
 const RECENT_LIMIT = 5;
 
+function historySinceMs(range: "all" | "today" | "7d" | "30d"): number {
+  if (range === "all") return 0;
+  const now = new Date();
+  if (range === "today") {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return start.getTime();
+  }
+  const days = range === "7d" ? 7 : 30;
+  return now.getTime() - days * 24 * 60 * 60 * 1000;
+}
+
 const pageTitles: Record<PageKey, string> = {
   overview: "本机总览",
   history: "剪贴板历史",
@@ -40,6 +51,8 @@ function captureReason(reason: string): { message: string; tone: ToastTone } {
   switch (reason) {
     case "sensitive":
       return { message: "系统把这个剪贴板条目标记为敏感，已跳过收录。", tone: "info" };
+    case "blocked":
+      return { message: "前台应用在剪贴板黑名单中，这次内容已跳过。", tone: "info" };
     case "empty":
       return { message: "剪贴板里没有可收录的文本。", tone: "info" };
     case "too_large":
@@ -165,9 +178,14 @@ export default function App() {
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [settings, setSettings] = useState<DesktopSettings | null>(null);
   const [recent, setRecent] = useState<HistoryEvent[]>([]);
+  const [pinnedQuick, setPinnedQuick] = useState<HistoryEvent[]>([]);
   const [history, setHistory] = useState<HistoryEvent[]>([]);
   const [query, setQuery] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [kindFilter, setKindFilter] = useState<number | null>(null);
+  const [originFilter, setOriginFilter] = useState("");
+  const [timeFilter, setTimeFilter] = useState<"all" | "today" | "7d" | "30d">("all");
+  const [excludeSensitive, setExcludeSensitive] = useState(false);
   const [recipientFilter, setRecipientFilter] = useState<{ peerID: string; peerName: string } | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -284,9 +302,18 @@ export default function App() {
     if (bridgeMissing) return;
     let cancelled = false;
     setHistoryLoading(true);
+    const sinceMs = historySinceMs(timeFilter);
     const request = recipientFilter
       ? desktop.getHistorySentTo(recipientFilter.peerID, HISTORY_LIMIT)
-      : desktop.getHistory({ query, pinned_only: pinnedOnly, limit: HISTORY_LIMIT });
+      : desktop.getHistory({
+          query,
+          pinned_only: pinnedOnly,
+          limit: HISTORY_LIMIT,
+          kind: kindFilter,
+          origin: originFilter,
+          since_ms: sinceMs,
+          exclude_sensitive: excludeSensitive,
+        });
     request
       .then((items) => {
         if (cancelled) return;
@@ -297,6 +324,10 @@ export default function App() {
             const needle = query.trim().toLowerCase();
             next = next.filter((item) => item.preview.toLowerCase().includes(needle));
           }
+          if (kindFilter !== null) next = next.filter((item) => item.kind === kindFilter);
+          if (originFilter) next = next.filter((item) => item.origin === originFilter);
+          if (sinceMs) next = next.filter((item) => item.received_at_ms >= sinceMs);
+          if (excludeSensitive) next = next.filter((item) => !item.sensitive);
           next = next.slice(0, HISTORY_LIMIT);
         }
         setHistory(next);
@@ -312,7 +343,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [query, pinnedOnly, historyVersion, bridgeMissing, recipientFilter]);
+  }, [query, pinnedOnly, kindFilter, originFilter, timeFilter, excludeSensitive, historyVersion, bridgeMissing, recipientFilter]);
 
   useEffect(() => {
     if (!selectedId || bridgeMissing) {
@@ -403,6 +434,37 @@ export default function App() {
     setNotificationDraft("");
     setNotificationError(null);
   }, [activeNotification?.id]);
+
+  useEffect(() => {
+    if (bridgeMissing) return;
+    let cancelled = false;
+    desktop
+      .getHistory({ query: "", pinned_only: true, limit: 9 })
+      .then((items) => {
+        if (!cancelled) setPinnedQuick(items.slice(0, 9));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [bridgeMissing, historyVersion]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key < "1" || event.key > "9") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      const entry = pinnedQuick[Number(event.key) - 1];
+      if (!entry) return;
+      event.preventDefault();
+      void applyEvent(entry.id);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pinnedQuick, busy]);
 
   function dismissNotification() {
     setNotifications((previous) => previous.slice(1));
@@ -615,6 +677,10 @@ export default function App() {
         pinned_only: pinnedOnly,
         limit: HISTORY_LIMIT,
         before_ms: history[history.length - 1].received_at_ms,
+        kind: kindFilter,
+        origin: originFilter,
+        since_ms: historySinceMs(timeFilter),
+        exclude_sensitive: excludeSensitive,
       });
       setHistory((current) => [...current, ...items]);
       setHasMore(items.length === HISTORY_LIMIT);
@@ -622,6 +688,20 @@ export default function App() {
       showToast(errorText(caught), "danger");
     } finally {
       setLoadingMore(false);
+    }
+  }
+
+  async function shareEvent(id: string) {
+    setBusy(`share:${id}`);
+    try {
+      await desktop.shareEvent(id);
+      showToast("已手动发送这条敏感记录；该决定只对本次发送生效。", "success");
+      setHistoryVersion((value) => value + 1);
+      setDetailVersion((value) => value + 1);
+    } catch (caught) {
+      showToast(errorText(caught), "danger");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -715,6 +795,16 @@ export default function App() {
           onTogglePin={(event) => void togglePin(event)}
           onDelete={(id) => void deleteEvent(id)}
           onRetryDelivery={(eventID, peerID) => void retryDelivery(eventID, peerID)}
+          onShare={(id) => void shareEvent(id)}
+          kindFilter={kindFilter}
+          onKindFilterChange={setKindFilter}
+          originFilter={originFilter}
+          originOptions={Array.from(new Set([originFilter, ...history.map((item) => item.origin), ...recent.map((item) => item.origin)].filter(Boolean)))}
+          onOriginFilterChange={setOriginFilter}
+          timeFilter={timeFilter}
+          onTimeFilterChange={setTimeFilter}
+          excludeSensitive={excludeSensitive}
+          onExcludeSensitiveChange={setExcludeSensitive}
           onClear={clearHistory}
           onCapture={() => void captureCurrent()}
           onLoadMore={() => void loadMore()}

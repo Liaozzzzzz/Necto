@@ -13,6 +13,9 @@ export namespace main {
 	    origin: string;
 	    seq: number;
 	    local: boolean;
+	    sensitive: boolean;
+	    sensitive_rule?: string;
+	    degraded_from?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoryEvent(source);
@@ -32,6 +35,9 @@ export namespace main {
 	        this.origin = source["origin"];
 	        this.seq = source["seq"];
 	        this.local = source["local"];
+	        this.sensitive = source["sensitive"];
+	        this.sensitive_rule = source["sensitive_rule"];
+	        this.degraded_from = source["degraded_from"];
 	    }
 	}
 	export class CaptureResult {
@@ -326,6 +332,9 @@ export namespace main {
 	    origin: string;
 	    seq: number;
 	    local: boolean;
+	    sensitive: boolean;
+	    sensitive_rule?: string;
+	    degraded_from?: number;
 	    text: string;
 	    content_base64?: string;
 	    files?: HistoryFile[];
@@ -348,6 +357,9 @@ export namespace main {
 	        this.origin = source["origin"];
 	        this.seq = source["seq"];
 	        this.local = source["local"];
+	        this.sensitive = source["sensitive"];
+	        this.sensitive_rule = source["sensitive_rule"];
+	        this.degraded_from = source["degraded_from"];
 	        this.text = source["text"];
 	        this.content_base64 = source["content_base64"];
 	        this.files = this.convertValues(source["files"], HistoryFile);
@@ -378,6 +390,11 @@ export namespace main {
 	    limit: number;
 	    before_ms: number;
 	    pinned_only: boolean;
+	    kind?: number;
+	    origin?: string;
+	    since_ms?: number;
+	    until_ms?: number;
+	    exclude_sensitive?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoryQuery(source);
@@ -389,6 +406,11 @@ export namespace main {
 	        this.limit = source["limit"];
 	        this.before_ms = source["before_ms"];
 	        this.pinned_only = source["pinned_only"];
+	        this.kind = source["kind"];
+	        this.origin = source["origin"];
+	        this.since_ms = source["since_ms"];
+	        this.until_ms = source["until_ms"];
+	        this.exclude_sensitive = source["exclude_sensitive"];
 	    }
 	}
 	export class SettingsUpdate {

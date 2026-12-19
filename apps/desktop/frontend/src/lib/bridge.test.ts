@@ -78,6 +78,11 @@ describe("Wails bridge", () => {
       limit: 100,
       before_ms: 0,
       pinned_only: false,
+      kind: null,
+      origin: "",
+      since_ms: 0,
+      until_ms: 0,
+      exclude_sensitive: false,
     });
   });
 

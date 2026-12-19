@@ -72,6 +72,16 @@ interface HistoryPageProps {
   onTogglePin: (event: HistoryEvent) => void;
   onDelete: (id: string) => void;
   onRetryDelivery: (eventID: string, peerID: string) => void;
+  onShare?: (id: string) => void;
+  kindFilter?: number | null;
+  onKindFilterChange?: (value: number | null) => void;
+  originFilter?: string;
+  originOptions?: string[];
+  onOriginFilterChange?: (value: string) => void;
+  timeFilter?: "all" | "today" | "7d" | "30d";
+  onTimeFilterChange?: (value: "all" | "today" | "7d" | "30d") => void;
+  excludeSensitive?: boolean;
+  onExcludeSensitiveChange?: (value: boolean) => void;
   onClear: () => Promise<void>;
   onCapture: () => void;
   onLoadMore: () => void;
@@ -148,6 +158,16 @@ export function HistoryPage({
   onTogglePin,
   onDelete,
   onRetryDelivery,
+  onShare,
+  kindFilter = null,
+  onKindFilterChange,
+  originFilter = "",
+  originOptions = [],
+  onOriginFilterChange,
+  timeFilter = "all",
+  onTimeFilterChange,
+  excludeSensitive = false,
+  onExcludeSensitiveChange,
   onClear,
   onCapture,
   onLoadMore,
@@ -155,6 +175,7 @@ export function HistoryPage({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const searching = query.trim().length > 0;
+  const filtering = searching || pinnedOnly || kindFilter !== null || originFilter !== "" || timeFilter !== "all" || excludeSensitive;
   const selectedEvent = history.find((item) => item.id === selectedId);
   const htmlContent = detail && detail.kind === 1 && detail.content_base64
     ? decodeBase64Text(detail.content_base64)
@@ -182,7 +203,7 @@ export function HistoryPage({
             复制过的，<em className="not-italic text-vermilion">都在这里。</em>
           </>
         }
-        description="只保存这台电脑上的文本剪贴板。搜索、放回或删除，都可以在这里完成。"
+        description="保存这台电脑上的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
         actions={
           <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
             <Icon
@@ -233,7 +254,7 @@ export function HistoryPage({
           </span>
         )}
         <span className="ml-auto text-[11px] text-faint">
-          {recipientFilterName || searching || pinnedOnly ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
+          {recipientFilterName || filtering ? `筛选出 ${history.length} 条` : `本机保存 ${history.length} 条`}
         </span>
         <button
           type="button"
@@ -246,13 +267,85 @@ export function HistoryPage({
         </button>
       </div>
 
+      {(onKindFilterChange || onOriginFilterChange || onTimeFilterChange || onExcludeSensitiveChange) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {onKindFilterChange && (
+            <select
+              aria-label="按类型筛选"
+              className={cn(inputClass, "w-auto py-2")}
+              value={kindFilter === null ? "" : String(kindFilter)}
+              onChange={(event) => onKindFilterChange(event.target.value === "" ? null : Number(event.target.value))}
+            >
+              <option value="">全部类型</option>
+              <option value="0">文本</option>
+              <option value="1">HTML</option>
+              <option value="2">RTF</option>
+              <option value="3">图片</option>
+              <option value="4">文件列表</option>
+            </select>
+          )}
+          {onTimeFilterChange && (
+            <select
+              aria-label="按时间筛选"
+              className={cn(inputClass, "w-auto py-2")}
+              value={timeFilter}
+              onChange={(event) => onTimeFilterChange(event.target.value as "all" | "today" | "7d" | "30d")}
+            >
+              <option value="all">全部时间</option>
+              <option value="today">今天</option>
+              <option value="7d">最近 7 天</option>
+              <option value="30d">最近 30 天</option>
+            </select>
+          )}
+          {onOriginFilterChange && originOptions.length > 0 && (
+            <select
+              aria-label="按来源设备筛选"
+              className={cn(inputClass, "w-auto py-2")}
+              value={originFilter}
+              onChange={(event) => onOriginFilterChange(event.target.value)}
+            >
+              <option value="">全部来源设备</option>
+              {originOptions.map((origin) => (
+                <option key={origin} value={origin}>
+                  {shortDeviceId(origin)}
+                </option>
+              ))}
+            </select>
+          )}
+          {onExcludeSensitiveChange && (
+            <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11px] text-muted">
+              <input
+                type="checkbox"
+                checked={excludeSensitive}
+                onChange={(event) => onExcludeSensitiveChange(event.target.checked)}
+              />
+              排除敏感条目
+            </label>
+          )}
+          {filtering && (
+            <button
+              type="button"
+              className={buttonGhost}
+              onClick={() => {
+                onKindFilterChange?.(null);
+                onOriginFilterChange?.("");
+                onTimeFilterChange?.("all");
+                onExcludeSensitiveChange?.(false);
+              }}
+            >
+              清除筛选
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className={cn(panel, "min-h-[480px] overflow-hidden")}>
           <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
             <div>
               <p className={eyebrow}>CAPTURES · 本机记录</p>
               <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
-                {searching ? "筛选结果" : pinnedOnly ? "置顶条目" : "全部历史"}
+                {filtering ? "筛选结果" : "全部历史"}
               </h2>
             </div>
             <span className="rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
@@ -307,6 +400,22 @@ export function HistoryPage({
                               </span>
                             </>
                           )}
+                          {event.sensitive && (
+                            <>
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex items-center gap-1 text-danger">
+                                <Icon name="shield" size={10} /> 敏感 · 仅本机
+                              </span>
+                            </>
+                          )}
+                          {event.degraded_from ? (
+                            <>
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex items-center gap-1 text-gold">
+                                <Icon name="alert" size={10} /> 已降级
+                              </span>
+                            </>
+                          ) : null}
                           {event.apply_state === 1 && (
                             <>
                               <span className="size-0.5 rounded-full bg-faint/70" />
@@ -393,6 +502,21 @@ export function HistoryPage({
                   </span>
                 )}
               </div>
+              {(detail.sensitive || detail.degraded_from) && (
+                <div className="mt-3 space-y-2">
+                  {detail.sensitive && (
+                    <p className="flex items-start gap-1.5 rounded-xl border border-danger/15 bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger">
+                      <Icon name="shield" size={13} className="mt-0.5 shrink-0" />
+                      敏感内容：仅保存在本机，不会自动写入剪贴板，也不会自动发送；需要你手动确认。
+                    </p>
+                  )}
+                  {detail.degraded_from ? (
+                    <p className="rounded-xl border border-gold/20 bg-gold-soft px-3 py-2 text-[11px] leading-relaxed text-gold">
+                      已降级：原格式是 {kindLabel(detail.degraded_from)}，当前以更通用的格式保存。
+                    </p>
+                  ) : null}
+                </div>
+              )}
               {detail.kind === 3 && detail.content_base64 ? (
                 <img
                   src={`data:image/png;base64,${detail.content_base64}`}
@@ -519,6 +643,17 @@ export function HistoryPage({
                   />
                   放回剪贴板
                 </button>
+                {onShare && detail.sensitive && detail.apply_state !== 2 && (
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    disabled={busy === `share:${detail.id}`}
+                    onClick={() => onShare(detail.id)}
+                  >
+                    <Icon name="upload" size={14} />
+                    {busy === `share:${detail.id}` ? "发送中…" : "确认发送"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={buttonSecondary}

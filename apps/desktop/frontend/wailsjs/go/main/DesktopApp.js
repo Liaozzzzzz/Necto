@@ -130,6 +130,10 @@ export function SetPinned(arg1, arg2) {
   return window['go']['main']['DesktopApp']['SetPinned'](arg1, arg2);
 }
 
+export function ShareEvent(arg1) {
+  return window['go']['main']['DesktopApp']['ShareEvent'](arg1);
+}
+
 export function SyncFoldersNow() {
   return window['go']['main']['DesktopApp']['SyncFoldersNow']();
 }

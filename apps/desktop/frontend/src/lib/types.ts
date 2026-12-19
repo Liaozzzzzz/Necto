@@ -43,6 +43,9 @@ export interface HistoryEvent {
   origin: string;
   seq: number;
   local: boolean;
+  sensitive?: boolean;
+  sensitive_rule?: string;
+  degraded_from?: number;
 }
 
 export interface HistoryDetail extends HistoryEvent {
@@ -69,6 +72,11 @@ export interface HistoryQuery {
   limit: number;
   before_ms: number;
   pinned_only: boolean;
+  kind?: number | null;
+  origin?: string;
+  since_ms?: number;
+  until_ms?: number;
+  exclude_sensitive?: boolean;
 }
 
 export type FileDirection = "all" | "in" | "out";
