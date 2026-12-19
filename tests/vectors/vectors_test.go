@@ -820,6 +820,7 @@ type pairingURIVector struct {
 	URIOptions           struct {
 		Host           string `json:"host"`
 		WebPort        uint16 `json:"web_port"`
+		QUICPort       uint16 `json:"quic_port"`
 		FingerprintHex string `json:"fingerprint_hex"`
 	} `json:"uri_options"`
 	InviterDeviceIDHex string `json:"inviter_device_id_hex"`
@@ -861,7 +862,7 @@ func TestPairingURIVector(t *testing.T) {
 		t.Fatalf("token/expiry = %x/%d", token, inv.ExpiresAtMs())
 	}
 	uri, err := inv.URI(token, pairing.URIOptions{
-		Host: v.URIOptions.Host, WebPort: v.URIOptions.WebPort,
+		Host: v.URIOptions.Host, WebPort: v.URIOptions.WebPort, QUICPort: v.URIOptions.QUICPort,
 		Fingerprint: mustHex(t, v.URIOptions.FingerprintHex),
 	})
 	if err != nil {
@@ -878,7 +879,7 @@ func TestPairingURIVector(t *testing.T) {
 		hex.EncodeToString(parsed.InviterDeviceID) != v.InviterDeviceIDHex ||
 		hex.EncodeToString(parsed.Token) != v.TokenHex ||
 		parsed.ExpiresAtMs != v.ExpiresAtMs || parsed.Host != v.URIOptions.Host ||
-		parsed.WebPort != v.URIOptions.WebPort ||
+		parsed.WebPort != v.URIOptions.WebPort || parsed.QUICPort != v.URIOptions.QUICPort ||
 		hex.EncodeToString(parsed.Fingerprint) != v.URIOptions.FingerprintHex {
 		t.Fatalf("parsed URI = %+v", parsed)
 	}

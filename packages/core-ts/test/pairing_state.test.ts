@@ -62,7 +62,7 @@ describe("invitation URI state", () => {
     expect(hex(token)).toBe(v.token_hex);
     expect(invitation.expiresAtMs).toBe(v.expires_at_ms);
     expect(invitation.uri(token, {
-      host: v.uri_options.host, webPort: v.uri_options.web_port,
+      host: v.uri_options.host, webPort: v.uri_options.web_port, quicPort: v.uri_options.quic_port,
       fingerprint: fromHex(v.uri_options.fingerprint_hex),
     })).toBe(v.uri);
     expect(invitation.eligible(v.now_ms)).toBe(true);

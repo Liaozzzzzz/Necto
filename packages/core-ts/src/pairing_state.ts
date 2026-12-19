@@ -64,7 +64,7 @@ export interface InvitationConfig {
   random?: RandomBytes;
 }
 
-export interface InvitationURIOptions { host?: string; webPort?: number; fingerprint?: Uint8Array; }
+export interface InvitationURIOptions { host?: string; webPort?: number; quicPort?: number; fingerprint?: Uint8Array; }
 
 /** Inviter-side one-time pairing credential. Stores only BLAKE3(join_token). */
 export class Invitation {
@@ -107,6 +107,7 @@ export class Invitation {
     };
     if (opts.host !== undefined) u.host = opts.host;
     if (opts.webPort !== undefined) u.webPort = opts.webPort;
+    if (opts.quicPort !== undefined) u.quicPort = opts.quicPort;
     if (opts.fingerprint !== undefined) u.fingerprint = opts.fingerprint.slice();
     return encodePairingURI(u);
   }

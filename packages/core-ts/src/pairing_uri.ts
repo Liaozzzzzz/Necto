@@ -16,6 +16,7 @@ export interface PairingURI {
   expiresAtMs: number;
   host?: string;
   webPort?: number;
+  quicPort?: number;
   fingerprint?: Uint8Array;
 }
 
@@ -103,6 +104,9 @@ export function validatePairingURI(u: PairingURI): void {
   if (u.webPort !== undefined && (!Number.isInteger(u.webPort) || u.webPort <= 0 || u.webPort > 65535)) {
     throw new PairingURIError("pairing URI: w is not a valid TCP port");
   }
+  if (u.quicPort !== undefined && (!Number.isInteger(u.quicPort) || u.quicPort <= 0 || u.quicPort > 65535)) {
+    throw new PairingURIError("pairing URI: q is not a valid UDP port");
+  }
   if (u.fingerprint !== undefined && u.fingerprint.length !== 8) throw new PairingURIError("pairing URI: fingerprint must be 8 bytes");
 }
 
@@ -116,6 +120,7 @@ export function encodePairingURI(u: PairingURI): string {
   q.set("exp", String(u.expiresAtMs));
   if (u.host !== undefined) q.set("h", u.host);
   if (u.webPort !== undefined) q.set("w", String(u.webPort));
+  if (u.quicPort !== undefined) q.set("q", String(u.quicPort));
   if (u.fingerprint !== undefined) q.set("fp", [...u.fingerprint].map((b) => b.toString(16).padStart(2, "0")).join(""));
   const sorted = new URLSearchParams();
   for (const [k, v] of [...q.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) sorted.append(k, v);
@@ -136,7 +141,7 @@ export function parsePairingURI(raw: string): PairingURI {
       url.hash !== "" || (url.pathname !== "" && url.pathname !== "/") || url.port !== "") {
     throw new PairingURIError("pairing URI: expected necto://pair");
   }
-  for (const key of ["v", "knot", "inv", "t", "exp", "h", "w", "fp"]) {
+  for (const key of ["v", "knot", "inv", "t", "exp", "h", "w", "q", "fp"]) {
     if (url.searchParams.getAll(key).length > 1) throw new PairingURIError(`pairing URI: duplicate ${key} parameter`);
   }
   if (url.searchParams.get("v") !== "1") throw new PairingURIError("pairing URI: unsupported version");
@@ -165,6 +170,13 @@ export function parsePairingURI(raw: string): PairingURI {
     const port = Number(text);
     if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new PairingURIError("pairing URI: w is not a valid TCP port");
     out.webPort = port;
+  }
+  if (url.searchParams.has("q")) {
+    const text = url.searchParams.get("q")!;
+    if (!/^\d+$/.test(text)) throw new PairingURIError("pairing URI: q is not a valid UDP port");
+    const port = Number(text);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new PairingURIError("pairing URI: q is not a valid UDP port");
+    out.quicPort = port;
   }
   if (url.searchParams.has("fp")) {
     const text = url.searchParams.get("fp")!;

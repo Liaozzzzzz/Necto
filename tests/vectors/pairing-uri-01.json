@@ -12,10 +12,11 @@
   "uri_options": {
     "host": "nas.example:7443",
     "web_port": 8443,
+    "quic_port": 4433,
     "fingerprint_hex": "906b522ae9f29b9e"
   },
   "inviter_device_id_hex": "52a6a6c462957b704bbfae665c3b51dd",
   "token_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
   "expires_at_ms": 1766000300000,
-  "uri": "necto://pair?exp=1766000300000&fp=906b522ae9f29b9e&h=nas.example%3A7443&inv=kktknrdcsv5xas57vztfyo2r3u&knot=caireeyuculbogazdinryhi6d4&t=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&v=1&w=8443"
+  "uri": "necto://pair?exp=1766000300000&fp=906b522ae9f29b9e&h=nas.example%3A7443&inv=kktknrdcsv5xas57vztfyo2r3u&knot=caireeyuculbogazdinryhi6d4&q=4433&t=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8&v=1&w=8443"
 }

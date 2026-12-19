@@ -24,7 +24,7 @@ Files in this first slice:
 | `keygrant-01.json` | KeyGrant sealing to a fixed recipient: key material, random reader, envelope bytes, KEM/nonce |
 | `pairwrap-01.json` | PairAccept.wrap_C: static-X25519 wrap bytes for fixed identities and key epochs |
 | `rotation-01.json` | P1 KeyRotate / Revoke Control bodies (epoch=previous+1, reasons) |
-| `pairing-uri-01.json` | v0.14 `necto://pair` URI: base32 IDs, base64url token, optional h/w/fp |
+| `pairing-uri-01.json` | v0.14 `necto://pair` URI: base32 IDs, base64url token, optional h/w/q/fp |
 
 Planned by docs/testing.md §4 and to be added with the corresponding packages:
 the complete `frame-01` vector (SEALED frame with a fixed session key) and the

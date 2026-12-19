@@ -15,7 +15,7 @@ describe("pairing QR URI golden vector", () => {
     const uri: PairingURI = {
       knotId: fromHex(v.knot_id_hex), inviterDeviceId: fromHex(v.inviter_device_id_hex),
       token: fromHex(v.token_hex), expiresAtMs: v.expires_at_ms,
-      host: v.uri_options.host, webPort: v.uri_options.web_port,
+      host: v.uri_options.host, webPort: v.uri_options.web_port, quicPort: v.uri_options.quic_port,
       fingerprint: fromHex(v.uri_options.fingerprint_hex),
     };
     expect(encodePairingURI(uri)).toBe(v.uri);
@@ -26,15 +26,18 @@ describe("pairing QR URI golden vector", () => {
     expect(parsed.expiresAtMs).toBe(uri.expiresAtMs);
     expect(parsed.host).toBe(uri.host);
     expect(parsed.webPort).toBe(uri.webPort);
+    expect(parsed.quicPort).toBe(uri.quicPort);
+    expect(uri.quicPort).toBe(4433);
     expect(parsed.fingerprint).toEqual(uri.fingerprint);
   });
 
   it("defaults omitted web port and rejects duplicates/bad versions", () => {
-    const u = new URL(v.uri); u.searchParams.delete("w"); u.searchParams.delete("h"); u.searchParams.delete("fp");
+    const u = new URL(v.uri); u.searchParams.delete("w"); u.searchParams.delete("h"); u.searchParams.delete("q"); u.searchParams.delete("fp");
     const parsed = parsePairingURI(u.toString());
     expect(parsed.webPort).toBeUndefined();
     expect(webPortOrDefault(parsed)).toBe(8080);
     expect(parsed.host).toBeUndefined();
+    expect(parsed.quicPort).toBeUndefined();
     expect(() => parsePairingURI(v.uri + "&v=1")).toThrow();
     expect(() => parsePairingURI(v.uri.replace("v=1", "v=2"))).toThrow();
   });
