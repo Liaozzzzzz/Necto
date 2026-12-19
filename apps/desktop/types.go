@@ -57,7 +57,8 @@ type HistoryEvent struct {
 // every clipboard capture to the WebView.
 type HistoryDetail struct {
 	HistoryEvent
-	Text string `json:"text"`
+	Text          string `json:"text"`
+	ContentBase64 string `json:"content_base64,omitempty"`
 }
 
 // HistoryQuery mirrors localstore.HistoryQuery without exposing storage types

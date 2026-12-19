@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"testing"
 
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -36,6 +37,9 @@ func TestRichClipboardCaptureAndApplyFromHistory(t *testing.T) {
 	}
 	if detail.Text != "" || detail.Kind != int(protocol.KindHTML) {
 		t.Fatalf("rich detail = %+v", detail)
+	}
+	if detail.ContentBase64 != base64.StdEncoding.EncodeToString(html) {
+		t.Fatalf("rich detail preview payload = %q", detail.ContentBase64)
 	}
 
 	// Applying a rich history item must use WriteClip rather than writing the

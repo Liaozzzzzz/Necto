@@ -13,6 +13,21 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 
+function decodeBase64Text(value: string): string {
+  try {
+    const binary = atob(value);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return "";
+  }
+}
+
+function htmlPreviewDocument(html: string): string {
+  const csp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+  return `<meta http-equiv="Content-Security-Policy" content="${csp}">${html}`;
+}
+
 interface HistoryPageProps {
   history: HistoryEvent[];
   selectedId: string | null;
@@ -109,6 +124,12 @@ export function HistoryPage({
   const [clearing, setClearing] = useState(false);
   const searching = query.trim().length > 0;
   const selectedEvent = history.find((item) => item.id === selectedId);
+  const htmlContent = detail && detail.kind === 1 && detail.content_base64
+    ? decodeBase64Text(detail.content_base64)
+    : "";
+  const rtfContent = detail && detail.kind === 2 && detail.content_base64
+    ? decodeBase64Text(detail.content_base64)
+    : "";
 
   async function clearUnpinned() {
     setClearing(true);
@@ -328,10 +349,36 @@ export function HistoryPage({
                   </span>
                 )}
               </div>
-              <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line/70 bg-paper p-4 font-sans text-[12.5px] leading-[1.8] text-ink-soft">
-                {detail.text || detail.preview ||
-                  `（${kindLabel(detail.kind)}内容，无文本预览）`}
-              </pre>
+              {detail.kind === 3 && detail.content_base64 ? (
+                <img
+                  src={`data:image/png;base64,${detail.content_base64}`}
+                  alt="剪贴板图片预览"
+                  className="mt-4 max-h-[320px] w-full rounded-xl border border-line/70 bg-paper object-contain"
+                />
+              ) : detail.kind === 1 && detail.content_base64 ? (
+                <>
+                  <iframe
+                    title="HTML 剪贴板预览"
+                    sandbox=""
+                    referrerPolicy="no-referrer"
+                    srcDoc={htmlPreviewDocument(htmlContent)}
+                    className="mt-4 h-[320px] w-full rounded-xl border border-line/70 bg-white"
+                  />
+                  <details className="mt-2 text-[11px] text-muted">
+                    <summary className="cursor-pointer">查看 HTML 源码</summary>
+                    <pre className="mt-2 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-[10.5px]">
+                      {htmlContent}
+                    </pre>
+                  </details>
+                </>
+              ) : (
+                <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line/70 bg-paper p-4 font-sans text-[12.5px] leading-[1.8] text-ink-soft">
+                  {detail.kind === 2 && rtfContent
+                    ? rtfContent
+                    : detail.text || detail.preview ||
+                      `（${kindLabel(detail.kind)}内容，无文本预览）`}
+                </pre>
+              )}
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-b border-line/70 pb-4 text-[11px]">
                 <div>
                   <dt className="text-[10px] text-faint">捕获时间</dt>

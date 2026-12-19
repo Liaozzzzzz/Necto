@@ -47,6 +47,7 @@ export interface HistoryEvent {
 
 export interface HistoryDetail extends HistoryEvent {
   text: string;
+  content_base64?: string;
 }
 
 export interface HistoryQuery {

@@ -96,7 +96,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M4 — 富格式剪贴板
 
-现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux、Android/`core-ts`、富内容真实 UI 渲染与真机验收仍未完成。
+现状：协议 `kind` 常量已有。本轮已把 **≤256 KiB 的内联 HTML / RTF / PNG** 从 `core/sync.NewClipPut`、`localstore.InsertContent/RemoteContent`、`service.PublishCapturedClip` + `Options.ApplyClip` 接到桌面采集/回写；macOS NSPasteboard 读 HTML/RTF/PNG（TIFF 会转 PNG），Windows 读写 CF_HTML / RTF / 注册 PNG，并把 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）与 PNG 双向转换（写 PNG 时同时提供 CF_DIBV5 与 PNG）。文件列表、>256 KiB 的 blob/ClipFetch、Windows HDROP、Linux、Android/`core-ts` 与真机验收仍未完成。桌面历史详情已有图片/沙箱 HTML/RTF 源码预览。
 
 ### 本轮已完成（内联富格式）
 
@@ -105,6 +105,7 @@ pnpm --filter @necto/desktop-frontend test
 - [x] `service.PublishCapturedClip` 发布富事件并沿用 deliveries/ClipAck；入站 HTML/RTF/PNG 经 `Options.ApplyClip` 应用，缺少写入器返回 `AckSkipped`，不支持或 blob payload 明确 skipped；纯文本旧路径不变。
 - [x] 桌面 macOS NSPasteboard 读取/写入 HTML/RTF/PNG（`ConcealedType` 优先跳过）；桌面 Windows 读取/写入 `HTML Format`（CF_HTML）/`Rich Text Format`/注册 `PNG`，跨平台编译通过。Wails 历史回写按 kind 走 `RichClipboard`，不再把二进制当文本写。
 - [x] 桌面 watcher 选择最丰富格式（HTML→RTF→PNG→文本），预览使用纯文本兜底；历史详情对富格式显示弱预览/类型提示。Go/前端测试覆盖构造、历史、ClipAck、采集与应用。
+- [x] 桌面历史详情富预览：`GetEvent` 按需返回 `content_base64`；PNG 显示图片预览，HTML 在 `sandbox=""` + CSP `default-src 'none'` 的 iframe 中渲染并显示源码，RTF 显示源码。新增 HistoryPage 测试覆盖图片/沙箱 HTML/RTF 源码。
 
 ### 仍需完成
 
@@ -116,7 +117,8 @@ pnpm --filter @necto/desktop-frontend test
 - [x] Windows 图像写回：PNG → CF_DIBV5（32 位 BGRA、top-down、RGBA bitfields、LCS_sRGB）+ 注册 PNG，同一次 `EmptyClipboard` 写入；纯 Go 往返测试与 Windows 交叉编译通过。
 - [ ] Windows 文件列表：`DragQueryFileW` / `CF_HDROP` 采集与写回。
 - [ ] macOS/Linux/Android：富文本往返真机验收；Linux 后端仍 unsupported；`core-ts` 富格式编解码与 DeviceSession 应用/降级。
-- [ ] 真正富 UI：HTML 安全渲染、图片预览、文件列表操作；当前仅弱预览和 kind 标签。
+- [x] 桌面历史详情富 UI：PNG 图片预览、HTML 沙箱预览与源码、RTF 源码。
+- [ ] 更完整的富 UI（HTML/RTF 还原质量、文件列表操作等）；移动端富格式尚未做。
 - [ ] 跨端互操作：Go golden vector、core-ts 编解码、真实 hub 往返（HTML/图片/文件列表各一条，含 >256 KiB blob）。
 - [ ] 文件列表/大 blob 完成后再更新 README 的状态，移除“富格式未实现”整项而不能只删一半。
 

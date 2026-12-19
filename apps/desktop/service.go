@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -459,11 +460,19 @@ func toHistoryDetail(ev localstore.EventDetail) HistoryDetail {
 
 // GetEvent returns one full clipboard payload on demand.
 func (a *DesktopApp) GetEvent(id string) (HistoryDetail, error) {
-	ev, err := a.store.GetEvent(context.Background(), id)
+	ctx := context.Background()
+	ev, err := a.store.GetEvent(ctx, id)
 	if err != nil {
 		return HistoryDetail{}, err
 	}
-	return toHistoryDetail(ev), nil
+	detail := toHistoryDetail(ev)
+	if ev.Kind != int(protocol.KindText) {
+		_, payload, contentErr := a.store.GetEventContent(ctx, id)
+		if contentErr == nil && len(payload) > 0 {
+			detail.ContentBase64 = base64.StdEncoding.EncodeToString(payload)
+		}
+	}
+	return detail, nil
 }
 
 // SetPinned updates an event's pin flag.
