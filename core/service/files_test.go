@@ -62,6 +62,17 @@ func TestServiceSendsAndReceivesFileViaHubCAS(t *testing.T) {
 		defer a.svc.filesMu.Unlock()
 		return len(a.svc.outgoingFiles) == 0
 	}, "A to receive FileDone and retire the outgoing transfer")
+	// FileDone can be processed by A before its DeliveredAck reaches the hub;
+	// wait for the last logical queue event before snapshotting the detail.
+	waitFor(t, func() bool {
+		q, err := h.st.ListQueue(ctx, 20, 0)
+		if err != nil || len(q.Items) != 1 {
+			return false
+		}
+		d, err := h.st.GetQueueDetail(ctx, q.Items[0].EnvelopeID)
+		return err == nil && len(d.Recipients) == 1 && len(d.Recipients[0].Steps) == 3 &&
+			len(d.Events) == 4
+	}, "file thread to record all accepted/delivered/completed events")
 
 	queue, err := h.st.ListQueue(ctx, 20, 0)
 	if err != nil {
