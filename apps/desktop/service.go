@@ -121,6 +121,11 @@ type DesktopApp struct {
 	// syncRT is nil unless the local store has a hub binding and sync is enabled.
 	syncRT *desktopSync
 
+	// pendingNotifications holds mirrored phone notifications in memory only
+	// until the WebView drains them through GetPendingNotifications.
+	notificationsMu      sync.Mutex
+	pendingNotifications []desktopNotification
+
 	closeOnce sync.Once
 	closeErr  error
 }

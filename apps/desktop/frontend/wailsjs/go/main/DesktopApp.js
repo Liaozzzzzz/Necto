@@ -50,6 +50,10 @@ export function GetSettings() {
   return window['go']['main']['DesktopApp']['GetSettings']();
 }
 
+export function GetPendingNotifications() {
+  return window['go']['main']['DesktopApp']['GetPendingNotifications']();
+}
+
 export function GetStatus() {
   return window['go']['main']['DesktopApp']['GetStatus']();
 }
@@ -64,6 +68,10 @@ export function PauseFor(arg1) {
 
 export function PendingPairings() {
   return window['go']['main']['DesktopApp']['PendingPairings']();
+}
+
+export function ReplyNotification(arg1, arg2, arg3) {
+  return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
 }
 
 export function SendFiles(arg1) {

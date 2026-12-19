@@ -169,3 +169,16 @@ export interface DesktopTransferResult {
 export type PageKey = "overview" | "history" | "files" | "devices" | "settings";
 
 export type ToastTone = "success" | "info" | "danger";
+
+export interface DesktopNotification {
+  id: string;
+  app_name: string;
+  package: string;
+  title: string;
+  text: string;
+  posted_at_ms: number;
+  replyable: boolean;
+  origin: string;
+  origin_name: string;
+  received_at_ms: number;
+}

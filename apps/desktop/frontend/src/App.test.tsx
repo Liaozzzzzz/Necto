@@ -80,6 +80,8 @@ function installFakeWails() {
     summary: { sent: 1, received: 0, active: 0, failed: 0 },
   }));
   const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
+  const GetPendingNotifications = vi.fn(async () => [] as import("./lib/types").DesktopNotification[]);
+  const ReplyNotification = vi.fn(async () => true);
 
   const bindings = {
     GetStatus,
@@ -96,6 +98,8 @@ function installFakeWails() {
     CaptureCurrentClipboard,
     GetFileHistory,
     ChooseDownloadDirectory,
+    GetPendingNotifications,
+    ReplyNotification,
   };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", {
@@ -197,5 +201,34 @@ describe("Necto desktop App", () => {
     await waitFor(() => expect(bindings.UpdateSettings).toHaveBeenCalledWith(expect.objectContaining({
       download_dir: "D:/Downloads/Necto",
     })));
+  });
+});
+
+describe("Necto desktop notification mirror", () => {
+  it("shows a mirrored phone notification and replies to its origin", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    const notification = {
+      id: "00112233445566778899aabbccddeeff",
+      app_name: "Messages",
+      package: "com.example.messages",
+      title: "Alice",
+      text: "Are you there?",
+      posted_at_ms: 1_766_000_000_000,
+      replyable: true,
+      origin: "a".repeat(32),
+      origin_name: "Pixel",
+      received_at_ms: 1_766_000_000_100,
+    };
+    bindings.GetPendingNotifications.mockResolvedValueOnce([notification]);
+    render(<App />);
+    expect(await screen.findByText("Are you there?")).toBeInTheDocument();
+    expect(screen.getByText(/来自 Pixel/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("回复这条通知"), "On my way");
+    await user.click(screen.getByRole("button", { name: "回复" }));
+    await waitFor(() => expect(bindings.ReplyNotification).toHaveBeenCalledWith(
+      notification.id, notification.origin, "On my way",
+    ));
+    expect(await screen.findByText("已把回复发回手机。")).toBeInTheDocument();
   });
 });

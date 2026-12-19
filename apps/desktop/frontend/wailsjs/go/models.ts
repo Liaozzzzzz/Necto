@@ -410,6 +410,36 @@ export namespace main {
 	        this.expires_at_ms = source["expires_at_ms"];
 	    }
 	}
+	export class desktopNotification {
+	    id: string;
+	    app_name: string;
+	    package: string;
+	    title: string;
+	    text: string;
+	    posted_at_ms: number;
+	    replyable: boolean;
+	    origin: string;
+	    origin_name: string;
+	    received_at_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new desktopNotification(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.app_name = source["app_name"];
+	        this.package = source["package"];
+	        this.title = source["title"];
+	        this.text = source["text"];
+	        this.posted_at_ms = source["posted_at_ms"];
+	        this.replyable = source["replyable"];
+	        this.origin = source["origin"];
+	        this.origin_name = source["origin_name"];
+	        this.received_at_ms = source["received_at_ms"];
+	    }
+	}
 	export class desktopPairingPending {
 	    device_id: string;
 	    sas: string;

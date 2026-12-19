@@ -158,9 +158,14 @@ type Options struct {
 	// OnTransferChanged runs after durable file-transfer state is written. It
 	// may be called from sync or file-receive goroutines and must not block.
 	OnTransferChanged func()
-	Now               func() time.Time
-	Rand              io.Reader
-	Logger            *slog.Logger
+	// OnNotification runs for a verified NotifyPut envelope (P1 notification
+	// mirror). It runs on the sync goroutine and must not block.
+	OnNotification func(IncomingNotification)
+	// OnNotificationReply runs for a verified NotifyReply envelope.
+	OnNotificationReply func(IncomingNotificationReply)
+	Now                 func() time.Time
+	Rand                io.Reader
+	Logger              *slog.Logger
 	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
 	RetryMin time.Duration
 	RetryMax time.Duration
@@ -168,21 +173,23 @@ type Options struct {
 
 // Service is one device's persistent sync runtime.
 type Service struct {
-	store             *localstore.Store
-	identity          *identity.Identity
-	keys              KeyRing
-	keyStore          *keystore.Store
-	hub               HubConfig
-	apply             func(context.Context, string) error
-	onEvent           func(localstore.Event)
-	onPeersChanged    func()
-	onTransferChanged func()
-	now               func() time.Time
-	random            io.Reader
-	logger            *slog.Logger
-	guard             *clipsync.DurableGuard
-	retryMin          time.Duration
-	retryMax          time.Duration
+	store               *localstore.Store
+	identity            *identity.Identity
+	keys                KeyRing
+	keyStore            *keystore.Store
+	hub                 HubConfig
+	apply               func(context.Context, string) error
+	onEvent             func(localstore.Event)
+	onPeersChanged      func()
+	onTransferChanged   func()
+	onNotification      func(IncomingNotification)
+	onNotificationReply func(IncomingNotificationReply)
+	now                 func() time.Time
+	random              io.Reader
+	logger              *slog.Logger
+	guard               *clipsync.DurableGuard
+	retryMin            time.Duration
+	retryMax            time.Duration
 
 	mu            sync.Mutex
 	client        hubClient
@@ -286,6 +293,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
+		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
 		onlinePeers: make(map[string]bool),
@@ -899,6 +907,16 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if env.Sender == nil || bytes.Equal(env.Sender, s.identity.DeviceID) {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope origin is self")
+	}
+	if env.BodyType == protocol.MsgNotifyPut || env.BodyType == protocol.MsgNotifyReply {
+		opened, err := env.Open(key, ed25519.PublicKey(peer.IDPub))
+		if err != nil {
+			return s.settleUnusable(ctx, client, env.MsgID, "notification envelope verification failed")
+		}
+		if err := s.handleNotificationEnvelope(ctx, client, &env, opened.MsgBytes); err != nil {
+			return s.settleUnusable(ctx, client, env.MsgID, "notification envelope processing failed")
+		}
+		return s.sendDeliveredAck(ctx, client, env.MsgID)
 	}
 	if env.BodyType != protocol.MsgClipPut {
 		if err := s.handleFileEnvelope(ctx, env, key, ed25519.PublicKey(peer.IDPub)); err != nil {

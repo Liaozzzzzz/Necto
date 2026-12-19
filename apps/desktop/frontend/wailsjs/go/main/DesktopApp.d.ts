@@ -26,6 +26,8 @@ export function GetHistory(arg1:main.HistoryQuery):Promise<Array<main.HistoryEve
 
 export function GetSettings():Promise<main.DesktopSettings>;
 
+export function GetPendingNotifications():Promise<Array<main.desktopNotification>>;
+
 export function GetStatus():Promise<main.DesktopStatus>;
 
 export function JoinHub(arg1:string):Promise<main.desktopPairingView>;
@@ -33,6 +35,8 @@ export function JoinHub(arg1:string):Promise<main.desktopPairingView>;
 export function PauseFor(arg1:number):Promise<main.DesktopStatus>;
 
 export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
+
+export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
 export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransferResult>>;
 

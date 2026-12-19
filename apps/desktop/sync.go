@@ -166,7 +166,8 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.emit(eventTransferChanged, nil)
 			a.notifyStatus()
 		},
-		RetryMin: time.Second, RetryMax: 30 * time.Second,
+		OnNotification: a.queueNotification,
+		RetryMin:       time.Second, RetryMax: 30 * time.Second,
 	})
 	if err != nil {
 		return fmt.Errorf("create desktop sync service: %w", err)

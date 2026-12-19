@@ -55,7 +55,7 @@ const (
 	// DefaultCapabilities advertises the P0 relay/content types.
 	DefaultCapabilities = uint64(protocol.CapText | protocol.CapHTML |
 		protocol.CapImagePNG | protocol.CapFileDrop | protocol.CapManifest |
-		protocol.CapRelay)
+		protocol.CapRelay | protocol.CapNotify)
 )
 
 var (

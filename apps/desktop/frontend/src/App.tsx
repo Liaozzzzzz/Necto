@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText, hasDesktopBridge } from "./lib/bridge";
 import type {
+  DesktopNotification,
   DesktopSettings,
   DesktopStatus,
   HistoryDetail,
@@ -174,6 +175,10 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<DesktopNotification[]>([]);
+  const [notificationDraft, setNotificationDraft] = useState("");
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
   const [bridgeMissing, setBridgeMissing] = useState(() => !hasDesktopBridge());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -335,6 +340,64 @@ export default function App() {
       offHistory();
     };
   }, [bridgeMissing, refreshRecentOnly, refreshStatusOnly]);
+
+  useEffect(() => {
+    if (bridgeMissing) return;
+    let cancelled = false;
+    void desktop
+      .getPendingNotifications()
+      .then((items) => {
+        if (cancelled || items.length === 0) return;
+        setNotifications((previous) => {
+          const merged = [...previous];
+          for (const item of items) {
+            if (!merged.some((existing) => existing.id === item.id)) merged.push(item);
+          }
+          return merged.sort((a, b) => b.received_at_ms - a.received_at_ms);
+        });
+      })
+      .catch(() => undefined);
+    const offNotification = desktop.onNotification((notification) => {
+      setNotifications((previous) => [
+        notification,
+        ...previous.filter((existing) => existing.id !== notification.id),
+      ]);
+    });
+    return () => {
+      cancelled = true;
+      offNotification();
+    };
+  }, [bridgeMissing]);
+
+  const activeNotification = notifications[0] ?? null;
+
+  useEffect(() => {
+    setNotificationDraft("");
+    setNotificationError(null);
+  }, [activeNotification?.id]);
+
+  function dismissNotification() {
+    setNotifications((previous) => previous.slice(1));
+  }
+
+  async function replyNotification() {
+    if (!activeNotification || notificationBusy || !notificationDraft.trim()) return;
+    setNotificationBusy(true);
+    setNotificationError(null);
+    try {
+      await desktop.replyNotification(
+        activeNotification.id,
+        activeNotification.origin,
+        notificationDraft.trim(),
+      );
+      setNotifications((previous) => previous.slice(1));
+      showToast("已把回复发回手机。", "success");
+    } catch (caught) {
+      setNotificationError(errorText(caught));
+    } finally {
+      setNotificationBusy(false);
+    }
+  }
 
   function reloadEverything() {
     setGlobalError(null);
@@ -668,6 +731,75 @@ export default function App() {
           </div>
         </main>
       </div>
+      {activeNotification && (
+        <div
+          role="dialog"
+          aria-label="手机通知"
+          className="fixed bottom-5 right-5 z-[220] w-[362px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-paper-raised p-4 shadow-float"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold tracking-[0.12em] text-faint">
+                NOTIFICATION · 手机通知
+              </p>
+              <p className="mt-1 truncate text-[12px] font-semibold text-ink-soft">
+                {activeNotification.app_name}
+                <span className="ml-1.5 text-[10px] font-normal text-faint">
+                  来自 {activeNotification.origin_name || activeNotification.origin.slice(0, 8)}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-lg px-2 py-1 text-[11px] text-muted transition hover:bg-paper-deep"
+              onClick={dismissNotification}
+            >
+              关闭
+            </button>
+          </div>
+          {activeNotification.title && (
+            <p className="mt-3 text-[13px] font-semibold text-ink">{activeNotification.title}</p>
+          )}
+          {activeNotification.text && (
+            <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink-soft">
+              {activeNotification.text}
+            </p>
+          )}
+          {activeNotification.replyable ? (
+            <div className="mt-3 border-t border-line/60 pt-3">
+              <textarea
+                aria-label="回复这条通知"
+                className="min-h-[64px] w-full resize-y rounded-xl border border-line-strong bg-paper px-3 py-2 text-[12px] text-ink outline-none focus:border-vermilion/60 focus:ring-2 focus:ring-vermilion/10"
+                value={notificationDraft}
+                onChange={(event) => setNotificationDraft(event.target.value)}
+                placeholder="输入回复内容…"
+                disabled={notificationBusy}
+              />
+              {notificationError && (
+                <p role="alert" className="mt-2 text-[11px] text-danger">{notificationError}</p>
+              )}
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <span className="text-[10px] text-faint">
+                  {notifications.length > 1 ? `还有 ${notifications.length - 1} 条通知` : "回复会加密发回手机"}
+                </span>
+                <button
+                  type="button"
+                  className={buttonPrimary}
+                  onClick={() => void replyNotification()}
+                  disabled={notificationBusy || !notificationDraft.trim()}
+                >
+                  {notificationBusy ? "正在发送…" : "回复"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-3 text-[10px] text-faint">
+              <span>{notifications.length > 1 ? `还有 ${notifications.length - 1} 条通知` : "此通知不支持直接回复"}</span>
+              <span>来自手机通知镜像</span>
+            </div>
+          )}
+        </div>
+      )}
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );

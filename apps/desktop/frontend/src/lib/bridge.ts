@@ -3,6 +3,7 @@ import type {
   ClearResult,
   DesktopDevice,
   DesktopInvitation,
+  DesktopNotification,
   DesktopPairingPending,
   DesktopPairingView,
   DesktopSettings,
@@ -39,6 +40,8 @@ export interface WailsDesktopBindings {
   PendingPairings(): Promise<DesktopPairingPending[]>;
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
+  GetPendingNotifications(): Promise<DesktopNotification[]>;
+  ReplyNotification(notificationID: string, origin: string, text: string): Promise<boolean>;
 }
 
 interface WailsRuntime {
@@ -174,6 +177,12 @@ export const desktop = {
   chooseFilesToSend(): Promise<DesktopTransferResult[]> {
     return bindings().ChooseFilesToSend();
   },
+  getPendingNotifications(): Promise<DesktopNotification[]> {
+    return bindings().GetPendingNotifications();
+  },
+  replyNotification(notificationID: string, origin: string, text: string): Promise<boolean> {
+    return bindings().ReplyNotification(notificationID, origin, text);
+  },
   onStatusChanged(callback: () => void): Unsubscribe {
     return subscribe("status:changed", callback);
   },
@@ -185,6 +194,13 @@ export const desktop = {
   },
   onTransferChanged(callback: () => void): Unsubscribe {
     return subscribe("transfer:changed", callback);
+  },
+  onNotification(callback: (notification: DesktopNotification) => void): Unsubscribe {
+    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    if (!runtime?.EventsOn) return () => undefined;
+    return runtime.EventsOn("notification:received", (payload) => {
+      if (payload && typeof payload === "object") callback(payload as DesktopNotification);
+    });
   },
   onFileDrop(callback: (paths: string[]) => void): Unsubscribe {
     const runtime = typeof window === "undefined" ? undefined : window.runtime;
