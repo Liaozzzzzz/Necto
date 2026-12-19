@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import { fastCdcSplit } from "../src/chunker";
+import { StreamingFastCdc, fastCdcSplit } from "../src/chunker";
 
 function stream(): Uint8Array {
   const data = new Uint8Array(3 << 20);
@@ -33,5 +33,43 @@ describe("FastCDC chunker", () => {
     expect(fastCdcSplit(new Uint8Array())).toEqual([]);
     const small = Uint8Array.from([1, 2, 3]);
     expect(fastCdcSplit(small)).toEqual([small]);
+  });
+});
+
+
+describe("StreamingFastCdc", () => {
+  it("matches the batch FastCDC split for arbitrary feed sizes", () => {
+    const data = stream();
+    const expectedParts = fastCdcSplit(data);
+    const expected = expectedParts.map((part) => part.length);
+    const expectedDigests = expectedParts.map((part) => createHash("sha256").update(part).digest("hex"));
+    for (const feedSize of [4096, 65536, 131071, 524288, 1048576]) {
+      const chunker = new StreamingFastCdc();
+      const got: Uint8Array[] = [];
+      for (let offset = 0; offset < data.length; offset += feedSize) {
+        got.push(...chunker.push(data.subarray(offset, Math.min(offset + feedSize, data.length))));
+      }
+      got.push(...chunker.finish());
+      expect(got.map((part) => part.length)).toEqual(expected);
+      expect(got.map((part) => createHash("sha256").update(part).digest("hex"))).toEqual(expectedDigests);
+      expect(got.reduce((total, part) => total + part.length, 0)).toBe(data.length);
+    }
+  });
+
+  it("also matches the batch split when fed one byte at a time", () => {
+    const data = stream().subarray(0, 600_000);
+    const chunker = new StreamingFastCdc();
+    const got: Uint8Array[] = [];
+    for (let offset = 0; offset < data.length; offset++) {
+      got.push(...chunker.push(data.subarray(offset, offset + 1)));
+    }
+    got.push(...chunker.finish());
+    expect(got.map((part) => part.length)).toEqual(fastCdcSplit(data).map((part) => part.length));
+  });
+
+  it("handles empty input and rejects push after finish", () => {
+    const chunker = new StreamingFastCdc();
+    expect(chunker.finish()).toEqual([]);
+    expect(() => chunker.push(new Uint8Array([1]))).toThrow(/after finish/);
   });
 });

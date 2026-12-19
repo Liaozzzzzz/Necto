@@ -5,7 +5,7 @@ import { WssClient, type WssClientConfig } from "./wss_client";
 import { asMap, getBytes, getText, getUint } from "./cbor";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type EnvelopeHeader } from "./envelope";
 import { ClipKind, encodeClipPut, type ClipPut } from "./clipboard";
-import { fastCdcSplit } from "./chunker";
+import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, encodeManifest, type ChunkRef } from "./manifest";
 import { sealChunk } from "./crypto";
 import {
@@ -95,6 +95,11 @@ export interface SendFileResult {
   manifestDigest: Uint8Array;
   blobId: Uint8Array;
   epoch: number;
+}
+
+export interface SendFileStreamOptions extends Omit<SendFileOptions, "onProgress"> {
+  /** totalChunks is null until the end of the stream because it is not known yet. */
+  onProgress?: (uploadedChunks: number, totalChunks: number | null) => void;
 }
 
 interface PeerKey {
@@ -372,6 +377,90 @@ export class MemberSession {
       if (!done.ok) throw new MemberSessionError(`member: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
       return {
         msgId, transferId: transferId.slice(), name, size: data.length, chunkCount: refs.length,
+        manifestDigest, blobId: done.blobId.slice(), epoch,
+      };
+    } finally {
+      this.fileWaiter = null;
+      for (const ref of refs) ref.cid.fill(0);
+    }
+  }
+
+  /**
+   * Same eager file drop as sendFile, but consumes a bounded-memory byte stream.
+   * Callers pass the known total size; the streamed bytes must match it exactly.
+   */
+  async sendFileStream(
+    source: AsyncIterable<Uint8Array>, size: number, name: string, options: SendFileStreamOptions = {},
+  ): Promise<SendFileResult> {
+    if (this.closed) throw new MemberSessionError("member: session is closed");
+    const sendChunkFrame = this.transport.sendChunkFrame;
+    if (typeof sendChunkFrame !== "function") throw new MemberSessionError("member: transport cannot upload chunks");
+    if (this.fileWaiter) throw new MemberSessionError("member: another file transfer is in progress");
+    if (!Number.isSafeInteger(size) || size < 0) throw new MemberSessionError("member: invalid file size");
+    await this.sync();
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const knotKey = this.keyForEpoch(epoch);
+    const transferId = this.random(16);
+    if (transferId.length !== 16) throw new MemberSessionError("member: random source returned too few bytes");
+    const chunker = new StreamingFastCdc();
+    const refs: ChunkRef[] = [];
+    let offset = 0;
+    let index = 0;
+    const upload = (part: Uint8Array) => {
+      const sealed = sealChunk(knotKey, transferId, index, offset, part);
+      const frame = encodeChunkFrame({
+        transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+      });
+      sendChunkFrame.call(this.transport, frame);
+      refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
+      offset += part.length;
+      index++;
+      options.onProgress?.(index, null);
+    };
+    for await (const piece of source) {
+      if (!(piece instanceof Uint8Array)) throw new MemberSessionError("member: file stream yielded a non-byte chunk");
+      for (const part of chunker.push(piece)) upload(part);
+    }
+    for (const part of chunker.finish()) upload(part);
+    if (offset !== size) throw new MemberSessionError(`member: file stream yielded ${offset} bytes, declared size is ${size}`);
+    options.onProgress?.(refs.length, refs.length);
+    const manifest = {
+      version: 1, name, size, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
+      mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
+    };
+    const manifestBytes = encodeManifest(manifest);
+    const manifestDigest = computeManifestId(manifest);
+    const offer: FileOffer = {
+      transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
+      chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
+      keepSeed: options.keepSeed ?? false, ttlMs: 0,
+    };
+    const offerBody = encodeFileOffer(offer);
+    const msgId = uuidV7(now, this.random(10));
+    const env = sealEnvelopeCBOR({
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+    }, knotKey, this.identity.ed25519Seed, offerBody);
+    const waiter: PendingFile = { transferId };
+    this.fileWaiter = waiter;
+    try {
+      this.transport.sendEnvelope(encodeEnvelope(env));
+      let acked = false;
+      while (!waiter.done) {
+        const message = await this.transport.receiveMessage();
+        const result = await this.dispatch(message, acked ? undefined : msgId);
+        if (result === "ack") acked = true;
+        if (waiter.cancelled) throw new MemberSessionError(`member: file transfer cancelled (${waiter.cancelled.reason})`);
+        if (waiter.accepted && !waiter.accepted.accept) {
+          throw new MemberSessionError(`member: file offer rejected${waiter.accepted.reason ? `: ${waiter.accepted.reason}` : ""}`);
+        }
+      }
+      const done = waiter.done;
+      if (!done.ok) throw new MemberSessionError(`member: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      return {
+        msgId, transferId: transferId.slice(), name, size, chunkCount: refs.length,
         manifestDigest, blobId: done.blobId.slice(), epoch,
       };
     } finally {

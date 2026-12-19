@@ -72,7 +72,7 @@ necto/
 - **富格式剪贴板**：图片、HTML、RTF、文件列表剪贴板仍不支持；当前文本同步、系统敏感标记与本地/远端文本历史已跑通。Windows 仍为轮询而非事件驱动；Linux 桌面剪贴板仍返回不支持。
 - **移动端**：`apps/mobile` 的 React Native 0.77 Android 应用已接入业务：Keystore 密封身份、扫码/粘贴配对码 + SAS 确认、QUIC 优先/WSS 回退（含 NsdManager mDNS 地址发现）、断线重连、收到文本写系统剪贴板、发送文字、分享文本/图片/文件、手机接收文件并落盘、通知镜像（`NotifyPut`/`NotifyReply`，桌面应用内卡片 + OS 通知与回复）、剪贴板磁贴、前台服务、开机接收、Headless JS 后台与本机历史（见 [docs/mobile.md](docs/mobile.md)）；`cmd/quicbridge` 的 Go `c-shared` 桥、Kotlin/JNI `QuicBridgeModule`（四 ABI、16 KB 页对齐）、`core-ts` 的 `QuicClient` / `DeviceSession` 已接入并验证 `assembleDebug`。**手机作为 QUIC server 的 LAN 直连/relay 与真机验收尚未完成**；`core-ts` 同时仍是 admin 浏览器发送端。
 - **桌面与运维缺口**：OS keystore 适配器（目前为 `master.key` KeyfileProvider）、`core/ipc` 与 `necto status/doctor/clip/history` 等设备命令、桌面通知/托盘气泡、自动轮换调度、KeyAck 跟踪/重试、旧 epoch 30 天自动清理、应用层 `ClipAck`/每设备投递明细、存储配额强校验仍待办。CAS 已有按最后上传/读取时间的 TTL 清扫。
-- **Admin Web**：浏览器已可用 SAS 配对解锁并发送文本/文件（P1 功能，不属于 P0）；发送页已支持文本与文件的“全部设备 / 多选收件人”；Playwright 浏览器 E2E 已覆盖登录、“仅登录不能发送”、SAS 解锁后发送文本 ClipPut 与文件（T40：真实 trusted device 接收并校验字节）、Web 成员撤销后重连被拒（T41）；仍缺大文件流式读取（当前会把整个文件读入内存，上传已有按块进度）。
+- **Admin Web**：浏览器已可用 SAS 配对解锁并发送文本/文件（P1 功能，不属于 P0）；发送页已支持文本与文件的“全部设备 / 多选收件人”；Playwright 浏览器 E2E 已覆盖登录、“仅登录不能发送”、SAS 解锁后发送文本 ClipPut 与文件（T40：真实 trusted device 接收并校验字节）、Web 成员撤销后重连被拒（T41）；浏览器文件发送已改为 1 MiB 分片读取 + `StreamingFastCDC`，不再把整个文件读入内存；仍受内联 FileOffer/manifest 帧大小限制（未实现 >512 块的 `need_manifest` 流程）。
 - **P2**：文件夹双向增量同步、版本/冲突副本、回收站、Windows 大文件惰性粘贴尚未开始。
 
 ## 开发

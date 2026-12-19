@@ -56,3 +56,66 @@ export function fastCdcSplit(data: Uint8Array): Uint8Array[] {
   }
   return out;
 }
+
+/**
+ * Incremental FastCDC splitter with the same cut points as fastCdcSplit over
+ * the whole stream. Feed arbitrary-sized chunks and call finish() at EOF; the
+ * returned pieces are byte-identical to a single fastCdcSplit call.
+ */
+export class StreamingFastCdc {
+  private parts: Uint8Array[] = [];
+  private buffered = 0;
+  private finished = false;
+
+  push(data: Uint8Array): Uint8Array[] {
+    if (this.finished) throw new Error("chunker: push after finish");
+    if (data.length > 0) {
+      this.parts.push(data);
+      this.buffered += data.length;
+    }
+    return this.drain(false);
+  }
+
+  finish(): Uint8Array[] {
+    if (this.finished) return [];
+    this.finished = true;
+    return this.drain(true);
+  }
+
+  private flatten(): Uint8Array {
+    if (this.parts.length === 1) {
+      const only = this.parts[0];
+      this.parts = [];
+      return only;
+    }
+    const out = new Uint8Array(this.buffered);
+    let offset = 0;
+    for (const part of this.parts) {
+      out.set(part, offset);
+      offset += part.length;
+    }
+    this.parts = [];
+    this.buffered = 0;
+    return out;
+  }
+
+  private drain(final: boolean): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    if (final) {
+      if (this.buffered === 0) return out;
+      const data = this.flatten();
+      this.buffered = 0;
+      out.push(...fastCdcSplit(data));
+      return out;
+    }
+    while (this.buffered >= CHUNK_MAX_SIZE) {
+      const data = this.flatten();
+      const first = fastCdcSplit(data.subarray(0, CHUNK_MAX_SIZE))[0];
+      out.push(first.slice());
+      const rest = data.slice(first.length);
+      this.parts = rest.length > 0 ? [rest] : [];
+      this.buffered = rest.length;
+    }
+    return out;
+  }
+}

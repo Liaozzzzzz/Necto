@@ -84,18 +84,26 @@ describe("SendPage", () => {
   });
 
 
-  it("uploads a selected file through MemberSession.sendFile", async () => {
+  it("uploads a selected file through MemberSession.sendFileStream", async () => {
     const state = pairedState();
     await saveMemberState(state);
-    const sendFile = vi.fn(async (data: Uint8Array, name: string, options?: { mime?: string; onProgress?: (done: number, total: number) => void }) => {
+    const sendFileStream = vi.fn(async (
+      source: AsyncIterable<Uint8Array>, size: number, name: string,
+      options?: { mime?: string; onProgress?: (done: number, total: number | null) => void },
+    ) => {
+      const parts: Uint8Array[] = [];
+      for await (const part of source) parts.push(part);
+      const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let offset = 0;
+      for (const part of parts) { bytes.set(part, offset); offset += part.length; }
       options?.onProgress?.(1, 1);
       return {
         msgId: new Uint8Array(16).fill(1), transferId: new Uint8Array(16).fill(2), name,
-        size: data.length, chunkCount: 1, manifestDigest: new Uint8Array(32).fill(3),
-        blobId: new Uint8Array(32).fill(4), epoch: 1,
+        size: bytes.length, chunkCount: 1, manifestDigest: new Uint8Array(32).fill(3),
+        blobId: new Uint8Array(32).fill(4), epoch: 1, bytes, receivedSize: size,
       };
     });
-    const fakeSession = { currentEpoch: () => 1, nextSequence: 2, sendFile, close: vi.fn() };
+    const fakeSession = { currentEpoch: () => 1, nextSequence: 2, sendFileStream, close: vi.fn() };
     vi.mocked(connectStoredMember).mockResolvedValue(fakeSession as never);
 
     const user = userEvent.setup();
@@ -106,9 +114,12 @@ describe("SendPage", () => {
     await user.upload(input, uploaded);
     expect(await screen.findByText(/notes.bin · 4 字节/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /发送文件/ }));
-    await vi.waitFor(() => expect(sendFile).toHaveBeenCalledOnce());
-    const [bytes, name, options] = sendFile.mock.calls[0] as unknown as [Uint8Array, string, { mime?: string }];
-    expect(Array.from(bytes)).toEqual([1, 2, 3, 4]);
+    await vi.waitFor(() => expect(sendFileStream).toHaveBeenCalledOnce());
+    const [, size, name, options] = sendFileStream.mock.calls[0] as unknown as [unknown, number, string, { mime?: string }];
+    const streamed = await (sendFileStream.mock.results[0].value as Promise<{ bytes: Uint8Array; receivedSize: number }>);
+    expect(streamed.receivedSize).toBe(4);
+    expect(Array.from(streamed.bytes)).toEqual([1, 2, 3, 4]);
+    expect(size).toBe(4);
     expect(name).toBe("notes.bin");
     expect(options.mime).toBe("application/octet-stream");
     expect(await screen.findByRole("status")).toHaveTextContent("文件已投递");

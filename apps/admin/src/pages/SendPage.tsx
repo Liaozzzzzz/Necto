@@ -20,8 +20,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function readFileBytes(file: File): Promise<Uint8Array> {
-  if (typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+async function readFileSlice(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === "function") return new Uint8Array(await blob.arrayBuffer());
   return await new Promise<Uint8Array>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -29,8 +29,15 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
       else reject(new Error("无法读取文件内容"));
     };
     reader.onerror = () => reject(reader.error ?? new Error("无法读取文件内容"));
-    reader.readAsArrayBuffer(file);
+    reader.readAsArrayBuffer(blob);
   });
+}
+
+/** Read at most one MiB at a time so large files never sit whole in JS memory. */
+async function* readFileChunks(file: File, sliceSize = 1 << 20): AsyncGenerator<Uint8Array> {
+  for (let offset = 0; offset < file.size; offset += sliceSize) {
+    yield await readFileSlice(file.slice(offset, Math.min(offset + sliceSize, file.size)));
+  }
 }
 
 function hexToBytes(hex: string): Uint8Array | null {
@@ -53,7 +60,7 @@ export function SendPage() {
   const [uri, setUri] = useState("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [fileProgress, setFileProgress] = useState<{ done: number; total: number } | null>(null);
+  const [fileProgress, setFileProgress] = useState<{ done: number; total: number | null } | null>(null);
   const [fileUploading, setFileUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [devices, setDevices] = useState<DeviceItem[]>([]);
@@ -185,9 +192,8 @@ export function SendPage() {
     if (!session || busy || !file) return;
     setBusy(true); setFileUploading(true); setError(""); setNotice(""); setFileProgress(null);
     try {
-      const bytes = await readFileBytes(file);
       const targets = recipientBytes();
-      const result = await session.sendFile(bytes, file.name, {
+      const result = await session.sendFileStream(readFileChunks(file), file.size, file.name, {
         mime: file.type || undefined,
         onProgress: (done, total) => setFileProgress({ done, total }),
         ...(targets ? { recipients: targets } : {}),
@@ -383,7 +389,7 @@ export function SendPage() {
               <div className="flex flex-col items-start gap-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
                 <span>
                   {file ? `${file.name} · ${file.size} 字节` : "尚未选择文件"}
-                  {fileProgress ? ` · 已上传 ${fileProgress.done}/${fileProgress.total} 块` : ""}
+                  {fileProgress ? (fileProgress.total === null ? ` · 已上传 ${fileProgress.done} 块` : ` · 已上传 ${fileProgress.done}/${fileProgress.total} 块`) : ""}
                 </span>
                 <button type="submit" className={cn(buttonPrimary, "min-w-[152px]")} disabled={!ready || busy || !file}>
                   {fileUploading ? "上传并发送中…" : "发送文件"} <Icon name="send" size={17} />
