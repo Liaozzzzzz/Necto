@@ -73,10 +73,21 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	if !found {
 		t.Fatalf("peer %s missing from devices: %+v", peerHex, devices)
 	}
-	// Clearing the candidate must remove it from GetDevices as well.
+	env.app.markLanSuccess(peerHex, 1_766_000_000_000)
+	devices, err = env.app.GetDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, device := range devices {
+		if device.DeviceID == peerHex && device.LanLastSuccessMs != 1_766_000_000_000 {
+			t.Fatalf("device LAN last success = %d", device.LanLastSuccessMs)
+		}
+	}
+	// Clearing the candidate must remove it (and its last-success hint) from
+	// GetDevices as well.
 	env.app.setLanAddresses(map[string]string{})
-	if got := env.app.lanAddress(peerHex); got != "" {
-		t.Fatalf("cleared LAN candidate = %q", got)
+	if got := env.app.lanAddress(peerHex); got != "" || env.app.lanLastSuccessAt(peerHex) != 0 {
+		t.Fatalf("cleared LAN candidate state = %q / %d", got, env.app.lanLastSuccessAt(peerHex))
 	}
 }
 

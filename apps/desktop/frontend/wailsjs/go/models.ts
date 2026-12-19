@@ -412,6 +412,7 @@ export namespace main {
 	    joined_at_ms: number;
 	    last_seen_ms: number;
 	    lan_address?: string;
+	    lan_last_success_ms?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new desktopDevice(source);
@@ -427,6 +428,7 @@ export namespace main {
 	        this.joined_at_ms = source["joined_at_ms"];
 	        this.last_seen_ms = source["last_seen_ms"];
 	        this.lan_address = source["lan_address"];
+	        this.lan_last_success_ms = source["lan_last_success_ms"];
 	    }
 	}
 	export class desktopInvitation {

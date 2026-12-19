@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -27,6 +28,8 @@ import (
 	"github.com/liaozzzzzz/necto/core/protocol"
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
 )
+
+const lanLastSuccessMeta = "lan.last_success"
 
 // The scan window lets mDNS responders answer the browse query; the interval
 // avoids staying in continuous multicast traffic. Tests may shorten both.
@@ -126,8 +129,17 @@ func (a *DesktopApp) setLanAddresses(next map[string]string) {
 		a.lanMu.Unlock()
 		return
 	}
+	if a.lanLastSuccess == nil {
+		a.lanLastSuccess = make(map[string]int64)
+	}
+	for id, oldAddress := range a.lanAddresses {
+		if newAddress, ok := next[id]; !ok || newAddress != oldAddress {
+			delete(a.lanLastSuccess, id)
+		}
+	}
 	a.lanAddresses = next
 	a.lanMu.Unlock()
+	a.persistLanLastSuccess()
 	a.emit(eventDevicesChanged, nil)
 }
 
@@ -135,6 +147,61 @@ func (a *DesktopApp) lanAddress(deviceID string) string {
 	a.lanMu.RLock()
 	defer a.lanMu.RUnlock()
 	return a.lanAddresses[strings.ToLower(deviceID)]
+}
+
+func (a *DesktopApp) lanLastSuccessAt(deviceID string) int64 {
+	a.lanMu.RLock()
+	defer a.lanMu.RUnlock()
+	return a.lanLastSuccess[strings.ToLower(deviceID)]
+}
+
+func (a *DesktopApp) loadLanLastSuccess(ctx context.Context) {
+	raw, ok, err := a.store.GetMeta(ctx, lanLastSuccessMeta)
+	if err != nil || !ok || raw == "" {
+		return
+	}
+	var stored map[string]int64
+	if json.Unmarshal([]byte(raw), &stored) != nil {
+		return
+	}
+	a.lanMu.Lock()
+	if a.lanLastSuccess == nil {
+		a.lanLastSuccess = make(map[string]int64)
+	}
+	for id, at := range stored {
+		if len(id) == 32 && at > 0 {
+			a.lanLastSuccess[id] = at
+		}
+	}
+	a.lanMu.Unlock()
+}
+
+func (a *DesktopApp) markLanSuccess(deviceID string, atMs int64) {
+	id := strings.ToLower(deviceID)
+	a.lanMu.Lock()
+	if a.lanLastSuccess == nil {
+		a.lanLastSuccess = make(map[string]int64)
+	}
+	if atMs > a.lanLastSuccess[id] {
+		a.lanLastSuccess[id] = atMs
+	}
+	a.lanMu.Unlock()
+	a.persistLanLastSuccess()
+	a.emit(eventDevicesChanged, nil)
+}
+
+func (a *DesktopApp) persistLanLastSuccess() {
+	a.lanMu.RLock()
+	snapshot := make(map[string]int64, len(a.lanLastSuccess))
+	for id, at := range a.lanLastSuccess {
+		snapshot[id] = at
+	}
+	a.lanMu.RUnlock()
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	_ = a.store.SetMeta(context.Background(), lanLastSuccessMeta, string(raw))
 }
 
 func equalLANAddresses(a, b map[string]string) bool {
@@ -184,6 +251,7 @@ func (a *DesktopApp) ProbeLanPeer(deviceID string) (bool, error) {
 	if err := lanProbeDial(ctx, rt.identity, peer, address); err != nil {
 		return false, err
 	}
+	a.markLanSuccess(idHex, time.Now().UnixMilli())
 	return true, nil
 }
 
@@ -349,6 +417,8 @@ func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
 		cancel()
 		if err != nil {
 			log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+		} else {
+			a.markLanSuccess(idHex, time.Now().UnixMilli())
 		}
 	}
 }
@@ -414,6 +484,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 				log.Printf("necto: LAN file to %s failed: %v", shortDeviceIDForLog(hexID(target.peer.DeviceID)), err)
 				continue
 			}
+			a.markLanSuccess(hexID(target.peer.DeviceID), time.Now().UnixMilli())
 			if first == nil {
 				first = append([]byte(nil), id...)
 			}

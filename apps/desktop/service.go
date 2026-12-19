@@ -60,14 +60,15 @@ type desktopPairingView struct {
 // desktopDevice is one row in the device list. The local device is always
 // included; remote rows come from the local peer table maintained by DevList.
 type desktopDevice struct {
-	DeviceID   string `json:"device_id"`
-	Name       string `json:"name"`
-	Platform   uint8  `json:"platform"`
-	Online     bool   `json:"online"`
-	Local      bool   `json:"local"`
-	JoinedAtMs int64  `json:"joined_at_ms"`
-	LastSeenMs int64  `json:"last_seen_ms"`
-	LanAddress string `json:"lan_address,omitempty"`
+	DeviceID         string `json:"device_id"`
+	Name             string `json:"name"`
+	Platform         uint8  `json:"platform"`
+	Online           bool   `json:"online"`
+	Local            bool   `json:"local"`
+	JoinedAtMs       int64  `json:"joined_at_ms"`
+	LastSeenMs       int64  `json:"last_seen_ms"`
+	LanAddress       string `json:"lan_address,omitempty"`
+	LanLastSuccessMs int64  `json:"lan_last_success_ms,omitempty"`
 }
 
 type desktopTransferResult struct {
@@ -125,10 +126,11 @@ type DesktopApp struct {
 	syncRT *desktopSync
 
 	// LAN discovery cache: device_id (lowercase hex) -> mDNS QUIC address.
-	lanMu        sync.RWMutex
-	lanAddresses map[string]string
-	lanCancel    context.CancelFunc
-	lanDone      chan struct{}
+	lanMu          sync.RWMutex
+	lanAddresses   map[string]string
+	lanLastSuccess map[string]int64
+	lanCancel      context.CancelFunc
+	lanDone        chan struct{}
 
 	// pendingNotifications holds mirrored phone notifications in memory only
 	// until the WebView drains them through GetPendingNotifications.
@@ -166,6 +168,7 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		now:        time.Now,
 		cfg:        cfg,
 	}
+	a.loadLanLastSuccess(ctx)
 	// The protocol DeviceId must be the one derived from the Ed25519 identity.
 	// Generating a random local id here would make a later pairing command
 	// fail with ErrDeviceIDMismatch. Load/create the identity first and bind

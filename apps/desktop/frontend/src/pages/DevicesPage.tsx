@@ -104,7 +104,7 @@ function DeviceRow({
                 type="button"
                 className="text-moss underline decoration-dotted underline-offset-2 hover:text-pine-700 disabled:opacity-50"
                 disabled={lanProbing}
-                title={`mDNS: ${device.lan_address} · 点击做 QUIC 握手探测`}
+                title={`mDNS: ${device.lan_address}${device.lan_last_success_ms ? ` · 上次成功 ${formatDateTime(device.lan_last_success_ms)}` : " · 点击做 QUIC 握手探测"}`}
                 aria-label={`测试 LAN 直连 ${device.name || "未命名设备"}`}
                 onClick={() => onProbeLan(device)}
               >

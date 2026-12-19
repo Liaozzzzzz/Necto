@@ -164,6 +164,7 @@ pnpm --filter @necto/desktop-frontend test
 - [x] 跨传输去重：`DeviceSession.mergeSeenIds` 可并入其它会话看到的 msg/event id；MobileRuntime 把合并后的 seen 集合广播给 hub 和所有 LAN 会话；新增 core-ts 测试确认已见 ClipPut 只回 Ack 不再应用。
 - [x] 桌面 → 手机 LAN 文件直投：`Service.SendFileToLAN(ctx,path,peerID,endpoint)` 在直连 QUIC 上发 FileOffer（大清单可接 need_manifest）、等 FileAccept、按 prepared manifest 推送 BLOB_CHUNK 并等 FileDone；`DesktopApp.SendFiles` 在 hub 离线且有 LAN 候选时走 `sendFilesViaLAN`。新增 fake 直连 peer 测试覆盖 offer/accept/chunks/done 与持久化完成状态；写 `transfers` 历史并逐块更新 `bytes_done`，不写 hub outbox/deliveries；桌面 `CancelTransfer` 能取消 LAN 直投并写 cancelled 终态，新增 fake peer 取消测试。
 - [ ] 双向/常驻 directPeer 路由（当前是 hub 离线时一次性发送剪贴板信封，文件与入站尚未覆盖）、自动选择/持久化 origin 和 LAN→direct→relay 回退；NAS relay。
+- [x] LAN 成功状态记忆：`ProbeLanPeer`、LAN 剪贴板直投和 LAN 文件直投成功后把 device_id→epoch_ms 写入 localstore meta (`lan.last_success`)；`GetDevices` 返回 `lan_last_success_ms`，地址变化/消失会清掉该设备的记录；新增 Go 测试。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [x] relay 帧编解码（Go + TS）：`RELAY_OPEN {target_device, stream_id}` 与 `RELAY_OPENED {stream_id, ok, reason?}`，校验 16 字节目标、stream_id、拒绝需 reason；新增 Go 与 Vitest 测试。NAS 侧路由/认证尚未接。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
