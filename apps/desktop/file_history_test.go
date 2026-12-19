@@ -40,7 +40,10 @@ func saveTestTransfer(t *testing.T, app *DesktopApp, id byte, direction localsto
 func TestFileHistoryFiltersSearchAndSummary(t *testing.T) {
 	env := newAppTestEnv(t)
 	app := env.app
-	now := time.Now()
+	// Keep every fixture on the same local calendar day even when a test run
+	// crosses midnight (now-3h would otherwise belong to "yesterday").
+	localNow := time.Now()
+	now := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 12, 0, 0, 0, localNow.Location())
 	app.now = func() time.Time { return now }
 	saveTestTransfer(t, app, 1, localstore.TransferOut, localstore.TransferActive, "季度报告.pdf", now.Add(-2*time.Hour))
 	saveTestTransfer(t, app, 2, localstore.TransferIn, localstore.TransferFailed, "合同.docx", now.Add(-time.Hour))
