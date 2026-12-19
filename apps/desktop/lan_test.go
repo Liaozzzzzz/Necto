@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"testing"
 	"time"
 
@@ -74,5 +75,60 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	env.app.setLanAddresses(map[string]string{})
 	if got := env.app.lanAddress(peerHex); got != "" {
 		t.Fatalf("cleared LAN candidate = %q", got)
+	}
+}
+
+func TestProbeLanPeerUsesCandidateAndPinnedIdentity(t *testing.T) {
+	env := newAppTestEnv(t)
+	peer, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
+		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x66}, 16), Name: "Phone",
+		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
+		Capabilities: 0x1b, JoinedAtMs: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peerHex := hex.EncodeToString(peer.DeviceID)
+	env.app.syncRT = &desktopSync{identity: local}
+	env.app.setLanAddresses(map[string]string{peerHex: "192.0.2.77:4433"})
+
+	oldDial := lanProbeDial
+	defer func() { lanProbeDial = oldDial }()
+	called := false
+	lanProbeDial = func(gotCtx context.Context, gotIdentity *identity.Identity, gotPeer localstore.Peer, address string) error {
+		called = true
+		if gotIdentity != local || !bytes.Equal(gotPeer.DeviceID, peer.DeviceID) || address != "192.0.2.77:4433" {
+			t.Fatalf("probe dial args = identity=%p peer=%x address=%q", gotIdentity, gotPeer.DeviceID, address)
+		}
+		if _, ok := gotCtx.Deadline(); !ok {
+			t.Fatal("probe context has no deadline")
+		}
+		return nil
+	}
+	ok, err := env.app.ProbeLanPeer(peerHex)
+	if err != nil || !ok || !called {
+		t.Fatalf("ProbeLanPeer = %v, %v, called=%v", ok, err, called)
+	}
+
+	lanProbeDial = func(context.Context, *identity.Identity, localstore.Peer, string) error {
+		return errors.New("unreachable")
+	}
+	if ok, err := env.app.ProbeLanPeer(peerHex); ok || err == nil {
+		t.Fatalf("failed probe = %v, %v", ok, err)
+	}
+	env.app.setLanAddresses(map[string]string{})
+	if ok, err := env.app.ProbeLanPeer(peerHex); ok || err == nil {
+		t.Fatalf("probe without LAN candidate = %v, %v", ok, err)
+	}
+	if ok, err := env.app.ProbeLanPeer("not-hex"); ok || err == nil {
+		t.Fatalf("probe with invalid id = %v, %v", ok, err)
 	}
 }

@@ -28,7 +28,7 @@
 | 项 | 现状 |
 |---|---|
 | 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
-| 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。`onStartup` 会周期 browse `_necto._udp`，`GetDevices` 的 `lan_address` 给设备行显示 LAN 候选；尚未用候选实际拨号。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
+| 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。`onStartup` 会周期 browse `_necto._udp`，`GetDevices` 的 `lan_address` 给设备行显示 LAN 候选；点击候选会调 `ProbeLanPeer`，按存储的 peer 公钥做 QUIC 握手并 Ping/Pong，尚未用该连接承载同步消息。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
 | 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；接收端逐块进度会写入文件历史，发送/接收中的传输可在文件历史行内取消（本地持久化 `TransferCancelled` 并发送 `FileCancel`）；仍没有按收件人筛选，发送端上传阶段也只有排队/等待状态 |
 | 富格式剪贴板 | 内联 HTML / RTF / PNG（≤256 KiB）已接入：macOS NSPasteboard 与 Windows `HTML Format` / `Rich Text Format` / 注册 `PNG` 采集、写回；HTML 会剥离 CF_HTML 后同步，PNG 在 macOS 可从 TIFF 转码；Windows 可读注册 PNG 或 CF_DIB/CF_DIBV5（24/32 位、BI_RGB/BI_BITFIELDS）并转成 PNG（写回暂只用注册 PNG）。历史显示 kind/弱预览并通过 `RichClipboard` 回写。仍缺文件列表（HDROP/file-url 与清单格式）、>256 KiB blob/ClipFetch、Windows CF_DIB 写回/HDROP、Linux 与 Android/`core-ts`；UI 暂不渲染 HTML/图片内容 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |

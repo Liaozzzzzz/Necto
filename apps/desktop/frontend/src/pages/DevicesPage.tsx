@@ -73,9 +73,13 @@ function NoticeBar({ notice }: { notice: Notice | null }) {
 function DeviceRow({
   device,
   onAskRevoke,
+  lanProbing,
+  onProbeLan,
 }: {
   device: DesktopDevice;
   onAskRevoke: (device: DesktopDevice) => void;
+  lanProbing: boolean;
+  onProbeLan: (device: DesktopDevice) => void;
 }) {
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-line/70 bg-paper/65 px-4 py-3.5">
@@ -96,7 +100,16 @@ function DeviceRow({
           {!device.local && device.lan_address && (
             <>
               <span>·</span>
-              <span className="text-moss" title={`mDNS: ${device.lan_address}`}>LAN 候选</span>
+              <button
+                type="button"
+                className="text-moss underline decoration-dotted underline-offset-2 hover:text-pine-700 disabled:opacity-50"
+                disabled={lanProbing}
+                title={`mDNS: ${device.lan_address} · 点击做 QUIC 握手探测`}
+                aria-label={`测试 LAN 直连 ${device.name || "未命名设备"}`}
+                onClick={() => onProbeLan(device)}
+              >
+                {lanProbing ? "检测 LAN…" : "LAN 候选 · 测试"}
+              </button>
             </>
           )}
           {!device.local && !device.online && device.last_seen_ms > 0 && (
@@ -142,6 +155,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
+  const [lanProbing, setLanProbing] = useState<string | null>(null);
   const baselineCount = useRef(0);
 
   const loadDevices = useCallback(async () => {
@@ -158,6 +172,24 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   useEffect(() => {
     void loadDevices();
   }, [loadDevices, status.paired, status.online]);
+
+  const probeLan = useCallback(async (device: DesktopDevice) => {
+    if (!device.lan_address) return;
+    setLanProbing(device.device_id);
+    try {
+      const reachable = await desktop.probeLanPeer(device.device_id);
+      setNotice({
+        text: reachable
+          ? `LAN 直连握手成功：${device.name || "未命名设备"}`
+          : `LAN 直连握手未通过：${device.name || "未命名设备"}`,
+        tone: reachable ? "success" : "danger",
+      });
+    } catch (caught) {
+      setNotice({ text: `LAN 直连失败：${errorText(caught)}`, tone: "danger" });
+    } finally {
+      setLanProbing(null);
+    }
+  }, []);
 
   useEffect(() => {
     const offDevices = desktop.onDevicesChanged(() => {
@@ -521,6 +553,8 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
                 <DeviceRow
                   key={device.device_id}
                   device={device}
+                  lanProbing={lanProbing === device.device_id}
+                  onProbeLan={probeLan}
                   onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
                 />
               ))}

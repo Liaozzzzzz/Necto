@@ -38,6 +38,8 @@ export function PauseFor(arg1:number):Promise<main.DesktopStatus>;
 
 export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
 
+export function ProbeLanPeer(arg1:string):Promise<boolean>;
+
 export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
 export function RevokeDevice(arg1:string):Promise<number>;

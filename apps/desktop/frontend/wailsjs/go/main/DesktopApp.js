@@ -74,6 +74,10 @@ export function PendingPairings() {
   return window['go']['main']['DesktopApp']['PendingPairings']();
 }
 
+export function ProbeLanPeer(arg1) {
+  return window['go']['main']['DesktopApp']['ProbeLanPeer'](arg1);
+}
+
 export function ReplyNotification(arg1, arg2, arg3) {
   return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
 }

@@ -38,6 +38,7 @@ export interface WailsDesktopBindings {
   JoinHub(uri: string): Promise<DesktopPairingView>;
   CreatePairingInvitation(): Promise<DesktopInvitation>;
   PendingPairings(): Promise<DesktopPairingPending[]>;
+  ProbeLanPeer(deviceID: string): Promise<boolean>;
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
   CancelTransfer(transferID: string): Promise<boolean>;
@@ -173,6 +174,9 @@ export const desktop = {
   },
   pendingPairings(): Promise<DesktopPairingPending[]> {
     return bindings().PendingPairings();
+  },
+  probeLanPeer(deviceID: string): Promise<boolean> {
+    return bindings().ProbeLanPeer(deviceID);
   },
   sendFiles(paths: string[]): Promise<DesktopTransferResult[]> {
     return bindings().SendFiles(paths);

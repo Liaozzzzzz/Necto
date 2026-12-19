@@ -131,7 +131,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 75 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`），尚未用候选拨号或路由，也仍缺 relay、直接链路断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 75 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong。尚未把该连接用于实际同步路由，也仍缺 relay、直接链路断点续传和真机验收。
 
 ### 实现清单
 
@@ -145,11 +145,12 @@ pnpm --filter @necto/desktop-frontend test
 - [x] Android 运行时监听：`MobileRuntime` 在配对后启动 `QuicServer.listen("0.0.0.0:0")`，accept 的 QUIC 连接建立 `DeviceSession directPeer`（直接文本/文件）；`NectoModule.advertiseQuic/stopAdvertiseQuic` + `NsdLanAdvertiser` 注册/注销 `_necto._udp` TXT `id/v/fp`；暂停和重新配对时释放 listener。
 - [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；当前只在 JS runtime 的 init/pair/resume 启动，pause/重配关闭。
 - [x] 桌面 mDNS 浏览 LAN 候选：`apps/desktop/lan.go` 周期 `discovery.Browse` 发现 `_necto._udp`，`GetDevices` 返回 `lan_address`，设备页显示“LAN 候选”；已用 fake browse + 设备列表测试。候选仍只是地址提示，不改变当前 hub 连接。
-- [ ] 桌面端实际拨号 LAN 候选并建立 directPeer 会话，LAN→direct→relay 的寻址/回退与 NAS relay 路由。
+- [x] 桌面 LAN 握手探测：`ProbeLanPeer` 读取 mDNS 候选和本地 peer 公钥，以 `ExpectedServerID` 固定 device_id 做 QUIC `Dial` 并发送 Ping / 等 Pong；设备页候选点击后调用并显示结果。已测成功/失败/无候选/非法 ID 和桥接测试。
+- [ ] 把探测连接用于真实 directPeer 同步路由并持久化/重连；LAN→direct→relay 的寻址/回退与 NAS relay 路由。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
-- [x] 桌面设备页/自动发现显示 LAN 候选（不包含内容/密钥，只用地址提示）。
-- [ ] 拨号失败后的 WSS/relay 回退路径与诊断日志。
+- [x] 桌面设备页/自动发现显示 LAN 候选并可做身份固定的握手探测（不交换内容/密钥）。
+- [ ] 探测失败后的 WSS/relay 回退路径与诊断日志。
 - [ ] 模拟器/真机验收：桌面发现手机并直连，防火墙挡住 LAN 后走 relay；手机重启/灭屏/服务被杀后能恢复；至少一条文字与一条文件实测。
 - [ ] 文档：mobile.md、platform.md、testing.md 的能力现状和验收步骤更新。
 

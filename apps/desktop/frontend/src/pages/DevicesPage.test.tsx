@@ -17,16 +17,17 @@ function installBindings(overrides: Record<string, unknown> = {}) {
   const ChooseFilesToSend = vi.fn(async () => [{ path: "/tmp/a.txt", name: "a.txt", transfer_id: "t0" }]);
   const RotateKey = vi.fn(async () => 2);
   const RevokeDevice = vi.fn(async (_deviceID: string) => 3);
+  const ProbeLanPeer = vi.fn(async (_deviceID: string) => true);
   const bindings = {
     GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
-    RotateKey, RevokeDevice, ...overrides,
+    RotateKey, RevokeDevice, ProbeLanPeer, ...overrides,
   };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", { configurable: true, value: { main: { DesktopApp: { ...bindings, ...overrides } } } });
   Object.defineProperty(window, "runtime", { configurable: true, value: { EventsOn } });
   return {
     GetDevices, JoinHub, CreatePairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
-    RotateKey, RevokeDevice, EventsOn,
+    RotateKey, RevokeDevice, ProbeLanPeer, EventsOn,
   };
 }
 
@@ -57,7 +58,9 @@ describe("DevicesPage", () => {
 
     expect(await screen.findByText("2 台设备")).toBeInTheDocument();
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
-    expect(screen.getByText("LAN 候选")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /测试 LAN 直连 客厅电脑/ }));
+    await waitFor(() => expect(bindings.ProbeLanPeer).toHaveBeenCalledWith("remote-id"));
+    expect(await screen.findByText(/LAN 直连握手成功/)).toBeInTheDocument();
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
