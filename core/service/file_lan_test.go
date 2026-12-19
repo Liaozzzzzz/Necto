@@ -146,4 +146,12 @@ func TestSendFileToLANSendsPreparedChunks(t *testing.T) {
 	if fake.chunks == 0 || fake.chunks != int(fake.chunkCount) {
 		t.Fatalf("chunks sent = %d, want %d", fake.chunks, fake.chunkCount)
 	}
+	record, err := dev.ls.GetTransfer(context.Background(), fake.transfer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != localstore.TransferDone || record.BytesDone != int64(record.Size) ||
+		record.UploadPolicy != "lazy" || record.AcceptedAtMs == 0 {
+		t.Fatalf("persisted LAN transfer = %+v", record)
+	}
 }

@@ -51,7 +51,7 @@ var dialLANFileClient = func(ctx context.Context, id *identity.Identity, peer lo
 // prepared chunks over the direct QUIC connection, and waits for FileDone.
 // It deliberately does not change the hub outbox/deliveries ledger; this is an
 // explicit LAN fallback path rather than a replacement hub queue entry.
-func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte, endpoint string) ([]byte, error) {
+func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte, endpoint string) (transferID []byte, retErr error) {
 	if s.chunks == nil {
 		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
@@ -77,16 +77,38 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 	if err != nil {
 		return nil, err
 	}
+	offerBody, err := prepared.Offer.Encode()
+	if err != nil {
+		return nil, err
+	}
+	nowMs := s.now().UnixMilli()
+	record := localstore.Transfer{
+		TransferID: append([]byte(nil), prepared.Offer.TransferID...), Direction: localstore.TransferOut,
+		State: localstore.TransferActive, Name: prepared.Offer.Name, Size: prepared.Offer.Size,
+		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
+		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
+		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
+		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: "lazy",
+	}
+	if err := s.saveTransfer(ctx, record); err != nil {
+		return nil, fmt.Errorf("service: persist LAN transfer: %w", err)
+	}
+	persisted := true
+	defer func() {
+		if !persisted || retErr == nil {
+			return
+		}
+		record.State = localstore.TransferFailed
+		record.Error = retErr.Error()
+		record.UpdatedAtMs = s.now().UnixMilli()
+		_ = s.saveTransfer(context.Background(), record)
+	}()
 	client, err := dialLANFileClient(ctx, s.identity, peer, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("service: dial LAN file peer: %w", err)
 	}
 	defer func() { _ = client.Close() }()
 
-	offerBody, err := prepared.Offer.Encode()
-	if err != nil {
-		return nil, err
-	}
 	if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, offerBody, prepared.Offer.TransferID); err != nil {
 		return nil, err
 	}
@@ -121,6 +143,11 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 		}
 		return nil, fmt.Errorf("service: LAN file offer rejected: %s", reason)
 	}
+	record.AcceptedAtMs = s.now().UnixMilli()
+	record.UpdatedAtMs = record.AcceptedAtMs
+	if err := s.saveTransfer(ctx, record); err != nil {
+		return nil, fmt.Errorf("service: persist LAN acceptance: %w", err)
+	}
 	for i, ref := range prepared.Manifest.Chunks {
 		chunk, err := s.chunks.Get(ref.ChunkID)
 		if err != nil {
@@ -137,6 +164,15 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 		if err := client.SendChunkFrame(body); err != nil {
 			return nil, fmt.Errorf("service: send LAN chunk %d: %w", i, err)
 		}
+		record.BytesDone += int64(ref.PlainLen)
+		record.UpdatedAtMs = s.now().UnixMilli()
+		changed, err := s.store.UpdateTransferProgress(ctx, record.TransferID, record.BytesDone, record.UpdatedAtMs)
+		if err != nil {
+			return nil, fmt.Errorf("service: persist LAN chunk progress: %w", err)
+		}
+		if changed && s.onTransferChanged != nil {
+			s.onTransferChanged()
+		}
 	}
 	done, err := s.lanWaitFileDone(ctx, client, peer, key, prepared.Offer.TransferID)
 	if err != nil {
@@ -144,6 +180,14 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 	}
 	if !done.OK {
 		return nil, fmt.Errorf("service: LAN file transfer failed%s", optionalReason(done.Reason))
+	}
+	record.State = localstore.TransferDone
+	record.BlobID = append([]byte(nil), done.BlobID...)
+	record.BytesDone = int64(record.Size)
+	record.Error = ""
+	record.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.saveTransfer(ctx, record); err != nil {
+		return nil, fmt.Errorf("service: persist completed LAN transfer: %w", err)
 	}
 	return append([]byte(nil), prepared.Offer.TransferID...), nil
 }

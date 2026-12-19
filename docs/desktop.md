@@ -125,4 +125,4 @@ pnpm test:desktop
 下一步是真实 Windows + macOS 双机验收（含拖放、系统敏感标记与内联 HTML/RTF/PNG 往返），然后补 OS keystore、IPC、文件列表/大 blob 富内容与更细的传输进度；P1 移动端的富格式尚未开始。P0 的自动验收与验证命令见 [testing.md](./testing.md)。
 
 
-> 2026-12-19：桌面 `SendFiles` 在 hub 断开且存在 mDNS 候选时回退 `sendFilesViaLAN` → `service.SendFileToLAN`，直连 QUIC 完成 FileOffer/FileAccept/ChunkFrame/FileDone；本轮尚未把 LAN 直投写入 `transfers` 历史行，也未做续传/取消。
+> 2026-12-19：桌面 `SendFiles` 在 hub 断开且存在 mDNS 候选时回退 `sendFilesViaLAN` → `service.SendFileToLAN`，直连 QUIC 完成 FileOffer/FileAccept/ChunkFrame/FileDone；`SendFileToLAN` 会写 `transfers` 发送历史并按块更新 `bytes_done`；尚未做续传/取消。
