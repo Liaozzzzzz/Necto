@@ -321,9 +321,12 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                 // IntentIntegrator defaults to its own request code, which the
                 // listener above would ignore and leave scanQrCode pending.
                 integrator.setRequestCode(SCAN_REQUEST)
+                // The bundled CaptureActivity is sensor-landscape and has no
+                // visible back control. Use Necto's portrait, centred scanner.
+                integrator.setCaptureActivity(NectoScanActivity::class.java)
                 integrator.setPrompt("对准 Necto 配对二维码")
                 integrator.setBeepEnabled(false)
-                integrator.setOrientationLocked(false)
+                integrator.setOrientationLocked(true)
                 integrator.initiateScan()
             } catch (error: Throwable) {
                 if (scanPromise === promise) scanPromise = null
