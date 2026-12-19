@@ -378,6 +378,7 @@ export namespace main {
 	    local: boolean;
 	    joined_at_ms: number;
 	    last_seen_ms: number;
+	    lan_address?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new desktopDevice(source);
@@ -392,6 +393,7 @@ export namespace main {
 	        this.local = source["local"];
 	        this.joined_at_ms = source["joined_at_ms"];
 	        this.last_seen_ms = source["last_seen_ms"];
+	        this.lan_address = source["lan_address"];
 	    }
 	}
 	export class desktopInvitation {

@@ -168,6 +168,7 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 			DeviceID: hexID(p.DeviceID), Name: p.Name, Platform: p.Platform,
 			Online: onlinePeers[string(p.DeviceID)], Local: false,
 			JoinedAtMs: p.JoinedAtMs, LastSeenMs: p.LastSeenMs,
+			LanAddress: a.lanAddress(hexID(p.DeviceID)),
 		})
 	}
 	return out, nil

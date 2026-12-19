@@ -66,6 +66,7 @@ type desktopDevice struct {
 	Local      bool   `json:"local"`
 	JoinedAtMs int64  `json:"joined_at_ms"`
 	LastSeenMs int64  `json:"last_seen_ms"`
+	LanAddress string `json:"lan_address,omitempty"`
 }
 
 type desktopTransferResult struct {
@@ -121,6 +122,12 @@ type DesktopApp struct {
 
 	// syncRT is nil unless the local store has a hub binding and sync is enabled.
 	syncRT *desktopSync
+
+	// LAN discovery cache: device_id (lowercase hex) -> mDNS QUIC address.
+	lanMu        sync.RWMutex
+	lanAddresses map[string]string
+	lanCancel    context.CancelFunc
+	lanDone      chan struct{}
 
 	// pendingNotifications holds mirrored phone notifications in memory only
 	// until the WebView drains them through GetPendingNotifications.
@@ -234,6 +241,7 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.mu.Unlock()
 	a.startWatcher()
 	a.startSync()
+	a.startLanDiscovery(ctx)
 }
 
 // onShutdown is the Wails shutdown callback.
@@ -244,6 +252,7 @@ func (a *DesktopApp) onShutdown(context.Context) {
 // close stops the watcher and closes necto.db once.
 func (a *DesktopApp) close() error {
 	a.closeOnce.Do(func() {
+		a.stopLanDiscovery()
 		a.stopWatcher()
 		a.stopSync()
 		a.closeErr = a.store.Close()

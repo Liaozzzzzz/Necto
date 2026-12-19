@@ -90,7 +90,7 @@ Wails hub，显示“在线 · QUIC”；总览 / 历史 / 文件 / 设备 / 设
 
 ## 3. 未完成 / 未验证的缺口
 
-- **手机作 QUIC server、桌面 LAN 直连与 relay 路由**仍未接入：`core-ts` 已新增 `HandshakeServer` / `QuicServer`（基于原生 bridge 的 listen/accept/acceptStream 和 TLS exporter，已完成双向握手与 Ping/Pong 测试），`DeviceSession` 的 `directPeer` 模式也已支持直接文本/文件收发并回 `EnvelopeAck`（直连文件为 offer→accept 后再流块；断点续传/重试尚未做）。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听（`0.0.0.0:0`），用 `NsdLanAdvertiser` 通过 `NsdManager.registerService` 广播 `_necto._udp` 的 `id/v/fp` TXT；accept 的桌面连接会建立 `DeviceSession directPeer` 会话（直接文本/文件，直连文件仍无断点续传），暂停/重新配对时注销并关闭。桌面发现/拨号手机、LAN→direct→relay 路由仍未接；真机后台/息屏监听仍需实测。NsdManager 已能发现 NAS 的
+- **手机作 QUIC server、桌面 LAN 直连与 relay 路由**仍未接入：`core-ts` 已新增 `HandshakeServer` / `QuicServer`（基于原生 bridge 的 listen/accept/acceptStream 和 TLS exporter，已完成双向握手与 Ping/Pong 测试），`DeviceSession` 的 `directPeer` 模式也已支持直接文本/文件收发并回 `EnvelopeAck`（直连文件为 offer→accept 后再流块；断点续传/重试尚未做）。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听（`0.0.0.0:0`），用 `NsdLanAdvertiser` 通过 `NsdManager.registerService` 广播 `_necto._udp` 的 `id/v/fp` TXT；accept 的桌面连接会建立 `DeviceSession directPeer` 会话（直接文本/文件，直连文件仍无断点续传），暂停/重新配对时注销并关闭。桌面端已能 mDNS 浏览并在设备行显示手机 LAN 候选（`lan_address`），但尚未用候选拨号手机；LAN→direct→relay 路由仍未接；真机后台/息屏监听仍需实测。NsdManager 已能发现 NAS 的
   `_necto._udp` 地址并用它重试 QUIC。
 - **后台 JS 生命周期**：`NectoService` 前台服务启动 `NectoHeadlessTaskService`（React Native
   `HeadlessJsTaskService`，task `NectoHeadless`，timeout=0、allowedInForeground=true）；

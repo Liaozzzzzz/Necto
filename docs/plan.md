@@ -11,7 +11,7 @@
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
 | M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 进行中（内联 HTML/RTF/PNG 已接） | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
-| M5 | 手机 QUIC server / LAN 直连 / relay | 进行中（手机监听/广播、QUIC 握手、directPeer 文本与文件已接） | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
+| M5 | 手机 QUIC server / LAN 直连 / relay | 进行中（手机监听/广播、桌面 LAN 发现候选、QUIC 握手、directPeer 文本与文件已接） | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 待办 | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
 
 ## 通用约束
@@ -130,7 +130,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 75 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；仍缺桌面发现并拨号手机、relay 路由、直接链路断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 75 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`），尚未用候选拨号或路由，也仍缺 relay、直接链路断点续传和真机验收。
 
 ### 实现清单
 
@@ -143,11 +143,12 @@ pnpm --filter @necto/desktop-frontend test
 - [ ] 直接链路的断点续传、取消与超时重试（当前为单次内存流，文件或接收方丢失时需要重新发送）。
 - [x] Android 运行时监听：`MobileRuntime` 在配对后启动 `QuicServer.listen("0.0.0.0:0")`，accept 的 QUIC 连接建立 `DeviceSession directPeer`（直接文本/文件）；`NectoModule.advertiseQuic/stopAdvertiseQuic` + `NsdLanAdvertiser` 注册/注销 `_necto._udp` TXT `id/v/fp`；暂停和重新配对时释放 listener。
 - [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；当前只在 JS runtime 的 init/pair/resume 启动，pause/重配关闭。
-- [ ] 桌面端发现并拨号手机，LAN→direct→relay 的寻址/回退与 NAS relay 路由。
-- [ ] Android `NsdManager` register `_necto._udp` 与 browse：广播自己的临时 UDP 端口、设备 id、fingerprint；桌面 mDNS 能发现并优先级拨号。
+- [x] 桌面 mDNS 浏览 LAN 候选：`apps/desktop/lan.go` 周期 `discovery.Browse` 发现 `_necto._udp`，`GetDevices` 返回 `lan_address`，设备页显示“LAN 候选”；已用 fake browse + 设备列表测试。候选仍只是地址提示，不改变当前 hub 连接。
+- [ ] 桌面端实际拨号 LAN 候选并建立 directPeer 会话，LAN→direct→relay 的寻址/回退与 NAS relay 路由。
 - [ ] 三态寻址收敛：`lan → direct → relay`，2 s 超时、记住上次成功 origin；手机不转发他人流量；relay 走 NAS 的 `RELAY_OPEN(ED)` 约定。
 - [ ] hub/NAS relay 路由与认证复用现有 Go `core/quic`；补 Go↔TS 互操作 integration 测试。
-- [ ] 桌面设备页/自动发现显示 LAN 直连候选；失败回退 WSS/relay；诊断日志不含正文。
+- [x] 桌面设备页/自动发现显示 LAN 候选（不包含内容/密钥，只用地址提示）。
+- [ ] 拨号失败后的 WSS/relay 回退路径与诊断日志。
 - [ ] 模拟器/真机验收：桌面发现手机并直连，防火墙挡住 LAN 后走 relay；手机重启/灭屏/服务被杀后能恢复；至少一条文字与一条文件实测。
 - [ ] 文档：mobile.md、platform.md、testing.md 的能力现状和验收步骤更新。
 

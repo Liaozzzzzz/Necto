@@ -7,7 +7,7 @@ import type { DesktopDevice } from "../lib/types";
 function installBindings(overrides: Record<string, unknown> = {}) {
   const devices: DesktopDevice[] = [
     { device_id: "local-id", name: "书房电脑", platform: 1, online: true, local: true, joined_at_ms: 1, last_seen_ms: 0 },
-    { device_id: "remote-id", name: "客厅电脑", platform: 0, online: true, local: false, joined_at_ms: 2, last_seen_ms: Date.now() },
+    { device_id: "remote-id", name: "客厅电脑", platform: 0, online: true, local: false, joined_at_ms: 2, last_seen_ms: Date.now(), lan_address: "192.0.2.44:4433" },
   ];
   const GetDevices = vi.fn(async () => devices);
   const JoinHub = vi.fn(async () => ({ device_id: "local-id", hub_url: "ws://nas:8080/ws/v1", sas: "123456", epoch: 1 }));
@@ -57,6 +57,7 @@ describe("DevicesPage", () => {
 
     expect(await screen.findByText("2 台设备")).toBeInTheDocument();
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
+    expect(screen.getByText("LAN 候选")).toBeInTheDocument();
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));

@@ -141,6 +141,7 @@ export interface DesktopDevice {
   local: boolean;
   joined_at_ms: number;
   last_seen_ms: number;
+  lan_address?: string;
 }
 
 export interface DesktopPairingView {

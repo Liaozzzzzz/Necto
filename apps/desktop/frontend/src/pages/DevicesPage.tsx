@@ -93,6 +93,12 @@ function DeviceRow({
           <span title={device.device_id}>{shortDeviceId(device.device_id)}</span>
           <span>·</span>
           <span>{devicePlatform(device.platform)}</span>
+          {!device.local && device.lan_address && (
+            <>
+              <span>·</span>
+              <span className="text-moss" title={`mDNS: ${device.lan_address}`}>LAN 候选</span>
+            </>
+          )}
           {!device.local && !device.online && device.last_seen_ms > 0 && (
             <>
               <span>·</span>
