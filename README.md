@@ -103,6 +103,29 @@ wails dev            # 开发
 wails build          # 生产构建，产物在 apps/desktop/build/bin
 ```
 
+### 四端打包（`make`）
+
+仓库根目录的 `Makefile` 调用 `scripts/build-release.sh`，把四端产物**直接平铺**到 `dist/necto-<version>/`，文件名带上端、版本、平台与架构，并生成 `manifest.json`、`README.md` 与 `SHA256SUMS`：
+
+```sh
+make                   # Windows 桌面 + macOS 桌面 + Android + NAS（裸包与 Docker 镜像）
+make windows           # 只打某一端：make windows / macos / android / nas / docker
+make nas               # 只打 NAS：裸包 + Docker 镜像
+make docker            # 只打 NAS 的 Docker 镜像 tar
+make clean             # 删除 $(OUT)
+OUT=dist/nightly make  # 自定义输出目录
+```
+
+| 端 | 产物 |
+| --- | --- |
+| Windows 桌面 | `necto-desktop-<version>-windows-amd64.zip`（`necto-desktop.exe` + `necto.exe`） |
+| macOS 桌面 | `necto-desktop-<version>-macos-<arm64\|amd64>.zip`（`Necto.app` + `necto` CLI，默认本机架构） |
+| Android | `necto-mobile-<version>-android-universal.apk`（四个 ABI 的 release 包，使用 debug keystore 签名） |
+| NAS | `necto-nas-<version>-linux-amd64.tar.gz`、`necto-nas-<version>-linux-arm64.tar.gz`（`nectod` + `necto` + 配置样例 + systemd unit） |
+| NAS Docker 镜像 | `necto-nectod-<version>-linux-<amd64\|arm64>.tar`（`docker load -i` 导入；镜像名 `necto-nectod:<version>`，scratch、无 shell，入口 `/nectod`，健康检查 `/usr/local/bin/necto-health`） |
+
+前置：Go 1.23+、Node 22+、pnpm 11、`zip`；Android 需要 JDK 17、Android SDK、NDK 26.1 与 build-tools 35；NAS Docker 镜像需要可用的 `docker`（`docker buildx` 可用时优先使用）。桌面端需要与 `go.mod` 一致的 Wails CLI：脚本会按顺序检查 `NECTO_WAILS`、`.cache/tools/bin/wails` 和 `PATH` 中的 `wails`，版本不匹配时自动 `go install` `go.mod` 要求的版本到 `.cache/tools`。脚本可在 macOS、Linux 或 WSL 上执行；macOS 桌面只能在 macOS 上构建（其它环境 `make` 会跳过并提示，`make macos` 直接报错）。缺 `apps/mobile/node_modules` 时脚本会先执行 `npm ci`。Docker 镜像直接用本次编译出的二进制与 `FROM scratch` 打包，不依赖从外部拉取基础镜像；没有 Docker 时 `make` 会跳过镜像并提示，只在 `make docker` 时报错。
+
 Docker：
 
 ```sh

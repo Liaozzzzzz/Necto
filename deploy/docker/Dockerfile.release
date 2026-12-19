@@ -1,0 +1,21 @@
+# Runtime image for the NAS Docker tarballs produced by scripts/build-release.sh.
+# The build context is a staging directory containing:
+#   nectod, necto, necto-health, necto.toml, data/, tmp/
+# It uses scratch, so building needs no base-image pull and the image has no
+# shell (use `docker exec <container> /necto ...` for CLI commands).
+FROM scratch
+
+COPY necto /necto
+COPY nectod /nectod
+COPY necto-health /usr/local/bin/necto-health
+COPY necto.toml /etc/necto/necto.toml
+COPY --chown=1000:1000 data/ /var/lib/necto/
+COPY --chown=1000:1000 tmp/ /tmp/
+
+USER 1000:1000
+EXPOSE 8080
+EXPOSE 4433/udp
+VOLUME ["/var/lib/necto"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/usr/local/bin/necto-health"]
+ENTRYPOINT ["/nectod", "--config", "/etc/necto/necto.toml"]
