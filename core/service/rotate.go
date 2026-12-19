@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/keygrant"
@@ -135,4 +137,79 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		}
 	}
 	return plan.Epoch, nil
+}
+
+// autoRotateEligiblePlatform reports whether this implementation participates
+// in automatic rotation. Android's core-ts runtime and the browser web member
+// do not run this scheduler, so they are excluded from leader election.
+func autoRotateEligiblePlatform(platform uint8) bool {
+	switch platform {
+	case uint8(protocol.PlatformWindows), uint8(protocol.PlatformMacOS), uint8(protocol.PlatformLinux):
+		return true
+	default:
+		return false
+	}
+}
+
+// autoRotateLeader reports whether this device is the lowest-id eligible
+// member. Every member sees the same active peer list from DevList, so only
+// one Go desktop/CLI device initiates the scheduled rotation.
+func autoRotateLeader(selfID []byte, selfPlatform uint8, peers []localstore.Peer) bool {
+	if !autoRotateEligiblePlatform(selfPlatform) {
+		return false
+	}
+	leader := selfID
+	for _, peer := range peers {
+		if !autoRotateEligiblePlatform(peer.Platform) {
+			continue
+		}
+		if bytes.Compare(peer.DeviceID, leader) < 0 {
+			leader = peer.DeviceID
+		}
+	}
+	return bytes.Equal(leader, selfID)
+}
+
+// tryScheduledRotation checks whether the current epoch key is older than the
+// configured rotation interval and, when this device is the elected leader,
+// triggers Rotate with ReasonScheduled. Failures are logged and retried on the
+// next DevList or periodic tick.
+func (s *Service) tryScheduledRotation(ctx context.Context) {
+	if s.rotateIntervalDays <= 0 || s.keyStore == nil {
+		return
+	}
+	if !s.autoRotateMu.TryLock() {
+		return
+	}
+	defer s.autoRotateMu.Unlock()
+	s.mu.Lock()
+	current, connected, synced := s.epoch, s.connected, s.membersSynced
+	s.mu.Unlock()
+	if current == 0 || !connected || !synced || !autoRotateEligiblePlatform(s.platform) {
+		return
+	}
+	peers, err := s.store.ListPeers(ctx, false)
+	if err != nil {
+		s.logger.Warn("scheduled rotation: list peers failed", "error", err)
+		return
+	}
+	if !autoRotateLeader(s.identity.DeviceID, s.platform, peers) {
+		return
+	}
+	storedAt, ok, err := s.keyStore.KnotKeyStoredAt(ctx, s.hub.KnotID, current)
+	if err != nil {
+		s.logger.Warn("scheduled rotation: read key age failed", "error", err)
+		return
+	}
+	if !ok {
+		return
+	}
+	interval := time.Duration(s.rotateIntervalDays) * 24 * time.Hour
+	if s.now().Sub(time.UnixMilli(storedAt)) < interval {
+		return
+	}
+	s.logger.Info("scheduled key rotation is due", "epoch", current, "stored_at_ms", storedAt)
+	if _, err := s.Rotate(ctx, RotateOptions{Reason: rotation.ReasonScheduled}); err != nil {
+		s.logger.Debug("scheduled key rotation failed", "error", err)
+	}
 }

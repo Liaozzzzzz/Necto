@@ -572,6 +572,31 @@ func (s *Store) DeleteKnotKeysExpired(ctx context.Context, knotID []byte, belowE
 	return res.RowsAffected()
 }
 
+// KnotKeyStoredAt reports when an epoch key was stored. The boolean is false
+// when the epoch is absent (for example after retention cleanup). Callers use
+// the timestamp to decide whether a scheduled rotation is due.
+func (s *Store) KnotKeyStoredAt(ctx context.Context, knotID []byte, epoch uint32) (int64, bool, error) {
+	if len(knotID) != ids.KnotIDSize {
+		return 0, false, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, false, ErrClosed
+	}
+	var storedAt int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT stored_at_ms FROM knot_keys WHERE knot_id = ? AND epoch = ?`, knotID, epoch).
+		Scan(&storedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("keystore: read knot key stored time: %w", err)
+	}
+	return storedAt, true, nil
+}
+
 // Close checkpoints the WAL, closes keys.db, and wipes the in-memory KEK.
 func (s *Store) Close() error {
 	s.mu.Lock()

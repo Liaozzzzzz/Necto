@@ -188,6 +188,10 @@ type Options struct {
 	// in-memory KeyRing after this many days. Zero selects the config default
 	// (30 days); a negative value disables cleanup.
 	KeyEpochRetentionDays int
+	// RotateIntervalDays enables automatic epoch rotation after this many days.
+	// Only Go desktop/CLI members participate in leader election. Zero disables
+	// scheduled rotation (the configured production default is 90 days).
+	RotateIntervalDays int
 }
 
 // Service is one device's persistent sync runtime.
@@ -210,6 +214,8 @@ type Service struct {
 	retryMin            time.Duration
 	retryMax            time.Duration
 	keyRetentionDays    int
+	rotateIntervalDays  int
+	autoRotateMu        sync.Mutex
 
 	mu            sync.Mutex
 	client        hubClient
@@ -320,9 +326,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
-		keyRetentionDays: keyRetentionDays,
-		onlinePeers:      make(map[string]bool),
-		deviceName:       strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
+		keyRetentionDays:   keyRetentionDays,
+		rotateIntervalDays: opts.RotateIntervalDays,
+		onlinePeers:        make(map[string]bool),
+		deviceName:         strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
 	}, nil
@@ -614,6 +621,24 @@ func (s *Service) runOnce(ctx context.Context) error {
 		}
 	}()
 	defer close(stopWatch)
+	stopAutoRotate := make(chan struct{})
+	defer close(stopAutoRotate)
+	if s.rotateIntervalDays > 0 {
+		go func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-stopAutoRotate:
+					return
+				case <-ticker.C:
+					s.tryScheduledRotation(ctx)
+				}
+			}
+		}()
+	}
 	defer func() {
 		s.mu.Lock()
 		if s.client == client {
@@ -933,6 +958,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 	}
 	s.mu.Unlock()
 	s.notifyPeersChanged()
+	s.tryScheduledRotation(ctx)
 	return nil
 }
 

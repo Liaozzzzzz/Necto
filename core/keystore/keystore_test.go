@@ -450,3 +450,23 @@ func TestDeleteKnotKeysExpiredHonorsAgeAndEpochWindow(t *testing.T) {
 		t.Fatalf("keys after second prune = %+v, %v", got, err)
 	}
 }
+
+func TestKnotKeyStoredAt(t *testing.T) {
+	ctx := context.Background()
+	st := openTestKeystore(t, filepath.Join(t.TempDir(), "keys.db"), testKEK())
+	defer st.Close()
+	knot := seq(0x32, 16)
+	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{{Epoch: 2, Key: seq(0x22, 32)}}); err != nil {
+		t.Fatal(err)
+	}
+	storedAt, ok, err := st.KnotKeyStoredAt(ctx, knot, 2)
+	if err != nil || !ok || storedAt <= 0 {
+		t.Fatalf("KnotKeyStoredAt = %d, %v, %v; want a positive timestamp", storedAt, ok, err)
+	}
+	if _, ok, err := st.KnotKeyStoredAt(ctx, knot, 9); err != nil || ok {
+		t.Fatalf("missing epoch storedAt = ok %v, err %v; want false, nil", ok, err)
+	}
+	if _, _, err := st.KnotKeyStoredAt(ctx, seq(0x01, 15), 2); err == nil {
+		t.Fatal("malformed knot_id accepted by KnotKeyStoredAt")
+	}
+}

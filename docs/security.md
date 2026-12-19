@@ -263,7 +263,8 @@ sealed_identity = XChaCha20-Poly1305(KEK, nonce=random24, {seed, x_priv, device_
 - **已接线到设备侧**：`core/service.Rotate` 调 `rotation.PlanRotation` 生成 epoch+1 的每个剩余成员 KeyGrant/KeyRotate/Revoke，先持久化并安装新 key，再经 WSS 发送 grants 和公告；hub 将 KeyGrant 存入 `key_grants` 队列、收 `KeyAck` 后标记 acked，收到 KeyRotate/Revoke 时单步推进 `epoch.current`、撤销成员表记录、驱逐被撤销设备的在线连接并广播 DevList。设备收到 KeyGrant 后写 `keys.db` 并更新内存 KeyRing。
 - **已补**：`necto key rotate` / `necto revoke` CLI 与桌面设备页的 `RotateKey` / `RevokeDevice` 已可用（桌面显示当前 epoch，并在操作前要求确认）；Revoke 会调用 `PurgeMemberQueues` 删除被移除成员的未投递信封收件人行与 KeyGrant 队列，并驱逐其在线连接。
 - **已补**：旧 epoch key 的 30 天自动清理已接入 `core/service`（连接、收到 KeyGrant 与本地 Rotate 后按 `keys.db.stored_at_ms` 调用 `keystore.DeleteKnotKeysExpired`，只清理 `< current-1` 且超过 `retention.key_epoch_retention_days` 的 key，并同步清理内存 KeyRing）。
-- **仍未完成**：发件方对每个收件人的 KeyAck 跟踪/重试、自动轮换调度。`core/rotation` 的纯策略仍可独立测试。
+- **自动轮换调度（v0.14）**：`Service.tryScheduledRotation` 在 DevList 到达时和连接期间每小时检查。若当前 epoch key 的 `stored_at_ms` 已超过 `security.rotate_interval_days`，且本机是 Windows/macOS/Linux 的 Go 成员中 device_id 最小者，就以 `ReasonScheduled` 调 `Rotate`。Android/web 成员不参与选主；leader 离线时会在它上线后补做。
+- **仍未完成**：发件方对每个收件人的 KeyAck 跟踪/重试。`core/rotation` 的纯策略仍可独立测试。
 
 ---
 
