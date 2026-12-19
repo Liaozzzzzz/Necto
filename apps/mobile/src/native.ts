@@ -30,6 +30,13 @@ export interface PendingNotification {
   replyable: boolean;
 }
 
+export interface DiscoveredHub {
+  address: string;
+  host: string;
+  port: number;
+  deviceId: string;
+}
+
 export interface NectoNativeModule {
   readClipboard(): Promise<ClipboardRead | null>;
   writeClipboard(text: string): Promise<boolean>;
@@ -50,6 +57,7 @@ export interface NectoNativeModule {
   replyNotification(notificationId: string, text: string): Promise<boolean>;
   scanQrCode(): Promise<string | null>;
   saveReceivedFile(name: string, base64: string, mime: string | null): Promise<string>;
+  discoverHubQuic(deviceIdHex: string, timeoutMs: number): Promise<DiscoveredHub | null>;
 }
 
 export const nectoNative = (NativeModules.Necto as NectoNativeModule | undefined) ?? null;

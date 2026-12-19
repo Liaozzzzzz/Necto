@@ -309,7 +309,7 @@ packages/core-ts/
 - 不做 iOS 专属系统集成（分享扩展、后台模式、`UIPasteboard` 监听）；界面上显示"iOS 尚未实现"或隐藏 iOS 入口。
 - **CI**：只保证 iOS 壳能过编译（可选，P1 之后）；**不进 P0/P1 验收**。
 
-> 实现现状（2026-12-19）：`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（十个 C ABI 导出函数、loopback 流/exporter 测试、四个 Android ABI 的 16 KB 页对齐交叉编译）；`core-ts` 已新增 `QuicClient` / `QuicBridgePort`、`nativeQuicBridge` 与 `DeviceSession`；`apps/mobile/` 的 React Native 0.77 Android 应用已接入 Keystore 密封身份、扫码/粘贴配对码 + SAS 确认、QUIC 优先/WSS 回退、断线重连、文本收发、分享文本/文件、手机接收文件并落盘、剪贴板磁贴、前台服务、Headless JS 后台、通知镜像（Android NotificationListener → core-ts → Go service → 桌面应用内卡片与回复）与 `assembleDebug` 构建（newArch=false），详见 [mobile.md](./mobile.md)。仍未完成：NsdManager 直连/relay（手机 QUIC server）、通知撤回/点击跳转等增强与真机验收；iOS 只有空壳。桌面端已实现 `core/quic` + `_necto._udp` mDNS + 桌面配对/设备/文件拖放（落在主窗口设备页，不是托盘图标）；Windows 仍为剪贴板序号轮询而非 `WM_CLIPBOARDUPDATE`，macOS/Linux 的富格式剪贴板未实现。
+> 实现现状（2026-12-19）：`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（十个 C ABI 导出函数、loopback 流/exporter 测试、四个 Android ABI 的 16 KB 页对齐交叉编译）；`core-ts` 已新增 `QuicClient` / `QuicBridgePort`、`nativeQuicBridge` 与 `DeviceSession`；`apps/mobile/` 的 React Native 0.77 Android 应用已接入 Keystore 密封身份、扫码/粘贴配对码 + SAS 确认、QUIC 优先/WSS 回退（含 NsdManager mDNS 地址发现）、断线重连、文本收发、分享文本/文件、手机接收文件并落盘、剪贴板磁贴、前台服务、Headless JS 后台、通知镜像（Android NotificationListener → core-ts → Go service → 桌面应用内卡片与回复）与 `assembleDebug` 构建（newArch=false），详见 [mobile.md](./mobile.md)。仍未完成：手机作为 QUIC server 的 LAN 直连/relay、通知撤回/点击跳转等增强与真机验收；iOS 只有空壳。桌面端已实现 `core/quic` + `_necto._udp` mDNS + 桌面配对/设备/文件拖放（落在主窗口设备页，不是托盘图标）；Windows 仍为剪贴板序号轮询而非 `WM_CLIPBOARDUPDATE`，macOS/Linux 的富格式剪贴板未实现。
 
 ---
 

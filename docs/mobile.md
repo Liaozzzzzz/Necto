@@ -35,6 +35,10 @@
   手机收到回复后 `NectoNotificationListener.reply` 通过 `RemoteInput.addResultsToIntent` 注入原通知 action。
   通知正文不写 NAS 日志；桌面只在内存中暂存。桌面同时用 `beeep` 发 OS 通知中心通知（best-effort），
   应用内卡片负责展示详情与回复。
+- **mDNS 地址发现**：`NectoModule.discoverHubQuic` 通过 Android `NsdManager` 浏览
+  `_necto._udp`，用 TXT `id` 匹配已绑定的 NAS device_id 并解析 host:port（MulticastLock 仅在
+  发现期间持有，2 秒超时）。`MobileRuntime` 在已存 `quicUrl` 缺失或连接失败时用发现结果重试
+  QUIC；成功握手（仍 pin 期望的 server device_id）后保存地址，失败再回退 WSS。
 - **手机接收文件**：`DeviceSession` 接受 `FileOffer`（缺清单时回 `FileAccept.needManifest`），按清单
   用 `ChunkFetch` 拉 `BLOB_CHUNK`，逐块校验 `ChunkID`/`cid`/AEAD，完成后再校验总大小与 `blob_id`，
   回 `FileDone`；`onFileReceived` 交给 `MobileRuntime`，由 `NectoModule.saveReceivedFile` 写入
@@ -65,8 +69,8 @@ cd android && ./gradlew assembleDebug
 
 ## 3. 仍缺的 P1 项
 
-- **mDNS / NsdManager / 手机作 QUIC server 的 LAN 直连 / relay 路由**尚未接入；
-  目前只做“手机作为 QUIC 客户端直连 NAS 的 `quicUrl`，失败回退 WSS”。
+- **手机作 QUIC server、桌面 LAN 直连与 relay 路由**尚未接入；NsdManager 已能发现 NAS 的
+  `_necto._udp` 地址并用它重试 QUIC，但手机尚不监听/广播自己的 QUIC server。
 - **后台 JS 生命周期**：`NectoService` 前台服务启动 `NectoHeadlessTaskService`（React Native
   `HeadlessJsTaskService`，task `NectoHeadless`，timeout=0、allowedInForeground=true）；
   `index.js` 注册该 task，headless 与 UI 共用 `src/appRuntime.ts` 的同一个 `MobileRuntime`，

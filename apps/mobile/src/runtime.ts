@@ -304,8 +304,28 @@ export class MobileRuntime {
         });
         return {kind: 'quic', client};
       } catch {
-        // UDP blocked or no QUIC listener: fall back to the WSS binding.
+        // UDP blocked, stale port, or no QUIC listener: try mDNS, then WSS.
       }
+    }
+    if (quicBridge && nectoNative && typeof nectoNative.discoverHubQuic === 'function') {
+      try {
+        const found = await nectoNative.discoverHubQuic(this.binding.deviceId, 2000);
+        if (found) {
+          const endpoint = `quic://${found.address}`;
+          try {
+            const client = await QuicClient.connect(quicBridge, endpoint, {
+              identity: this.identity, capabilities: CAPABILITIES, peerLookup,
+              expectedServerId: hub.deviceId, allowUnpaired: false,
+              handshakeTimeoutMs: 3500, dialTimeoutMs: 3500,
+            });
+            // The mDNS hit is only an address hint; the handshake above pinned
+            // the expected server device_id. Save the working endpoint.
+            this.binding.quicUrl = endpoint;
+            void AsyncStorage.setItem(BINDING_KEY, JSON.stringify(this.binding)).catch(() => undefined);
+            return {kind: 'quic', client};
+          } catch { /* discovered but unusable; fall back to WSS */ }
+        }
+      } catch { /* NSD can be unavailable (permission/ROM); WSS still works */ }
     }
     const client = await WssClient.connect(this.binding.url, {
       identity: this.identity, capabilities: CAPABILITIES, peerLookup,

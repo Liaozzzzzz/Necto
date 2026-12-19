@@ -33,6 +33,7 @@ import java.util.concurrent.Executors
 class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactApplicationContext) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val nsdDiscovery = NsdHubDiscovery(reactApplicationContext)
     private var scanPromise: Promise? = null
 
     private val scanListener = object : ActivityEventListener {
@@ -232,6 +233,29 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
+    fun discoverHubQuic(deviceIdHex: String, timeoutMs: Double, promise: Promise) {
+        if (!Regex("^[0-9a-fA-F]{32}$").matches(deviceIdHex)) {
+            promise.reject("E_NSD", "device_id 必须是 32 位 hex")
+            return
+        }
+        mainHandler.post {
+            val started = nsdDiscovery.discover(deviceIdHex.lowercase(), timeoutMs.toLong()) { result ->
+                if (result == null) {
+                    promise.resolve(null)
+                } else {
+                    Arguments.createMap().apply {
+                        putString("address", result["address"] as String)
+                        putString("host", result["host"] as String)
+                        putDouble("port", (result["port"] as Int).toDouble())
+                        putString("deviceId", result["deviceId"] as String)
+                    }.let { promise.resolve(it) }
+                }
+            }
+            if (!started) promise.reject("E_NSD", "mDNS 发现已在进行中")
+        }
+    }
+
+    @ReactMethod
     fun saveReceivedFile(name: String, base64: String, mime: String?, promise: Promise) = onIo(promise) {
         val bytes = Base64.decode(base64, Base64.DEFAULT)
         val safeName = safeReceiveName(name)
@@ -282,6 +306,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     override fun invalidate() {
+        nsdDiscovery.close()
         reactApplicationContext.removeActivityEventListener(scanListener)
         ioExecutor.shutdownNow()
         super.invalidate()
