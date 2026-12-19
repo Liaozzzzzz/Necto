@@ -28,7 +28,9 @@ class MemoryTransport implements MemberTransport {
 
   sendDeliveredAck(_ids: Uint8Array[]): void { this.delivered++; }
 
+  dropChunkFrames = 0;
   sendChunkFrame(payload: Uint8Array): void {
+    if (this.dropChunkFrames > 0) { this.dropChunkFrames -= 1; return; }
     const handler = this.peer?.chunkHandler;
     if (handler) void Promise.resolve(handler(payload.slice())).catch(() => undefined);
   }
@@ -153,6 +155,41 @@ describe("DeviceSession direct peer mode", () => {
     expect(sent.size).toBe(data.length);
     expect(sent.chunkCount).toBeGreaterThan(0);
     expect(progress[progress.length - 1]).toBe(sent.chunkCount);
+    await a.stop();
+    await b.stop();
+  });
+
+
+  it("retries direct chunks after a FileDone timeout", async () => {
+    const aId = generateIdentity(counterRandom(201));
+    const bId = generateIdentity(counterRandom(240));
+    const knotId = new Uint8Array(16).fill(0x23);
+    const key = new Uint8Array(32).fill(6);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const files: { name: string; data: Uint8Array; size: number }[] = [];
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(244), nowMs: () => 1_766_000_000_100, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(254), nowMs: () => 1_766_000_000_100, capabilities: 41,
+      onFileReceived: (record) => { files.push({ name: record.name, data: record.data, size: record.size }); },
+    });
+    a.start();
+    b.start();
+    aTransport.dropChunkFrames = 1;
+    const data = new Uint8Array(64 << 10);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 17) & 0xff;
+    const sent = await a.sendFile(data, "retry.bin", { timeoutMs: 120, directRetries: 1 });
+    expect(sent.size).toBe(data.length);
+    expect(files).toHaveLength(1);
+    expect(files[0].data).toEqual(data);
     await a.stop();
     await b.stop();
   });

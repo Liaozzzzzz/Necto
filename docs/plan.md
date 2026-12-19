@@ -143,7 +143,7 @@ pnpm --filter @necto/desktop-frontend test
 
 ## M5 — 手机 QUIC server / LAN 直连 / relay
 
-现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 85 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
+现状：`cmd/quicbridge` 的 listen/accept C ABI 与 Kotlin/JNI 透传已有测试；本轮给 `core-ts` 补了 `HandshakeServer` 与 `QuicServer`（基于同一 bridge 的 accept/handshake，含 QUIC exporter 绑定与 86 项 Vitest）；`DeviceSession({directPeer:true})` 已能在直接 QUIC/对等传输上完成文本/文件收发并回 `EnvelopeAck`。Android `MobileRuntime` 已在配对后启动 `QuicServer` 监听、用 `NsdLanAdvertiser` 注册 `_necto._udp` 并接受 directPeer 会话，暂停/重新配对时关闭；桌面 `onStartup` 起后台 `discovery.Browse` 扫描 LAN 候选并显示在设备行（`lan_address`）；设备页可点“LAN 候选 · 测试”调用 `ProbeLanPeer`，按设备公钥固定身份完成 QUIC 握手并 Ping/Pong；hub 离线时新捕获的文本/富剪贴板事件还会把同一封 pending outbox 信封经 LAN 直投到候选 peer（outbox 仍保持 pending，恢复后补发）。手机 runtime 把各会话的 seen 集合并入 hub 会话，避免两路重复应用。仍缺双向/常驻 direct 路由、文件 LAN 直投、relay 回退、断点续传和真机验收。
 
 ### 实现清单
 
@@ -153,7 +153,8 @@ pnpm --filter @necto/desktop-frontend test
 - [x] `core-ts.HandshakeServer`：QUIC/WSS transcript、Hello/HelloAck/Auth/AuthOk、客户端签名验证、允许首次配对、unknown peer 拒绝；`QuicServer.listen/accept` 基于 bridge listen/accept/acceptStream + TLS exporter，返回服务端 `QuicClient` 连接对象（已用 TS client 双向握手和 Ping/Pong 测试）。
 - [x] `DeviceSession` 的 `directPeer:true` 文本角色：直接连接时对已处理入站信封回 `EnvelopeAck`，失败回 `EnvelopeReject`；`sendText` 可等待它，已用双向内存对等传输做单测。
 - [x] 直接链路的文件块：`directPeer` 下先发带 manifest 的 FileOffer，收 FileAccept 后再通过 `sendChunkFrame` 直接流式发块，接收端完成后回 FileDone；hub 模式仍在 offer 前把块传 NAS CAS。已用双端内存对等传输覆盖 300 KiB 文件与进度。
-- [ ] 直接链路的断点续传、取消与超时重试（当前为单次内存流，文件或接收方丢失时需要重新发送）。
+- [x] 直连文件 FileDone 超时重试：`DeviceSession.sendFile` 在 directPeer 下等待 FileDone 超时后重发全部块（默认 `directRetries=2`，直接对等默认 30s 超时；幂等接收端只收缺失块）；新增丢一块后重试成功的 MemoryTransport 测试。
+- [ ] 后续完整直连断点续传与取消（当前重发全部块不是续传）；跨连接恢复和接收方能力协商仍未做。
 - [x] Android 运行时监听：`MobileRuntime` 在配对后启动 `QuicServer.listen("0.0.0.0:0")`，accept 的 QUIC 连接建立 `DeviceSession directPeer`（直接文本/文件）；`NectoModule.advertiseQuic/stopAdvertiseQuic` + `NsdLanAdvertiser` 注册/注销 `_necto._udp` TXT `id/v/fp`；暂停和重新配对时释放 listener。
 - [ ] 后台生命周期真机验证：前台服务/息屏/系统杀进程时是否持续监听并正确重新 advertise；当前只在 JS runtime 的 init/pair/resume 启动，pause/重配关闭。
 - [x] 桌面 mDNS 浏览 LAN 候选：`apps/desktop/lan.go` 周期 `discovery.Browse` 发现 `_necto._udp`，`GetDevices` 返回 `lan_address`，设备页显示“LAN 候选”；已用 fake browse + 设备列表测试。候选仍只是地址提示，不改变当前 hub 连接。

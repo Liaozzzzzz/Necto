@@ -125,6 +125,8 @@ export interface DeviceSendFileOptions {
   envelopeTtlMs?: number;
   mime?: string;
   timeoutMs?: number;
+  /** Direct-peer file sends only: resend chunks after a FileDone timeout (default 2). */
+  directRetries?: number;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
 }
 
@@ -625,15 +627,30 @@ export class DeviceSession {
       const ack = this.waitForAck(msgId, options.timeoutMs);
       this.transport.sendEnvelope(encodeEnvelope(env));
       await ack;
+      let done: FileDone;
       if (this.directPeer) {
-        const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
+        const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
+        const accept = await withTimeout(accepted!, directTimeoutMs, "FileAccept");
         if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
-        for (let i = 0; i < frames.length; i++) {
-          this.transport.sendChunkFrame!(frames[i]);
-          options.onProgress?.(i + 1, frames.length);
+        const retries = Math.max(0, Math.min(5, options.directRetries ?? 2));
+        let completed: FileDone | undefined;
+        for (let attempt = 0; attempt <= retries; attempt++) {
+          for (let i = 0; i < frames.length; i++) {
+            this.transport.sendChunkFrame!(frames[i]);
+            if (attempt === 0) options.onProgress?.(i + 1, frames.length);
+          }
+          try {
+            completed = await withTimeout(outcome, directTimeoutMs, "FileDone");
+            break;
+          } catch (err) {
+            if (attempt >= retries) throw err;
+          }
         }
+        if (!completed) throw new DeviceSessionError("device: direct file send ended without FileDone");
+        done = completed;
+      } else {
+        done = await withTimeout(outcome, options.timeoutMs, "FileDone");
       }
-      const done = await withTimeout(outcome, options.timeoutMs, "FileDone");
       if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
       return {
         msgId, transferId: transferId.slice(), name, size: data.length, chunkCount: refs.length,
