@@ -70,7 +70,7 @@ necto/
 **P0 之后仍未实现**（没有用假数据或绕过路径冒充）：
 
 - **富格式剪贴板**：图片、HTML、RTF、文件列表剪贴板仍不支持；当前文本同步、系统敏感标记与本地/远端文本历史已跑通。Windows 仍为轮询而非事件驱动；Linux 桌面剪贴板仍返回不支持。
-- **移动端**：`apps/mobile`、Android 分享/磁贴/通知镜像、`cmd/quicbridge` 与 Android Keystore 均尚未开始；`core-ts` 仍是协议/Golden 实现与 admin 浏览器发送端。
+- **移动端**：`apps/mobile`、Android 分享/磁贴/通知镜像与 Android Keystore 尚未开始；`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（C ABI + loopback 测试），Kotlin/JNI 适配与移动应用尚未接入；`core-ts` 仍是协议/Golden 实现与 admin 浏览器发送端。
 - **桌面与运维缺口**：OS keystore 适配器（目前为 `master.key` KeyfileProvider）、`core/ipc` 与 `necto status/doctor/clip/history` 等设备命令、桌面通知/托盘气泡、自动轮换调度、KeyAck 跟踪/重试、旧 epoch 30 天自动清理、应用层 `ClipAck`/每设备投递明细、存储配额强校验仍待办。CAS 已有按最后上传/读取时间的 TTL 清扫。
 - **Admin Web**：浏览器已可用 SAS 配对解锁并发送文本/文件（P1 功能，不属于 P0）；仍缺真实浏览器 Playwright E2E、多收件人选择以及大文件流式/进度体验。
 - **P2**：文件夹双向增量同步、版本/冲突副本、回收站、Windows 大文件惰性粘贴尚未开始。
