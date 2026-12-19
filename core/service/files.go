@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -15,6 +16,12 @@ import (
 	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/transfer"
+)
+
+var (
+	// ErrTransferNotActive means CancelTransfer was called for a transfer that
+	// is not currently in flight (already done, failed, cancelled or unknown).
+	ErrTransferNotActive = errors.New("service: file transfer is not active")
 )
 
 type outgoingFile struct {
@@ -49,12 +56,31 @@ func (s *Service) saveTransfer(ctx context.Context, record localstore.Transfer) 
 }
 
 // SendFile prepares a file drop, uploads all encrypted chunks to the hub CAS
-// with BLOB_CHUNK frames, then queues a signed FileOffer. It requires a live
-// connection because uploads are not persisted in the local outbox; once the
-// offer is queued, delivery itself can continue through the hub queue.
+// with BLOB_CHUNK frames, then queues a signed FileOffer to every other member.
+// It requires a live connection because uploads are not persisted in the local
+// outbox; once the offer is queued, delivery itself can continue through the
+// hub queue.
 func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
+	return s.SendFileTo(ctx, path, nil)
+}
+
+// SendFileTo is SendFile with an explicit recipient list. A nil or empty
+// recipients slice keeps the broadcast drop semantics (every other member).
+// Recipients are validated by the hub when the offer is enqueued; callers
+// should normally resolve them from the local peer table (as the CLI does).
+func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]byte) ([]byte, error) {
 	if s.chunks == nil {
 		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
+	}
+	if len(recipients) > 0 {
+		copies := make([][]byte, len(recipients))
+		for i, recipient := range recipients {
+			if len(recipient) != 16 || bytesEqual(recipient, s.identity.DeviceID) {
+				return nil, fmt.Errorf("%w: recipient %d is not another 16-byte member", ErrInvalidConfig, i)
+			}
+			copies[i] = append([]byte(nil), recipient...)
+		}
+		recipients = copies
 	}
 	s.mu.Lock()
 	client := s.client
@@ -113,7 +139,7 @@ func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 		s.dropOutgoing(keyID)
 		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
 	}
-	if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileOffer, offerBody, "file", prepared.Offer.TransferID); err != nil {
+	if err := s.sendFileEnvelopeTo(ctx, recipients, protocol.MsgFileOffer, offerBody, "file", prepared.Offer.TransferID); err != nil {
 		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
 		return nil, err
 	}
@@ -125,6 +151,10 @@ func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ pr
 	if len(recipient) > 0 {
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
+	return s.sendFileEnvelopeTo(ctx, recipients, typ, body, kind, threadID)
+}
+
+func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
 	epoch, key, err := s.keyForSend()
 	if err != nil {
 		return err
@@ -451,7 +481,7 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 		return nil
 	}
 	if len(missing) > 0 {
-		return nil
+		return s.updateIncomingProgress(ctx, state, missing)
 	}
 	path, done, err := state.receiver.Finalize(s.currentDownloadDir())
 	if err != nil {
@@ -477,6 +507,79 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	}
 	s.dropIncoming(keyID, state)
 	return nil
+}
+
+// updateIncomingProgress persists how many plaintext bytes have already been
+// received (and passed chunk validation) while a transfer is still active. It
+// is called after every accepted chunk and after reconnect recovery, so the
+// file history UI can show real progress instead of an indeterminate bar.
+func (s *Service) updateIncomingProgress(ctx context.Context, state *incomingFile, missing [][]byte) error {
+	manifest, ok := state.receiver.Manifest()
+	if !ok {
+		return nil
+	}
+	missingSet := make(map[string]struct{}, len(missing))
+	for _, id := range missing {
+		missingSet[string(id)] = struct{}{}
+	}
+	var done int64
+	for _, ref := range manifest.Chunks {
+		if _, stillMissing := missingSet[string(ref.ChunkID)]; !stillMissing {
+			done += int64(ref.PlainLen)
+		}
+	}
+	if done == state.record.BytesDone {
+		return nil
+	}
+	state.record.BytesDone = done
+	state.record.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.saveTransfer(ctx, state.record); err != nil {
+		return fmt.Errorf("service: persist incoming transfer progress: %w", err)
+	}
+	return nil
+}
+
+// CancelTransfer stops an in-flight outgoing or incoming file transfer. The
+// cancelled state is persisted locally first; a FileCancel envelope is then
+// queued (and sent immediately when connected) so the peer stops as well.
+// Completed/failed/cancelled transfers return ErrTransferNotActive.
+func (s *Service) CancelTransfer(ctx context.Context, transferID []byte) error {
+	if len(transferID) != ids.TransferIDSize {
+		return fmt.Errorf("%w: transfer_id is %d bytes", ErrInvalidConfig, len(transferID))
+	}
+	keyID := hex.EncodeToString(transferID)
+	s.filesMu.Lock()
+	out := s.outgoingFiles[keyID]
+	in := s.incomingFiles[keyID]
+	if out != nil {
+		delete(s.outgoingFiles, keyID)
+	}
+	s.filesMu.Unlock()
+
+	if out != nil {
+		out.record.State = localstore.TransferCancelled
+		out.record.Error = transfer.CancelCancelled.String()
+		out.record.UpdatedAtMs = s.now().UnixMilli()
+		if err := s.saveTransfer(ctx, out.record); err != nil {
+			return fmt.Errorf("service: persist cancelled outgoing transfer: %w", err)
+		}
+		body, err := transfer.FileCancel{
+			TransferID: append([]byte(nil), transferID...), Reason: transfer.CancelCancelled,
+		}.Encode()
+		if err != nil {
+			return err
+		}
+		// Broadcast: an outgoing offer is normally a drop to every other
+		// member, and a recipient that already finished simply ignores it.
+		if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileCancel, body, "file", transferID); err != nil {
+			return err
+		}
+		return nil
+	}
+	if in != nil {
+		return s.cancelIncoming(ctx, in, in.sender, transferID, transfer.CancelCancelled)
+	}
+	return ErrTransferNotActive
 }
 
 func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sender []byte, transferID []byte, reason transfer.CancelReason) error {
@@ -648,6 +751,9 @@ func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, stat
 	s.filesMu.Unlock()
 	out.record.State = state
 	out.record.UpdatedAtMs = s.now().UnixMilli()
+	if state == localstore.TransferDone && out.record.BytesDone < int64(out.record.Size) {
+		out.record.BytesDone = int64(out.record.Size)
+	}
 	if len(blobID) > 0 {
 		out.record.BlobID = append([]byte(nil), blobID...)
 	}

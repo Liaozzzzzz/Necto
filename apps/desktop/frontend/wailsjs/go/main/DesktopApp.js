@@ -6,6 +6,10 @@ export function ApplyEvent(arg1) {
   return window['go']['main']['DesktopApp']['ApplyEvent'](arg1);
 }
 
+export function CancelTransfer(arg1) {
+  return window['go']['main']['DesktopApp']['CancelTransfer'](arg1);
+}
+
 export function CaptureCurrentClipboard() {
   return window['go']['main']['DesktopApp']['CaptureCurrentClipboard']();
 }

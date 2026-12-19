@@ -1,24 +1,44 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/config"
+	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/service"
 )
+
+// recipientFlags collects repeatable and/or comma-separated --to values.
+type recipientFlags []string
+
+func (r *recipientFlags) String() string { return strings.Join(*r, ",") }
+
+func (r *recipientFlags) Set(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			*r = append(*r, part)
+		}
+	}
+	return nil
+}
 
 func runSend(configPath string, explicit bool, keyfile string, args []string) int {
 	fs := flag.NewFlagSet("necto send", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	timeout := fs.Duration("timeout", 15*time.Second, "how long to wait for the hub connection")
+	var to recipientFlags
+	fs.Var(&to, "to", "recipient device id (hex, unique prefix) or display name; repeatable or comma-separated (default: all other members)")
 	path := ""
 	if len(args) > 0 && len(args[0]) > 0 && args[0][0] != '-' {
 		path = args[0]
@@ -29,7 +49,7 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	}
 	if path == "" {
 		if fs.NArg() != 1 {
-			fmt.Fprintln(os.Stderr, "Usage: necto [--config path] [--keyfile path] send <file> [--timeout 15s]")
+			fmt.Fprintln(os.Stderr, "Usage: necto [--config path] [--keyfile path] send <file> [--to <device>]... [--timeout 15s]")
 			return 2
 		}
 		path = fs.Arg(0)
@@ -57,6 +77,11 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	defer st.Close()
 	defer ks.Close()
 	defer id.Wipe()
+	recipients, err := resolveSendRecipients(ctx, st, to)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "necto:", err)
+		return 1
+	}
 	chunks, err := cas.Open(filepath.Join(cfg.Storage.Root, "chunks"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
@@ -85,7 +110,7 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
 	}
-	transferID, err := svc.SendFile(ctx, path)
+	transferID, err := svc.SendFileTo(ctx, path, recipients)
 	if err != nil {
 		cancel()
 		<-runDone
@@ -99,4 +124,74 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 	cancel()
 	<-runDone
 	return 0
+}
+
+// resolveSendRecipients maps --to values (device id, unique hex prefix or
+// unique display name) to active local peers. An empty list keeps the
+// broadcast behavior of plain "necto send <file>".
+func resolveSendRecipients(ctx context.Context, st *localstore.Store, values []string) ([][]byte, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	peers, err := st.ListPeers(ctx, false)
+	if err != nil {
+		return nil, fmt.Errorf("list local peers: %w", err)
+	}
+	active := make([]localstore.Peer, 0, len(peers))
+	for _, peer := range peers {
+		if peer.State == localstore.PeerActive {
+			active = append(active, peer)
+		}
+	}
+	seen := make(map[string]bool, len(values))
+	out := make([][]byte, 0, len(values))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(value, "0x"), "0X"))
+		if trimmed == "" {
+			continue
+		}
+		var matches []localstore.Peer
+		if decoded, err := hex.DecodeString(trimmed); err == nil && len(decoded) == 16 {
+			for _, peer := range active {
+				if bytes.Equal(peer.DeviceID, decoded) {
+					matches = append(matches, peer)
+					break
+				}
+			}
+		}
+		if len(matches) == 0 {
+			for _, peer := range active {
+				if strings.EqualFold(strings.TrimSpace(peer.Name), value) {
+					matches = append(matches, peer)
+				}
+			}
+		}
+		if len(matches) == 0 && len(trimmed) >= 4 {
+			prefix := strings.ToLower(trimmed)
+			for _, peer := range active {
+				if strings.HasPrefix(hex.EncodeToString(peer.DeviceID), prefix) {
+					matches = append(matches, peer)
+				}
+			}
+		}
+		switch len(matches) {
+		case 0:
+			return nil, fmt.Errorf("no active member matches %q (use a device id or display name)", raw)
+		case 1:
+		default:
+			names := make([]string, 0, len(matches))
+			for _, peer := range matches {
+				names = append(names, fmt.Sprintf("%s (%s)", peer.Name, hex.EncodeToString(peer.DeviceID)[:8]))
+			}
+			return nil, fmt.Errorf("%q matches multiple members: %s", raw, strings.Join(names, ", "))
+		}
+		key := hex.EncodeToString(matches[0].DeviceID)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, append([]byte(nil), matches[0].DeviceID...))
+	}
+	return out, nil
 }

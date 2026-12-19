@@ -34,17 +34,18 @@ function installFileHistoryBridge(items: FileHistoryItem[]) {
   const ChooseFilesToSend = vi.fn(async () => [
     { path: "/tmp/季度报告.pdf", name: "季度报告.pdf", transfer_id: "chosen-0" },
   ]);
+  const CancelTransfer = vi.fn(async (_transferID: string) => true);
   const OnFileDrop = vi.fn();
   const OnFileDropOff = vi.fn();
   Object.defineProperty(window, "go", {
     configurable: true,
-    value: { main: { DesktopApp: { GetFileHistory, SendFiles, ChooseFilesToSend } } },
+    value: { main: { DesktopApp: { GetFileHistory, SendFiles, ChooseFilesToSend, CancelTransfer } } },
   });
   Object.defineProperty(window, "runtime", {
     configurable: true,
     value: { EventsOn: vi.fn(() => vi.fn()), OnFileDrop, OnFileDropOff },
   });
-  return { GetFileHistory, SendFiles, ChooseFilesToSend, OnFileDrop, OnFileDropOff };
+  return { GetFileHistory, SendFiles, ChooseFilesToSend, CancelTransfer, OnFileDrop, OnFileDropOff };
 }
 
 afterEach(() => {
@@ -190,5 +191,35 @@ describe("FileHistoryPage", () => {
     await waitFor(() => expect(drop).toBeDefined());
     act(() => drop?.(10, 20, ["/tmp/设计稿.zip"]));
     await waitFor(() => expect(bindings.SendFiles).toHaveBeenCalledWith(["/tmp/设计稿.zip"]));
+  });
+
+  it("cancels an in-flight transfer from its row", async () => {
+    const active = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-000000000102",
+      direction: "in",
+      state: "active",
+      name: "大文件.bin",
+      size_bytes: 8_388_608,
+      bytes_done: 1_048_576,
+    });
+    const bindings = installFileHistoryBridge([active]);
+    const onToast = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <FileHistoryPage
+        canSend
+        refreshToken={0}
+        onToast={onToast}
+      />,
+    );
+
+    expect(await screen.findByText("大文件.bin")).toBeInTheDocument();
+    expect(screen.getByText(/已传输 1\.0 MB \/ 8\.0 MB/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "取消传输 大文件.bin" }));
+    await waitFor(() => expect(bindings.CancelTransfer).toHaveBeenCalledWith(active.transfer_id));
+    await waitFor(() =>
+      expect(onToast).toHaveBeenCalledWith("已取消 大文件.bin 的传输。", "success"),
+    );
   });
 });

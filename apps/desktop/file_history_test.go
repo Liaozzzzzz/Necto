@@ -134,3 +134,13 @@ func TestSettingsUpdateChangesDownloadDirectory(t *testing.T) {
 		t.Fatalf("unrelated history lookup changed: %v", err)
 	}
 }
+
+func TestCancelTransferRejectsInvalidAndUnknownRequests(t *testing.T) {
+	env := newAppTestEnv(t)
+	if _, err := env.app.CancelTransfer("not-a-transfer-id"); err == nil {
+		t.Fatal("CancelTransfer accepted a malformed transfer id")
+	}
+	if _, err := env.app.CancelTransfer("0123456789abcdef0123456789abcdef"); err == nil {
+		t.Fatal("CancelTransfer accepted an unknown/inactive transfer")
+	}
+}

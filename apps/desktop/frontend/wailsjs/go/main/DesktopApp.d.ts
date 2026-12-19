@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function ApplyEvent(arg1:string):Promise<main.HistoryEvent>;
 
+export function CancelTransfer(arg1:string):Promise<boolean>;
+
 export function CaptureCurrentClipboard():Promise<main.CaptureResult>;
 
 export function ChooseDownloadDirectory():Promise<string>;

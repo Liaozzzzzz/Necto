@@ -10,7 +10,7 @@ import type {
   FileTimeRange,
   ToastTone,
 } from "../lib/types";
-import { buttonGhost, buttonPrimary, eyebrow, inputClass, panel } from "../lib/ui";
+import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { Select, type SelectOption } from "../components/Select";
@@ -121,7 +121,15 @@ function SummaryItem({
   );
 }
 
-function FileRow({ item }: { item: FileHistoryItem }) {
+function FileRow({
+  item,
+  cancelling,
+  onCancel,
+}: {
+  item: FileHistoryItem;
+  cancelling: boolean;
+  onCancel: (item: FileHistoryItem) => void;
+}) {
   const meta = stateMeta(item.state);
   const incoming = item.direction === "in";
   return (
@@ -190,6 +198,16 @@ function FileRow({ item }: { item: FileHistoryItem }) {
                   </span>
                 )}
               </p>
+              <button
+                type="button"
+                className={cn(buttonSecondary, "mt-2.5")}
+                disabled={cancelling}
+                onClick={() => onCancel(item)}
+                aria-label={`取消传输 ${item.name || "未命名文件"}`}
+              >
+                <Icon name="close" size={12} />
+                {cancelling ? "正在取消…" : "取消传输"}
+              </button>
             </div>
           )}
 
@@ -244,6 +262,7 @@ export function FileHistoryPage({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [sending, setSending] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [resolvedQuery, setResolvedQuery] = useState("");
@@ -360,6 +379,20 @@ export function FileHistoryPage({
     }
   }
   sendFilesRef.current = (paths) => void sendDroppedFiles(paths);
+
+  async function cancelTransfer(item: FileHistoryItem) {
+    if (cancellingId) return;
+    setCancellingId(item.transfer_id);
+    try {
+      await desktop.cancelTransfer(item.transfer_id);
+      onToast(`已取消 ${item.name || "文件"} 的传输。`, "success");
+      setVersion((value) => value + 1);
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   const summary = result?.summary ?? { sent: 0, received: 0, active: 0, failed: 0 };
   const items = result?.items ?? [];
@@ -541,7 +574,12 @@ export function FileHistoryPage({
           <>
             <ul className="divide-y divide-line/60">
               {items.map((item) => (
-                <FileRow key={item.transfer_id} item={item} />
+                <FileRow
+                  key={item.transfer_id}
+                  item={item}
+                  cancelling={cancellingId === item.transfer_id}
+                  onCancel={(row) => void cancelTransfer(row)}
+                />
               ))}
             </ul>
             {result?.has_more && (

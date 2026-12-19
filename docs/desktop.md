@@ -29,7 +29,7 @@
 |---|---|
 | 跨端同步 | 有 `hub.binding` 时已接入 `core/service`；QUIC 优先（2 s 尝试）、WSS 回退，outbox、ClipPut 收发、应用回调、DevList 在线状态均已接入。没有 binding 时仍为 `paired=false`、`online=false`、`sync_available=false` |
 | 配对 / 设备发现 / 密钥 | 设备页支持粘贴配对码 JoinHub、生成二维码/SAS 邀请、显示真实设备与在线状态；启动时可按 hub DeviceId 做 mDNS 发现。桌面 KEK 当前使用 `<root>/master.key` 的 KeyfileProvider（待 OS keystore adapters 替换） |
-| 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；仍没有逐块进度条/取消 UI，也没有按收件人筛选 |
+| 文件投递 / 拖放 | 文件历史页提供拖放区、原生多选文件、主动发送以及文件历史；接收自动落到 `file.download_dir`（默认系统下载目录，可改）。文件历史支持双向记录、搜索与方向/状态/时间筛选。`localstore.transfers` v0006 与 CAS 让进行中的传输跨重启续传；接收端逐块进度会写入文件历史，发送/接收中的传输可在文件历史行内取消（本地持久化 `TransferCancelled` 并发送 `FileCancel`）；仍没有按收件人筛选，发送端上传阶段也只有排队/等待状态 |
 | 图片、HTML、RTF、文件列表剪贴板 | 当前只处理文本；非文本剪贴板会被当作空/跳过 |
 | Windows 事件驱动监听 | 当前使用剪贴板序号轮询（300–2000 ms），没有 `AddClipboardFormatListener` 隐藏窗口 |
 | macOS / Linux 剪贴板后端 | macOS 已有 NSPasteboard 文本后端（cgo + Objective-C，主线程队列访问、ConcealedType 跳过、changeCount 修订号）；Linux 仍返回 `ErrClipboardUnsupported`。macOS 侧本次仅完成编译验证，尚无真机手工验收记录 |

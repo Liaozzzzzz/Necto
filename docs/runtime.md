@@ -251,7 +251,7 @@ dir = ""                      # 默认 <root>/logs
 | `necto pair join <uri>` | 在未配对设备上以 QR 为输入：AllowUnpaired WSS 握手 → PairHello/Accept/Confirm → 写入 keys.db、HubBinding、inviter peer | `--hub` 覆盖 WSS URL；`--sas` 要求输入确认才算成功；`--timeout` 控制配对超时 |
 | `necto clip` | `clip.current`（打印文本） | `--kind` 选项 |
 | `necto clip --push <file>` | 读文件 → `clip.push_text` | 文件 ≤ inline threshold 才能"进剪贴板"；更大 → `file.send` |
-| `necto send <path>` | 已实现：已配对设备经 `core/service.SendFile` 上传加密块到 hub CAS 并公告 FileOffer（默认广播到其他成员） | 当前只接受本地文件路径，`--to` 设备选择/进度回执尚未实现；直接打开 store/keystore |
+| `necto send <path>` | 已实现：已配对设备经 `core/service.SendFileTo` 上传加密块到 hub CAS 并公告 FileOffer（默认广播到其他成员）；`--to <device>` 可按设备 id、唯一前缀或显示名定向（可重复/逗号分隔） | 仍只接受本地文件路径；等待最终完成的进度回执尚未实现；直接打开 store/keystore |
 | `necto pull <id>` | 从 drop 拉取（`ChunkFetch`） | P0 可选 |
 | `necto pin <id>` | `clip.pin` | P2 |
 | `necto paused on\|off` | `pause.set` | |

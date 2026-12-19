@@ -59,7 +59,7 @@
 - OS keystore 适配器（macOS Keychain、Windows DPAPI、Android Keystore）；桌面/守护进程当前仍使用 `KeyfileProvider`。旧库未配对、无 pending outbox 的随机 `device_id` 会在首次启动时安全迁移为派生 ID（并改写本机事件 origin）；已配对库仍拒绝改 ID。
 - 移动端 `apps/mobile` 的 React Native 0.77 应用已接入业务（Keystore 身份、配对、QUIC/WSS 同步、文本/文件发送、分享/磁贴/前台服务/通知镜像）；仍缺相机扫码、NsdManager 直连/relay、Headless JS、手机接收文件与真机验收。`cmd/quicbridge` 的 Go `c-shared` 桥、Kotlin/JNI 适配、`core-ts` 的 `QuicClient` / `DeviceSession` 已接；`core-ts` 同时仍是 admin 浏览器发送端。
 - 自动轮换调度、发送方 KeyAck 跟踪/重试、30 天旧 epoch 清理、KeyRotate/Revoke 的桌面入口；手动 `necto key rotate` / `necto revoke` 已实现，Revoke 会清理被移除成员的队列。
-- 文件传输的逐块进度/取消 UI、收件人筛选/`sent_to` 账本、`upload_policy=lazy`、失败撤回与重试、NAS 的完整引用计数/配额强校验；当前按 `file_ttl_hours` 对 CAS 做最后访问时间清扫。
+- 文件传输的发送端逐块进度、收件人筛选/`sent_to` 账本、`upload_policy=lazy`、失败撤回与重试、NAS 的完整引用计数/配额强校验；当前按 `file_ttl_hours` 对 CAS 做最后访问时间清扫。接收端逐块进度持久化、双向 `CancelTransfer`（发送 `FileCancel`）与 CLI `send --to` 定向收件人已接线。
 - `core/ipc` 与 `necto status/doctor/clip/history` 等设备命令、桌面通知/托盘气泡、移动/富格式平台集成。
 
 ## 3. 验证

@@ -205,6 +205,29 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 	return results, nil
 }
 
+// CancelTransfer cancels one in-flight incoming or outgoing file transfer.
+// The local row is persisted as cancelled and a FileCancel envelope is queued
+// for the peer. A transfer that already finished returns a clear error instead
+// of silently rewriting its final history state.
+func (a *DesktopApp) CancelTransfer(transferID string) (bool, error) {
+	id, err := hex.DecodeString(strings.TrimSpace(transferID))
+	if err != nil || len(id) != 16 {
+		return false, errors.New("无效的文件传输 ID")
+	}
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return false, errors.New("尚未配对，无法取消文件传输")
+	}
+	if err := rt.service.CancelTransfer(context.Background(), id); err != nil {
+		if errors.Is(err, service.ErrTransferNotActive) {
+			return false, errors.New("该文件传输已经结束，无法取消")
+		}
+		return false, fmt.Errorf("取消文件传输失败: %w", err)
+	}
+	a.emit(eventTransferChanged, transferID)
+	return true, nil
+}
+
 // ChooseFilesToSend opens the native multi-file picker and sends the selected
 // files. This is the toolbar path; drag/drop uses SendFiles directly.
 func (a *DesktopApp) ChooseFilesToSend() ([]desktopTransferResult, error) {
