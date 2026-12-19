@@ -3,6 +3,7 @@ import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./m
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
+import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
 import { fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
@@ -180,6 +181,8 @@ export interface DeviceSessionConfig {
   /** Clipboard kinds this caller can apply. Defaults to plain text only. */
   acceptedClipKinds?: number[];
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
+  onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   /** Called after an incoming FileOffer's bytes are fully verified. Defaults to dropping the data. */
@@ -296,6 +299,8 @@ export class DeviceSession {
   private readonly platform: number;
   private readonly acceptedClipKinds: Set<number>;
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
+  private readonly onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
+  private readonly onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
@@ -337,6 +342,8 @@ export class DeviceSession {
     this.platform = config.platform ?? 3;
     this.acceptedClipKinds = new Set(config.acceptedClipKinds ?? [ClipKind.Text]);
     this.onClip = config.onClip;
+    this.onClipPin = config.onClipPin;
+    this.onClipDelete = config.onClipDelete;
     this.onNotification = config.onNotification;
     this.onNotificationReply = config.onNotificationReply;
     this.onFileReceived = config.onFileReceived;
@@ -539,6 +546,31 @@ export class DeviceSession {
         timer = setTimeout(() => waiter.reject(new DeviceSessionError("device: timeout waiting for EnvelopeAck")), timeoutMs);
       }
     });
+  }
+
+  /** Broadcast a signed ClipPin/ClipDelete control for one event id. */
+  private async sendClipControl(controlType: number, body: Uint8Array, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
+    this.ensureRunning();
+    const now = this.now();
+    const msgId = uuidV7(now, this.random(10));
+    const epoch = this.currentEpoch();
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: 0, recipients: options.recipients ?? [],
+      bodyType: controlType,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
+    const ack = this.waitForAck(msgId, options.timeoutMs);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+    await ack;
+  }
+
+  async sendClipPin(eventId: Uint8Array, pinned: boolean, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
+    await this.sendClipControl(MessageTypes.ClipPin, encodeClipPin({eventId, pinned}), options);
+  }
+
+  async sendClipDelete(eventId: Uint8Array, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
+    await this.sendClipControl(MessageTypes.ClipDelete, encodeClipDelete({eventId}), options);
   }
 
   /** Publish a text ClipPut and wait for the hub's EnvelopeAck. */
@@ -889,6 +921,20 @@ export class DeviceSession {
       case MessageTypes.FileCancel:
         this.handleFileCancel(opened.msgBytes);
         return;
+      case MessageTypes.ClipPin: {
+        const pin = decodeClipPin(opened.msgBytes);
+        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+        this.rememberMessage(env.msgId);
+        if (this.onClipPin) await this.onClipPin({eventId: pin.eventId.slice(), pinned: pin.pinned});
+        return;
+      }
+      case MessageTypes.ClipDelete: {
+        const del = decodeClipDelete(opened.msgBytes);
+        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+        this.rememberMessage(env.msgId);
+        if (this.onClipDelete) await this.onClipDelete(del.eventId.slice());
+        return;
+      }
       case MessageTypes.NotifyPut:
         await this.handleNotificationPut(env, opened.msgBytes);
         return;

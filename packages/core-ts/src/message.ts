@@ -95,6 +95,8 @@ export const MessageTypes = {
   KeyAck: 0x0053,
   MemberAdmit: 0x0054,
   MemberProfile: 0x0055,
+  ClipPin: 0x0060,
+  ClipDelete: 0x0061,
   NotifyPut: 0x0080,
   NotifyReply: 0x0081,
 } as const;

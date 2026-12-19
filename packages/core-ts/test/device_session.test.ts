@@ -4,6 +4,7 @@ import {
   decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
   encodeFileAccept, encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
+  encodeClipPin, decodeClipPin, encodeClipDelete,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
 } from "../src";
@@ -620,6 +621,57 @@ describe("DeviceSession rich send", () => {
     expect(clip.mime).toBe("text/html");
     expect(clip.preview).toBe("send rich");
     expect(clip.payload.inline).toEqual(html);
+    await session.stop();
+  });
+});
+
+
+describe("DeviceSession clipboard controls", () => {
+  it("dispatches verified ClipPin and ClipDelete callbacks", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const pins: { eventId: Uint8Array; pinned: boolean }[] = [];
+    const deletes: Uint8Array[] = [];
+    const session = await baseSession(receiver, transport, {
+      onClipPin: (record) => { pins.push(record); },
+      onClipDelete: (eventId) => { deletes.push(eventId); },
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const now = 1_766_000_000_000;
+    const eventId = new Uint8Array(16).fill(7);
+    const header = (fill: number, bodyType: number): EnvelopeHeader => ({
+      knotId, epoch: 1, sender: sender.deviceId.slice(), msgId: uuidV7(now, new Uint8Array(10).fill(fill)),
+      sentAtMs: now, ttlMs: 0, recipients: [], bodyType,
+    });
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(
+      header(21, MessageTypes.ClipPin), k1, sender.ed25519Seed, encodeClipPin({ eventId, pinned: true }),
+    )) });
+    await waitFor(() => pins.length === 1, "ClipPin callback");
+    expect(pins[0].pinned).toBe(true);
+    expect(pins[0].eventId).toEqual(eventId);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(
+      header(22, MessageTypes.ClipDelete), k1, sender.ed25519Seed, encodeClipDelete({ eventId }),
+    )) });
+    await waitFor(() => deletes.length === 1, "ClipDelete callback");
+    expect(deletes[0]).toEqual(eventId);
+    await session.stop();
+  });
+
+  it("sends signed ClipPin messages and waits for the hub ack", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(identity, transport);
+    session.start();
+    const eventId = new Uint8Array(16).fill(3);
+    await session.sendClipPin(eventId, true, { timeoutMs: 1000 });
+    expect(transport.sentEnvelopes.length).toBeGreaterThan(0);
+    const env = decodeEnvelope(transport.sentEnvelopes[transport.sentEnvelopes.length - 1]);
+    expect(env.bodyType).toBe(MessageTypes.ClipPin);
+    const opened = openEnvelope(env, k1, identity.ed25519Public);
+    expect(decodeClipPin(opened.msgBytes)).toEqual({ eventId, pinned: true });
     await session.stop();
   });
 });
