@@ -24,3 +24,4 @@ export * from "./quic_client";
 export * from "./device_session";
 export * from "./base64";
 export * from "./quic_bridge_native";
+export * from "./notify";

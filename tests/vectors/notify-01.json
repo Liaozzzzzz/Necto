@@ -1,0 +1,18 @@
+{
+  "note": "necto/1 P1 notification mirror payloads: NotifyPut (0x0080) and NotifyReply (0x0081) travel as Envelope bodies. Timestamps are ms since epoch; notification_id is 16 bytes chosen by the origin device.",
+  "notification_id_hex": "00112233445566778899aabbccddeeff",
+  "put": {
+    "app_name": "Messages",
+    "package": "com.example.messages",
+    "title": "Alice",
+    "text": "Are you there?",
+    "posted_at_ms": 1766000000000,
+    "replyable": true,
+    "cbor_hex": "a7015000112233445566778899aabbccddeeff02684d657373616765730374636f6d2e6578616d706c652e6d657373616765730465416c696365056e41726520796f752074686572653f061b0000019b2dcd7c0007f5"
+  },
+  "reply": {
+    "text": "Yes, on my way",
+    "sent_at_ms": 1766000001000,
+    "cbor_hex": "a3015000112233445566778899aabbccddeeff026e5965732c206f6e206d7920776179031b0000019b2dcd7fe8"
+  }
+}

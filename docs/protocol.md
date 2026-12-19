@@ -477,6 +477,8 @@ wrap_C  = canonical_cbor({1: epoch u32, 2: nonce bstr(24), 3: ct bytes,
 | `0x0061` | `ClipDelete` | 任意 | P2 | 删除某事件 |
 | `0x0070` | `ManifestExchange` | 任意 | P2 | 同步模式清单 |
 | `0x0071` | `SyncConflict` | 任意 | P2 | 冲突通告 |
+| `0x0080` | `NotifyPut` | 手机→其他成员 | P1 | 一条 Android 通知的镜像（信封 body；见 §7.12） |
+| `0x0081` | `NotifyReply` | 任意→通知来源 | P1 | 对 `NotifyPut` 的直接回复（信封 body） |
 
 > `ChunkFetch`（`0x0014`）的字段见 [transfer.md](./transfer.md) §9.1：B 解密清单后把
 > `{chunk_id, index, offset, chunk_len}` 列表发给 NAS，NAS 只按 `chunk_id` 从 CAS 读密文、
@@ -691,6 +693,26 @@ ContentId = BLAKE3(
   KeyGrant；收到它的成员把该设备从本地成员表移除，并在之后的握手/信封校验中拒绝它。发起方自己立即切到 `epoch`；其他成员收到并安装
   `KeyGrant` 后再切。**KeyRotate 不改变成员表**。P1 阶段尚无 owner/管理员角色：任一已认证成员都可发起（与 security.md §5.2 的信任模型一致）。
 - 收到迟到的 `KeyGrant.epoch < current` 仍应保存（旧密钥保留 30 天）；但内容层对 `epoch < current-1` 的拒绝规则不变（§8）。`KeyAck` 发送后才能宣告该 epoch 在本端可用。
+
+### 7.12 通知镜像 — `NotifyPut` `0x0080` / `NotifyReply` `0x0081`（P1）
+
+通知内容与其他内容层消息一样放在**签名加密的 Envelope** 里（`body_type` 为下表的类型），
+不是 Control：NAS 只看到密文与元数据。能力位 bit 7（`NOTIFY`）表示成员支持通知镜像。
+
+| 消息 | 字段 |
+|---|---|
+| `NotifyPut` | `{1: notification_id bstr(16), 2: app_name tstr, 3: package tstr, 4: title tstr ‖ null, 5: text tstr ‖ null, 6: posted_at_ms i64, 7: replyable bool}` |
+| `NotifyReply` | `{1: notification_id bstr(16), 2: text tstr, 3: sent_at_ms i64}` |
+
+- `notification_id` 由来源设备生成（同一通知的更新保持同一 ID）；接收端按 `(envelope.sender, notification_id)` 去重/更新。`NotifyPut` 的 `envelope.sender`
+  就是通知来源设备；`NotifyReply` 必须把该 `NotifyPut` 的来源设备放进 `recipients`（只回给来源，不广播）。
+- `app_name` 必须为 1–200 字节的合法 UTF-8；`package` ≤ 256 字节；`title` ≤ 512 字节、`text` ≤ 4096 字节，
+  二者至少一个非空；`posted_at_ms` / `sent_at_ms` ≥ 0。回复文本 1–2048 字节。
+- `replyable=true` 仅表示来源设备的系统通知带有可直接回复的 `RemoteInput`；接收端不应把它当作安全授权。
+  来源设备收到 `NotifyReply` 后，仅当 `notification_id` 仍对应当前可回复的通知时才把文本注入该通知的回复 action。
+- 建议实现过滤：不镜像自己发出的通知、常驻（ongoing）通知与空的 group summary；用户授予
+  `NotificationListenerService` 权限后才采集。通知正文不进 NAS 日志；桌面只在本机内存中保留用于展示/回复。
+- `notify-01.json` golden vector 固定两条消息的规范 CBOR；Go `core/notify` 与 TS `core-ts/src/notify.ts` 回放。
 
 ---
 

@@ -63,6 +63,11 @@ const (
 	MsgClipDelete   MessageType = 0x0061
 	MsgManifestExch MessageType = 0x0070
 	MsgSyncConflict MessageType = 0x0071
+
+	// P1 notification mirror. Payloads live in core/notify and travel inside
+	// signed Envelopes (not Control), so notification text stays encrypted.
+	MsgNotifyPut   MessageType = 0x0080
+	MsgNotifyReply MessageType = 0x0081
 )
 
 // Known reports whether t is a defined message type in this version.
@@ -76,7 +81,7 @@ func (t MessageType) Known() bool {
 		MsgDevList, MsgPing, MsgPong, MsgPresence, MsgDeliveredAck, MsgError,
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
 		MsgMemberAdmit, MsgMemberProfile,
-		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict:
+		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply:
 		return true
 	default:
 		return false
@@ -157,6 +162,10 @@ func (t MessageType) String() string {
 		return "ManifestExchange"
 	case MsgSyncConflict:
 		return "SyncConflict"
+	case MsgNotifyPut:
+		return "NotifyPut"
+	case MsgNotifyReply:
+		return "NotifyReply"
 	default:
 		return fmt.Sprintf("Unknown(0x%04x)", uint16(t))
 	}
