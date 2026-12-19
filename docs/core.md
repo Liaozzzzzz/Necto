@@ -22,6 +22,7 @@
 | `core/cas` | 设备/NAS 共用的加密块内容寻址存储：`chunks/<2 hex>/<2 hex>/<64 hex>` 分片、按 `ChunkID = BLAKE3(ciphertext)` 校验、0600 临时文件 + fsync + 原子 rename、重复写幂等、读取时复验地址、删除幂等。由 `transfer.ChunkStore` 直接使用。 |
 | `core/keygrant` | KeyGrant 规范 CBOR；`key_material` 数组；AAD；用临时 X25519 + 收件人 X25519 公钥封装密钥的 `Seal` 与 `Open`；epoch 集合和 `key_epochs` 一致性校验；`Grant.ID()` / `Ack()` / `KeyAck` 编解码；`NewKnotKey` 与 `SealForRecipients` 轮换辅助。 |
 | `core/rotation` | P1 `KeyRotate` / `Revoke` Control 字段、reason 枚举与规范 CBOR（epoch 必须为 previous+1）；`PlanRotation` 生成新 epoch key、按剩余成员生成 KeyGrant、撤销目标校验；`EpochState` 受理 KeyGrant/安装发起者计划、维护 `current` / `min_accepted_epoch`（epoch < current-1 拒绝）、同 epoch key 冲突拒绝。 |
+| `core/notify` | P1 通知镜像的 `NotifyPut` / `NotifyReply` 规范 CBOR 与 UTF-8/长度校验；由 Envelope 加密承载（`docs/protocol.md` §7.12）。 |
 | `core/session` | 按客户端/服务端角色持有 c2s/s2c 与方向标签；`Seal` / `Open` 把 `frame.Message` 封成一个 SEALED 帧；`SealControl` / `OpenControl`；`CheckPairingPolicy` 在 `needs_pairing` 会话只放行 Pair*/DevList Control；Close 清空密钥。 |
 | `core/sync` | 剪贴板发送/接收管道：`PreviewText`、`NewTextClipPut`（inline 文本 ClipPut，content_id 基于原文）、`SealClipPut`（校验 header body_type 与 sender==origin）与 `OpenClipPut`（解信封、解 ClipPut、校验 origin==envelope.sender）；`DurableGuard` 把内存 `LoopGuard` 与 localstore 持久化表组合起来。 |
 | `core/localstore` | 迁移 v0002：`applied_fingerprints` / `seen_messages` 的 upsert、未过期查询与按时间清理（已由 `sync.DurableGuard` 使用）。迁移 v0003：`peers` 本地成员表与 `UpsertPeer` / `GetPeer` / `ListPeers` / `RevokePeer`（公钥/knot 冲突与已撤销成员不可被静默复活）。迁移 v0004：`InsertText` 改用 necto/1 BLAKE3 `content_id`，同事务把旧 SHA-256 内容地址迁移并清掉依赖旧地址的指纹；`InsertRemoteText` 存储远端文本事件（校验 ContentId、`(origin,seq)` / event_id 幂等、不推进本地 seq）。迁移 v0005：`outbox` 持久化队列与 `EnqueueOutbox` / `PendingOutbox` / `GetOutbox` / `AckOutbox` / `DeferOutbox`（attempts、next_try_ms、last_error）。迁移 v0006：`transfers` 保存方向/状态、FileOffer/manifest、blob/path；`SaveTransfer` / `GetTransfer` / `ListTransfers` / `PruneTransfers` 支持重启续传。`BindDeviceID` 把本地 `device_id` 绑定为派生 DeviceId，已有不同值时拒绝覆盖。 |
@@ -56,7 +57,7 @@
 
 - `core/clipboard` 的 P1/P2 消息体（ClipPin / ClipDelete 等）、富剪贴板（HTML/图片/RTF/文件列表）与 CF_HTML 旧 charset 转码；应用层 `ClipAck` 仍未由 service 消费，`deliveries` 每设备投递账本也未建。
 - OS keystore 适配器（macOS Keychain、Windows DPAPI、Android Keystore）；桌面/守护进程当前仍使用 `KeyfileProvider`。旧库未配对、无 pending outbox 的随机 `device_id` 会在首次启动时安全迁移为派生 ID（并改写本机事件 origin）；已配对库仍拒绝改 ID。
-- 移动端 `apps/mobile` 的 React Native 0.77 脚手架已落地（业务待接）以及 Android 分享/磁贴/Keystore/前台服务原生模块；`cmd/quicbridge` 的 Go `c-shared` QUIC 原语桥已落地（C ABI + loopback 测试），Kotlin/JNI 适配与四 ABI 构建脚本已接；`core-ts` 新增 `QuicClient` / `QuicBridgePort`（QUIC 绑定握手与帧分发，fake bridge 单测）、`nativeQuicBridge` base64 适配与 `DeviceSession`（受信设备接收泵、去重/DeliveredAck、DevList、KeyGrant、`sendText`/`sendFile`），目前承担协议实现与 admin 浏览器发送端，不是移动应用。
+- 移动端 `apps/mobile` 的 React Native 0.77 应用已接入业务（Keystore 身份、配对、QUIC/WSS 同步、文本/文件发送、分享/磁贴/前台服务/通知镜像）；仍缺相机扫码、NsdManager 直连/relay、Headless JS、手机接收文件与真机验收。`cmd/quicbridge` 的 Go `c-shared` 桥、Kotlin/JNI 适配、`core-ts` 的 `QuicClient` / `DeviceSession` 已接；`core-ts` 同时仍是 admin 浏览器发送端。
 - 自动轮换调度、发送方 KeyAck 跟踪/重试、30 天旧 epoch 清理、KeyRotate/Revoke 的桌面入口；手动 `necto key rotate` / `necto revoke` 已实现，Revoke 会清理被移除成员的队列。
 - 文件传输的逐块进度/取消 UI、收件人筛选/`sent_to` 账本、`upload_policy=lazy`、失败撤回与重试、NAS 的完整引用计数/配额强校验；当前按 `file_ttl_hours` 对 CAS 做最后访问时间清扫。
 - `core/ipc` 与 `necto status/doctor/clip/history` 等设备命令、桌面通知/托盘气泡、移动/富格式平台集成。

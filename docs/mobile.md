@@ -27,7 +27,13 @@
     `NectoStatus` 把已连接 / 离线 / 暂停同步到常驻通知和磁贴状态。
   - `NectoModule` 还用 `NectoStatus.update` / `TileService.requestListeningState` 刷新磁贴。
 - **界面**：状态/传输、配对（含 SAS 确认）、设备列表、发送文字、本机收发历史、
-  暂停/恢复、立即重连、电池优化设置入口。收到文本会写入系统剪贴板并记入历史。
+  暂停/恢复、立即重连、电池优化设置入口与通知访问权限入口。收到文本会写入系统剪贴板并记入历史。
+- **通知镜像（P1 端到端）**：`NectoNotificationListener` 过滤自身/常驻/group summary 通知，
+  以 `sbn.key` 的 SHA-256 前 16 字节作为通知 ID；`NotificationInbox` 排队交给 JS。
+  `DeviceSession.sendNotification` 发送 `NotifyPut`，`DeviceSession.sendNotificationReply` 只向来源设备发 `NotifyReply`。
+  桌面 Go `service` 的 `OnNotification` / `SendNotificationReply` 经 Wails 应用内卡片展示并回复；
+  手机收到回复后 `NectoNotificationListener.reply` 通过 `RemoteInput.addResultsToIntent` 注入原通知 action。
+  通知正文不写 NAS 日志；桌面只在内存中暂存。当前“弹出”是应用内卡片，不是 OS 级通知。
 - **QUIC 桥**：见 `cmd/quicbridge/README.md`。Android `QuicBridgeModule` 把
   `read/write/exportKeyingMaterial` 以 base64 跨 RN bridge；`scripts/build-quicbridge.sh`
   构建四个 ABI 的 `.so`（16 KB 页对齐）；`QuicClient` 用 0x01 绑定四消息握手。
@@ -45,14 +51,14 @@ cd android && ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
 
-本次已执行：`go test ./...`、`pnpm test:core-ts`（53 个测试）、移动端 `tsc`、Jest（5 个测试）、
-Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`（release APK 含 Hermes bundle 和
-四个 ABI 的 `libquicbridge.so`）。真机/模拟器运行与仪器测试尚未执行。
+本次已执行：`go test ./...`、`pnpm test:core-ts`（57 个测试）、`pnpm test:desktop`（28 个测试）、
+移动端 `tsc`、Jest（5 个测试）、Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`
+（release APK 含 Hermes bundle 和四个 ABI 的 `libquicbridge.so`）。
+通知镜像新增了 Go `core/notify` codec + `notify-01.json` golden vector、
+`core/service` 真实 hub 往返测试与桌面 App 通知卡片测试。真机/模拟器运行与仪器测试尚未执行。
 
 ## 3. 仍缺的 P1 项
 
-- **通知镜像**：Android `NotificationListenerService` 尚未实现，协议里也只有 `NOTIFY`
-  能力位；还需要通知消息类型、桌面 toast 与回复链路。
 - **相机扫码**：当前靠粘贴 `necto://pair` 文本；未接相机扫码库（二维码内容仍是同一 URI）。
 - **mDNS / NsdManager / 手机作 QUIC server 的 LAN 直连 / relay 路由**尚未接入；
   目前只做“手机作为 QUIC 客户端直连 NAS 的 `quicUrl`，失败回退 WSS”。
@@ -62,4 +68,6 @@ Metro 生产 bundle、`assembleDebug` 与 `assembleRelease`（release APK 含 He
 - **手机接收文件**：`DeviceSession` 目前只把 ClipPut 文本写入剪贴板并 ack；收到
   FileOffer 没有接受/保存/ChunkFetch 流程（P1 验收只要求手机→PC 文件，PC→手机文件仍缺）。
 - **分享大文件**：`readSharedFile` 以 base64 整块跨 bridge 读入 JS 内存；未做边读边分块。
+- **通知镜像的 OS 级弹窗/通知中心与真机验证**：当前为应用内卡片；通知撤回、点击跳转、
+  多个 action 的选择与通知权限引导仍可补强。
 - **Android Keystore 解锁策略、二维码过期/本地存储清理、测试仪器化**仍是后续项。
