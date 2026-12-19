@@ -11,6 +11,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/codec"
 	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/foldersync"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/manifest"
@@ -28,6 +29,10 @@ type outgoingFile struct {
 	prepared  transfer.PreparedDrop
 	record    localstore.Transfer
 	uploading bool
+	// have is the receiver's FileAccept.Have list. Sync/backup uploads skip
+	// these already-present content-addressed chunks; drops deliberately keep
+	// their deterministic upload prefix behaviour.
+	have map[string]struct{}
 }
 
 type incomingFile struct {
@@ -35,6 +40,7 @@ type incomingFile struct {
 	sender     []byte
 	transferID []byte
 	record     localstore.Transfer
+	sync       *incomingSyncState
 }
 
 func (s *Service) filesEnabled() bool {
@@ -66,14 +72,36 @@ func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 // Recipients are validated by the hub when the offer is enqueued; callers
 // should normally resolve them from the local peer table (as the CLI does).
 func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]byte) ([]byte, error) {
+	return s.sendFileToWithPolicy(ctx, path, recipients, s.uploadPolicy)
+}
+
+func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipients [][]byte, policy string) ([]byte, error) {
+	tid, offerBody, err := s.prepareFileTransfer(ctx, path, recipients, policy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.sendFileEnvelopeTo(ctx, recipients, protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
+		s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
+		return nil, err
+	}
+	return tid, nil
+}
+
+// prepareFileTransfer builds the manifest/chunks and durable sender row but
+// leaves the FileOffer announcement to the caller. File-list clipboard uses
+// this to send its descriptor ClipPut before any companion FileOffer.
+func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipients [][]byte, policy string) ([]byte, []byte, error) {
+	if policy != "eager" && policy != "lazy" {
+		policy = s.uploadPolicy
+	}
 	if s.chunks == nil {
-		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
+		return nil, nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
 	if len(recipients) > 0 {
 		copies := make([][]byte, len(recipients))
 		for i, recipient := range recipients {
 			if len(recipient) != 16 || bytesEqual(recipient, s.identity.DeviceID) {
-				return nil, fmt.Errorf("%w: recipient %d is not another 16-byte member", ErrInvalidConfig, i)
+				return nil, nil, fmt.Errorf("%w: recipient %d is not another 16-byte member", ErrInvalidConfig, i)
 			}
 			copies[i] = append([]byte(nil), recipient...)
 		}
@@ -83,11 +111,11 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 	client := s.client
 	s.mu.Unlock()
 	if client == nil {
-		return nil, ErrNotConnected
+		return nil, nil, ErrNotConnected
 	}
 	epoch, key, err := s.keyForSend()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer corecrypto.Wipe(key)
 	prepared, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
@@ -95,12 +123,12 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 		CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
 	}, s.chunks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	keyID := hex.EncodeToString(prepared.Offer.TransferID)
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	nowMs := s.now().UnixMilli()
 	record := localstore.Transfer{
@@ -109,7 +137,7 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
 		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
-		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: s.uploadPolicy,
+		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: policy,
 	}
 	s.filesMu.Lock()
 	if s.outgoingFiles == nil {
@@ -119,19 +147,15 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 	s.filesMu.Unlock()
 	if err := s.saveTransfer(ctx, record); err != nil {
 		s.dropOutgoing(keyID)
-		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
+		return nil, nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
 	}
 	if record.UploadPolicy == "eager" {
 		if err := s.uploadOutgoing(ctx, client, keyID); err != nil {
 			s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	if err := s.sendFileEnvelopeTo(ctx, recipients, protocol.MsgFileOffer, offerBody, "file", prepared.Offer.TransferID); err != nil {
-		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
-		return nil, err
-	}
-	return append([]byte(nil), prepared.Offer.TransferID...), nil
+	return append([]byte(nil), prepared.Offer.TransferID...), offerBody, nil
 }
 
 func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
@@ -181,6 +205,14 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 	if err != nil {
 		return err
 	}
+	if env.BodyType == protocol.MsgFolderDelete {
+		del, err := foldersync.DecodeDelete(body.MsgBytes)
+		if err != nil {
+			s.logger.Debug("ignoring malformed FolderDelete", "error", err)
+			return nil
+		}
+		return s.handleFolderDelete(ctx, env, del)
+	}
 	switch env.BodyType {
 	case protocol.MsgFileOffer:
 		offer, err := transfer.DecodeFileOffer(body.MsgBytes)
@@ -216,17 +248,33 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 }
 
 func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, offer transfer.FileOffer) error {
-	if !s.filesEnabled() || !s.autoAcceptFiles {
+	if !s.filesEnabled() {
+		return s.rejectFileOffer(ctx, env.Sender, offer, "unsupported")
+	}
+	if offer.Mode == transfer.ModeDrop && s.deferLazyFileListOffer(offer.TransferID) {
+		// Lazy file-list clipboard: keep only the descriptor until the user
+		// pastes. MaterializeFileList creates the receiver and sends the
+		// FileAccept at that point.
+		return nil
+	}
+	if offer.Mode == transfer.ModeDrop && !s.autoAcceptFiles {
 		reason := "unsupported"
 		if s.filesEnabled() && !s.autoAcceptFiles {
 			reason = "auto accept disabled"
 		}
-		reject := transfer.FileAccept{TransferID: append([]byte(nil), offer.TransferID...), Accept: false, Reason: &reason, Concurrency: 1}
-		body, err := reject.Encode()
+		return s.rejectFileOffer(ctx, env.Sender, offer, reason)
+	}
+	var syncState *incomingSyncState
+	if offer.Mode != transfer.ModeDrop {
+		decided, reason, err := s.decideFolderOffer(ctx, env.Sender, offer)
 		if err != nil {
-			return nil
+			s.logger.Warn("folder file offer decision failed", "error", err)
+			return s.rejectFileOffer(ctx, env.Sender, offer, "folder sync error")
 		}
-		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file", offer.TransferID)
+		if reason != "" {
+			return s.rejectFileOffer(ctx, env.Sender, offer, reason)
+		}
+		syncState = decided
 	}
 	keyID := hex.EncodeToString(offer.TransferID)
 	s.filesMu.Lock()
@@ -248,6 +296,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		state = &incomingFile{
 			receiver: r, sender: append([]byte(nil), env.Sender...),
 			transferID: append([]byte(nil), offer.TransferID...),
+			sync:       syncState,
 			record: localstore.Transfer{
 				TransferID: append([]byte(nil), offer.TransferID...), Direction: localstore.TransferIn,
 				State: localstore.TransferActive, Name: offer.Name, Size: offer.Size,
@@ -260,6 +309,9 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 			s.incomingFiles = make(map[string]*incomingFile)
 		}
 		s.incomingFiles[keyID] = state
+	} else if state.sync == nil && offer.Mode != transfer.ModeDrop {
+		// A resumed/older in-memory row may predate the sync attachment.
+		state.sync = syncState
 	}
 	s.filesMu.Unlock()
 	accept, err := state.receiver.HandleOffer(offer)
@@ -307,6 +359,17 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	// Empty files (and transfers whose chunks were already cached) have no
 	// missing chunk to trigger handleChunkFrame; finalize them right here.
 	return s.finalizeIfComplete(ctx, keyID, state)
+}
+
+func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer transfer.FileOffer, reason string) error {
+	reject := transfer.FileAccept{
+		TransferID: append([]byte(nil), offer.TransferID...), Accept: false, Reason: &reason, Concurrency: 1,
+	}
+	body, err := reject.Encode()
+	if err != nil {
+		return nil
+	}
+	return s.sendFileEnvelope(ctx, sender, protocol.MsgFileAccept, body, "file", offer.TransferID)
 }
 
 func (s *Service) currentEpochKey(epoch uint32) []byte {
@@ -378,6 +441,14 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 	var policy string
 	if out != nil {
 		policy = out.record.UploadPolicy
+		if accept.Accept {
+			if out.have == nil {
+				out.have = make(map[string]struct{}, len(accept.Have))
+			}
+			for _, id := range accept.Have {
+				out.have[string(id)] = struct{}{}
+			}
+		}
 		if accept.Accept && out.record.AcceptedAtMs == 0 {
 			acceptedAtMs = s.now().UnixMilli()
 			out.record.AcceptedAtMs = acceptedAtMs
@@ -502,6 +573,9 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	}
 	if len(missing) > 0 {
 		return s.updateIncomingProgress(ctx, state, missing)
+	}
+	if state.sync != nil {
+		return s.finalizeFolderIncoming(ctx, keyID, state)
 	}
 	path, done, err := state.receiver.Finalize(s.currentDownloadDir())
 	if err != nil {
@@ -737,6 +811,17 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 			state := &incomingFile{
 				receiver: receiver, sender: append([]byte(nil), row.Sender...),
 				transferID: append([]byte(nil), row.TransferID...), record: row,
+			}
+			if offer.Mode != transfer.ModeDrop {
+				syncState, reason, derr := s.decideFolderOffer(ctx, row.Sender, offer)
+				if derr != nil || reason != "" {
+					if derr == nil {
+						derr = fmt.Errorf("folder offer can no longer be applied: %s", reason)
+					}
+					s.failStoredTransfer(ctx, row, derr)
+					continue
+				}
+				state.sync = syncState
 			}
 			s.filesMu.Lock()
 			s.incomingFiles[keyID] = state

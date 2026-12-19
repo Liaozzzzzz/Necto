@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -29,6 +30,19 @@ type Config struct {
 	Storage   StorageConfig   `toml:"storage"`
 	Web       WebConfig       `toml:"web"`
 	Log       LogConfig       `toml:"log"`
+	Folders   []FolderConfig  `toml:"folders"`
+}
+
+// FolderConfig is one [[folders]] entry for P2 folder sync. Mode is "sync"
+// (bidirectional) or "backup" (one-way). Backup entries must choose Role
+// "source" or "target". Peers is an optional list of device id hex strings;
+// empty means all active members advertising folder-sync capability.
+type FolderConfig struct {
+	Name  string   `toml:"name"`
+	Path  string   `toml:"path"`
+	Mode  string   `toml:"mode"`
+	Role  string   `toml:"role"`
+	Peers []string `toml:"peers"`
 }
 
 type DeviceConfig struct {
@@ -65,6 +79,7 @@ type RetentionConfig struct {
 	TrashDays             int `toml:"trash_days"`
 	FileTTLHours          int `toml:"file_ttl_hours"`
 	KeyEpochRetentionDays int `toml:"key_epoch_retention_days"`
+	VersionDays           int `toml:"version_days"`
 }
 
 type FileConfig struct {
@@ -197,7 +212,7 @@ func Default() Config {
 		},
 		Retention: RetentionConfig{
 			ClipMaxAgeDays: 30, ClipMaxItems: 5000, TrashDays: 7,
-			FileTTLHours: 24, KeyEpochRetentionDays: 30,
+			FileTTLHours: 24, KeyEpochRetentionDays: 30, VersionDays: 30,
 		},
 		File: FileConfig{
 			UploadPolicy: "eager", AutoAccept: true,
@@ -281,6 +296,13 @@ func load(path string, mustExist bool, cfg Config) (Config, []string, error) {
 		}
 		cfg.File.DownloadDir = dir
 	}
+	for i := range cfg.Folders {
+		dir, err := expandPath(cfg.Folders[i].Path)
+		if err != nil {
+			return Config{}, warnings, err
+		}
+		cfg.Folders[i].Path = dir
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, warnings, err
 	}
@@ -319,6 +341,9 @@ func (c *Config) Validate() error {
 	if c.Clipboard.InlineThreshold <= 0 {
 		return errors.New("clipboard.inline_threshold must be greater than zero")
 	}
+	if c.Retention.VersionDays < 0 || c.Retention.TrashDays < 0 {
+		return errors.New("retention.version_days and retention.trash_days must not be negative")
+	}
 	if c.Queue.DevicesOnlineTTLS <= 0 {
 		return errors.New("queue.devices_online_ttl_s must be greater than zero")
 	}
@@ -353,6 +378,38 @@ func (c *Config) Validate() error {
 	}
 	if c.File.UploadPolicy != "eager" && c.File.UploadPolicy != "lazy" {
 		return fmt.Errorf("file.upload_policy must be eager or lazy (got %q)", c.File.UploadPolicy)
+	}
+	seenFolders := make(map[string]bool, len(c.Folders))
+	for i, f := range c.Folders {
+		name := strings.TrimSpace(f.Name)
+		if name == "" {
+			return fmt.Errorf("folders[%d].name must not be empty", i)
+		}
+		if seenFolders[name] {
+			return fmt.Errorf("folders[%d].name %q is duplicated", i, name)
+		}
+		seenFolders[name] = true
+		if strings.TrimSpace(f.Path) == "" {
+			return fmt.Errorf("folders[%d].path must not be empty", i)
+		}
+		switch f.Mode {
+		case "sync":
+			if f.Role != "" && f.Role != "sync" {
+				return fmt.Errorf("folders[%d].role must be empty or sync for sync mode", i)
+			}
+		case "backup":
+			if f.Role != "source" && f.Role != "target" {
+				return fmt.Errorf("folders[%d].role must be source or target for backup mode", i)
+			}
+		default:
+			return fmt.Errorf("folders[%d].mode must be sync or backup (got %q)", i, f.Mode)
+		}
+		for _, peer := range f.Peers {
+			raw, err := hex.DecodeString(strings.TrimSpace(peer))
+			if err != nil || len(raw) != 16 {
+				return fmt.Errorf("folders[%d].peers contains invalid device id %q", i, peer)
+			}
+		}
 	}
 	return nil
 }

@@ -31,6 +31,13 @@ type pendingFileList struct {
 	client   hubClient
 	entries  []filelist.Entry
 	applying bool
+	// Lazy file-list clipboard state (P2). A lazy event is acknowledged once
+	// its descriptor is on the OS clipboard; bytes are fetched only when the
+	// user pastes and MaterializeFileList is called.
+	lazy         bool
+	started      bool
+	materialized bool
+	paths        []string
 }
 
 // PublishCapturedFileList captures a set of local files as a kind=4 clipboard
@@ -43,16 +50,34 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 		return zero, fmt.Errorf("%w: empty file list", ErrInvalidConfig)
 	}
 	entries := make([]filelist.Entry, 0, len(paths))
+	policy := s.uploadPolicy
+	if s.lazyFileClipboard {
+		policy = "lazy"
+	}
+	type preparedOffer struct {
+		transferID []byte
+		body       []byte
+	}
+	offers := make([]preparedOffer, 0, len(paths))
+	failAll := func() {
+		for _, p := range offers {
+			s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, errors.New("file-list clipboard publish failed"))
+		}
+	}
 	for _, path := range paths {
-		id, err := s.SendFile(ctx, path)
+		id, body, err := s.prepareFileTransfer(ctx, path, nil, policy)
 		if err != nil {
+			failAll()
 			return zero, err
 		}
+		offers = append(offers, preparedOffer{transferID: id, body: body})
 		rec, err := s.store.GetTransfer(ctx, id)
 		if err != nil {
+			failAll()
 			return zero, err
 		}
 		if len(rec.Manifest) == 0 || len(rec.BlobID) != ids.BlobIDSize {
+			failAll()
 			return zero, fmt.Errorf("service: transfer %x has no manifest metadata", rec.TransferID)
 		}
 		entries = append(entries, filelist.Entry{
@@ -63,24 +88,38 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 	list := filelist.List{Version: filelist.Version, Entries: entries}
 	encoded, err := list.Encode()
 	if err != nil {
+		failAll()
 		return zero, err
 	}
 	preview := list.Preview()
 	ev, err := s.store.InsertContent(ctx, int(protocol.KindFileList), encoded, preview, s.now().UnixMilli())
 	if err != nil {
+		failAll()
 		return zero, fmt.Errorf("service: store file-list clipboard: %w", err)
 	}
 	u, err := uuid.Parse(ev.ID)
 	if err != nil {
+		failAll()
 		return zero, err
 	}
 	clip, err := clipsync.NewFileListClipPut(s.identity.DeviceID, u[:], encoded, ev.CreatedAtMs,
 		clipsync.TextClipOptions{Seq: ev.Seq, Preview: &preview})
 	if err != nil {
+		failAll()
 		return zero, err
 	}
 	if err := s.publishClip(ctx, ev, u[:], clip); err != nil {
+		failAll()
 		return zero, err
+	}
+	// Publish the descriptor first. Lazy receivers must see the file-list
+	// ClipPut before the companion FileOffer so they can defer acceptance
+	// until the user pastes instead of triggering an eager download.
+	for _, p := range offers {
+		if err := s.sendFileEnvelopeTo(ctx, nil, protocol.MsgFileOffer, p.body, "file", p.transferID); err != nil {
+			s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
+			return zero, err
+		}
 	}
 	return ev, nil
 }
@@ -95,6 +134,9 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 	list, err := filelist.Decode(clip.Blob.Inline)
 	if err != nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "invalid file-list manifest", 0)
+	}
+	if s.lazyFileClipboard && s.onLazyFileList != nil {
+		return s.handleLazyFileListClip(ctx, client, env, clip, key, nowMs, list)
 	}
 	if s.applyFileList == nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "no file-list clipboard applier configured", 0)
@@ -204,6 +246,12 @@ func (s *Service) tryApplyFileList(ctx context.Context, eventKey string) error {
 	s.fileListMu.Lock()
 	p := s.pendingFileLists[eventKey]
 	if p == nil || p.applying {
+		s.fileListMu.Unlock()
+		return nil
+	}
+	if p.lazy {
+		// Lazy file lists are applied by MaterializeFileList at paste time.
+		// Their completion notifications must not rewrite the clipboard.
 		s.fileListMu.Unlock()
 		return nil
 	}

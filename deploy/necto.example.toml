@@ -32,6 +32,7 @@ clip_max_items = 5000
 trash_days = 7
 file_ttl_hours = 24
 key_epoch_retention_days = 30
+version_days = 30
 
 [file]
 upload_policy = "eager"
@@ -69,3 +70,11 @@ allowed_origins = []
 [log]
 level = "info"
 dir = ""
+
+# P2 folder synchronization. Uncomment to enable.
+# [[folders]]
+# name = "Notes"
+# path = "/home/you/Notes"
+# mode = "sync"                 # sync (bidirectional) or backup (one-way)
+# # role = "source"             # required for backup: source or target
+# # peers = ["0123456789abcdef0123456789abcdef"]  # optional device id scope

@@ -200,9 +200,18 @@ type Options struct {
 	OnNotification func(IncomingNotification)
 	// OnNotificationReply runs for a verified NotifyReply envelope.
 	OnNotificationReply func(IncomingNotificationReply)
-	Now                 func() time.Time
-	Rand                io.Reader
-	Logger              *slog.Logger
+	// LazyFileClipboard defers the transfer of file-list clipboard entries
+	// until the receiving user actually pastes/materializes them. When true,
+	// OnLazyFileList must install an OS-level promise (or equivalent) and
+	// MaterializeFileList is called on paste to fetch the bytes.
+	LazyFileClipboard bool
+	// OnLazyFileList is invoked for a verified file-list ClipPut when
+	// LazyFileClipboard is enabled. The service has already stored the event
+	// and answers the sender once this callback succeeds.
+	OnLazyFileList func(ctx context.Context, eventID string, entries []LazyFileListEntry) error
+	Now            func() time.Time
+	Rand           io.Reader
+	Logger         *slog.Logger
 	// RetryMin/RetryMax bound the reconnect backoff. Zero selects 1 s / 30 s.
 	RetryMin time.Duration
 	RetryMax time.Duration
@@ -225,44 +234,63 @@ type Options struct {
 	// It is opt-in so transient CLI/admin sessions do not keep an extra QUIC
 	// connection open.
 	RelayListener bool
+	// Folders configures folder-sync scopes. Each folder has a stable 16-byte
+	// id shared by its peers, a local directory, and a mode (sync/backup).
+	Folders []FolderOptions
+	// FolderInterval controls how often local folders are rescanned for
+	// changes. Zero selects 5 seconds.
+	FolderInterval time.Duration
+	// TrashDays is how long recycle-bin file versions are retained. Zero
+	// selects 7 days. VersionRetentionDays applies to non-trashed versions;
+	// zero selects 30 days.
+	TrashDays            int
+	VersionRetentionDays int
+	OnFoldersChanged     func()
 }
 
 // Service is one device's persistent sync runtime.
 type Service struct {
-	store               *localstore.Store
-	identity            *identity.Identity
-	keys                KeyRing
-	keyStore            *keystore.Store
-	hub                 HubConfig
-	apply               func(context.Context, string) error
-	applyClip           func(context.Context, clipboard.ClipPut) error
-	applyFileList       func(context.Context, clipboard.ClipPut, []string) error
-	onBlobProgress      func(done, total int64)
-	maxBlobBytes        int64
-	onEvent             func(localstore.Event)
-	onPeersChanged      func()
-	onTransferChanged   func()
-	onNotification      func(IncomingNotification)
-	onNotificationReply func(IncomingNotificationReply)
-	now                 func() time.Time
-	random              io.Reader
-	logger              *slog.Logger
-	guard               *clipsync.DurableGuard
-	retryMin            time.Duration
-	retryMax            time.Duration
-	keyRetentionDays    int
-	rotateIntervalDays  int
-	autoRotateMu        sync.Mutex
-	keyGrantRetry       time.Duration
-	keyGrantRetryMu     sync.Mutex
-	deliveryRetry       time.Duration
-	deliveryRetryMu     sync.Mutex
-	relayListener       bool
-	fileListMu          sync.Mutex
-	pendingFileLists    map[string]*pendingFileList
-	pendingBlobClips    map[string]*pendingBlobClip
-	uploadPolicy        string
-	fileRetry           time.Duration
+	store                *localstore.Store
+	identity             *identity.Identity
+	keys                 KeyRing
+	keyStore             *keystore.Store
+	hub                  HubConfig
+	apply                func(context.Context, string) error
+	applyClip            func(context.Context, clipboard.ClipPut) error
+	applyFileList        func(context.Context, clipboard.ClipPut, []string) error
+	onBlobProgress       func(done, total int64)
+	maxBlobBytes         int64
+	onEvent              func(localstore.Event)
+	onPeersChanged       func()
+	onTransferChanged    func()
+	onNotification       func(IncomingNotification)
+	onNotificationReply  func(IncomingNotificationReply)
+	lazyFileClipboard    bool
+	onLazyFileList       func(context.Context, string, []LazyFileListEntry) error
+	now                  func() time.Time
+	random               io.Reader
+	logger               *slog.Logger
+	guard                *clipsync.DurableGuard
+	retryMin             time.Duration
+	retryMax             time.Duration
+	keyRetentionDays     int
+	rotateIntervalDays   int
+	autoRotateMu         sync.Mutex
+	keyGrantRetry        time.Duration
+	keyGrantRetryMu      sync.Mutex
+	deliveryRetry        time.Duration
+	deliveryRetryMu      sync.Mutex
+	relayListener        bool
+	folders              map[string]*folderRuntime
+	folderInterval       time.Duration
+	trashDays            int
+	versionRetentionDays int
+	onFoldersChanged     func()
+	fileListMu           sync.Mutex
+	pendingFileLists     map[string]*pendingFileList
+	pendingBlobClips     map[string]*pendingBlobClip
+	uploadPolicy         string
+	fileRetry            time.Duration
 
 	mu            sync.Mutex
 	client        hubClient
@@ -380,6 +408,22 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
 	}
+	folders, err := buildFolderRuntimes(opts.Folders)
+	if err != nil {
+		return nil, err
+	}
+	folderInterval := opts.FolderInterval
+	if folderInterval <= 0 {
+		folderInterval = 5 * time.Second
+	}
+	trashDays := opts.TrashDays
+	if trashDays == 0 {
+		trashDays = 7
+	}
+	versionRetentionDays := opts.VersionRetentionDays
+	if versionRetentionDays == 0 {
+		versionRetentionDays = 30
+	}
 	guard, err := clipsync.NewDurableGuard(clipsync.DurableGuardOptions{
 		SelfDeviceID: opts.Identity.DeviceID,
 		Store:        opts.Store,
@@ -400,15 +444,21 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		maxBlobBytes:   maxBlobBytes,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
 		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
+		lazyFileClipboard: opts.LazyFileClipboard, onLazyFileList: opts.OnLazyFileList,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
-		keyRetentionDays:   keyRetentionDays,
-		rotateIntervalDays: opts.RotateIntervalDays,
-		keyGrantRetry:      keyGrantRetry,
-		deliveryRetry:      deliveryRetry,
-		relayListener:      opts.RelayListener,
-		onlinePeers:        make(map[string]bool),
-		deviceName:         strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
+		keyRetentionDays:     keyRetentionDays,
+		rotateIntervalDays:   opts.RotateIntervalDays,
+		keyGrantRetry:        keyGrantRetry,
+		deliveryRetry:        deliveryRetry,
+		relayListener:        opts.RelayListener,
+		folders:              folders,
+		folderInterval:       folderInterval,
+		trashDays:            trashDays,
+		versionRetentionDays: versionRetentionDays,
+		onFoldersChanged:     opts.OnFoldersChanged,
+		onlinePeers:          make(map[string]bool),
+		deviceName:           strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
 	}, nil
@@ -811,6 +861,25 @@ func (s *Service) runOnce(ctx context.Context) error {
 			}
 		}
 	}()
+	stopFolderSync := make(chan struct{})
+	defer close(stopFolderSync)
+	if len(s.folders) > 0 {
+		go func() {
+			s.tickFolders(ctx)
+			ticker := time.NewTicker(s.folderInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-stopFolderSync:
+					return
+				case <-ticker.C:
+					s.tickFolders(ctx)
+				}
+			}
+		}()
+	}
 	defer func() {
 		s.mu.Lock()
 		if s.client == client {

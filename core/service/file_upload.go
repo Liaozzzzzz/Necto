@@ -59,6 +59,14 @@ func (s *Service) uploadOutgoingChunks(ctx context.Context, client hubClient, ke
 	}
 	chunks := out.prepared.Manifest.Chunks
 	transferID := append([]byte(nil), out.prepared.Offer.TransferID...)
+	skipHave := out.prepared.Offer.Mode != transfer.ModeDrop
+	var have map[string]struct{}
+	if skipHave {
+		have = make(map[string]struct{}, len(out.have))
+		for id := range out.have {
+			have[id] = struct{}{}
+		}
+	}
 	start, bytesDone := uploadedChunkPrefix(chunks, out.record.BytesDone)
 	s.filesMu.Unlock()
 
@@ -73,6 +81,18 @@ func (s *Service) uploadOutgoingChunks(ctx context.Context, client hubClient, ke
 			return errOutgoingGone
 		}
 		ref := chunks[i]
+		if skipHave {
+			if _, ok := have[string(ref.ChunkID)]; ok {
+				// The receiver already has this content-addressed chunk. Count
+				// it in the durable processed prefix so a restart resumes
+				// after it instead of re-uploading it.
+				bytesDone += int64(ref.PlainLen)
+				if err := s.setOutgoingProgress(ctx, keyID, out, bytesDone); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		ciphertext, err := s.chunks.Get(ref.ChunkID)
 		if err != nil {
 			return fmt.Errorf("service: read chunk %d for upload: %w", i, err)
