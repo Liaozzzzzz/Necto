@@ -262,59 +262,20 @@ export function HistoryPage({
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <label className="relative min-w-[220px] flex-1 md:max-w-[420px]">
-          <span className="sr-only">搜索剪贴板历史</span>
-          <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="搜索历史中的文字…"
-            className={cn(inputClass, "pl-9")}
-            aria-label="搜索剪贴板历史"
-          />
-        </label>
-        <button
-          type="button"
-          aria-pressed={pinnedOnly}
-          onClick={() => onPinnedOnlyChange(!pinnedOnly)}
-          className={cn(
-            buttonSecondary,
-            pinnedOnly && "border-gold/50 bg-gold-soft text-ink hover:border-gold/60 hover:bg-gold-soft",
-          )}
-        >
-          <Icon name={pinnedOnly ? "pinFilled" : "pin"} size={14} className={pinnedOnly ? "text-gold" : ""} />
-          仅看置顶
-        </button>
-        {recipientFilterName && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/30 bg-moss-soft px-2.5 py-1 text-[10.5px] text-moss">
-            只看发给 {recipientFilterName}
-            <button
-              type="button"
-              className="underline decoration-dotted underline-offset-2"
-              onClick={onClearRecipientFilter}
-            >
-              清除
-            </button>
-          </span>
-        )}
-        <span className="ml-auto text-[11px] text-faint">
-          {recipientFilterName || filtering ? `筛选出 ${history.length} 条` : `共 ${history.length} 条`}
-        </span>
-        <button
-          type="button"
-          className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
-          disabled={history.length === 0 && !searching && !pinnedOnly}
-          onClick={() => setConfirmClear(true)}
-        >
-          <Icon name="trash" size={14} />
-          清空未置顶
-        </button>
-      </div>
-
-      {(onKindFilterChange || onOriginFilterChange || onTimeFilterChange || onExcludeSensitiveChange) && (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+      <section className={cn(panel, "mb-4 p-4")} aria-label="剪贴板历史筛选">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="relative min-w-[240px] flex-1 lg:max-w-[430px]">
+            <span className="sr-only">搜索剪贴板历史</span>
+            <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              placeholder="搜索历史中的文字…"
+              className={cn(inputClass, "h-10 py-0 pl-9 text-[12px]")}
+              aria-label="搜索剪贴板历史"
+            />
+          </label>
           {onKindFilterChange && (
             <Select
               label="按类型筛选"

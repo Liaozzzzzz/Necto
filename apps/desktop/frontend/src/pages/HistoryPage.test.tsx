@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { HistoryPage } from "./HistoryPage";
@@ -69,6 +69,28 @@ describe("HistoryPage rich previews", () => {
     const detail = makeDetail({ ...event, text: "", content_base64: "e1xydGYxIGhlbGxvfQ==" });
     renderDetail(detail);
     expect(screen.getByText("{\\rtf1 hello}")).toBeInTheDocument();
+  });
+});
+
+describe("HistoryPage filter layout", () => {
+  it("puts the search and selects on the first row and the other actions below", () => {
+    renderDetail(makeDetail({ text: "hello" }), [], undefined, undefined, null, {
+      onKindFilterChange: vi.fn(),
+      onTimeFilterChange: vi.fn(),
+      onExcludeSensitiveChange: vi.fn(),
+      originOptions: ["11111111111111111111111111111111"],
+      onOriginFilterChange: vi.fn(),
+    });
+    const panel = screen.getByRole("region", { name: "剪贴板历史筛选" });
+    expect(panel.children).toHaveLength(2);
+    const [filtersRow, actionsRow] = Array.from(panel.children);
+    expect(within(filtersRow).getByRole("searchbox", { name: "搜索剪贴板历史" })).toBeInTheDocument();
+    expect(within(filtersRow).getByRole("button", { name: "按类型筛选" })).toBeInTheDocument();
+    expect(within(filtersRow).getByRole("button", { name: "按时间筛选" })).toBeInTheDocument();
+    expect(within(filtersRow).getByRole("button", { name: "按来源设备筛选" })).toBeInTheDocument();
+    expect(within(actionsRow).getByRole("button", { name: "仅看置顶" })).toBeInTheDocument();
+    expect(within(actionsRow).getByLabelText("排除敏感条目")).toBeInTheDocument();
+    expect(within(filtersRow).queryByRole("button", { name: "仅看置顶" })).not.toBeInTheDocument();
   });
 });
 
