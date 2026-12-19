@@ -11,9 +11,9 @@
 - **身份与持久化**：`NectoModule.sealSecret/unsealSecret` 使用 AndroidKeyStore 的
   AES-256-GCM 密钥密封身份 JSON；AsyncStorage 保存身份密文、Hub binding、
   `DeviceSessionState`（nextSeq / epoch keys / seen ids / peers）和本机历史。
-- **配对**：粘贴桌面端 QR 里的 `necto://pair?...` 文本（或从剪贴板读入）→
-  `joinPairingViaWss` → 弹出 6 位 SAS，用户确认后才发送 `confirm_C`。
-  `q=` QUIC 端口会被解析并保存为 `quicUrl`。
+- **配对**：扫描桌面端二维码（`NectoModule.scanQrCode` → `zxing-android-embedded` 的
+  `CaptureActivity`），或粘贴/从剪贴板读入 `necto://pair?...` 文本 → `joinPairingViaWss` →
+  弹出 6 位 SAS，用户确认后才发送 `confirm_C`。`q=` QUIC 端口会被解析并保存为 `quicUrl`。
 - **同步**：`core-ts` 的 `DeviceSession` 负责接收泵、ClipPut 验签/去重/
   DeliveredAck、DevList 成员表、KeyGrant 安装与 `sendText`/`sendFile`。
   `MobileRuntime` 优先 QUIC（3.5 s 超时），失败回退 WSS；断线后 2 s 起退避重连到 30 s；
@@ -59,7 +59,6 @@ cd android && ./gradlew assembleDebug
 
 ## 3. 仍缺的 P1 项
 
-- **相机扫码**：当前靠粘贴 `necto://pair` 文本；未接相机扫码库（二维码内容仍是同一 URI）。
 - **mDNS / NsdManager / 手机作 QUIC server 的 LAN 直连 / relay 路由**尚未接入；
   目前只做“手机作为 QUIC 客户端直连 NAS 的 `quicUrl`，失败回退 WSS”。
 - **后台 JS 生命周期**：`NectoService` 保前台进程，但没有 Headless JS task；进程被系统

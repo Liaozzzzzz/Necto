@@ -48,6 +48,7 @@ export interface NectoNativeModule {
   openNotificationListenerSettings(): Promise<boolean>;
   takePendingNotification(): Promise<PendingNotification | null>;
   replyNotification(notificationId: string, text: string): Promise<boolean>;
+  scanQrCode(): Promise<string | null>;
 }
 
 export const nectoNative = (NativeModules.Necto as NectoNativeModule | undefined) ?? null;

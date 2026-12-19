@@ -1,5 +1,6 @@
 package com.necto.mobile
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,11 +12,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
+import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.google.zxing.integration.android.IntentIntegrator
 import java.util.concurrent.Executors
 
 /**
@@ -26,6 +29,27 @@ import java.util.concurrent.Executors
 class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactApplicationContext) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var scanPromise: Promise? = null
+
+    private val scanListener = object : ActivityEventListener {
+        override fun onActivityResult(activity: Activity?, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode != SCAN_REQUEST) return
+            val promise = scanPromise ?: return
+            scanPromise = null
+            try {
+                val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+                promise.resolve(result?.contents)
+            } catch (error: Throwable) {
+                promise.reject("E_QR_SCAN", error.message ?: "无法读取二维码", error)
+            }
+        }
+
+        override fun onNewIntent(intent: Intent?) {}
+    }
+
+    init {
+        reactApplicationContext.addActivityEventListener(scanListener)
+    }
 
     override fun getName(): String = "Necto"
 
@@ -176,8 +200,40 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
         true
     }
 
+    @ReactMethod
+    fun scanQrCode(promise: Promise) {
+        if (scanPromise != null) {
+            promise.reject("E_QR_SCAN", "扫码已在进行中")
+            return
+        }
+        val activity = currentActivity
+        if (activity == null) {
+            promise.reject("E_QR_SCAN", "当前没有可用的界面，无法打开扫码")
+            return
+        }
+        scanPromise = promise
+        mainHandler.post {
+            try {
+                val integrator = IntentIntegrator(activity)
+                integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                integrator.setPrompt("对准 Necto 配对二维码")
+                integrator.setBeepEnabled(false)
+                integrator.setOrientationLocked(false)
+                integrator.initiateScan()
+            } catch (error: Throwable) {
+                if (scanPromise === promise) scanPromise = null
+                promise.reject("E_QR_SCAN", error.message ?: "无法打开扫码界面", error)
+            }
+        }
+    }
+
     override fun invalidate() {
+        reactApplicationContext.removeActivityEventListener(scanListener)
         ioExecutor.shutdownNow()
         super.invalidate()
+    }
+
+    companion object {
+        private const val SCAN_REQUEST = 0x4e43
     }
 }

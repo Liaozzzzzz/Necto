@@ -101,6 +101,7 @@ interface SasRequest {
 function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired: () => void}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sasRequest, setSasRequest] = useState<SasRequest | null>(null);
 
@@ -132,6 +133,20 @@ function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired:
     }
   };
 
+  const scanFromCamera = async () => {
+    if (scanning || busy) return;
+    setScanning(true);
+    setError(null);
+    try {
+      const text = await nectoNative?.scanQrCode();
+      if (text && text.trim()) setUri(text.trim());
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const pair = async () => {
     if (!uri.trim() || busy) return;
     setBusy(true);
@@ -152,7 +167,7 @@ function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired:
       <Text style={styles.eyebrow}>PAIR · 配对</Text>
       <Text style={styles.cardTitle}>把这台手机系到 NAS 上</Text>
       <Text style={styles.body}>
-        在已配对的桌面端「设备」页生成配对码，复制 necto://pair 文本（二维码里的内容），粘贴到下面。
+        在已配对的桌面端「设备」页生成配对码，扫描屏幕上的二维码，或复制 necto://pair 文本粘贴到下面。
         配对时需要核对 6 位 SAS。
       </Text>
       {snapshot.error ? (
@@ -172,9 +187,14 @@ function PairingCard({snapshot, onPaired}: {snapshot: RuntimeSnapshot; onPaired:
         <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View>
       ) : null}
       <View style={styles.row}>
+        <Pressable style={[styles.button, styles.buttonQuiet]} onPress={() => void scanFromCamera()}>
+          <Text style={styles.buttonQuietText}>{scanning ? '正在扫码…' : '扫码'}</Text>
+        </Pressable>
         <Pressable style={[styles.button, styles.buttonQuiet]} onPress={() => void pasteFromClipboard()}>
           <Text style={styles.buttonQuietText}>从剪贴板粘贴</Text>
         </Pressable>
+      </View>
+      <View style={styles.row}>
         <Pressable
           style={[styles.button, styles.buttonPrimary, (busy || !uri.trim()) && styles.buttonDisabled]}
           onPress={() => void pair()}
