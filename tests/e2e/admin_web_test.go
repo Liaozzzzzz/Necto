@@ -21,6 +21,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/cas"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/rotation"
 	"github.com/liaozzzzzz/necto/core/service"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/playwright-community/playwright-go"
@@ -512,5 +513,96 @@ func TestAdminWebFileSendE2E(t *testing.T) {
 			t.Fatalf("trusted device did not finish receiving the file: %v", err)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestAdminWebRevokeE2E covers T41: a trusted device revokes the browser web
+// member with an epoch rotation, the browser's stored member is no longer
+// accepted, while the admin Bearer login can still read the shell.
+func TestAdminWebRevokeE2E(t *testing.T) {
+	if os.Getenv("NECTO_E2E") != "1" {
+		t.Skip("set NECTO_E2E=1 (and build admin + install Playwright chromium) to run the browser E2E")
+	}
+	env := startAdminE2E(t)
+	svc, _, _ := startTrustedDevice(t, env)
+	view, err := svc.CreateInvitation(context.Background(), service.InvitationOptions{TTL: 5 * time.Minute})
+	if err != nil {
+		t.Fatalf("trusted device create invitation: %v", err)
+	}
+	page := newChromiumPage(t)
+	loginAdmin(t, page, env.baseURL)
+	openSendPage(t, page)
+	page.OnDialog(func(dialog playwright.Dialog) { _ = dialog.Accept() })
+	if err := page.Locator("textarea#pair-uri").Fill(view.URI); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("button:has-text('配对并解锁')").Click(); err != nil {
+		t.Fatal(err)
+	}
+	if err := page.Locator("#send-text").WaitFor(playwright.LocatorWaitForOptions{
+		State: playwright.WaitForSelectorStateVisible, Timeout: playwright.Float(30000),
+	}); err != nil {
+		t.Fatalf("browser SAS unlock did not expose the send composer: %v", err)
+	}
+
+	// Wait until the trusted device knows the new web member.
+	var webDeviceID []byte
+	deadline := time.Now().Add(10 * time.Second)
+	for webDeviceID == nil {
+		for rawID, online := range svc.OnlineDevices() {
+			if !online {
+				continue
+			}
+			// OnlineDevices keys are raw DeviceId bytes (string map keys).
+			if decoded := []byte(rawID); len(decoded) == 16 {
+				webDeviceID = append([]byte(nil), decoded...)
+				break
+			}
+		}
+		if webDeviceID == nil {
+			if time.Now().After(deadline) {
+				t.Fatal("trusted device never saw the web member in its DevList")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if !svc.MembersSynced() {
+		t.Fatal("trusted device has not applied a full DevList before rotation")
+	}
+	if _, err := svc.Rotate(context.Background(), service.RotateOptions{
+		RevokedDeviceID: webDeviceID, Reason: rotation.ReasonDeviceRemoved,
+	}); err != nil {
+		t.Fatalf("rotate/revoke web member: %v", err)
+	}
+
+	// The admin Bearer login is independent from membership and must still
+	// open the shell. The stored web member must now fail to reconnect.
+	waitUntil := time.Now().Add(15 * time.Second)
+	revoked := false
+	for time.Now().Before(waitUntil) {
+		_, err := page.Reload(playwright.PageReloadOptions{WaitUntil: playwright.WaitUntilStateNetworkidle})
+		if err != nil {
+			t.Fatal(err)
+		}
+		navVisible, _ := page.Locator("nav button:has-text('发送')").IsVisible()
+		if !navVisible {
+			time.Sleep(300 * time.Millisecond)
+			continue
+		}
+		if err := page.Locator("nav button:has-text('发送')").Click(); err != nil {
+			t.Fatal(err)
+		}
+		// With a saved member state the locked page shows the "Web 成员已保存，
+		// 等待连接" state plus an explanatory error banner, not the pair-URI form.
+		if err := page.Locator("text=已保存的 Web 成员暂时无法连接").WaitFor(playwright.LocatorWaitForOptions{
+			State: playwright.WaitForSelectorStateVisible, Timeout: playwright.Float(6000),
+		}); err == nil {
+			revoked = true
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if !revoked {
+		t.Fatal("revoked web member was still able to reconnect from the browser")
 	}
 }
