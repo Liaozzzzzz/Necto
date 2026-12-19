@@ -149,6 +149,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	svc, err := service.New(ctx, service.Options{
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
+		UploadPolicy:          a.cfg.File.UploadPolicy,
 		KeyEpochRetentionDays: a.cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    a.cfg.Security.RotateIntervalDays,
 		Hub: service.HubConfig{

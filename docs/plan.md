@@ -9,7 +9,7 @@
 |---|---|---|---|
 | M1 | KeyAck 发送方跟踪/重试 | 已完成 | 每个收件人的 KeyGrant 有持久状态；断开、重启和丢回执后可重试；收到真实 KeyAck 后停止 |
 | M2 | ClipAck 与 `deliveries` 投递账本 | 已完成（核心） | 事件按设备记录 queued/sent/acked/skipped/failed；收件人持久化后回 ClipAck；发送方可筛选收件人并重试 |
-| M3 | `upload_policy=lazy` 与发送端上传进度 | 待办 | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
+| M3 | `upload_policy=lazy` 与发送端上传进度 | 已完成（核心） | lazy 不发块直到对方接受；发送端逐块 `bytes_done` 可见且重启可恢复；桌面 UI / CLI 显示 |
 | M4 | 富格式剪贴板 | 待办 | HTML / 图片 / RTF / 文件列表在协议、采集、应用、历史和 UI 上闭环，不能支持时明确跳过 |
 | M5 | 手机 QUIC server / LAN 直连 / relay | 待办 | 手机监听并广播；桌面可解析、直连、回退 relay；真机/模拟器验收 |
 | M6 | Core-TS 跟随与全链路验收 | 待办 | Android / admin web 行为和 Go 一致；全量测试、构建和文档更新 |
@@ -73,17 +73,17 @@ go test ./core/clipboard ./core/localstore ./core/service -count=1
 
 ## M3 — `upload_policy=lazy` 与发送端上传进度
 
-现状：`core/config` 校验 `eager|lazy`，但 service 没有读取；eager 上传时没有逐块写 `bytes_done`，桌面发送历史没有真实上传进度。
+现状（已完成）：`file.upload_policy` 已接入 `service.Options`；eager 先上传，lazy 等 FileAccept 后上传；接收端周期重试 ChunkFetch；发送端逐块写 `bytes_done` 并从持久前缀恢复。
 
 ### 实现清单
 
-- [ ] 把 `file.upload_policy` 接入 `service.Options`（桌面 sync、CLI 全部构造点），默认 eager。
-- [ ] lazy 路径：发送方只生成清单并发 `FileOffer`，不预先往 hub CAS 传块；收件人接受后通过约定流程拉块，发送方按需上传或提供块，完成 `FileDone`。
-- [ ] lazy 至少要求发送方在线；发送方离线/取消时明确失败并可重试而不是假成功；先核对现有 `FileAccept/ChunkFetch/ChunkFrame` 字段是否需要扩展，必要时补协议文档与向量。
-- [ ] 发送端逐块进度：每上传/提供一块写 `transfers.bytes_done` 并触发 `OnTransferChanged`；重启后从 CAS/传输状态恢复，不重复计费。
-- [ ] `CancelTransfer` 覆盖 lazy 等待与上传阶段；失败/取消写入可读 `error`。
-- [ ] 桌面发送历史显示发送端 `bytes_done/size` 与状态；Wails binding/前端 fixture 同步；`necto send --wait` 已能显示字节，补 lazy 输出测试。
-- [ ] 集成测试：eager 小文件/多块文件上传进度单调；lazy 断言 accept 前 hub CAS 无块、accept 后收件人拿到完整文件；发送方离线/取消；重启续传；两种策略哈希一致。
+- [x] 把 `file.upload_policy` 接入 `service.Options`（桌面 sync、CLI 全部构造点），默认 eager。
+- [x] lazy 路径：发送方只生成清单并发 `FileOffer`，不预先往 hub CAS 传块；收件人接受后才上传，接收端周期 ChunkFetch 拉块，完成 `FileDone`。不需要新协议字段。
+- [x] lazy 的发送过程需要在线连接；发送方离线时接收端保持 active 并重试 ChunkFetch，发送方重连/重启后继续；取消会停止后续块并发送 FileCancel；没有额外超时失败。
+- [x] 发送端逐块进度：每上传一块写 `transfers.bytes_done`（条件 UPDATE，避免覆盖终态）并触发 `OnTransferChanged`；重启后按 `bytes_done` 的 manifest 前缀继续，不重复计费。
+- [x] `CancelTransfer` 覆盖 lazy 等待与上传阶段（上传循环每块检查映射/取消；终态写入可读 reason）；已有 eager 取消仍回归通过。
+- [x] 桌面文件历史显示发送端 `bytes_done/size` 与状态（已有 UI，补 outgoing 进度测试）；无需新增 Wails 字段；`necto send --wait` 打印字节变化的逻辑复用同一字段。
+- [x] 集成测试：eager 多块上传每个前缀进度；lazy accept 前 hub CAS 0 块、accept 后收件人拿到完整文件；取消 lazy 等待；接受标记+部分前缀+进程重启后续传；两种策略内容哈希一致。
 
 ### 验收
 

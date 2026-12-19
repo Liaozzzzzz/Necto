@@ -222,4 +222,20 @@ describe("FileHistoryPage", () => {
       expect(onToast).toHaveBeenCalledWith("已取消 大文件.bin 的传输。", "success"),
     );
   });
+
+  it("shows sender-side upload progress for an active outgoing transfer", async () => {
+    const active = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-000000000103",
+      direction: "out",
+      state: "active",
+      name: "上传中.bin",
+      size_bytes: 8_388_608,
+      bytes_done: 2_097_152,
+    });
+    installFileHistoryBridge([active]);
+    render(<FileHistoryPage canSend refreshToken={0} onToast={vi.fn()} />);
+
+    expect(await screen.findByText("上传中.bin")).toBeInTheDocument();
+    expect(screen.getByText(/已传输 2\.0 MB \/ 8\.0 MB/)).toBeInTheDocument();
+  });
 });

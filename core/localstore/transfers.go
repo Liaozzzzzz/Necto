@@ -49,6 +49,11 @@ type Transfer struct {
 	UpdatedAtMs    int64
 	BytesDone      int64
 	Error          string
+	// AcceptedAtMs is set when a sender receives an accepting FileAccept.
+	// Lazy uploads use it to resume after a disconnect or process restart.
+	AcceptedAtMs int64
+	// UploadPolicy is eager|lazy for outgoing rows (older rows default eager).
+	UploadPolicy string
 }
 
 // TransferQuery filters and paginates durable file history. Query searches the
@@ -78,7 +83,8 @@ type TransferSummary struct {
 }
 
 const transferColumns = `transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
-	manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error`
+	manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error,
+	accepted_at_ms, upload_policy`
 
 // Validate checks the durable identity and enum fields.
 func (t Transfer) Validate() error {
@@ -108,6 +114,12 @@ func (t Transfer) Validate() error {
 // SaveTransfer inserts or updates one transfer row. Callers own the state
 // machine; the store only enforces record shape and field lengths.
 func (s *Store) SaveTransfer(ctx context.Context, t Transfer) error {
+	if t.UploadPolicy == "" {
+		t.UploadPolicy = "eager"
+	}
+	if t.UploadPolicy != "eager" && t.UploadPolicy != "lazy" {
+		return fmt.Errorf("localstore: unknown transfer upload_policy %q", t.UploadPolicy)
+	}
 	if err := t.Validate(); err != nil {
 		return err
 	}
@@ -119,22 +131,73 @@ func (s *Store) SaveTransfer(ctx context.Context, t Transfer) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO transfers(transfer_id, direction, state, name, size, mime, blob_id,
 		                      manifest_digest, manifest, offer, sender, local_path,
-		                      created_at_ms, updated_at_ms, bytes_done, error)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		                      created_at_ms, updated_at_ms, bytes_done, error,
+		                      accepted_at_ms, upload_policy)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(transfer_id) DO UPDATE SET
 		 direction=excluded.direction, state=excluded.state, name=excluded.name,
 		 size=excluded.size, mime=excluded.mime, blob_id=excluded.blob_id,
 		 manifest_digest=excluded.manifest_digest, manifest=excluded.manifest,
 		 offer=excluded.offer, sender=excluded.sender, local_path=excluded.local_path,
 		 updated_at_ms=excluded.updated_at_ms, bytes_done=excluded.bytes_done,
-		 error=excluded.error`,
+		 error=excluded.error, accepted_at_ms=excluded.accepted_at_ms,
+		 upload_policy=excluded.upload_policy`,
 		t.TransferID, int(t.Direction), int(t.State), t.Name, int64(t.Size), t.Mime,
 		t.BlobID, t.ManifestDigest, t.Manifest, t.Offer, t.Sender, t.LocalPath,
-		t.CreatedAtMs, t.UpdatedAtMs, t.BytesDone, t.Error)
+		t.CreatedAtMs, t.UpdatedAtMs, t.BytesDone, t.Error, t.AcceptedAtMs, t.UploadPolicy)
 	if err != nil {
 		return fmt.Errorf("localstore: save transfer: %w", err)
 	}
 	return nil
+}
+
+// MarkTransferAccepted records the first accepting FileAccept for an active
+// outgoing transfer. It is used by lazy uploads as the durable permission to
+// start or resume sending chunks.
+func (s *Store) MarkTransferAccepted(ctx context.Context, transferID []byte, nowMs int64) (bool, error) {
+	if len(transferID) != ids.TransferIDSize {
+		return false, fmt.Errorf("localstore: transfer_id is %d bytes", len(transferID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false, errors.New("localstore: store is closed")
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE transfers SET accepted_at_ms = ?, updated_at_ms = ?
+		 WHERE transfer_id = ? AND state IN (0,1) AND accepted_at_ms = 0`,
+		nowMs, nowMs, transferID)
+	if err != nil {
+		return false, fmt.Errorf("localstore: mark transfer accepted: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// UpdateTransferProgress advances bytes_done monotonically for an active
+// transfer. The conditional UPDATE prevents a late progress write from
+// overwriting a concurrent cancellation/completion state.
+func (s *Store) UpdateTransferProgress(ctx context.Context, transferID []byte, bytesDone, nowMs int64) (bool, error) {
+	if len(transferID) != ids.TransferIDSize {
+		return false, fmt.Errorf("localstore: transfer_id is %d bytes", len(transferID))
+	}
+	if bytesDone < 0 {
+		return false, fmt.Errorf("localstore: negative transfer progress %d", bytesDone)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false, errors.New("localstore: store is closed")
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE transfers SET bytes_done = ?, updated_at_ms = ?
+		 WHERE transfer_id = ? AND state IN (0,1) AND bytes_done < ? AND size >= ?`,
+		bytesDone, nowMs, transferID, bytesDone, bytesDone)
+	if err != nil {
+		return false, fmt.Errorf("localstore: update transfer progress: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // GetTransfer returns one transfer by its 16-byte id.
@@ -153,11 +216,12 @@ func (s *Store) GetTransfer(ctx context.Context, transferID []byte) (Transfer, e
 	var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 	row := s.db.QueryRowContext(ctx, `
 		SELECT transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
-		       manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error
+		       manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error,
+		       accepted_at_ms, upload_policy
 		  FROM transfers WHERE transfer_id = ?`, transferID)
 	err := row.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 		&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-		&t.BytesDone, &errText)
+		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -223,7 +287,7 @@ func (s *Store) ListTransfers(ctx context.Context, activeOnly bool, limit int) (
 		var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 		if err := rows.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 			&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-			&t.BytesDone, &errText); err != nil {
+			&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy); err != nil {
 			return nil, fmt.Errorf("localstore: scan transfer: %w", err)
 		}
 		t.Direction = TransferDirection(direction)
@@ -355,7 +419,7 @@ func scanTransfer(scanner interface{ Scan(...any) error }) (Transfer, error) {
 	var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 	if err := scanner.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 		&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-		&t.BytesDone, &errText); err != nil {
+		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy); err != nil {
 		return t, err
 	}
 	t.Direction = TransferDirection(direction)

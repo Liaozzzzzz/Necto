@@ -25,11 +25,9 @@ var (
 )
 
 type outgoingFile struct {
-	prepared transfer.PreparedDrop
-	record   localstore.Transfer
-	// accepted is informational only for eager drops: chunks are uploaded to
-	// the hub before the offer, so FileAccept does not trigger chunk streaming.
-	accepted bool
+	prepared  transfer.PreparedDrop
+	record    localstore.Transfer
+	uploading bool
 }
 
 type incomingFile struct {
@@ -55,11 +53,10 @@ func (s *Service) saveTransfer(ctx context.Context, record localstore.Transfer) 
 	return nil
 }
 
-// SendFile prepares a file drop, uploads all encrypted chunks to the hub CAS
-// with BLOB_CHUNK frames, then queues a signed FileOffer to every other member.
-// It requires a live connection because uploads are not persisted in the local
-// outbox; once the offer is queued, delivery itself can continue through the
-// hub queue.
+// SendFile prepares a file drop and queues a signed FileOffer. Eager mode
+// uploads all encrypted chunks to the hub CAS before the offer; lazy mode
+// queues the offer first and uploads only after the receiver's FileAccept.
+// A live connection is required to start the transfer.
 func (s *Service) SendFile(ctx context.Context, path string) ([]byte, error) {
 	return s.SendFileTo(ctx, path, nil)
 }
@@ -100,21 +97,6 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 	if err != nil {
 		return nil, err
 	}
-	frames, err := prepared.FramesFor(transfer.FileAccept{
-		TransferID: append([]byte(nil), prepared.Offer.TransferID...), Accept: true, Concurrency: 1,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for i, cf := range frames {
-		body, err := cf.Encode()
-		if err != nil {
-			return nil, err
-		}
-		if err := client.SendChunkFrame(body); err != nil {
-			return nil, fmt.Errorf("service: upload chunk %d: %w", i, err)
-		}
-	}
 	keyID := hex.EncodeToString(prepared.Offer.TransferID)
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {
@@ -127,7 +109,7 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
 		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
-		CreatedAtMs: nowMs, UpdatedAtMs: nowMs,
+		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: s.uploadPolicy,
 	}
 	s.filesMu.Lock()
 	if s.outgoingFiles == nil {
@@ -138,6 +120,12 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 	if err := s.saveTransfer(ctx, record); err != nil {
 		s.dropOutgoing(keyID)
 		return nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
+	}
+	if record.UploadPolicy == "eager" {
+		if err := s.uploadOutgoing(ctx, client, keyID); err != nil {
+			s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
+			return nil, err
+		}
 	}
 	if err := s.sendFileEnvelopeTo(ctx, recipients, protocol.MsgFileOffer, offerBody, "file", prepared.Offer.TransferID); err != nil {
 		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
@@ -385,12 +373,29 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 	keyID := hex.EncodeToString(accept.TransferID)
 	s.filesMu.Lock()
 	out := s.outgoingFiles[keyID]
-	if out != nil && accept.Accept {
-		out.accepted = true
+	markAccepted := false
+	var acceptedAtMs int64
+	var policy string
+	if out != nil {
+		policy = out.record.UploadPolicy
+		if accept.Accept && out.record.AcceptedAtMs == 0 {
+			acceptedAtMs = s.now().UnixMilli()
+			out.record.AcceptedAtMs = acceptedAtMs
+			out.record.UpdatedAtMs = acceptedAtMs
+			markAccepted = true
+		}
 	}
 	s.filesMu.Unlock()
 	if out == nil {
 		return nil
+	}
+	if markAccepted {
+		if _, err := s.store.MarkTransferAccepted(ctx, accept.TransferID, acceptedAtMs); err != nil {
+			return fmt.Errorf("service: persist file acceptance: %w", err)
+		}
+		if s.onTransferChanged != nil {
+			s.onTransferChanged()
+		}
 	}
 	if !accept.Accept {
 		reason := "receiver rejected file offer"
@@ -411,6 +416,21 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 			return err
 		}
 		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileOffer, body, "file", manifestOffer.TransferID)
+	}
+	if policy == "lazy" {
+		client := s.currentHubClient()
+		if client == nil {
+			return nil
+		}
+		// Do not block the connection's read loop while a large lazy upload
+		// runs: FileDone/FileCancel and other members' traffic must stay live.
+		go func() {
+			if err := s.uploadOutgoing(ctx, client, keyID); err != nil && !errors.Is(err, errOutgoingGone) {
+				// Keep the accepted state durable; the file retry ticker resumes
+				// from the persisted prefix after transient upload failures.
+				s.logger.Debug("lazy file upload failed; will retry", "transfer_id", keyID, "error", err)
+			}
+		}()
 	}
 	return nil
 }

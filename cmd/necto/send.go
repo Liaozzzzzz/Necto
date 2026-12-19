@@ -93,6 +93,7 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 		Store: st, Identity: id, Keys: keys, KeyStore: ks, ChunkStore: chunks,
 		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    cfg.Security.RotateIntervalDays,
+		UploadPolicy:          cfg.File.UploadPolicy,
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,

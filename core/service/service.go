@@ -151,7 +151,14 @@ type Options struct {
 	// AutoAcceptFiles accepts FileOffers immediately. Desktop callers usually
 	// pass file.auto_accept from config.
 	AutoAcceptFiles bool
-	Hub             HubConfig
+	// UploadPolicy selects when encrypted file chunks are uploaded: "eager"
+	// (before FileOffer) or "lazy" (after the receiver accepts). Empty selects
+	// eager.
+	UploadPolicy string
+	// FileRetryInterval drives lazy upload retries and receiver ChunkFetch
+	// recovery. Zero selects 2 s.
+	FileRetryInterval time.Duration
+	Hub               HubConfig
 	// DeviceName is the display name announced to the hub in MemberProfile.
 	// Empty skips the announcement (embedded callers and unit tests).
 	DeviceName string
@@ -227,6 +234,8 @@ type Service struct {
 	keyGrantRetryMu     sync.Mutex
 	deliveryRetry       time.Duration
 	deliveryRetryMu     sync.Mutex
+	uploadPolicy        string
+	fileRetry           time.Duration
 
 	mu            sync.Mutex
 	client        hubClient
@@ -324,6 +333,17 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if deliveryRetry <= 0 {
 		deliveryRetry = 30 * time.Second
 	}
+	uploadPolicy := strings.ToLower(strings.TrimSpace(opts.UploadPolicy))
+	if uploadPolicy == "" {
+		uploadPolicy = "eager"
+	}
+	if uploadPolicy != "eager" && uploadPolicy != "lazy" {
+		return nil, fmt.Errorf("%w: unknown upload policy %q", ErrInvalidConfig, opts.UploadPolicy)
+	}
+	fileRetry := opts.FileRetryInterval
+	if fileRetry <= 0 {
+		fileRetry = 2 * time.Second
+	}
 	capabilities := opts.Capabilities
 	if capabilities == 0 {
 		capabilities = wss.DefaultCapabilities
@@ -339,6 +359,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	return &Service{
 		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
+		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
@@ -712,6 +733,22 @@ func (s *Service) runOnce(ctx context.Context) error {
 				return
 			case <-ticker.C:
 				s.retryPendingDeliveries(ctx, false)
+			}
+		}
+	}()
+	stopFileRetry := make(chan struct{})
+	defer close(stopFileRetry)
+	go func() {
+		ticker := time.NewTicker(s.fileRetry)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stopFileRetry:
+				return
+			case <-ticker.C:
+				s.retryFileTransfers(ctx)
 			}
 		}
 	}()

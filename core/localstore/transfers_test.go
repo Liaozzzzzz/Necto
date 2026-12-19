@@ -151,3 +151,52 @@ func TestTransferHistoryFiltersSearchAndSummary(t *testing.T) {
 		t.Fatalf("transfer summary = %+v", summary)
 	}
 }
+
+func TestTransferUploadAcceptanceAndProgress(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	tr := transferFixture(5, TransferOut, TransferActive, 1000)
+	tr.UploadPolicy = "lazy"
+	if err := st.SaveTransfer(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetTransfer(ctx, tr.TransferID)
+	if err != nil || got.UploadPolicy != "lazy" || got.AcceptedAtMs != 0 || got.BytesDone != 0 {
+		t.Fatalf("new lazy transfer = %+v, %v", got, err)
+	}
+	if changed, err := st.MarkTransferAccepted(ctx, tr.TransferID, 1500); err != nil || !changed {
+		t.Fatalf("mark accepted = %v, %v", changed, err)
+	}
+	if changed, err := st.MarkTransferAccepted(ctx, tr.TransferID, 1600); err != nil || changed {
+		t.Fatalf("second accepted mark = %v, %v", changed, err)
+	}
+	got, _ = st.GetTransfer(ctx, tr.TransferID)
+	if got.AcceptedAtMs != 1500 || got.UploadPolicy != "lazy" {
+		t.Fatalf("accepted transfer = %+v", got)
+	}
+	if changed, err := st.UpdateTransferProgress(ctx, tr.TransferID, 400, 1700); err != nil || !changed {
+		t.Fatalf("progress 400 = %v, %v", changed, err)
+	}
+	if changed, err := st.UpdateTransferProgress(ctx, tr.TransferID, 300, 1800); err != nil || changed {
+		t.Fatalf("backwards progress = %v, %v", changed, err)
+	}
+	got, _ = st.GetTransfer(ctx, tr.TransferID)
+	if got.BytesDone != 400 || got.UpdatedAtMs != 1700 {
+		t.Fatalf("progress transfer = %+v", got)
+	}
+	tr.State = TransferCancelled
+	tr.BytesDone = 400
+	tr.UpdatedAtMs = 1900
+	if err := st.SaveTransfer(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := st.UpdateTransferProgress(ctx, tr.TransferID, 800, 2000); err != nil || changed {
+		t.Fatalf("cancelled progress update = %v, %v", changed, err)
+	}
+	if changed, err := st.MarkTransferAccepted(ctx, tr.TransferID, 2100); err != nil || changed {
+		t.Fatalf("cancelled accepted mark = %v, %v", changed, err)
+	}
+	if err := st.SaveTransfer(ctx, Transfer{UploadPolicy: "sometimes"}); err == nil {
+		t.Fatal("unknown upload policy accepted")
+	}
+}

@@ -116,6 +116,7 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
 		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    cfg.Security.RotateIntervalDays,
+		UploadPolicy:          cfg.File.UploadPolicy,
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
@@ -534,6 +535,7 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 		Store: tmpStore, Identity: bootstrapID, Keys: keys, KeyStore: ks,
 		KeyEpochRetentionDays: cfg.Retention.KeyEpochRetentionDays,
 		RotateIntervalDays:    cfg.Security.RotateIntervalDays,
+		UploadPolicy:          cfg.File.UploadPolicy,
 		Hub: service.HubConfig{
 			URL: hubURL, QUICURL: localQUICURL(cfg, hubURL),
 			DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,
