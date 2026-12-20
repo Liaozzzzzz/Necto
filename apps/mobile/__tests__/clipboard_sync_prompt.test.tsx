@@ -1,8 +1,10 @@
 import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {AppState} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {ConnectedShell} from '../src/connected/ConnectedShell';
 import {mobileRuntime as runtime} from '../src/appRuntime';
+import {loadDismissedClipboardSignatures} from '../src/clipboard_dismissals';
 import {nectoNative} from '../src/native';
 import type {RuntimeSnapshot} from '../src/runtime';
 
@@ -59,7 +61,8 @@ function changeHandler(): (state: string) => void {
   return calls[calls.length - 1][1];
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   jest.clearAllMocks();
   readClipboard.mockReset();
   readClipboard.mockResolvedValue(null);
@@ -248,6 +251,60 @@ test('keeps the dialog open with an error when syncing fails and allows dismissa
   rendered = JSON.stringify(renderer.toJSON());
   expect(rendered).not.toContain('同步当前剪贴板？');
   expect(rendered).not.toContain('未连接服务器，且没有可用的局域网设备。');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a dismissed clipboard is remembered across re-entry and app restart', async () => {
+  const dismissedCopy = clip('以后不再提醒的内容');
+  readClipboard.mockResolvedValue(dismissedCopy);
+  const sendClipboardSnapshot = jest.spyOn(runtime, 'sendClipboardSnapshot');
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(JSON.stringify(renderer.toJSON())).toContain('以后不再提醒的内容');
+
+  await act(async () => {
+    button(renderer!, '暂不同步').props.onPress();
+    await flush();
+  });
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+  expect(sendClipboardSnapshot).not.toHaveBeenCalled();
+  expect((await loadDismissedClipboardSignatures()).size).toBe(1);
+
+  await act(async () => {
+    changeHandler()('background');
+    await flush();
+    changeHandler()('active');
+    await flush();
+  });
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  expect(JSON.stringify(renderer!.toJSON())).not.toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    readClipboard.mockResolvedValue(clip('另一条还没忽略的内容'));
+    changeHandler()('background');
+    await flush();
+    changeHandler()('active');
+    await flush();
+  });
+  expect(JSON.stringify(renderer!.toJSON())).toContain('另一条还没忽略的内容');
   await act(async () => {
     renderer?.unmount();
   });

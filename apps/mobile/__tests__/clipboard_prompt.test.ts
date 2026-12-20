@@ -101,3 +101,31 @@ test('does not offer a one-time pairing code for syncing', () => {
   });
   expect(clipboardSyncCandidate(read({text: pairingCode}), [])).toBeNull();
 });
+
+test('gives the same clipboard a stable content fingerprint', () => {
+  const first = clipboardSyncCandidate(read({text: '同一个内容'}), []);
+  const second = clipboardSyncCandidate(read({text: '同一个内容'}), [
+    textEntry('别的记录'),
+  ]);
+  expect(first?.signature).toBeTruthy();
+  expect(first?.signature).toBe(second?.signature);
+  expect(first?.signature).not.toBe(
+    clipboardSyncCandidate(read({text: '另一个内容'}), [])?.signature,
+  );
+  expect(first?.signature).not.toBe(
+    clipboardSyncCandidate(read({text: '同一个内容', html: '<b>x</b>'}), [])
+      ?.signature,
+  );
+});
+
+test('does not offer clipboard content whose fingerprint was dismissed', () => {
+  const candidate = clipboardSyncCandidate(read({text: '暂不同步的内容'}), []);
+  const dismissed = new Set([candidate!.signature]);
+
+  expect(
+    clipboardSyncCandidate(read({text: '暂不同步的内容'}), [], dismissed),
+  ).toBeNull();
+  expect(
+    clipboardSyncCandidate(read({text: '新的内容'}), [], dismissed),
+  ).not.toBeNull();
+});

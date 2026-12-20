@@ -15,6 +15,10 @@ import {
   clipboardSyncCandidate,
   type ClipboardSyncCandidate,
 } from '../clipboard_prompt';
+import {
+  loadDismissedClipboardSignatures,
+  rememberDismissedClipboard,
+} from '../clipboard_dismissals';
 import {ClipboardSyncDialog} from '../ClipboardSyncDialog';
 import {C} from '../theme';
 import {StatusBadge, errorText, formatBytes} from '../ui';
@@ -50,6 +54,7 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   snapshotRef.current = snapshot;
   const clipboardCheckSeq = useRef(0);
   const clipboardSyncingRef = useRef(false);
+  const dismissedClipboardRef = useRef<Set<string> | null>(null);
   const current =
     CONNECTED_TABS.find(item => item.key === tab) ?? CONNECTED_TABS[0];
   const shareTransfer = snapshot.shareTransfer ?? null;
@@ -85,6 +90,12 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
     }
     const native = nectoNative;
     if (!native || typeof native.readClipboard !== 'function') return;
+    let dismissed = dismissedClipboardRef.current;
+    if (!dismissed) {
+      dismissed = await loadDismissedClipboardSignatures();
+      if (seq !== clipboardCheckSeq.current) return;
+      dismissedClipboardRef.current = dismissed;
+    }
     let clip: ClipboardRead | null;
     try {
       clip = await native.readClipboard();
@@ -96,7 +107,7 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
     if (seq !== clipboardCheckSeq.current) return;
     setClipboardError(null);
     setClipboardCandidate(
-      clipboardSyncCandidate(clip, snapshotRef.current.history),
+      clipboardSyncCandidate(clip, snapshotRef.current.history, dismissed),
     );
   }, []);
 
@@ -186,6 +197,14 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
 
   const dismissClipboard = () => {
     if (clipboardSyncingRef.current) return;
+    if (clipboardCandidate) {
+      const dismissed = dismissedClipboardRef.current ?? new Set<string>();
+      dismissed.add(clipboardCandidate.signature);
+      dismissedClipboardRef.current = dismissed;
+      void rememberDismissedClipboard(clipboardCandidate.signature).catch(
+        () => undefined,
+      );
+    }
     setClipboardCandidate(null);
     setClipboardError(null);
   };

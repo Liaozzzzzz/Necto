@@ -47,6 +47,9 @@ export function ClipboardSyncDialog({
               {candidate?.preview}
             </Text>
           </View>
+          <Text style={styles.note}>
+            选择「暂不同步」后，本机会记住这条内容，之后不再弹窗；仍可在「主动发送」页手动发送。
+          </Text>
           {error ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -56,6 +59,7 @@ export function ClipboardSyncDialog({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="暂不同步"
+              accessibilityHint="本机记住这条内容，之后不再弹窗提示"
               accessibilityState={{disabled: syncing}}
               disabled={syncing}
               onPress={onDismiss}
@@ -123,6 +127,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   preview: {fontSize: 13, lineHeight: 19, color: C.ink},
+  note: {
+    fontSize: 10.5,
+    lineHeight: 16,
+    color: C.muted,
+    marginTop: 8,
+  },
   errorBox: {
     backgroundColor: C.dangerSoft,
     borderRadius: 10,

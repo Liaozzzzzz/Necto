@@ -1,7 +1,12 @@
-import {ClipKind, encodeBase64, parsePairingURI} from '@necto/core-ts';
+import {
+  ClipKind,
+  blake3Parts,
+  encodeBase64,
+  parsePairingURI,
+} from '@necto/core-ts';
 import type {ClipboardRead} from './native';
 import {chooseClipboardContent} from './clipboard_choice';
-import type {HistoryEntry} from './serialization';
+import {toHex, type HistoryEntry} from './serialization';
 
 export interface ClipboardSyncCandidate {
   kind: number;
@@ -10,6 +15,8 @@ export interface ClipboardSyncCandidate {
   preview: string;
   /** The confirmed snapshot, sent as-is even if the clipboard changes later. */
   clip: ClipboardRead;
+  /** Opaque content fingerprint used to remember a "暂不同步" choice. */
+  signature: string;
 }
 
 const KIND_LABELS: Record<number, string> = {
@@ -28,13 +35,15 @@ function historyKind(kind: number): HistoryEntry['clipKind'] | null {
 
 /**
  * A clipboard snapshot worth offering to sync: readable, non-sensitive, and
- * not already present in the local clipboard history. Returned rich formats
- * use the same "richest representation" rule as the manual clipboard sender,
- * so a successfully synced row always matches on the next check.
+ * not already present in the local clipboard history or previously dismissed.
+ * Returned rich formats use the same "richest representation" rule as the
+ * manual clipboard sender, so a successfully synced row always matches on the
+ * next check.
  */
 export function clipboardSyncCandidate(
   clip: ClipboardRead | null,
   history: HistoryEntry[],
+  dismissed?: ReadonlySet<string>,
 ): ClipboardSyncCandidate | null {
   if (!clip || clip.sensitive) return null;
   const choice = chooseClipboardContent(clip);
@@ -73,10 +82,14 @@ export function clipboardSyncCandidate(
   }
   if (exists) return null;
 
+  const signature = `${choice.kind}:${toHex(blake3Parts(choice.payload))}`;
+  if (dismissed?.has(signature)) return null;
+
   return {
     kind: choice.kind,
     kindLabel: KIND_LABELS[choice.kind] ?? '剪贴板内容',
     preview: choice.historyText,
     clip,
+    signature,
   };
 }
