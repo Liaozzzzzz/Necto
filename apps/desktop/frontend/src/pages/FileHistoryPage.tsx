@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
 import { formatBytes, formatDateTime, formatRelativeTime } from "../lib/format";
@@ -18,7 +18,6 @@ import { Select, type SelectOption } from "../components/Select";
 const PAGE_SIZE = 50;
 
 interface FileHistoryPageProps {
-  canSend: boolean;
   refreshToken: number;
   onToast: (message: string, tone?: ToastTone) => void;
   embedded?: boolean;
@@ -251,7 +250,6 @@ function FileRow({
 }
 
 export function FileHistoryPage({
-  canSend,
   refreshToken,
   onToast,
   embedded = false,
@@ -263,13 +261,11 @@ export function FileHistoryPage({
   const [result, setResult] = useState<FileHistoryResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [sending, setSending] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [resolvedQuery, setResolvedQuery] = useState("");
   const loadSequence = useRef(0);
-  const sendFilesRef = useRef<(paths: string[]) => void>(() => undefined);
 
   const filtersActive =
     query.trim().length > 0 ||
@@ -313,10 +309,6 @@ export function FileHistoryPage({
     return desktop.onTransferChanged(() => setVersion((value) => value + 1));
   }, []);
 
-  useEffect(() => {
-    return desktop.onFileDrop((paths) => sendFilesRef.current(paths));
-  }, []);
-
   async function loadMore() {
     if (!result || loadingMore || !result.has_more) return;
     setLoadingMore(true);
@@ -348,39 +340,6 @@ export function FileHistoryPage({
     setStatus("all");
     setTimeRange("all");
   }
-
-  async function chooseFiles() {
-    if (!canSend || sending) return;
-    setSending(true);
-    try {
-      const sent = await desktop.chooseFilesToSend();
-      if (sent.length > 0) {
-        onToast(`已开始发送 ${sent.length} 个文件，进度会出现在下方。`, "success");
-        setVersion((value) => value + 1);
-      }
-    } catch (caught) {
-      onToast(errorText(caught), "danger");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  async function sendDroppedFiles(paths: string[]) {
-    if (!canSend || sending || paths.length === 0) return;
-    setSending(true);
-    try {
-      const sent = await desktop.sendFiles(paths);
-      if (sent.length > 0) {
-        onToast(`已开始发送 ${sent.length} 个文件，进度会出现在下方。`, "success");
-        setVersion((value) => value + 1);
-      }
-    } catch (caught) {
-      onToast(errorText(caught), "danger");
-    } finally {
-      setSending(false);
-    }
-  }
-  sendFilesRef.current = (paths) => void sendDroppedFiles(paths);
 
   async function cancelTransfer(item: FileHistoryItem) {
     if (cancellingId) return;
@@ -414,40 +373,6 @@ export function FileHistoryPage({
         <SummaryItem label="我收到的文件" value={summary.received} icon="download" tone="moss" />
         <SummaryItem label="正在传输" value={summary.active} icon="refresh" tone="gold" />
         <SummaryItem label="失败记录" value={summary.failed} icon="alert" tone="danger" />
-      </section>
-
-      <section
-        className={cn(
-          "mb-4 flex flex-wrap items-center gap-4 rounded-[22px] border px-5 py-4 shadow-card transition",
-          canSend
-            ? "border-pine-700/25 bg-pine-100/30"
-            : "border-line bg-paper-raised opacity-70",
-        )}
-        style={{ "--wails-drop-target": "drop" } as CSSProperties}
-        aria-labelledby="file-send-title"
-      >
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-paper-raised text-pine-700 shadow-card">
-          <Icon name="upload" size={19} />
-        </span>
-        <div className="min-w-[220px] flex-1">
-          <h2 id="file-send-title" className="font-display text-[20px] font-semibold tracking-[-0.025em] text-ink">
-            {canSend ? "选择或拖入要发送的文件" : "配对后才能发送文件"}
-          </h2>
-          <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-muted">
-            {canSend
-              ? "文件会先端到端加密再发送，接收方确认后保存到其文件保存位置；重名会自动追加序号，不会覆盖原文件。"
-              : "请先在“设备”页完成配对并连接，然后即可发送文件。"}
-          </p>
-        </div>
-        <button
-          type="button"
-          className={buttonPrimary}
-          disabled={!canSend || sending}
-          onClick={() => void chooseFiles()}
-        >
-          <Icon name={sending ? "spinner" : "upload"} size={15} className={sending ? "animate-spin" : ""} />
-          {sending ? "正在发送…" : "选择文件"}
-        </button>
       </section>
 
       <section className={cn(panel, "mb-4 p-4")} aria-label="文件历史筛选">

@@ -1,9 +1,8 @@
 import React, {useState} from 'react';
-import {Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {HistoryEntry} from '../serialization';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
-import {nectoNative} from '../native';
 import {C} from '../theme';
 import {
   Button,
@@ -132,28 +131,14 @@ function RecentRow({
 export function OverviewTab({
   snapshot,
   onNavigate,
-  draft,
-  onDraftChange,
 }: {
   snapshot: RuntimeSnapshot;
   onNavigate: (tab: ConnectedTab, historySection?: HistorySection) => void;
-  draft: string;
-  onDraftChange: (text: string) => void;
 }) {
-  const [sending, setSending] = useState(false);
-  const [sendingClipboard, setSendingClipboard] = useState(false);
-  const [composerError, setComposerError] = useState<string | null>(null);
-  const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<'pause' | 'reconnect' | null>(
     null,
   );
-  const online = snapshot.phase === 'online';
-  const canSend =
-    snapshot.paired &&
-    !snapshot.revoked &&
-    snapshot.phase !== 'paused' &&
-    snapshot.phase !== 'loading';
   const onlinePeers = snapshot.devices.filter(device => device.online).length;
   const todayEntries = snapshot.history.filter(
     entry => entry.atMs >= todayStartMs(),
@@ -161,66 +146,6 @@ export function OverviewTab({
   const todayTextCount = todayEntries.filter(entry => entry.kind === 'text').length;
   const todayFileCount = todayEntries.length - todayTextCount;
   const copy = heroCopy(snapshot, onlinePeers);
-
-  const send = async () => {
-    if (!draft.trim() || sending || !canSend) return;
-    setSending(true);
-    setComposerError(null);
-    setComposerNotice(null);
-    try {
-      const via = await runtime.sendText(draft);
-      onDraftChange('');
-      setComposerNotice(
-        via === 'hub'
-          ? '已发送给其他设备。'
-          : via === 'lan'
-            ? '已通过局域网发送。'
-            : via === 'relay'
-              ? '已通过备用线路发送。'
-              : '已通过直连发送。',
-      );
-    } catch (caught) {
-      setComposerError(errorText(caught));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const sendClipboardRich = async () => {
-    if (!canSend || sendingClipboard) return;
-    setSendingClipboard(true);
-    setComposerError(null);
-    setComposerNotice(null);
-    try {
-      await runtime.sendClipboardRich();
-      setComposerNotice('已发送当前剪贴板内容。');
-    } catch (caught) {
-      setComposerError(errorText(caught));
-    } finally {
-      setSendingClipboard(false);
-    }
-  };
-
-  const fillFromClipboard = async () => {
-    if (!canSend) return;
-    setComposerError(null);
-    setComposerNotice(null);
-    try {
-      const clip = await nectoNative?.readClipboard();
-      if (!clip || !clip.hasText || !clip.text) {
-        setComposerError('剪贴板中没有文本。');
-        return;
-      }
-      if (clip.sensitive) {
-        setComposerError('系统将这条剪贴板内容标记为敏感，已跳过。');
-        return;
-      }
-      onDraftChange(clip.text);
-      setComposerNotice('已填入当前剪贴板内容，可以继续编辑。');
-    } catch (caught) {
-      setComposerError(errorText(caught));
-    }
-  };
 
   const togglePause = async () => {
     if (actionBusy) return;
@@ -256,7 +181,7 @@ export function OverviewTab({
       <PageHeading
         eyebrow="OVERVIEW · 总览"
         title="总览"
-        description="查看连接状态、最近记录和发送入口。"
+        description="查看连接状态、今日概况和最近记录。"
       />
 
       <View style={styles.hero}>
@@ -314,69 +239,6 @@ export function OverviewTab({
         <StatTile label="在线设备" value={onlinePeers} hint="同一设备组" />
       </View>
 
-      <Panel>
-        <Text style={ui.eyebrow}>SEND · 发送文字</Text>
-        <Text style={ui.sectionTitle}>发送文字</Text>
-        <TextInput
-          style={[ui.input, styles.composer]}
-          value={draft}
-          onChangeText={value => {
-            onDraftChange(value);
-            setComposerNotice(null);
-          }}
-          placeholder={
-            snapshot.phase === 'paused'
-              ? '同步已暂停，恢复后可发送'
-              : online
-                ? '输入要发送的文字…'
-                : 'NAS 未连接，将尝试通过局域网发送…'
-          }
-          placeholderTextColor={C.faint}
-          multiline
-          textAlignVertical="top"
-          editable={canSend}
-        />
-        {composerError ? <ErrorBanner message={composerError} /> : null}
-        {composerNotice ? (
-          <Text style={styles.successText}>{composerNotice}</Text>
-        ) : null}
-        <View style={styles.composerActions}>
-          <Button
-            label="填入剪贴板文本"
-            variant="secondary"
-            disabled={!canSend || sending}
-            onPress={() => void fillFromClipboard()}
-            style={styles.flexButton}
-          />
-          <Button
-            label={
-              sending
-                ? '发送中…'
-                : snapshot.phase === 'paused'
-                  ? '同步已暂停'
-                  : online
-                    ? '发送'
-                    : '局域网发送'
-            }
-            variant="primary"
-            disabled={!canSend || !draft.trim() || sending}
-            onPress={() => void send()}
-            style={styles.flexButton}
-          />
-        </View>
-        <Button
-          label={sendingClipboard ? '正在发送剪贴板…' : '发送当前剪贴板'}
-          variant="ghost"
-          disabled={!canSend || sending || sendingClipboard}
-          onPress={() => void sendClipboardRich()}
-          style={styles.flexButton}
-        />
-        <Text style={ui.footnote}>
-          也可以从任意应用的分享菜单选择
-          Necto；图片与文件会通过加密文件发送，不计入剪贴板历史。
-        </Text>
-      </Panel>
-
       <Panel style={styles.recentPanel}>
         <View style={styles.recentHead}>
           <View style={styles.recentHeadCopy}>
@@ -417,7 +279,6 @@ export function OverviewTab({
 }
 
 const styles = StyleSheet.create({
-  flexButton: {flex: 1},
   hero: {
     backgroundColor: C.ink,
     borderRadius: 24,
@@ -486,9 +347,6 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   statHint: {fontSize: 8.5, lineHeight: 12, color: C.faint, marginTop: 4},
-  composer: {minHeight: 88, textAlignVertical: 'top'},
-  composerActions: {flexDirection: 'row', gap: 10, marginTop: 10},
-  successText: {fontSize: 11, lineHeight: 16, color: C.accent, marginTop: 8},
   recentPanel: {padding: 0, overflow: 'hidden'},
   recentHead: {
     flexDirection: 'row',

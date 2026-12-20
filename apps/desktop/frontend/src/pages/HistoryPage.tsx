@@ -103,7 +103,6 @@ interface HistoryPageProps {
   excludeSensitive?: boolean;
   onExcludeSensitiveChange?: (value: boolean) => void;
   onClear: () => Promise<void>;
-  onCapture: () => void;
   onLoadMore: () => void;
   embedded?: boolean;
 }
@@ -125,14 +124,12 @@ function ListSkeleton() {
 function EmptyHistory({
   searching,
   pinnedOnly,
-  onCapture,
 }: {
   searching: boolean;
   pinnedOnly: boolean;
-  onCapture: () => void;
 }) {
   let title = "还没有剪贴板记录。";
-  let description = "复制文字后，记录会自动出现在这里；也可以读取当前剪贴板。";
+  let description = "复制文字后，记录会自动出现在这里；主动发送的文字也会保存在这里。";
   if (searching) {
     title = "没有找到匹配的内容。";
     description = "换一个关键词试试。搜索只会在这台设备已保存的文本历史中进行。";
@@ -147,12 +144,6 @@ function EmptyHistory({
       </span>
       <p className="mt-4 font-display text-[22px] font-semibold tracking-[-0.02em] text-ink">{title}</p>
       <p className="mt-2 max-w-[370px] text-[12px] leading-relaxed text-muted">{description}</p>
-      {!searching && !pinnedOnly && (
-        <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={onCapture}>
-          <Icon name="copy" size={14} />
-          读取当前剪贴板
-        </button>
-      )}
     </div>
   );
 }
@@ -192,7 +183,6 @@ export function HistoryPage({
   excludeSensitive = false,
   onExcludeSensitiveChange,
   onClear,
-  onCapture,
   onLoadMore,
   embedded = false,
 }: HistoryPageProps) {
@@ -254,16 +244,6 @@ export function HistoryPage({
           eyebrow="HISTORY · 剪贴板"
           title="剪贴板历史"
           description="查看、搜索和管理本机保存的剪贴板历史。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
-          actions={
-            <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
-              <Icon
-                name={busy === "capture" ? "spinner" : "copy"}
-                size={15}
-                className={busy === "capture" ? "animate-spin" : ""}
-              />
-              读取当前剪贴板
-            </button>
-          }
         />
       )}
 
@@ -395,7 +375,7 @@ export function HistoryPage({
           {loading && history.length === 0 ? (
             <ListSkeleton />
           ) : history.length === 0 ? (
-            <EmptyHistory searching={searching} pinnedOnly={pinnedOnly} onCapture={onCapture} />
+            <EmptyHistory searching={searching} pinnedOnly={pinnedOnly} />
           ) : (
             <>
               <ul className="divide-y divide-line/60">

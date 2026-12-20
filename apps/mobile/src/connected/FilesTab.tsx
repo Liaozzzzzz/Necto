@@ -130,7 +130,7 @@ export function FilesTab({
         <PageHeading
           eyebrow="FILES · 文件"
           title="文件历史"
-          description="查看本机收到的文件记录和保存位置；从其他应用分享给 Necto 的文件也会出现在这里。"
+          description="查看本机发送和收到的文件记录与保存位置。"
         />
       ) : null}
 
@@ -182,7 +182,7 @@ export function FilesTab({
             }
             description={
               files.length === 0
-                ? '从任意应用的分享菜单选择 Necto 即可发送文件；收到的文件会显示在这里。'
+                ? '收到或发送文件后，文件记录会显示在这里。'
                 : '切换筛选项可查看其他文件。'
             }
           />
@@ -201,13 +201,6 @@ export function FilesTab({
         )}
       </Panel>
 
-      <View style={styles.tip}>
-        <Text style={styles.tipEyebrow}>SEND FILES · 发送文件</Text>
-        <Text style={styles.tipText}>
-          在相册、文件管理或其他应用里点“分享”，选择 Necto
-          即可加密发送；NAS 离线时也会尝试发送给同一局域网内的已配对设备。收到的文件会自动保存到系统下载文件夹中的 Necto 文件夹。
-        </Text>
-      </View>
     </>
   );
 }
@@ -280,18 +273,4 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   entryActions: {flexDirection: 'row', marginTop: 9, marginLeft: -4},
-  tip: {
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: 'rgba(255,253,246,0.55)',
-    padding: 16,
-  },
-  tipEyebrow: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.3,
-    color: C.muted,
-  },
-  tipText: {fontSize: 11.5, lineHeight: 18, color: C.muted, marginTop: 5},
 });

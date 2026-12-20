@@ -87,6 +87,9 @@ function installFakeWails(options: {
     return { removed: before - events.length };
   });
   const CaptureCurrentClipboard = vi.fn(async () => ({ captured: false, reason: "empty", event: null }));
+  const SendText = vi.fn(async (text: string) =>
+    makeEvent({ id: "019b3dc0-0000-7000-8000-000000000300", preview: text, size_bytes: text.length }),
+  );
   const GetFileHistory = vi.fn(async () => makeFileHistoryResult({
     items: [makeFileItem({ name: "季度报告.pdf" })],
     total: 1,
@@ -141,6 +144,7 @@ function installFakeWails(options: {
     UpdateSettings,
     ClearHistory,
     CaptureCurrentClipboard,
+    SendText,
     GetFileHistory,
     ChooseDownloadDirectory,
     GetPendingNotifications,
@@ -331,6 +335,29 @@ describe("Necto desktop App", () => {
       autostart_enabled: false,
       download_dir: "C:/Users/test/Downloads",
     });
+  });
+
+  it("collects proactive sending into its own page", async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+    await screen.findByText("剪贴板监听已开启");
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    expect(screen.queryByRole("button", { name: "读取当前剪贴板" })).not.toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: /主动发送/ }));
+    expect(await screen.findByRole("heading", { name: "主动发送" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "读取当前剪贴板" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("要发送的文字"), "从电脑主动发送");
+    await user.click(screen.getByRole("button", { name: "发送文字" }));
+    await waitFor(() => expect(bindings.SendText).toHaveBeenCalledWith("从电脑主动发送"));
+    expect((await screen.findAllByText("已发送文字。")).length).toBeGreaterThan(0);
+
+    await user.click(within(nav).getByRole("button", { name: /历史/ }));
+    expect(screen.queryByRole("button", { name: "读取当前剪贴板" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: "文件历史" }));
+    expect(screen.queryByRole("button", { name: "选择文件" })).not.toBeInTheDocument();
   });
 
   it("opens file history and changes the download directory", async () => {

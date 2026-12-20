@@ -20,6 +20,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toast, type ToastState } from "./components/Toast";
 import { WindowChromeOverlay, WindowControls } from "./components/WindowChrome";
 import { OverviewPage } from "./pages/OverviewPage";
+import { SendPage } from "./pages/SendPage";
 import { HistoryHubPage } from "./pages/HistoryHubPage";
 import { FoldersPage } from "./pages/FoldersPage";
 import { DevicesPage } from "./pages/DevicesPage";
@@ -42,34 +43,12 @@ function historySinceMs(range: "all" | "today" | "7d" | "30d"): number {
 
 const pageTitles: Record<PageKey, string> = {
   overview: "本机总览",
+  send: "主动发送",
   history: "历史",
   folders: "文件夹同步",
   devices: "设备",
   settings: "设置",
 };
-
-function captureReason(reason: string): { message: string; tone: ToastTone } {
-  switch (reason) {
-    case "sensitive":
-      return { message: "系统将这条剪贴板内容标记为敏感，已跳过收录。", tone: "info" };
-    case "blocked":
-      return { message: "当前应用在排除列表中，这次内容已跳过。", tone: "info" };
-    case "empty":
-      return { message: "剪贴板中没有可收录的文本。", tone: "info" };
-    case "too_large":
-      return { message: "剪贴板内容过大，已跳过本次收录。", tone: "info" };
-    case "changing":
-      return { message: "剪贴板内容正在变化，请稍后重试。", tone: "info" };
-    case "paused":
-      return { message: "当前已暂停剪贴板监听，没有读取新内容。", tone: "info" };
-    case "unavailable":
-      return { message: "系统剪贴板暂时不可用。", tone: "danger" };
-    case "unchanged":
-      return { message: "剪贴板内容没有变化，无需重复收录。", tone: "info" };
-    default:
-      return { message: "这次没有新的内容可收录。", tone: "info" };
-  }
-}
 
 function TopBar({
   page,
@@ -212,6 +191,7 @@ export default function App() {
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [detailVersion, setDetailVersion] = useState(0);
+  const [sendDraft, setSendDraft] = useState("");
   const mainRef = useRef<HTMLElement | null>(null);
   const selectedIdRef = useRef<string | null>(null);
 
@@ -601,31 +581,6 @@ export default function App() {
     }
   }
 
-  async function captureCurrent() {
-    if (busy === "capture") return;
-    setBusy("capture");
-    try {
-      const result = await desktop.captureCurrent();
-      if (result.captured) {
-        showToast("已收录到本机剪贴板历史。", "success");
-        setGlobalError(null);
-        if (result.event && page === "history" && historySection === "clipboard") setSelectedId(result.event.id);
-        void refreshStatusOnly();
-        void refreshRecentOnly();
-        setHistoryVersion((value) => value + 1);
-      } else {
-        const mapped = captureReason(result.reason);
-        showToast(mapped.message, mapped.tone);
-        void refreshStatusOnly();
-      }
-    } catch (caught) {
-      showToast(errorText(caught), "danger");
-      void refreshStatusOnly();
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function applyEvent(id: string) {
     const key = `apply:${id}`;
     if (busy === key) return;
@@ -837,8 +792,17 @@ export default function App() {
           onNavigate={(next) => navigate(next, next === "history" ? "clipboard" : undefined)}
           onTogglePause={() => void togglePause()}
           onPauseFor={(minutes) => void pauseFor(minutes)}
-          onCapture={() => void captureCurrent()}
           onOpenEvent={openEvent}
+        />
+      );
+    } else if (page === "send") {
+      content = (
+        <SendPage
+          status={status}
+          draft={sendDraft}
+          onDraftChange={setSendDraft}
+          onToast={showToast}
+          onViewFileHistory={() => navigate("history", "files")}
         />
       );
     } else if (page === "history") {
@@ -881,11 +845,9 @@ export default function App() {
             excludeSensitive,
             onExcludeSensitiveChange: setExcludeSensitive,
             onClear: clearHistory,
-            onCapture: () => void captureCurrent(),
             onLoadMore: () => void loadMore(),
           }}
           files={{
-            canSend: status.paired,
             refreshToken: refreshNonce,
             onToast: showToast,
           }}

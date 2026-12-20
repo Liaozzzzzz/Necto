@@ -13,7 +13,6 @@ interface OverviewPageProps {
   onNavigate: (page: PageKey) => void;
   onTogglePause: () => void;
   onPauseFor: (minutes: number) => void;
-  onCapture: () => void;
   onOpenEvent: (id: string) => void;
 }
 
@@ -99,7 +98,6 @@ export function OverviewPage({
   onNavigate,
   onTogglePause,
   onPauseFor,
-  onCapture,
   onOpenEvent,
 }: OverviewPageProps) {
   const copy = heroCopy(status);
@@ -160,15 +158,6 @@ export function OverviewPage({
                   暂停 60 分钟
                 </button>
               )}
-              <button
-                type="button"
-                disabled={busy === "capture"}
-                onClick={onCapture}
-                className="inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium text-paper/60 transition hover:bg-paper/[0.07] hover:text-paper disabled:opacity-50"
-              >
-                <Icon name={busy === "capture" ? "spinner" : "copy"} size={15} className={busy === "capture" ? "animate-spin" : ""} />
-                  读取当前剪贴板
-              </button>
             </div>
           </div>
 
@@ -246,7 +235,7 @@ export function OverviewPage({
               </span>
               <p className="mt-4 font-display text-[20px] font-semibold text-ink">还没有收录内容。</p>
               <p className="mt-1.5 max-w-[320px] text-[12px] leading-relaxed text-muted">
-                复制一段文字，或者读取当前剪贴板内容。
+                复制一段文字后，记录会自动出现在这里。
               </p>
             </div>
           ) : (

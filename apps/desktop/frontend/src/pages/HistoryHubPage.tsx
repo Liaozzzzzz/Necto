@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import type { HistorySection } from "../lib/types";
 import { cn } from "../lib/cn";
-import { buttonSecondary } from "../lib/ui";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { FileHistoryPage } from "./FileHistoryPage";
@@ -32,23 +31,6 @@ export function HistoryHubPage({ section, onSectionChange, clipboard, files }: H
           clipboardView
             ? "查看、搜索和管理本机保存的剪贴板历史。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
             : "这里记录本机发送和接收的文件，以及保存位置和失败原因。"
-        }
-        actions={
-          clipboardView ? (
-            <button
-              type="button"
-              className={buttonSecondary}
-              disabled={clipboard.busy === "capture"}
-              onClick={clipboard.onCapture}
-            >
-              <Icon
-                name={clipboard.busy === "capture" ? "spinner" : "copy"}
-                size={15}
-                className={clipboard.busy === "capture" ? "animate-spin" : ""}
-              />
-              读取当前剪贴板
-            </button>
-          ) : undefined
         }
       />
 

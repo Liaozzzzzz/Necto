@@ -32,6 +32,7 @@ export type IconName =
   | "minimize"
   | "maximize"
   | "restore"
+  | "send"
   | "spinner";
 
 const paths: Record<IconName, ReactNode> = {
@@ -188,6 +189,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="8" width="12" height="12" rx="1.5" />
       <path d="M8 8V4h12v12h-4" />
+    </>
+  ),
+  send: (
+    <>
+      <path d="M3.5 11.5 20.5 3.5l-6 17-3.2-7.3-7.8-1.7Z" />
+      <path d="m11.3 13.2 4.2-4.3" />
     </>
   ),
   spinner: <path d="M21 12a9 9 0 1 1-6.2-8.6" />,

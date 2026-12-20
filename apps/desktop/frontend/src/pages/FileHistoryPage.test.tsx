@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FileHistoryPage } from "./FileHistoryPage";
 import { makeFileHistoryResult, makeFileItem } from "../test/fixtures";
@@ -24,28 +24,16 @@ function installFileHistoryBridge(items: FileHistoryItem[]) {
       summary: { sent: 1, received: 2, active: 0, failed: 1 },
     });
   });
-  const SendFiles = vi.fn(async (paths: string[]) =>
-    paths.map((path, index) => ({
-      path,
-      name: path.split("/").pop() ?? path,
-      transfer_id: `drop-${index}`,
-    })),
-  );
-  const ChooseFilesToSend = vi.fn(async () => [
-    { path: "/tmp/季度报告.pdf", name: "季度报告.pdf", transfer_id: "chosen-0" },
-  ]);
   const CancelTransfer = vi.fn(async (_transferID: string) => true);
-  const OnFileDrop = vi.fn();
-  const OnFileDropOff = vi.fn();
   Object.defineProperty(window, "go", {
     configurable: true,
-    value: { main: { DesktopApp: { GetFileHistory, SendFiles, ChooseFilesToSend, CancelTransfer } } },
+    value: { main: { DesktopApp: { GetFileHistory, CancelTransfer } } },
   });
   Object.defineProperty(window, "runtime", {
     configurable: true,
-    value: { EventsOn: vi.fn(() => vi.fn()), OnFileDrop, OnFileDropOff },
+    value: { EventsOn: vi.fn(() => vi.fn()) },
   });
-  return { GetFileHistory, SendFiles, ChooseFilesToSend, CancelTransfer, OnFileDrop, OnFileDropOff };
+  return { GetFileHistory, CancelTransfer };
 }
 
 afterEach(() => {
@@ -84,7 +72,6 @@ describe("FileHistoryPage", () => {
     installFileHistoryBridge([received, failed, sent]);
     render(
       <FileHistoryPage
-        canSend
         refreshToken={0}
         onToast={vi.fn()}
       />,
@@ -109,7 +96,6 @@ describe("FileHistoryPage", () => {
     const user = userEvent.setup();
     render(
       <FileHistoryPage
-        canSend
         refreshToken={0}
         onToast={vi.fn()}
       />,
@@ -155,42 +141,12 @@ describe("FileHistoryPage", () => {
     installFileHistoryBridge([]);
     render(
       <FileHistoryPage
-        canSend={false}
         refreshToken={0}
         onToast={vi.fn()}
       />,
     );
     expect(await screen.findByText("还没有文件记录。")).toBeInTheDocument();
-    expect(screen.getByText("配对后才能发送文件")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "选择文件" })).toBeDisabled();
-  });
-
-  it("sends files from the file history page via chooser and native drop callback", async () => {
-    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    const bindings = installFileHistoryBridge([sent]);
-    bindings.OnFileDrop.mockImplementation((callback: (_x: number, _y: number, paths: string[]) => void) => {
-      drop = callback;
-    });
-    const onToast = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <FileHistoryPage
-        canSend
-        refreshToken={0}
-        onToast={onToast}
-      />,
-    );
-    await screen.findByText("季度报告.pdf");
-
-    await user.click(screen.getByRole("button", { name: "选择文件" }));
-    await waitFor(() => expect(bindings.ChooseFilesToSend).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(onToast).toHaveBeenCalledWith("已开始发送 1 个文件，进度会出现在下方。", "success"),
-    );
-
-    await waitFor(() => expect(drop).toBeDefined());
-    act(() => drop?.(10, 20, ["/tmp/设计稿.zip"]));
-    await waitFor(() => expect(bindings.SendFiles).toHaveBeenCalledWith(["/tmp/设计稿.zip"]));
+    expect(screen.queryByRole("button", { name: "选择文件" })).not.toBeInTheDocument();
   });
 
   it("cancels an in-flight transfer from its row", async () => {
@@ -207,7 +163,6 @@ describe("FileHistoryPage", () => {
     const user = userEvent.setup();
     render(
       <FileHistoryPage
-        canSend
         refreshToken={0}
         onToast={onToast}
       />,
@@ -233,7 +188,7 @@ describe("FileHistoryPage", () => {
       bytes_done: 2_097_152,
     });
     installFileHistoryBridge([active]);
-    render(<FileHistoryPage canSend refreshToken={0} onToast={vi.fn()} />);
+    render(<FileHistoryPage refreshToken={0} onToast={vi.fn()} />);
 
     expect(await screen.findByText("上传中.bin")).toBeInTheDocument();
     expect(screen.getByText(/已传输 2\.0 MB \/ 8\.0 MB/)).toBeInTheDocument();

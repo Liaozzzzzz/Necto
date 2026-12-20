@@ -60,6 +60,8 @@ export function RevokeDevice(arg1:string):Promise<number>;
 
 export function RotateKey():Promise<number>;
 
+export function SendText(arg1:string):Promise<main.HistoryEvent>;
+
 export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransferResult>>;
 
 export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;

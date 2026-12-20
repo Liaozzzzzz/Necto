@@ -16,6 +16,7 @@ import {
   type HistorySection,
 } from './tabs';
 import {OverviewTab} from './OverviewTab';
+import {SendTab} from './SendTab';
 import {HistoryHubTab} from './HistoryHubTab';
 import {DevicesTab} from './DevicesTab';
 import {SettingsTab} from './SettingsTab';
@@ -29,7 +30,7 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [tab, setTab] = useState<ConnectedTab>('overview');
   const [historySection, setHistorySection] =
     useState<HistorySection>('clipboard');
-  const [overviewDraft, setOverviewDraft] = useState('');
+  const [sendDraft, setSendDraft] = useState('');
   const [toast, setToast] = useState<PairingOutcome | null>(null);
   const seenOutcome = useRef<number | null>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -86,8 +87,12 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
           <OverviewTab
             snapshot={snapshot}
             onNavigate={navigate}
-            draft={overviewDraft}
-            onDraftChange={setOverviewDraft}
+          />
+        ) : tab === 'send' ? (
+          <SendTab
+            snapshot={snapshot}
+            draft={sendDraft}
+            onDraftChange={setSendDraft}
           />
         ) : tab === 'history' ? (
           <HistoryHubTab

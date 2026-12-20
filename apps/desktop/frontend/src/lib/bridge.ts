@@ -47,6 +47,7 @@ export interface WailsDesktopBindings {
   PendingPairings(): Promise<DesktopPairingPending[]>;
   AnswerPairingConfirmation(accept: boolean): Promise<void>;
   ProbeLanPeer(deviceID: string): Promise<boolean>;
+  SendText(text: string): Promise<HistoryEvent>;
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
   CancelTransfer(transferID: string): Promise<boolean>;
@@ -219,6 +220,9 @@ export const desktop = {
   },
   probeLanPeer(deviceID: string): Promise<boolean> {
     return bindings().ProbeLanPeer(deviceID);
+  },
+  sendText(text: string): Promise<HistoryEvent> {
+    return bindings().SendText(text);
   },
   sendFiles(paths: string[]): Promise<DesktopTransferResult[]> {
     return bindings().SendFiles(paths);

@@ -3,6 +3,7 @@ import {StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {ConnectedShell} from '../src/connected/ConnectedShell';
 import {OverviewTab} from '../src/connected/OverviewTab';
+import {SendTab} from '../src/connected/SendTab';
 import {TabIcon} from '../src/connected/TabIcon';
 import type {RuntimeSnapshot} from '../src/runtime';
 
@@ -102,7 +103,7 @@ function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   )[0];
 }
 
-test('a connected phone gets four bottom tabs with a shared history area', async () => {
+test('a connected phone gets five bottom tabs with a proactive send area', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
@@ -118,6 +119,7 @@ test('a connected phone gets four bottom tabs with a shared history area', async
   );
   expect([...new Set(tabs.map(tab => tab.props.accessibilityLabel))]).toEqual([
     '总览',
+    '主动发送',
     '历史',
     '设备',
     '设置',
@@ -127,9 +129,20 @@ test('a connected phone gets four bottom tabs with a shared history area', async
     true,
   );
   expect(JSON.stringify(renderer.toJSON())).toContain(
-    '查看连接状态、最近记录和发送入口。',
+    '查看连接状态、今日概况和最近记录。',
   );
+  expect(findComposer(renderer)).toBeUndefined();
+
+  await pressTab(renderer, 'send');
+  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('查看连接状态、今日概况');
+  expect(JSON.stringify(renderer.toJSON())).toContain('发送当前剪贴板');
+  expect(JSON.stringify(renderer.toJSON())).toContain('从分享菜单发送文件');
+  expect(JSON.stringify(renderer.toJSON())).toContain('HTML');
   const composer = findComposer(renderer);
+  expect(composer).toBeTruthy();
   await act(async () => {
     composer.props.onChangeText('还没发送的草稿');
   });
@@ -171,8 +184,11 @@ test('a connected phone gets four bottom tabs with a shared history area', async
   );
   expect(JSON.stringify(renderer.toJSON())).toContain('通知同步已开启');
 
-  await pressTab(renderer, 'overview');
+  await pressTab(renderer, 'send');
   expect(findComposer(renderer).props.value).toBe('还没发送的草稿');
+
+  await pressTab(renderer, 'overview');
+  expect(findComposer(renderer)).toBeUndefined();
 
   await act(async () => {
     renderer?.unmount();
@@ -188,7 +204,7 @@ test('bottom tab icons share one canvas and have no tinted active background', a
   });
   if (!renderer) throw new Error('renderer was not created');
 
-  for (const key of ['overview', 'history', 'devices', 'settings']) {
+  for (const key of ['overview', 'send', 'history', 'devices', 'settings']) {
     const icon = renderer.root.findAll(
       node => node.props.testID === `tab-icon-${key}`,
     )[0];
@@ -207,6 +223,7 @@ test('bottom tab icons share one canvas and have no tinted active background', a
   const tabs = renderer.root.findAllByType(TabIcon);
   expect(tabs.map(icon => [icon.props.name, icon.props.active])).toEqual([
     ['overview', true],
+    ['send', false],
     ['history', false],
     ['devices', false],
     ['settings', false],
@@ -268,8 +285,6 @@ test('a connection error keeps breathing room above the stat cards', async () =>
       <OverviewTab
         snapshot={{...snapshot(), error: '同步连接中断'}}
         onNavigate={() => undefined}
-        draft=""
-        onDraftChange={() => undefined}
       />,
     );
   });
@@ -291,13 +306,12 @@ test('a connection error keeps breathing room above the stat cards', async () =>
   });
 });
 
-test('an offline overview keeps LAN sending and clipboard fill available', async () => {
+test('an offline send tab keeps LAN sending and clipboard fill available', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <OverviewTab
+      <SendTab
         snapshot={{...snapshot(), phase: 'offline', transport: null}}
-        onNavigate={() => undefined}
         draft=""
         onDraftChange={() => undefined}
       />,

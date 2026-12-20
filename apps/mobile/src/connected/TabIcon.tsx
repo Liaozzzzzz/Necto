@@ -17,7 +17,7 @@ const SLIDERS = [
 ];
 
 /**
- * The four primary navigation icons share one 24px canvas. Each icon has an
+ * The five primary navigation icons share one 24px canvas. Each icon has an
  * outlined inactive state and a filled active state, like WeChat's tab bar.
  * They are drawn from Views so the set does not depend on platform fonts.
  */
@@ -70,6 +70,11 @@ export function TabIcon({
               {backgroundColor: active ? C.card : color},
             ]}
           />
+        </>
+      ) : name === 'send' ? (
+        <>
+          <View style={[styles.sendPlane, {borderLeftColor: color}]} />
+          <View style={[styles.sendFold, {backgroundColor: C.card}]} />
         </>
       ) : name === 'devices' ? (
         <>
@@ -172,6 +177,27 @@ const styles = StyleSheet.create({
     width: 12,
     height: 2,
     borderRadius: 1,
+  },
+  sendPlane: {
+    position: 'absolute',
+    top: 5,
+    left: 2,
+    width: 0,
+    height: 0,
+    borderTopWidth: 7,
+    borderBottomWidth: 7,
+    borderLeftWidth: 18,
+    borderTopColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  sendFold: {
+    position: 'absolute',
+    top: 10.5,
+    left: 7.5,
+    width: 9,
+    height: 2,
+    borderRadius: 1,
+    transform: [{rotate: '-30deg'}],
   },
   sliderRail: {
     position: 'absolute',

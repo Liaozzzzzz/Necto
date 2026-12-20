@@ -118,6 +118,10 @@ export function RotateKey() {
   return window['go']['main']['DesktopApp']['RotateKey']();
 }
 
+export function SendText(arg1) {
+  return window['go']['main']['DesktopApp']['SendText'](arg1);
+}
+
 export function SendFiles(arg1) {
   return window['go']['main']['DesktopApp']['SendFiles'](arg1);
 }

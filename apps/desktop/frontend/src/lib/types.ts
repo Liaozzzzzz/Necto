@@ -195,7 +195,7 @@ export interface DesktopTransferResult {
 
 export type HistorySection = "clipboard" | "files";
 
-export type PageKey = "overview" | "history" | "folders" | "devices" | "settings";
+export type PageKey = "overview" | "send" | "history" | "folders" | "devices" | "settings";
 
 export interface DesktopFolder {
   folder_id: string;

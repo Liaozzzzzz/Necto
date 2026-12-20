@@ -370,7 +370,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         }
         description={
           status.paired
-            ? "在这里管理已配对的设备、连接状态和配对码；发送或查看文件请前往“历史”页的“文件历史”。"
+            ? "在这里管理已配对的设备、连接状态和配对码；发送内容请前往“主动发送”，查看记录请前往“历史”。"
             : "从已配对的设备获取配对码，粘贴到下方完成配对。"
         }
       />

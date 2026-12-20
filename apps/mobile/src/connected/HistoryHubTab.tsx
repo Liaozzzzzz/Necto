@@ -34,7 +34,7 @@ export function HistoryHubTab({
         description={
           clipboardView
             ? '查看、搜索和管理本机保存的剪贴板历史。置顶条目不会被自动清理。'
-            : '查看本机收到的文件记录和保存位置；从其他应用分享给 Necto 的文件也会出现在这里。'
+            : '查看本机发送和收到的文件记录与保存位置。'
         }
       />
 

@@ -7,6 +7,7 @@ import { cn } from "../lib/cn";
 
 const navItems: Array<{ key: PageKey; label: string; description: string; icon: IconName }> = [
   { key: "overview", label: "总览", description: "今日与最近收录", icon: "overview" },
+  { key: "send", label: "主动发送", description: "文字、剪贴板内容与文件", icon: "send" },
   { key: "history", label: "历史", description: "剪贴板与文件历史", icon: "history" },
   { key: "folders", label: "文件夹同步", description: "增量同步、版本与回收站", icon: "files" },
   { key: "devices", label: "设备", description: "身份、配对与在线状态", icon: "devices" },

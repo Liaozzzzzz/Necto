@@ -38,7 +38,6 @@ function renderDetail(
       onDelete={noop}
       onRetryDelivery={onRetryDelivery}
       onClear={async () => undefined}
-      onCapture={noop}
       onLoadMore={noop}
       {...extra}
     />,
