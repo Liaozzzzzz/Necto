@@ -239,6 +239,11 @@ type Options struct {
 	// OnPeersChanged runs after a DevList changes the peer availability view
 	// or when the hub connection goes up/down. It must not block.
 	OnPeersChanged func()
+	// OnConnectionChanged reports every successful hub connection and every
+	// failed connection attempt. Error is empty for a connected event. It is
+	// intended for local diagnostics; it runs on the sync goroutine and must
+	// not block.
+	OnConnectionChanged func(ConnectionEvent)
 	// OnTransferChanged runs after durable file-transfer state is written. It
 	// may be called from sync or file-receive goroutines and must not block.
 	OnTransferChanged func()
@@ -311,6 +316,7 @@ type Service struct {
 	onDeliveryChanged    func()
 	onClipControl        func()
 	onPeersChanged       func()
+	onConnectionChanged  func(ConnectionEvent)
 	onTransferChanged    func()
 	onNotification       func(IncomingNotification)
 	onNotificationReply  func(IncomingNotificationReply)
@@ -374,6 +380,14 @@ type Status struct {
 	LastError string
 	Epoch     uint32
 	Revoked   bool
+}
+
+// ConnectionEvent is the diagnostic outcome of one hub connection attempt.
+// Transport is "wss" or "quic" when a connection was established.
+type ConnectionEvent struct {
+	Connected bool
+	Transport string
+	Error     string
 }
 
 // New validates options, binds the derived device id into localstore and
@@ -495,7 +509,8 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		onBlobProgress: opts.OnBlobProgress,
 		maxBlobBytes:   maxBlobBytes,
 		onPeersChanged: opts.OnPeersChanged, onTransferChanged: opts.OnTransferChanged,
-		onNotification: opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
+		onConnectionChanged: opts.OnConnectionChanged,
+		onNotification:      opts.OnNotification, onNotificationReply: opts.OnNotificationReply,
 		lazyFileClipboard: opts.LazyFileClipboard, onLazyFileList: opts.OnLazyFileList,
 		now: now, random: random, logger: logger, guard: guard,
 		retryMin: retryMin, retryMax: retryMax, epoch: opts.Hub.Epoch,
@@ -757,6 +772,9 @@ func (s *Service) Run(ctx context.Context) error {
 		if ctx.Err() != nil || s.isClosed() {
 			return nil
 		}
+		if err != nil && s.onConnectionChanged != nil {
+			s.onConnectionChanged(ConnectionEvent{Error: err.Error()})
+		}
 		s.mu.Lock()
 		s.lastErr = ""
 		if err != nil {
@@ -870,6 +888,9 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	}
 	s.lastErr = ""
 	s.mu.Unlock()
+	if s.onConnectionChanged != nil {
+		s.onConnectionChanged(ConnectionEvent{Connected: true, Transport: transport})
+	}
 	if onConnected != nil {
 		onConnected()
 	}

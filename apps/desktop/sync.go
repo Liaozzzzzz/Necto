@@ -25,6 +25,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/platform"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
+	"github.com/liaozzzzzz/necto/core/version"
 )
 
 // desktopSync owns the optional device-side sync engine. Without a hub binding
@@ -107,6 +108,8 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		}
 	}
 	root := a.cfg.Storage.Root
+	diag := openSyncDiagnosticLog(root)
+	diag.write("event=start version=%s hub=%q quic=%q", version.Version, binding.URL, binding.QUICURL)
 	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
 		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
 	if err != nil {
@@ -202,9 +205,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
 		},
-		OnTransferChanged: a.notifyTransferChanged,
-		OnNotification:    a.queueNotification,
-		RetryMin:          time.Second, RetryMax: 30 * time.Second,
+		OnConnectionChanged: diag.connection,
+		OnTransferChanged:   a.notifyTransferChanged,
+		OnNotification:      a.queueNotification,
+		RetryMin:            time.Second, RetryMax: 30 * time.Second,
 	})
 	if err != nil {
 		return fmt.Errorf("create desktop sync service: %w", err)

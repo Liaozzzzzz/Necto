@@ -431,3 +431,45 @@ func TestServiceUsesQUICAndFallsBackToWSS(t *testing.T) {
 		return st.Connected && st.Transport == "wss"
 	}, "service to fall back to WSS")
 }
+
+func TestServiceReportsConnectionEvents(t *testing.T) {
+	h := newTestHub(t)
+	aID := newIdentity(t)
+	addHubMember(t, h, aID, "diagnostic device")
+	key := bytes.Repeat([]byte{0x32}, 32)
+	events := make(chan ConnectionEvent, 16)
+	a := newDevice(t, h, aID, nil, key, func(o *Options) {
+		o.OnConnectionChanged = func(ev ConnectionEvent) { events <- ev }
+	})
+	stopA := startService(t, a.svc)
+	defer stopA()
+
+	select {
+	case ev := <-events:
+		if !ev.Connected || ev.Transport != "quic" || ev.Error != "" {
+			t.Fatalf("initial connection event = %+v, want connected over quic", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for connected event")
+	}
+
+	// A second device with no reachable endpoint must report the raw dial
+	// failure so the desktop can persist it for diagnostics.
+	b := newDevice(t, h, aID, nil, key, func(o *Options) {
+		o.OnConnectionChanged = func(ev ConnectionEvent) { events <- ev }
+		o.RetryMin = 10 * time.Millisecond
+		o.RetryMax = 20 * time.Millisecond
+	})
+	b.svc.hub.QUICURL = "quic://127.0.0.1:1"
+	b.svc.hub.URL = "ws://127.0.0.1:1/ws/v1"
+	stopB := startService(t, b.svc)
+	defer stopB()
+	select {
+	case ev := <-events:
+		if ev.Connected || ev.Error == "" {
+			t.Fatalf("failed connection event = %+v, want a non-empty error", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for connection failure event")
+	}
+}
