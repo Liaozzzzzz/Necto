@@ -136,6 +136,9 @@ describe("HistoryPage delivery ledger", () => {
     ];
     renderDetail(detail, rows);
     expect(screen.getByText("已收到")).toBeInTheDocument();
+    expect(screen.getByText("敏感内容已送达；等待对方在历史中手动放回剪贴板。")).toBeInTheDocument();
+    expect(screen.queryByText(/manual confirmation/)).not.toBeInTheDocument();
+    expect(screen.queryByText("尝试 1 次")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
   });
 });

@@ -194,6 +194,9 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
+		OnDeliveryChanged: func() {
+			a.notifyHistory()
+		},
 		OnClipControl: func() {
 			a.notifyHistory()
 		},
@@ -202,8 +205,8 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.emit(eventDevicesChanged, nil)
 		},
 		OnTransferChanged: a.notifyTransferChanged,
-		OnNotification: a.queueNotification,
-		RetryMin:       time.Second, RetryMax: 30 * time.Second,
+		OnNotification:    a.queueNotification,
+		RetryMin:          time.Second, RetryMax: 30 * time.Second,
 	})
 	if err != nil {
 		return fmt.Errorf("create desktop sync service: %w", err)

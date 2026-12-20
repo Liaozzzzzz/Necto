@@ -28,7 +28,15 @@ func TestClipAckPerRecipientDeliveryLedger(t *testing.T) {
 	addHubMember(t, h, bID, "B")
 	addHubMember(t, h, cID, "C")
 	key := bytes.Repeat([]byte{0x66}, 32)
-	a := newDevice(t, h, aID, nil, key)
+	deliveryChanges := make(chan struct{}, 4)
+	a := newDevice(t, h, aID, nil, key, func(o *Options) {
+		o.OnDeliveryChanged = func() {
+			select {
+			case deliveryChanges <- struct{}{}:
+			default:
+			}
+		}
+	})
 	b := newDevice(t, h, bID, nil, key)
 	c := newDevice(t, h, cID, nil, key)
 	stopA := startService(t, a.svc)
@@ -81,6 +89,8 @@ func TestClipAckPerRecipientDeliveryLedger(t *testing.T) {
 		return states[string(bID.DeviceID)] == localstore.DeliveryAcked &&
 			states[string(cID.DeviceID)] == localstore.DeliveryAcked
 	}, "A to receive ClipAck from both recipients")
+	waitFor(t, func() bool { return len(deliveryChanges) >= 2 },
+		"A delivery-change callback for both ClipAcks")
 
 	// The receiver's ledger is not confused with its own sender-side history.
 	for _, d := range []*device{b, c} {

@@ -100,6 +100,9 @@ func (s *Service) handleClipAckEnvelope(ctx context.Context, client hubClient, e
 	if changed {
 		s.logger.Debug("clip delivery acknowledged", "peer", fmt.Sprintf("%x", env.Sender),
 			"result", ack.Result.String())
+		if s.onDeliveryChanged != nil {
+			s.onDeliveryChanged()
+		}
 	}
 	return s.sendDeliveredAck(ctx, client, env.MsgID)
 }
@@ -222,6 +225,9 @@ func (s *Service) RetryDelivery(ctx context.Context, eventID string, peerID []by
 	if _, err := s.store.RetryDelivery(ctx, u[:], peerID, nowMs, nowMs,
 		nowMs+clipDeliveryRetryTTLMs); err != nil {
 		return err
+	}
+	if s.onDeliveryChanged != nil {
+		s.onDeliveryChanged()
 	}
 	s.retryPendingDeliveries(ctx, true)
 	return nil

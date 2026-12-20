@@ -626,12 +626,14 @@ export function HistoryPage({
                           >
                             {delivery.peer_name || shortDeviceId(delivery.peer_id)}
                           </button>
-                          {(delivery.reason || delivery.last_error) && (
+                          {(delivery.state === "stored" || delivery.reason || delivery.last_error) && (
                             <p className="mt-0.5 break-words text-[10px] text-faint">
-                              {delivery.reason || delivery.last_error}
+                              {delivery.state === "stored"
+                                ? "敏感内容已送达；等待对方在历史中手动放回剪贴板。"
+                                : delivery.reason || delivery.last_error}
                             </p>
                           )}
-                          {delivery.attempts > 0 && (
+                          {delivery.attempts > 0 && delivery.state !== "acked" && delivery.state !== "stored" && (
                             <p className="mt-0.5 text-[10px] text-faint">尝试 {delivery.attempts} 次</p>
                           )}
                         </div>

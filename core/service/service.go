@@ -189,6 +189,9 @@ type Options struct {
 	// OnEvent is invoked after a newly accepted remote event is stored (and
 	// applied, when ApplyText succeeded). It runs on the sync goroutine.
 	OnEvent func(localstore.Event)
+	// OnDeliveryChanged runs after a per-recipient delivery state changes.
+	// It runs on the sync goroutine and must not block.
+	OnDeliveryChanged func()
 	// OnClipControl runs after a remote ClipPin/ClipDelete changes local
 	// history. It must not block.
 	OnClipControl func()
@@ -264,6 +267,7 @@ type Service struct {
 	onBlobProgress       func(done, total int64)
 	maxBlobBytes         int64
 	onEvent              func(localstore.Event)
+	onDeliveryChanged    func()
 	onClipControl        func()
 	onPeersChanged       func()
 	onTransferChanged    func()
@@ -443,7 +447,8 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
 		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
-		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent, onClipControl: opts.OnClipControl,
+		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
+		onDeliveryChanged: opts.OnDeliveryChanged, onClipControl: opts.OnClipControl,
 		applyClip:      opts.ApplyClip,
 		applyFileList:  opts.ApplyFileList,
 		onBlobProgress: opts.OnBlobProgress,
