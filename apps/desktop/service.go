@@ -148,6 +148,13 @@ type DesktopApp struct {
 	notificationsMu      sync.Mutex
 	pendingNotifications []desktopNotification
 
+	// transferNotifyMu coalesces the sync service's per-chunk progress
+	// callbacks into UI-sized updates. Without this, a large file emits
+	// thousands of transfer/status events and WebView history reloads, which
+	// can leave the displayed state behind while the receiver is already done.
+	transferNotifyMu    sync.Mutex
+	transferNotifyTimer *time.Timer
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -338,6 +345,26 @@ func (a *DesktopApp) refreshTray() {
 func (a *DesktopApp) notifyStatus() {
 	a.emit(eventStatusChanged, nil)
 	a.refreshTray()
+}
+
+// notifyTransferChanged is the coalescing callback installed on the sync
+// service. Chunk progress can arrive much faster than a UI refresh is useful;
+// publish at most one transfer/status update per interval, always including
+// the latest state by the time the timer fires.
+func (a *DesktopApp) notifyTransferChanged() {
+	a.transferNotifyMu.Lock()
+	if a.transferNotifyTimer != nil {
+		a.transferNotifyMu.Unlock()
+		return
+	}
+	a.transferNotifyTimer = time.AfterFunc(200*time.Millisecond, func() {
+		a.transferNotifyMu.Lock()
+		a.transferNotifyTimer = nil
+		a.transferNotifyMu.Unlock()
+		a.emit(eventTransferChanged, nil)
+		a.notifyStatus()
+	})
+	a.transferNotifyMu.Unlock()
 }
 
 func (a *DesktopApp) notifyHistory() {

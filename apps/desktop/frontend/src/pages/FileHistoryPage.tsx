@@ -132,6 +132,11 @@ function FileRow({
 }) {
   const meta = stateMeta(item.state);
   const incoming = item.direction === "in";
+  const awaitingConfirmation =
+    !incoming &&
+    item.state === "active" &&
+    item.size_bytes > 0 &&
+    item.bytes_done >= item.size_bytes;
   return (
     <li className="group px-5 py-4 transition-colors hover:bg-paper/55">
       <div className="flex items-start gap-3.5">
@@ -174,7 +179,7 @@ function FileRow({
               )}
             >
               <span className={cn("size-1.5 rounded-full bg-current", item.state === "active" && "animate-pulse-dot")} />
-              {meta.label}
+              {awaitingConfirmation ? "等待确认" : meta.label}
             </span>
           </div>
 
@@ -191,7 +196,9 @@ function FileRow({
                 />
               </div>
               <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                {meta.hint}
+                {awaitingConfirmation
+                  ? "文件已上传，正在等待对方确认接收。"
+                  : meta.hint}
                 {item.bytes_done > 0 && item.bytes_done < item.size_bytes && (
                   <span className="ml-1.5 tabular-nums">
                     已传输 {formatBytes(item.bytes_done)} / {formatBytes(item.size_bytes)}

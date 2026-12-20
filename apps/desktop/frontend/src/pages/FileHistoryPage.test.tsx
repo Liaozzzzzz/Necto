@@ -193,4 +193,21 @@ describe("FileHistoryPage", () => {
     expect(await screen.findByText("上传中.bin")).toBeInTheDocument();
     expect(screen.getByText(/已传输 2\.0 MB \/ 8\.0 MB/)).toBeInTheDocument();
   });
+
+  it("marks an outgoing transfer as awaiting confirmation after its bytes are uploaded", async () => {
+    const active = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-000000000104",
+      direction: "out",
+      state: "active",
+      name: "等待确认.bin",
+      size_bytes: 8_388_608,
+      bytes_done: 8_388_608,
+    });
+    installFileHistoryBridge([active]);
+    render(<FileHistoryPage refreshToken={0} onToast={vi.fn()} />);
+
+    expect(await screen.findByText("等待确认.bin")).toBeInTheDocument();
+    expect(screen.getByText("等待确认")).toBeInTheDocument();
+    expect(screen.getByText("文件已上传，正在等待对方确认接收。")).toBeInTheDocument();
+  });
 });

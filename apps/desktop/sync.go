@@ -201,10 +201,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
 		},
-		OnTransferChanged: func() {
-			a.emit(eventTransferChanged, nil)
-			a.notifyStatus()
-		},
+		OnTransferChanged: a.notifyTransferChanged,
 		OnNotification: a.queueNotification,
 		RetryMin:       time.Second, RetryMax: 30 * time.Second,
 	})
