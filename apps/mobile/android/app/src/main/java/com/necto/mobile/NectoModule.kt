@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -24,6 +26,9 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.integration.android.IntentIntegrator
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -349,6 +354,36 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                 promise.reject("E_QR_SCAN", error.message ?: "无法打开扫码界面", error)
             }
         }
+    }
+
+    /**
+     * Render a pairing label as a QR PNG (base64) for the inviter dialog.
+     * Uses the ZXing core that the scanner already bundles; no new native
+     * dependency is required.
+     */
+    @ReactMethod
+    fun encodeQr(text: String, size: Double, promise: Promise) = onIo(promise) {
+        if (text.isEmpty() || text.length > 8192) throw IllegalArgumentException("二维码内容无效。")
+        val pixels = size.toInt().coerceIn(160, 1024)
+        val matrix = QRCodeWriter().encode(
+            text, BarcodeFormat.QR_CODE, pixels, pixels,
+            mapOf(EncodeHintType.MARGIN to 2, EncodeHintType.CHARACTER_SET to "UTF-8"),
+        )
+        val width = matrix.width
+        val height = matrix.height
+        val argb = IntArray(width * height)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                argb[row + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+            }
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(argb, 0, width, 0, 0, width, height)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     @ReactMethod

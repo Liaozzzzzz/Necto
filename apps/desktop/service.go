@@ -125,6 +125,12 @@ type DesktopApp struct {
 	// the watcher poll can interleave and capture our own application output.
 	clipMu sync.Mutex
 
+	// An in-app confirmation of the six-digit pairing code. JoinHub blocks on
+	// this channel while the renderer shows its own modal; no native OS dialog
+	// is involved (the Windows one cannot use custom button labels).
+	pairConfirmMu sync.Mutex
+	pairConfirmCh chan bool
+
 	// syncRT is nil unless the local store has a hub binding and sync is enabled.
 	syncRT *desktopSync
 

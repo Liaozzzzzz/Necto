@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   AppState,
   Keyboard,
-  Modal,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -17,6 +16,7 @@ import {nectoNative} from './src/native';
 import type {RuntimeSnapshot} from './src/runtime';
 import {mobileRuntime as runtime} from './src/appRuntime';
 import {ConnectedShell} from './src/connected/ConnectedShell';
+import {SasDialog} from './src/SasDialog';
 import {C} from './src/theme';
 import {StatusBadge, errorText, ui} from './src/ui';
 
@@ -160,8 +160,8 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
       <Text style={ui.eyebrow}>PAIR · 配对</Text>
       <Text style={styles.cardTitle}>连接这台手机到 NAS</Text>
       <Text style={styles.body}>
-        在已配对的桌面设备上打开 Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。配对时需要核对
-        6 位验证码。
+        在已配对的手机或电脑上打开 Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。同一
+        Wi-Fi 内即使 NAS 暂时离线也能配对，配对时需要核对 6 位验证码。
       </Text>
       <TextInput
         style={[ui.input, styles.mono]}
@@ -210,34 +210,12 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
         分享的文本、图片或文件会加入待发送队列，连接后由 Necto 自动发送。
       </Text>
 
-      <Modal
-        transparent
-        visible={sasRequest !== null}
-        animationType="fade"
-        onRequestClose={() => answerSAS(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={ui.eyebrow}>安全验证码</Text>
-            <Text style={styles.cardTitle}>请核对桌面端显示的 6 位验证码</Text>
-            <Text style={styles.sasCode}>{sasRequest?.sas}</Text>
-            <Text style={styles.body}>
-              请确认桌面端显示的数字与这里完全一致。不一致时请取消，以免连到错误的设备。
-            </Text>
-            <View style={styles.row}>
-              <Pressable
-                style={[styles.button, styles.buttonQuiet]}
-                onPress={() => answerSAS(false)}>
-                <Text style={styles.buttonQuietText}>不一致，取消</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.button, styles.buttonPrimary]}
-                onPress={() => answerSAS(true)}>
-                <Text style={styles.buttonPrimaryText}>确认一致</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <SasDialog
+        mode="join"
+        sas={sasRequest?.sas ?? null}
+        onCancel={() => answerSAS(false)}
+        onConfirm={() => answerSAS(true)}
+      />
     </View>
   );
 }
@@ -358,20 +336,5 @@ const styles = StyleSheet.create({
   },
   errorText: {color: C.danger, fontSize: 12, lineHeight: 17},
   loading: {alignItems: 'center', paddingVertical: 50},
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(20,30,25,0.45)',
-    justifyContent: 'center',
-    padding: 22,
-  },
-  modalCard: {backgroundColor: C.card, borderRadius: 18, padding: 20},
-  sasCode: {
-    fontSize: 44,
-    fontWeight: '800',
-    letterSpacing: 8,
-    textAlign: 'center',
-    color: C.ink,
-    marginVertical: 14,
-  },
   version: {fontSize: 10, textAlign: 'center', color: C.faint, marginTop: 4},
 });

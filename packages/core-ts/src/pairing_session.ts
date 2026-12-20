@@ -1,5 +1,6 @@
 import { asMap, decodeCbor, encodeCbor, getText, getUint } from "./cbor";
 import { WssClient, type WssClientConfig } from "./wss_client";
+import { QuicClient, type QuicBridgePort } from "./quic_client";
 import { MessageTypes, SealedKind, bytesEqual, decodeControl, type SealedMessage } from "./message";
 import { PairingClient, PairingInviterMismatchError, type PairingResult } from "./pairing_state";
 import {
@@ -28,6 +29,9 @@ export interface JoinPairingOptions {
   random?: RandomBytes;
   handshakeTimeoutMs?: number;
   hubUrl?: string;
+  /** Optional display metadata this new device sends to its inviter. */
+  deviceName?: string;
+  platform?: number;
 }
 
 export interface PairingHubInfo {
@@ -42,6 +46,11 @@ export interface PairingHubInfo {
 export interface PairingJoinResult {
   uri: PairingURI;
   inviterDeviceId: Uint8Array;
+  /** Ed25519 identity key of the inviter (needed to pin a LAN direct peer). */
+  inviterEd25519Public: Uint8Array;
+  /** Display metadata supplied by the inviter in PairAccept, when present. */
+  inviterName?: string;
+  inviterPlatform?: number;
   knotId: Uint8Array;
   keyEpoch: number;
   keys: { epoch: number; key: Uint8Array }[];
@@ -80,7 +89,8 @@ export async function performPairingOverTransport(
   if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
   if (!transport.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
   const pclient = new PairingClient({
-    identity, knotId: uri.knotId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token, random: options.random,
+    identity, knotId: uri.knotId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token,
+    name: options.deviceName, platform: options.platform, random: options.random,
   });
   const helloBody = pclient.hello();
   transport.sendControl(MessageTypes.PairHello, asMap(decodeCbor(helloBody)));
@@ -165,7 +175,7 @@ export async function joinPairingViaWss(
 ): Promise<PairingJoinResult> {
   const uri = parsePairingURI(uriText);
   if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
-  const hubUrl = options.hubUrl ?? (uri.host !== undefined
+  const hubUrl = options.hubUrl ?? uri.hubUrl ?? (uri.host !== undefined
     ? `ws://${uri.host}/ws/v1`
     : `ws://127.0.0.1:${webPortOrDefault(uri)}/ws/v1`);
   const config: WssClientConfig = {
@@ -187,7 +197,71 @@ export async function joinPairingViaWss(
     const result = await performPairingOverTransport(client, uri, identity, options);
     await waitForHubAdmission(hub, identity, options);
     return {
-      uri, inviterDeviceId: result.peerDeviceId.slice(), knotId: result.knotId.slice(),
+      uri, inviterDeviceId: result.peerDeviceId.slice(),
+      inviterEd25519Public: result.peerEd25519Public.slice(),
+      inviterName: result.peerName, inviterPlatform: result.peerPlatform, knotId: result.knotId.slice(),
+      keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
+      peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
+      transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
+    };
+  } finally {
+    client.close();
+  }
+}
+
+export interface JoinPairingLanOptions extends JoinPairingOptions {
+  /** The platform QUIC bridge used for the direct inviter connection. */
+  bridge: QuicBridgePort;
+  /** Inviter QUIC address discovered over mDNS (host:port or quic://...). */
+  endpoint: string;
+}
+
+/**
+ * Pair with an already-trusted inviter on the same LAN. Pairing controls use
+ * the same one-time invitation and SAS transcript as the hub path, carried by
+ * a direct QUIC session instead of the NAS. The NAS may stay unreachable; the
+ * invitation's hub coordinates are saved for a later member admission.
+ */
+export async function joinPairingViaLan(
+  uriText: string,
+  identity: DeviceIdentity,
+  options: JoinPairingLanOptions,
+): Promise<PairingJoinResult> {
+  const uri = parsePairingURI(uriText);
+  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  if (!uri.hubUrl || !uri.hubDeviceId || !uri.hubEd25519Public) {
+    throw new PairingError("pairing: this invitation does not include the NAS identity");
+  }
+  const client = await QuicClient.connect(options.bridge, options.endpoint, {
+    identity,
+    capabilities: options.capabilities ?? 0,
+    peerLookup: () => undefined,
+    allowUnpaired: true,
+    expectedServerId: uri.inviterDeviceId.slice(),
+    random: options.random,
+    handshakeTimeoutMs: options.handshakeTimeoutMs,
+    dialTimeoutMs: options.handshakeTimeoutMs,
+  });
+  try {
+    if (!client.result.needsPairing) {
+      throw new PairingError("pairing: the LAN inviter did not accept a new device");
+    }
+    const transport: PairingTransport = {
+      needsPairing: client.result.needsPairing,
+      sendControl: (type, msg) => client.sendControl(type, msg),
+      receiveMessage: () => client.receiveMessage(),
+      close: () => client.close(),
+    };
+    const result = await performPairingOverTransport(transport, uri, identity, options);
+    const hub: PairingHubInfo = {
+      url: uri.hubUrl, deviceId: uri.hubDeviceId.slice(), ed25519Public: uri.hubEd25519Public.slice(),
+      capabilities: client.result.capabilities, sessionId: client.result.sessionId.slice(),
+      keyEpoch: result.keyEpoch,
+    };
+    return {
+      uri, inviterDeviceId: result.peerDeviceId.slice(),
+      inviterEd25519Public: result.peerEd25519Public.slice(),
+      inviterName: result.peerName, inviterPlatform: result.peerPlatform, knotId: result.knotId.slice(),
       keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
       peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
       transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,

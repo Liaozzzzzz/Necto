@@ -1,6 +1,7 @@
 // necto://pair QR URI parser/encoder (docs/protocol.md §4.6, v0.14).
 
 import { decodeBase64, encodeBase64 } from "./base64";
+import { deviceId as deriveDeviceId } from "./ids";
 
 export const DEFAULT_WEB_PORT = 8080;
 
@@ -20,6 +21,11 @@ export interface PairingURI {
   webPort?: number;
   quicPort?: number;
   fingerprint?: Uint8Array;
+  /** Optional hub coordinates for a candidate that pairs over the LAN. */
+  hubUrl?: string;
+  hubQuicUrl?: string;
+  hubDeviceId?: Uint8Array;
+  hubEd25519Public?: Uint8Array;
 }
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -143,6 +149,23 @@ export function validatePairingURI(u: PairingURI): void {
     throw new PairingURIError("pairing URI: q is not a valid UDP port");
   }
   if (u.fingerprint !== undefined && u.fingerprint.length !== 8) throw new PairingURIError("pairing URI: fingerprint must be 8 bytes");
+  const hasHubIdentity = u.hubDeviceId !== undefined || u.hubEd25519Public !== undefined;
+  if (hasHubIdentity) {
+    if (!u.hubDeviceId || u.hubDeviceId.length !== 16 || !u.hubEd25519Public || u.hubEd25519Public.length !== 32) {
+      throw new PairingURIError("pairing URI: hub identity has the wrong length");
+    }
+    const derived = deriveDeviceId(u.hubEd25519Public);
+    let same = derived.length === u.hubDeviceId.length;
+    for (let i = 0; same && i < derived.length; i++) same = derived[i] === u.hubDeviceId[i];
+    if (!same) throw new PairingURIError("pairing URI: hub device_id does not derive from its public key");
+    if (!u.hubUrl) throw new PairingURIError("pairing URI: hub identity needs a hub URL");
+  }
+  if (u.hubUrl !== undefined && !/^wss?:\/\/[^/\s]+/i.test(u.hubUrl)) {
+    throw new PairingURIError("pairing URI: hub must be a ws:// or wss:// URL");
+  }
+  if (u.hubQuicUrl !== undefined && !/^quic:\/\/[^/\s]+:\d+$/i.test(u.hubQuicUrl)) {
+    throw new PairingURIError("pairing URI: hq must be a quic://host:port URL");
+  }
 }
 
 export function encodePairingURI(u: PairingURI): string {
@@ -160,6 +183,10 @@ export function encodePairingURI(u: PairingURI): string {
   if (u.fingerprint !== undefined) {
     pairs.push(["fp", [...u.fingerprint].map((b) => b.toString(16).padStart(2, "0")).join("")]);
   }
+  if (u.hubUrl !== undefined) pairs.push(["hub", u.hubUrl]);
+  if (u.hubQuicUrl !== undefined) pairs.push(["hq", u.hubQuicUrl]);
+  if (u.hubDeviceId !== undefined) pairs.push(["hd", base32Encode(u.hubDeviceId).toLowerCase()]);
+  if (u.hubEd25519Public !== undefined) pairs.push(["hp", base64UrlEncode(u.hubEd25519Public)]);
   pairs.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `necto://pair?${pairs.map(([k, v]) => `${encodeQueryComponent(k)}=${encodeQueryComponent(v)}`).join("&")}`;
 }
@@ -175,7 +202,7 @@ export function parsePairingURI(raw: string): PairingURI {
   const params = parsePairingQuery(raw);
   const get = (key: string): string | undefined => params.get(key)?.[0];
   const has = (key: string): boolean => params.has(key);
-  for (const key of ["v", "knot", "inv", "t", "exp", "h", "w", "q", "fp"]) {
+  for (const key of ["v", "knot", "inv", "t", "exp", "h", "w", "q", "fp", "hub", "hq", "hd", "hp"]) {
     if ((params.get(key)?.length ?? 0) > 1) throw new PairingURIError(`pairing URI: duplicate ${key} parameter`);
   }
   if (get("v") !== "1") throw new PairingURIError("pairing URI: unsupported version");
@@ -218,6 +245,28 @@ export function parsePairingURI(raw: string): PairingURI {
     const fp = new Uint8Array(8);
     for (let i = 0; i < 8; i++) fp[i] = Number.parseInt(text.slice(i * 2, i * 2 + 2), 16);
     out.fingerprint = fp;
+  }
+  if (has("hub")) {
+    const hub = get("hub")!;
+    if (hub === "") throw new PairingURIError("pairing URI: hub must not be empty");
+    out.hubUrl = hub;
+  }
+  if (has("hq")) {
+    const hq = get("hq")!;
+    if (hq === "") throw new PairingURIError("pairing URI: hq must not be empty");
+    out.hubQuicUrl = hq;
+  }
+  if (has("hd")) {
+    const hd = get("hd")!;
+    if (hd === "") throw new PairingURIError("pairing URI: hd must not be empty");
+    out.hubDeviceId = decodeBase32Exact(hd, 16);
+  }
+  if (has("hp")) {
+    const hp = get("hp")!;
+    if (hp === "") throw new PairingURIError("pairing URI: hp must not be empty");
+    const key = base64UrlDecode(hp);
+    if (key.length !== 32) throw new PairingURIError("pairing URI: hp must be a 32-byte key");
+    out.hubEd25519Public = key;
   }
   validatePairingURI(out);
   return out;

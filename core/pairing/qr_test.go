@@ -182,3 +182,31 @@ func TestParseURIRejectsMalformedInput(t *testing.T) {
 		t.Errorf("bad fingerprint Validate = %v", err)
 	}
 }
+
+func TestInvitationURICarriesLANHubCoordinates(t *testing.T) {
+	f := newStateFixture(t)
+	hub := f.client
+	raw, err := f.invite.URI(f.token, URIOptions{
+		HubURL: "wss://nas.example/ws/v1", HubQUICURL: "quic://nas.example:4433",
+		HubDeviceID: hub.DeviceID, HubEd25519Public: hub.Ed25519Public,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseURI(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HubURL != "wss://nas.example/ws/v1" || got.HubQUICURL != "quic://nas.example:4433" ||
+		!bytes.Equal(got.HubDeviceID, hub.DeviceID) || !bytes.Equal(got.HubEd25519Public, hub.Ed25519Public) {
+		t.Fatalf("hub coordinates = %+v", got)
+	}
+	if again, err := got.Encode(); err != nil || again != raw {
+		t.Fatalf("re-encode = %q (%v), want %q", again, err, raw)
+	}
+	bad := got
+	bad.HubDeviceID = seq(0xff, 16)
+	if err := bad.Validate(); !errors.Is(err, ErrBadURI) {
+		t.Fatalf("mismatched hub id error = %v", err)
+	}
+}

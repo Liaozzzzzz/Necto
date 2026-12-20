@@ -45,6 +45,7 @@ export interface WailsDesktopBindings {
   JoinHub(uri: string): Promise<DesktopPairingView>;
   CreatePairingInvitation(): Promise<DesktopInvitation>;
   PendingPairings(): Promise<DesktopPairingPending[]>;
+  AnswerPairingConfirmation(accept: boolean): Promise<void>;
   ProbeLanPeer(deviceID: string): Promise<boolean>;
   SendFiles(paths: string[]): Promise<DesktopTransferResult[]>;
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
@@ -203,6 +204,18 @@ export const desktop = {
   },
   pendingPairings(): Promise<DesktopPairingPending[]> {
     return bindings().PendingPairings();
+  },
+  answerPairingConfirmation(accept: boolean): Promise<void> {
+    return bindings().AnswerPairingConfirmation(accept);
+  },
+  onPairingJoinSas(callback: (sas: string) => void): Unsubscribe {
+    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    if (!runtime?.EventsOn) return () => undefined;
+    return runtime.EventsOn("pairing:join-sas", (payload) => {
+      if (payload && typeof payload === "object" && typeof (payload as {sas?: unknown}).sas === "string") {
+        callback((payload as {sas: string}).sas);
+      }
+    });
   },
   probeLanPeer(deviceID: string): Promise<boolean> {
     return bindings().ProbeLanPeer(deviceID);

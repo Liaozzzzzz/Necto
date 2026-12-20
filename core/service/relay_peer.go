@@ -92,6 +92,10 @@ func (s *Service) relayPeerLookup() handshake.PeerLookup {
 // handshake; this loop adds the direct-peer EnvelopeAck that a NAS hub session
 // would normally send.
 func (s *Service) ServeLANPeer(ctx context.Context, client *quictransport.Client) {
+	if client.Result().NeedsPairing {
+		s.ServeLANPairing(ctx, client)
+		return
+	}
 	s.serveDirectPeer(ctx, client)
 }
 

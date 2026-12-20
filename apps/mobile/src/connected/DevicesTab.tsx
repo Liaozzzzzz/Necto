@@ -1,8 +1,10 @@
-import React, {useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {DevicePeerRecord} from '@necto/core-ts';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
+import {nectoNative} from '../native';
+import {SasDialog} from '../SasDialog';
 import {C} from '../theme';
 import {
   Button,
@@ -193,18 +195,171 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
         )}
       </Panel>
 
-      <Panel>
-        <Text style={ui.eyebrow}>ADD DEVICE · 加入新设备</Text>
-        <Text style={ui.sectionTitle}>让新设备加入设备组</Text>
-        <Text style={ui.body}>
-          在已配对的桌面设备上打开“设备”页生成配对码，再让新设备扫码并核对
-          6 位验证码。手机不能生成配对码，只能加入已有的设备组。
-        </Text>
-        <Text style={ui.footnote}>
-          新设备加入后，会自动出现在上面的已配对设备列表里。
-        </Text>
-      </Panel>
+      <AddDevicePanel snapshot={snapshot} />
     </>
+  );
+}
+
+/**
+ * Phone-side inviter. The one-time code is short-lived and only kept in
+ * memory; a new computer on the same Wi-Fi can pair without the NAS.
+ */
+function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
+  const [invite, setInvite] = useState<{uri: string; expiresAtMs: number; png: string | null} | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [copied, setCopied] = useState(false);
+  const [acknowledgedSas, setAcknowledgedSas] = useState<string | null>(null);
+  const handledOutcome = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!invite) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [invite]);
+
+  const remaining = invite ? Math.max(0, invite.expiresAtMs - nowMs) : 0;
+  const expired = invite !== null && remaining <= 0;
+  const minutes = Math.floor(remaining / 60000);
+  const seconds = Math.floor((remaining % 60000) / 1000);
+  const sas = invite ? snapshot.pairingSas : null;
+  const sasAcknowledged = sas !== null && acknowledgedSas === sas;
+
+  useEffect(() => {
+    // A confirmed or abandoned invitation closes its code card, just like the
+    // desktop does; the outcome itself is toasted by ConnectedShell.
+    const outcome = snapshot.pairingOutcome;
+    if (!outcome || outcome.id === handledOutcome.current) return;
+    handledOutcome.current = outcome.id;
+    setInvite(null);
+    setAcknowledgedSas(null);
+    setError(null);
+    setCopied(false);
+  }, [snapshot.pairingOutcome]);
+
+  const create = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setCopied(false);
+    try {
+      const created = await runtime.createPairingInvitation();
+      let png: string | null = null;
+      if (nectoNative?.encodeQr) {
+        try { png = await nectoNative.encodeQr(created.uri, 640); } catch { png = null; }
+      }
+      setInvite({...created, png});
+      setAcknowledgedSas(null);
+      setNowMs(Date.now());
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const close = () => {
+    runtime.cancelPairingInvitation();
+    setInvite(null);
+    setAcknowledgedSas(null);
+    setError(null);
+  };
+
+  const copy = async () => {
+    if (!invite || !nectoNative) return;
+    try {
+      await nectoNative.writeClipboard(invite.uri);
+      setCopied(true);
+    } catch (caught) {
+      setError(errorText(caught));
+    }
+  };
+
+  return (
+    <Panel>
+      <Text style={ui.eyebrow}>ADD DEVICE · 添加设备</Text>
+      <Text style={ui.sectionTitle}>让新电脑加入设备组</Text>
+      <Text style={ui.body}>
+        新电脑与这台手机连接同一个 Wi-Fi 时，即使连不上 NAS 也能完成配对。
+        让新电脑打开 Necto 的“加入设备组”，粘贴下方配对码，再核对 6 位验证码。
+      </Text>
+      {snapshot.phase === 'paused' ? (
+        <Text style={ui.footnote}>同步已暂停。请先在“总览”或“设置”恢复同步。</Text>
+      ) : null}
+      {error ? <ErrorBanner message={error} /> : null}
+      <Button
+        label={invite ? '重新生成配对码' : busy ? '正在生成…' : '生成配对码'}
+        onPress={() => void create()}
+        variant="primary"
+        disabled={busy || snapshot.phase === 'paused'}
+        style={styles.fullButton}
+      />
+      {invite ? (
+        <View style={styles.inviteBox}>
+          {invite.png ? (
+            <Image
+              accessibilityLabel="配对二维码"
+              source={{uri: `data:image/png;base64,${invite.png}`}}
+              style={styles.inviteQr}
+            />
+          ) : null}
+          <Text style={styles.inviteLabel}>配对码</Text>
+          <Text selectable style={styles.inviteUri} numberOfLines={6}>
+            {invite.uri}
+          </Text>
+          <View style={styles.inviteMetaRow}>
+            <Text style={[styles.inviteMeta, expired && {color: C.danger}]}>
+              {expired ? '已过期，请重新生成' : `${minutes}:${seconds.toString().padStart(2, '0')} 后失效`}
+            </Text>
+            <Button label={copied ? '已复制' : '复制配对码'} onPress={() => void copy()} variant="ghost" compact disabled={expired} />
+          </View>
+          {sas ? (
+            <View style={styles.pendingRow}>
+              <Text style={styles.pendingText}>
+                新设备 {shortId(snapshot.pairingCandidateId)} 正在配对，请核对 6
+                位验证码。
+              </Text>
+              {sasAcknowledged ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="查看验证码"
+                  onPress={() => setAcknowledgedSas(null)}
+                  hitSlop={8}>
+                  <Text style={styles.reviewLink}>查看验证码</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <Text
+              style={[
+                styles.inviteHint,
+                expired && {color: C.danger},
+              ]}>
+              {expired ? '配对码已失效。请点“重新生成配对码”。' : '等待新设备使用配对码连接…'}
+            </Text>
+          )}
+          <Button
+            label="关闭配对码"
+            onPress={close}
+            variant="ghost"
+            style={styles.fullButton}
+          />
+        </View>
+      ) : null}
+      <Text style={ui.footnote}>
+        配对码只在本机保留 5 分钟、只能使用一次。配对成功后，新电脑会出现在已配对设备列表里，NAS 恢复后会自动登记。
+      </Text>
+      <SasDialog
+        mode="invite"
+        sas={sas && !sasAcknowledged ? sas : null}
+        candidateId={snapshot.pairingCandidateId}
+        onConfirm={() => {
+          if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
+        }}
+      />
+    </Panel>
   );
 }
 
@@ -298,4 +453,29 @@ const styles = StyleSheet.create({
   peerEmpty: {paddingHorizontal: 16, paddingBottom: 18, paddingTop: 6},
   peerEmptyTitle: {fontSize: 13, fontWeight: '600', color: C.ink},
   peerEmptyText: {fontSize: 11, lineHeight: 17, color: C.muted, marginTop: 3},
+  inviteBox: {marginTop: 12, alignItems: 'center'},
+  inviteQr: {width: 224, height: 224, borderRadius: 18, backgroundColor: '#fff', marginBottom: 12},
+  inviteLabel: {alignSelf: 'flex-start', fontSize: 10.5, fontWeight: '700', color: C.muted},
+  inviteUri: {
+    alignSelf: 'stretch', marginTop: 4, padding: 10, borderRadius: 12, backgroundColor: C.paperInput,
+    fontFamily: 'monospace', fontSize: 9.5, lineHeight: 14, color: C.ink,
+  },
+  inviteMetaRow: {alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6},
+  inviteMeta: {fontSize: 11, fontWeight: '600', color: C.muted},
+  inviteHint: {marginTop: 10, fontSize: 11, color: C.muted},
+  pendingRow: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: 10,
+  },
+  pendingText: {flex: 1, fontSize: 11, lineHeight: 16, color: C.muted},
+  reviewLink: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: C.accent,
+    textDecorationLine: 'underline',
+  },
 });

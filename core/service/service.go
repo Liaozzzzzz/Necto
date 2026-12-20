@@ -438,7 +438,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("service: create durable guard: %w", err)
 	}
-	return &Service{
+	svc := &Service{
 		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
@@ -467,7 +467,18 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		deviceName:           strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
-	}, nil
+	}
+	// A device paired over the LAN while the NAS was unreachable is admitted on
+	// the next hub connection. Loading the durable queue here keeps that
+	// promise across restarts.
+	pending, err := svc.store.ListPendingAdmits(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: load pending member admits: %w", err)
+	}
+	for _, item := range pending {
+		svc.pair.pendingAdmits[string(item.DeviceID)] = pendingAdmitFields(item)
+	}
+	return svc, nil
 }
 
 // SetDownloadDir changes where completed incoming files are finalized. Active

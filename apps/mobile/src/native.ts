@@ -64,6 +64,8 @@ export interface NectoNativeModule {
   takePendingNotification(): Promise<PendingNotification | null>;
   replyNotification(notificationId: string, text: string): Promise<boolean>;
   scanQrCode(): Promise<string | null>;
+  /** Render text as a QR PNG and return its base64 (Android; optional in old builds). */
+  encodeQr?(text: string, size: number): Promise<string>;
   saveReceivedFile(name: string, base64: string, mime: string | null): Promise<string>;
   discoverHubQuic(deviceIdHex: string, timeoutMs: number): Promise<DiscoveredHub | null>;
   advertiseQuic(deviceIdHex: string, port: number, fingerprintHex: string): Promise<boolean>;

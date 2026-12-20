@@ -47,6 +47,10 @@ function snapshot(): RuntimeSnapshot {
     ],
     batteryIgnored: false,
     notificationListenerEnabled: true,
+    pairingInviteExpiresAtMs: null,
+    pairingSas: null,
+    pairingCandidateId: null,
+    pairingOutcome: null,
   };
 }
 

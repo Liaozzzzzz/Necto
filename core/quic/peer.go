@@ -32,7 +32,12 @@ type PeerServerConfig struct {
 	KnotID       []byte
 	KeyEpoch     uint32
 	// PeerLookup must only return active members of the same device group.
-	PeerLookup       handshake.PeerLookup
+	PeerLookup handshake.PeerLookup
+	// AllowPairing lets an unknown device complete the handshake with
+	// NeedsPairing set. Such a session may only exchange Pair* controls
+	// (enforced by the session layer); the caller decides whether an active
+	// invitation exists before accepting its PairHello.
+	AllowPairing     bool
 	Rand             io.Reader
 	Now              func() time.Time
 	HandshakeTimeout time.Duration
@@ -163,7 +168,8 @@ func (s *PeerServer) Accept(ctx context.Context) (*Client, error) {
 	hs, err := handshake.NewServer(handshake.ServerConfig{
 		Identity: s.cfg.Identity, Binding: handshake.BindingQUIC, BindingData: exporter,
 		Capabilities: s.cfg.Capabilities, KnotID: s.cfg.KnotID, KeyEpoch: s.cfg.KeyEpoch,
-		PeerLookup: s.cfg.PeerLookup, Rand: s.cfg.Rand, Now: s.cfg.Now,
+		PeerLookup: s.cfg.PeerLookup, AllowPairing: s.cfg.AllowPairing,
+		Rand: s.cfg.Rand, Now: s.cfg.Now,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("quic: create peer handshake: %w", err)
@@ -196,7 +202,7 @@ func (s *PeerServer) Accept(ctx context.Context) (*Client, error) {
 	if err := writeFrame(tr, frame.Frame{Type: frame.TypeHandshake, Payload: authOK}); err != nil {
 		return nil, err
 	}
-	if res.NeedsPairing {
+	if res.NeedsPairing && !s.cfg.AllowPairing {
 		return nil, errors.New("quic: LAN peer is not paired")
 	}
 	_ = tr.SetReadDeadline(time.Time{})

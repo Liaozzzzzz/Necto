@@ -24,6 +24,10 @@ type PairHello struct {
 	IDPub     []byte // C Ed25519 public key
 	XPub      []byte // C X25519 public key
 	Nonce     []byte // 32-byte C nonce
+	// Optional display metadata (fields 6/7). Older peers omit them; they are
+	// advisory labels and are not covered by the pairing transcript.
+	Name     string
+	Platform uint8
 }
 
 // PairAccept is T's response. WrapC is the canonical CBOR bytes of the
@@ -34,6 +38,9 @@ type PairAccept struct {
 	Nonce   []byte // 32-byte T nonce
 	Confirm []byte // Ed25519(T, transcript) 64 bytes
 	WrapC   []byte // wrap_C bytes
+	// Optional display metadata (fields 6/7), same semantics as PairHello.
+	Name     string
+	Platform uint8
 }
 
 // PairConfirm is C's final confirmation.
@@ -107,13 +114,20 @@ func EncodePairHello(p PairHello) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	b, err := codec.Encode(map[uint8]any{
+	fields := map[uint8]any{
 		1: p.JoinToken,
 		2: p.DeviceID,
 		3: p.IDPub,
 		4: p.XPub,
 		5: p.Nonce,
-	})
+	}
+	if p.Name != "" {
+		fields[6] = p.Name
+	}
+	if p.Platform != 0 || p.Name != "" {
+		fields[7] = p.Platform
+	}
+	b, err := codec.Encode(fields)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
@@ -142,6 +156,16 @@ func DecodePairHello(data []byte) (PairHello, error) {
 	if p.Nonce, err = codec.GetBytes(m, 5); err != nil {
 		return p, err
 	}
+	if v, ok := m[6]; ok && v != nil {
+		if p.Name, err = codec.AsText(v); err != nil {
+			return p, err
+		}
+	}
+	if v, ok := m[7]; ok && v != nil {
+		if p.Platform, err = codec.GetUint8(m, 7); err != nil {
+			return p, err
+		}
+	}
 	if err := p.Validate(); err != nil {
 		return p, err
 	}
@@ -153,13 +177,20 @@ func EncodePairAccept(p PairAccept) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	b, err := codec.Encode(map[uint8]any{
+	fields := map[uint8]any{
 		1: p.IDPub,
 		2: p.XPub,
 		3: p.Nonce,
 		4: p.Confirm,
 		5: p.WrapC,
-	})
+	}
+	if p.Name != "" {
+		fields[6] = p.Name
+	}
+	if p.Platform != 0 || p.Name != "" {
+		fields[7] = p.Platform
+	}
+	b, err := codec.Encode(fields)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
@@ -187,6 +218,16 @@ func DecodePairAccept(data []byte) (PairAccept, error) {
 	}
 	if p.WrapC, err = codec.GetBytes(m, 5); err != nil {
 		return p, err
+	}
+	if v, ok := m[6]; ok && v != nil {
+		if p.Name, err = codec.AsText(v); err != nil {
+			return p, err
+		}
+	}
+	if v, ok := m[7]; ok && v != nil {
+		if p.Platform, err = codec.GetUint8(m, 7); err != nil {
+			return p, err
+		}
 	}
 	if err := p.Validate(); err != nil {
 		return p, err

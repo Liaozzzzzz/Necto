@@ -14,6 +14,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MessageDialog } from "../components/MessageDialog";
+import { JoinSasDialog } from "../components/JoinSasDialog";
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -130,6 +131,8 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [loading, setLoading] = useState(true);
   const [uri, setUri] = useState("");
   const [joining, setJoining] = useState(false);
+  const [joinSas, setJoinSas] = useState<string | null>(null);
+  const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
@@ -156,6 +159,15 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   useEffect(() => {
     void loadDevices();
   }, [loadDevices, status.paired, status.online]);
+
+  useEffect(() => {
+    // JoinHub blocks while the user compares this SAS. The native Windows
+    // message box ignores custom button labels, so this modal lives in the app.
+    return desktop.onPairingJoinSas((sas) => {
+      setJoinConfirmBusy(false);
+      setJoinSas(sas);
+    });
+  }, []);
 
   const probeLan = useCallback(async (device: DesktopDevice) => {
     if (!device.lan_address) return;
@@ -244,16 +256,32 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     const candidate = uri.trim();
     if (!candidate || joining) return;
     setJoining(true);
+    setJoinSas(null);
     try {
       const result = await desktop.joinHub(candidate);
       setUri("");
-      onToast(`配对成功，已连接到 NAS。验证码：${result.sas}。正在开始同步。`, "success");
+      onToast(`配对成功。验证码：${result.sas}。正在开始同步。`, "success");
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
       onToast(errorText(caught), "danger");
     } finally {
       setJoining(false);
+      setJoinSas(null);
+      setJoinConfirmBusy(false);
+    }
+  }
+
+  async function answerJoinSas(accept: boolean) {
+    if (joinConfirmBusy) return;
+    setJoinConfirmBusy(true);
+    setJoinSas(null);
+    try {
+      await desktop.answerPairingConfirmation(accept);
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setJoinConfirmBusy(false);
     }
   }
 
@@ -446,7 +474,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             粘贴可信设备给出的配对码
           </h2>
           <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-            在已配对的设备上打开“设备”页，生成并复制配对码，粘贴到下方。配对码有效期 5 分钟，只能使用一次。
+            在已配对的手机或电脑上打开“设备”页，生成并复制配对码，粘贴到下方。同一 Wi-Fi 内即使 NAS 暂时离线也可以配对。配对码有效期 5 分钟，只能使用一次。
           </p>
           <div className="mt-4 flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
@@ -480,10 +508,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 让新设备加入设备组
               </h2>
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
-                生成后将配对码交给新设备。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
+                生成后将配对码交给新设备。同一局域网内的设备即使 NAS 离线也能直接配对；新成员会在 NAS 恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
               </p>
             </div>
-            <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={!status.online || inviteBusy}>
+            <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={inviteBusy}>
               <Icon name={inviteBusy ? "spinner" : "spark"} size={15} className={inviteBusy ? "animate-spin" : ""} />
               {invite ? "重新生成" : "生成配对码"}
             </button>
@@ -597,6 +625,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           )}
         </div>
       </section>
+
+      <JoinSasDialog
+        sas={joinSas}
+        busy={joinConfirmBusy}
+        onAnswer={(accept) => void answerJoinSas(accept)}
+      />
 
       <MessageDialog
         open={activeSas !== null && securityAction === null}

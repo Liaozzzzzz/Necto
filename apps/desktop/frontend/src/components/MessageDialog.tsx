@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { ToastTone } from "../lib/types";
 import { cn } from "../lib/cn";
-import { buttonPrimary } from "../lib/ui";
+import { buttonGhost, buttonPrimary } from "../lib/ui";
 import { Icon, type IconName } from "./Icon";
 import { ModalShell } from "./ModalShell";
 
@@ -11,6 +11,10 @@ interface MessageDialogProps {
   description?: ReactNode;
   tone?: ToastTone;
   confirmLabel?: string;
+  /** When supplied, a secondary button is rendered and the modal can be cancelled. */
+  cancelLabel?: string;
+  onCancel?: () => void;
+  busy?: boolean;
   dismissible?: boolean;
   onConfirm: () => void;
   children?: ReactNode;
@@ -43,6 +47,9 @@ export function MessageDialog({
   description,
   tone = "info",
   confirmLabel = "确认",
+  cancelLabel = "取消",
+  onCancel,
+  busy = false,
   dismissible = true,
   onConfirm,
   children,
@@ -57,8 +64,8 @@ export function MessageDialog({
       open={open}
       labelledBy={titleId}
       describedBy={hasDescription ? descriptionId : undefined}
-      dismissible={dismissible}
-      onDismiss={onConfirm}
+      dismissible={dismissible && !busy}
+      onDismiss={onCancel ?? onConfirm}
     >
       <div className="flex items-start gap-3.5">
         <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl", styles.badge)}>
@@ -79,9 +86,14 @@ export function MessageDialog({
         </p>
       )}
       {children}
-      <div className="mt-6 flex justify-end">
-        <button type="button" className={buttonPrimary} onClick={onConfirm}>
-          {confirmLabel}
+      <div className="mt-6 flex justify-end gap-2">
+        {onCancel && (
+          <button type="button" className={buttonGhost} onClick={onCancel} disabled={busy}>
+            {cancelLabel}
+          </button>
+        )}
+        <button type="button" className={buttonPrimary} onClick={onConfirm} disabled={busy}>
+          {busy ? "处理中…" : confirmLabel}
         </button>
       </div>
     </ModalShell>

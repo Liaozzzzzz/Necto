@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DevicesPage } from "./DevicesPage";
 import { makeStatus } from "../test/fixtures";
@@ -57,6 +57,43 @@ describe("DevicesPage", () => {
     await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/配对成功/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("asks for the pairing SAS in a custom in-app modal", async () => {
+    const user = userEvent.setup();
+    let finish: ((value: any) => void) | undefined;
+    const JoinHub = vi.fn((_uri: string) => new Promise<any>((resolve) => { finish = resolve; }));
+    const AnswerPairingConfirmation = vi.fn(async (_accept: boolean) => {
+      finish?.({ device_id: "local-id", hub_url: "ws://nas:8080/ws/v1", sas: "654321", epoch: 1 });
+    });
+    const bindings = installBindings({ JoinHub, AnswerPairingConfirmation });
+    const onToast = vi.fn();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: false, online: false })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={onToast}
+      />,
+    );
+
+    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+    await user.click(screen.getByRole("button", { name: /配对并连接/ }));
+    await waitFor(() => expect(JoinHub).toHaveBeenCalled());
+    const subscription = (bindings.EventsOn.mock.calls as unknown as [string, (payload: {sas: string}) => void][])
+      .find((call) => call[0] === "pairing:join-sas");
+    expect(subscription).toBeDefined();
+    act(() => { subscription![1]({sas: "654321"}); });
+
+    const dialog = await screen.findByRole("dialog", { name: "核对另一台设备上的验证码" });
+    expect(within(dialog).getByText("654321")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "不一致，取消",
+      "确认一致",
+    ]);
+    await user.click(within(dialog).getByRole("button", { name: "确认一致" }));
+    await waitFor(() => expect(AnswerPairingConfirmation).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/配对成功/), "success"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows real devices and creates an invitation", async () => {

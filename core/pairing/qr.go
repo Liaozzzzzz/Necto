@@ -42,6 +42,14 @@ type URI struct {
 	WebPort         uint16 // 0 means omitted; use WebPortOrDefault
 	QUICPort        uint16 // optional UDP port of the NAS QUIC binding
 	Fingerprint     []byte // optional 8-byte visual fingerprint of the inviter id_pub
+	// Optional hub coordinates copied from the inviter's own binding. A
+	// candidate that pairs over the LAN (without reaching the NAS) can keep
+	// them so it can dial the hub once it becomes reachable again. Older
+	// invitations omit all of them; those still join through the hub.
+	HubURL           string
+	HubQUICURL       string
+	HubDeviceID      []byte
+	HubEd25519Public []byte
 }
 
 // URIOptions are the optional QR fields supplied by the inviter.
@@ -50,6 +58,13 @@ type URIOptions struct {
 	WebPort     uint16
 	QUICPort    uint16
 	Fingerprint []byte
+	// HubURL/HubQUICURL/HubDeviceID/HubEd25519Public describe the NAS the
+	// inviter is registered with. Set all three identity fields to let a
+	// LAN-paired candidate persist a usable hub binding (and later admit it).
+	HubURL           string
+	HubQUICURL       string
+	HubDeviceID      []byte
+	HubEd25519Public []byte
 }
 
 // URI makes the canonical pairing URI for this invitation and raw token. It
@@ -81,6 +96,9 @@ func (i *Invitation) URI(token []byte, opts URIOptions) (string, error) {
 		KnotID: knotID, InviterDeviceID: inviterID, Token: append([]byte(nil), token...),
 		ExpiresAtMs: expiresAt, Host: opts.Host, WebPort: opts.WebPort, QUICPort: opts.QUICPort,
 		Fingerprint: append([]byte(nil), opts.Fingerprint...),
+		HubURL:      opts.HubURL, HubQUICURL: opts.HubQUICURL,
+		HubDeviceID:      append([]byte(nil), opts.HubDeviceID...),
+		HubEd25519Public: append([]byte(nil), opts.HubEd25519Public...),
 	}
 	return u.Encode()
 }
@@ -120,6 +138,18 @@ func (u URI) Encode() (string, error) {
 	if len(u.Fingerprint) != 0 {
 		q.Set("fp", hex.EncodeToString(u.Fingerprint))
 	}
+	if u.HubURL != "" {
+		q.Set("hub", u.HubURL)
+	}
+	if u.HubQUICURL != "" {
+		q.Set("hq", u.HubQUICURL)
+	}
+	if len(u.HubDeviceID) != 0 {
+		q.Set("hd", encodePairBase32(u.HubDeviceID))
+	}
+	if len(u.HubEd25519Public) != 0 {
+		q.Set("hp", base64.RawURLEncoding.EncodeToString(u.HubEd25519Public))
+	}
 	raw := url.URL{Scheme: "necto", Host: "pair", RawQuery: q.Encode()}
 	return raw.String(), nil
 }
@@ -147,6 +177,34 @@ func (u URI) Validate() error {
 	if len(u.Fingerprint) != 0 && len(u.Fingerprint) != 8 {
 		return fmt.Errorf("%w: fingerprint is %d bytes, want 8", ErrBadURI, len(u.Fingerprint))
 	}
+	hasHubIdentity := len(u.HubDeviceID) != 0 || len(u.HubEd25519Public) != 0
+	if hasHubIdentity {
+		if len(u.HubDeviceID) != ids.DeviceIDSize || len(u.HubEd25519Public) != 32 {
+			return fmt.Errorf("%w: hub device_id/public key have the wrong length", ErrBadURI)
+		}
+		derived, err := ids.DeviceID(u.HubEd25519Public)
+		if err != nil || string(derived) != string(u.HubDeviceID) {
+			return fmt.Errorf("%w: hub device_id does not derive from its public key", ErrBadURI)
+		}
+	}
+	if hasHubIdentity && u.HubURL == "" {
+		return fmt.Errorf("%w: hub identity needs a hub URL", ErrBadURI)
+	}
+	if u.HubURL != "" {
+		parsed, err := url.Parse(u.HubURL)
+		if err != nil || (parsed.Scheme != "ws" && parsed.Scheme != "wss") || parsed.Host == "" {
+			return fmt.Errorf("%w: hub must be a ws:// or wss:// URL", ErrBadURI)
+		}
+	}
+	if u.HubQUICURL != "" {
+		parsed, err := url.Parse(u.HubQUICURL)
+		if err != nil || parsed.Scheme != "quic" || parsed.Host == "" {
+			return fmt.Errorf("%w: hq must be a quic://host:port URL", ErrBadURI)
+		}
+		if _, _, err := net.SplitHostPort(parsed.Host); err != nil {
+			return fmt.Errorf("%w: hq must include a port", ErrBadURI)
+		}
+	}
 	return nil
 }
 
@@ -169,7 +227,7 @@ func ParseURI(raw string) (URI, error) {
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrBadURI, err)
 	}
-	for _, key := range []string{"v", "knot", "inv", "t", "exp", "h", "w", "q", "fp"} {
+	for _, key := range []string{"v", "knot", "inv", "t", "exp", "h", "w", "q", "fp", "hub", "hq", "hd", "hp"} {
 		if len(q[key]) > 1 {
 			return out, fmt.Errorf("%w: duplicate %s parameter", ErrBadURI, key)
 		}
@@ -240,6 +298,42 @@ func ParseURI(raw string) (URI, error) {
 		if err != nil || len(out.Fingerprint) != 8 {
 			return out, fmt.Errorf("%w: fp must be 8 bytes of hex", ErrBadURI)
 		}
+	}
+	if vals, ok := q["hub"]; ok {
+		if vals[0] == "" {
+			return out, fmt.Errorf("%w: hub must not be empty", ErrBadURI)
+		}
+		out.HubURL = vals[0]
+	}
+	if vals, ok := q["hq"]; ok {
+		if vals[0] == "" {
+			return out, fmt.Errorf("%w: hq must not be empty", ErrBadURI)
+		}
+		out.HubQUICURL = vals[0]
+	}
+	if vals, ok := q["hd"]; ok {
+		if vals[0] == "" {
+			return out, fmt.Errorf("%w: hd must not be empty", ErrBadURI)
+		}
+		out.HubDeviceID, err = decodePairBase32(vals[0], ids.DeviceIDSize)
+		if err != nil {
+			return out, fmt.Errorf("%w: hd: %v", ErrBadURI, err)
+		}
+	}
+	if vals, ok := q["hp"]; ok {
+		if vals[0] == "" {
+			return out, fmt.Errorf("%w: hp must not be empty", ErrBadURI)
+		}
+		out.HubEd25519Public, err = base64.RawURLEncoding.DecodeString(vals[0])
+		if err != nil || len(out.HubEd25519Public) != 32 {
+			return out, fmt.Errorf("%w: hp must be a canonical 32-byte base64url key", ErrBadURI)
+		}
+		if base64.RawURLEncoding.EncodeToString(out.HubEd25519Public) != vals[0] {
+			return out, fmt.Errorf("%w: hp must be canonical base64url", ErrBadURI)
+		}
+	}
+	if err := out.Validate(); err != nil {
+		return out, err
 	}
 	return out, nil
 }

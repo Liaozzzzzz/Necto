@@ -213,10 +213,15 @@ type Result struct {
 	PeerDeviceID      []byte
 	PeerEd25519Public ed25519.PublicKey
 	PeerX25519Public  []byte
-	KeyEpoch          uint32
-	Keys              []keygrant.KeyEntry
-	IssuedAtMs        int64
-	Transcript        [32]byte
+	// PeerName/PeerPlatform are the optional display metadata advertised in
+	// PairHello (candidate) or PairAccept (inviter). Empty means "not supplied"
+	// (an older peer); callers fall back to a neutral label.
+	PeerName     string
+	PeerPlatform uint8
+	KeyEpoch     uint32
+	Keys         []keygrant.KeyEntry
+	IssuedAtMs   int64
+	Transcript   [32]byte
 }
 
 // Wipe zeroes the key material in the result.
@@ -237,7 +242,10 @@ type ServerConfig struct {
 	// client that is allowed to consume this invitation. Binding PairHello to
 	// that key prevents another connected device from using a leaked token.
 	PeerEd25519Public ed25519.PublicKey
-	Rand              io.Reader
+	// Name/Platform describe the inviter (this device) in PairAccept.
+	Name     string
+	Platform uint8
+	Rand     io.Reader
 	// Now is optional and defaults to time.Now.
 	Now func() time.Time
 }
@@ -361,6 +369,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 		Nonce:   nonceS,
 		Confirm: confirm,
 		WrapC:   wrapBytes,
+		Name:    s.cfg.Name, Platform: s.cfg.Platform,
 	}
 	body, err := EncodePairAccept(accept)
 	if err != nil {
@@ -393,10 +402,11 @@ func (s *Server) HandleConfirm(data []byte) (*Result, error) {
 		PeerDeviceID:      append([]byte(nil), s.hello.DeviceID...),
 		PeerEd25519Public: append(ed25519.PublicKey(nil), s.hello.IDPub...),
 		PeerX25519Public:  append([]byte(nil), s.hello.XPub...),
-		KeyEpoch:          s.invite.epoch,
-		Keys:              entries,
-		IssuedAtMs:        s.wrap.IssuedAtMs,
-		Transcript:        s.transcript,
+		PeerName:          s.hello.Name, PeerPlatform: s.hello.Platform,
+		KeyEpoch:   s.invite.epoch,
+		Keys:       entries,
+		IssuedAtMs: s.wrap.IssuedAtMs,
+		Transcript: s.transcript,
 	}
 	s.state = serverDone
 	return res, nil
@@ -434,7 +444,10 @@ type ClientConfig struct {
 	KnotID          []byte
 	InviterDeviceID []byte
 	JoinToken       []byte
-	Rand            io.Reader
+	// Name/Platform describe this candidate in PairHello (optional).
+	Name     string
+	Platform uint8
+	Rand     io.Reader
 }
 
 // Client drives the joiner side of PairHello -> PairAccept -> PairConfirm.
@@ -481,7 +494,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		DeviceID:  append([]byte(nil), cfg.Identity.DeviceID...),
 		IDPub:     append([]byte(nil), cfg.Identity.Ed25519Public...),
 		XPub:      append([]byte(nil), cfg.Identity.X25519Public...),
-		Nonce:     nonce,
+		Nonce:     nonce, Name: cfg.Name, Platform: cfg.Platform,
 	}
 	body, err := EncodePairHello(hello)
 	if err != nil {
@@ -558,10 +571,11 @@ func (c *Client) HandleAccept(data []byte) ([]byte, *Result, error) {
 		PeerDeviceID:      append([]byte(nil), tID...),
 		PeerEd25519Public: append(ed25519.PublicKey(nil), accept.IDPub...),
 		PeerX25519Public:  append([]byte(nil), accept.XPub...),
-		KeyEpoch:          wrap.Epoch,
-		Keys:              entries,
-		IssuedAtMs:        wrap.IssuedAtMs,
-		Transcript:        tr,
+		PeerName:          accept.Name, PeerPlatform: accept.Platform,
+		KeyEpoch:   wrap.Epoch,
+		Keys:       entries,
+		IssuedAtMs: wrap.IssuedAtMs,
+		Transcript: tr,
 	}
 	c.transcript = tr
 	c.state = clientReady

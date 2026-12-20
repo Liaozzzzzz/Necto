@@ -128,6 +128,10 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 		Capabilities: capabilities,
 		KnotID:       append([]byte(nil), rt.binding.KnotID...),
 		KeyEpoch:     epoch,
+		// A not-yet-paired device may complete the handshake with
+		// NeedsPairing set and try a live one-time invitation. The session
+		// layer then only permits Pair* controls until confirmation.
+		AllowPairing: true,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
 			peer, err := a.store.GetPeer(context.Background(), deviceID)
 			if err != nil || peer.State != localstore.PeerActive || len(peer.IDPub) != ed25519.PublicKeySize {
@@ -188,7 +192,9 @@ func (a *DesktopApp) runLanPeerServer(ctx context.Context, server *quictransport
 			}
 			continue
 		}
-		a.markLanSuccess(hexID(client.Result().PeerDeviceID), time.Now().UnixMilli())
+		if !client.Result().NeedsPairing {
+			a.markLanSuccess(hexID(client.Result().PeerDeviceID), time.Now().UnixMilli())
+		}
 		done := make(chan struct{})
 		sessions.Add(1)
 		go func() {

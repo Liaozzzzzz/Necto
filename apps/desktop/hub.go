@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -24,6 +25,7 @@ import (
 
 const eventTransferChanged = "transfer:changed"
 const eventDevicesChanged = "devices:changed"
+const eventPairingSAS = "pairing:join-sas"
 
 func localPlatform() uint8 {
 	switch runtime.GOOS {
@@ -83,16 +85,61 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	}
 	defer id.Wipe()
 
-	result, err := service.Join(ctx, service.JoinOptions{
-		Store: a.store, KeyStore: ks, Identity: id, URI: uri,
-		Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
-	})
+	var result service.JoinResult
+	viaLAN := false
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil {
+		// Prefer a LAN inviter when one answers mDNS. This is the only path
+		// that works while the NAS is unreachable, and it also avoids a hub
+		// round-trip when both devices happen to share a network.
+		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 1100*time.Millisecond)
+		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(parsed.InviterDeviceID), 1100*time.Millisecond)
+		cancelDiscover()
+		if discoverErr == nil && entry.Address != "" && len(parsed.HubDeviceID) == 16 &&
+			len(parsed.HubEd25519Public) == 32 {
+			viaLAN = true
+			result, err = service.JoinLAN(ctx, service.JoinLANOptions{
+				Store: a.store, KeyStore: ks, Identity: id, URI: uri,
+				DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
+				Endpoint: entry.Address, Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
+				ConfirmSAS: a.confirmPairingSAS,
+			})
+			if err != nil {
+				// A LAN-resolved inviter might be an older build or the
+				// connection could have dropped; an unreachable hub will fail
+				// quickly on its own, while a hub-routed invitation still
+				// works. Invitation-level answers are conclusive though.
+				if errors.Is(err, pairing.ErrInvitationExpired) ||
+					errors.Is(err, pairing.ErrInvitationUsed) ||
+					errors.Is(err, pairing.ErrInvitationCanceled) ||
+					strings.Contains(err.Error(), "SAS confirmation") {
+					// The user already answered the SAS prompt (or the
+					// invitation was refused). Do not fall through to the hub
+					// path and ask again.
+					if strings.Contains(err.Error(), "SAS confirmation") {
+						return out, errors.New("已取消配对。请确认另一台设备显示的 6 位验证码后重试。")
+					}
+					return out, err
+				}
+				viaLAN = false
+			}
+		}
+	}
+	if !viaLAN {
+		result, err = service.Join(ctx, service.JoinOptions{
+			Store: a.store, KeyStore: ks, Identity: id, URI: uri,
+			DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
+			Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
+			ConfirmSAS: a.confirmPairingSAS,
+		})
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, pairing.ErrInvitationUsed), errors.Is(err, pairing.ErrInvitationCanceled):
 			return out, errors.New("这个配对码已失效（已使用或已取消），请在另一台设备上重新生成")
 		case errors.Is(err, pairing.ErrInvitationExpired):
 			return out, errors.New("这个配对码已过期，请在另一台设备上重新生成")
+		case strings.Contains(err.Error(), "SAS confirmation"):
+			return out, errors.New("已取消配对。请确认另一台设备显示的 6 位验证码后重试。")
 		}
 		return out, err
 	}
@@ -118,17 +165,76 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	}, nil
 }
 
+// confirmPairingSAS shows the six-digit code while the candidate waits before
+// sending PairConfirm. It is the desktop candidate's equivalent of the phone's
+// SAS dialog. Without a Wails context (tests or headless callers) the pairing
+// continues, matching the previous behavior.
+func (a *DesktopApp) confirmPairingSAS(sas string) (bool, error) {
+	a.mu.RLock()
+	wailsCtx := a.wailsCtx
+	a.mu.RUnlock()
+	if wailsCtx == nil {
+		return true, nil
+	}
+	answer := make(chan bool, 1)
+	a.pairConfirmMu.Lock()
+	if a.pairConfirmCh != nil {
+		a.pairConfirmMu.Unlock()
+		return false, errors.New("另一轮配对确认正在进行，请稍后再试。")
+	}
+	a.pairConfirmCh = answer
+	a.pairConfirmMu.Unlock()
+	defer func() {
+		a.pairConfirmMu.Lock()
+		if a.pairConfirmCh == answer {
+			a.pairConfirmCh = nil
+		}
+		a.pairConfirmMu.Unlock()
+	}()
+	// The renderer shows the custom modal and answers through
+	// AnswerPairingConfirmation. The event only carries the short code; the
+	// reply is a boolean and no key material crosses the bridge.
+	a.emit(eventPairingSAS, map[string]any{"sas": sas})
+	timer := time.NewTimer(40 * time.Second)
+	defer timer.Stop()
+	select {
+	case ok := <-answer:
+		return ok, nil
+	case <-wailsCtx.Done():
+		return false, nil
+	case <-timer.C:
+		return false, nil
+	}
+}
+
+// AnswerPairingConfirmation is called by the in-app SAS modal. It resolves the
+// blocked JoinHub call after the user compares the code on both devices.
+func (a *DesktopApp) AnswerPairingConfirmation(accept bool) error {
+	a.pairConfirmMu.Lock()
+	answer := a.pairConfirmCh
+	a.pairConfirmMu.Unlock()
+	if answer == nil {
+		return errors.New("当前没有等待确认的配对。")
+	}
+	select {
+	case answer <- accept:
+		return nil
+	default:
+		return errors.New("配对确认已经提交。")
+	}
+}
+
 // CreatePairingInvitation asks the connected sync service for a one-time QR
 // payload. The caller displays it locally; it is never written to disk/logs.
 func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	var out desktopInvitation
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return out, errors.New("请先完成配对并连接到 NAS。")
+		return out, errors.New("请先完成配对，再生成配对码。")
 	}
-	if !rt.service.Status().Connected {
-		return out, errors.New("尚未连接到 NAS，暂时不能生成配对码。")
-	}
+	// Invitations work while the NAS is unreachable too: on the same LAN the
+	// new device pairs directly with this one and is admitted to the hub when
+	// the NAS returns.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	view, err := rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})

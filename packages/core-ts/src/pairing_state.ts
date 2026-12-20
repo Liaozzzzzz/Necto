@@ -36,6 +36,9 @@ export interface PairingResult {
   peerDeviceId: Uint8Array;
   peerEd25519Public: Uint8Array;
   peerX25519Public: Uint8Array;
+  /** Optional display metadata advertised by the peer during pairing. */
+  peerName?: string;
+  peerPlatform?: number;
   keyEpoch: number;
   keys: KeyEntry[];
   /** Original wrap_C ciphertext; persist this (not plaintext keys) for unlock. */
@@ -64,7 +67,10 @@ export interface InvitationConfig {
   random?: RandomBytes;
 }
 
-export interface InvitationURIOptions { host?: string; webPort?: number; quicPort?: number; fingerprint?: Uint8Array; }
+export interface InvitationURIOptions {
+  host?: string; webPort?: number; quicPort?: number; fingerprint?: Uint8Array;
+  hubUrl?: string; hubQuicUrl?: string; hubDeviceId?: Uint8Array; hubEd25519Public?: Uint8Array;
+}
 
 /** Inviter-side one-time pairing credential. Stores only BLAKE3(join_token). */
 export class Invitation {
@@ -97,6 +103,11 @@ export class Invitation {
 
   eligible(nowMs: number): boolean { return !this.used && nowMs < this._expiresAtMs; }
 
+  /** Token check used by a LAN inviter to find the invitation a PairHello names. */
+  matchesToken(token: Uint8Array): boolean {
+    return token.length === 32 && equalBytes(joinTokenHash(token), this.tokenHash);
+  }
+
   // Public token check for URI generation; PairHello claiming happens in claim().
   uri(token: Uint8Array, opts: InvitationURIOptions = {}): string {
     if (this.used) throw new PairingError("pairing: invitation already used");
@@ -109,6 +120,10 @@ export class Invitation {
     if (opts.webPort !== undefined) u.webPort = opts.webPort;
     if (opts.quicPort !== undefined) u.quicPort = opts.quicPort;
     if (opts.fingerprint !== undefined) u.fingerprint = opts.fingerprint.slice();
+    if (opts.hubUrl !== undefined) u.hubUrl = opts.hubUrl;
+    if (opts.hubQuicUrl !== undefined) u.hubQuicUrl = opts.hubQuicUrl;
+    if (opts.hubDeviceId !== undefined) u.hubDeviceId = opts.hubDeviceId.slice();
+    if (opts.hubEd25519Public !== undefined) u.hubEd25519Public = opts.hubEd25519Public.slice();
     return encodePairingURI(u);
   }
 
@@ -141,6 +156,9 @@ export interface PairingServerConfig {
   identity: DeviceIdentity;
   invitation: Invitation;
   peerEd25519Public: Uint8Array;
+  /** This inviter's display name/platform, sent in PairAccept (optional). */
+  name?: string;
+  platform?: number;
   nowMs?: () => number;
   random?: RandomBytes;
 }
@@ -150,6 +168,8 @@ export class PairingServer {
   private readonly identity: DeviceIdentity;
   private readonly invitation: Invitation;
   private readonly peer: Uint8Array;
+  private readonly name?: string;
+  private readonly platform?: number;
   private readonly now: () => number;
   private readonly random: RandomBytes;
   private state: "waitHello" | "waitConfirm" | "done" = "waitHello";
@@ -164,6 +184,8 @@ export class PairingServer {
     this.identity = cfg.identity;
     this.invitation = cfg.invitation;
     this.peer = cfg.peerEd25519Public.slice();
+    this.name = cfg.name;
+    this.platform = cfg.platform;
     this.now = cfg.nowMs ?? (() => Date.now());
     this.random = cfg.random ?? nobleRandomBytes;
   }
@@ -192,6 +214,8 @@ export class PairingServer {
       idPub: this.identity.ed25519Public.slice(), xPub: this.identity.x25519Public.slice(),
       nonce: nonceS, confirm, wrapC: encodePairWrap(wrap),
     };
+    if (this.name) accept.name = this.name;
+    if (this.platform !== undefined) accept.platform = this.platform;
     const body = encodePairAccept(accept);
     this.hello = hello; this.transcript = transcript; this.wrap = wrap;
     this.state = "waitConfirm";
@@ -219,6 +243,7 @@ export class PairingServer {
     const res: PairingResult = {
       knotId: this.invitation.knotId, peerDeviceId: this.hello.deviceId.slice(),
       peerEd25519Public: this.hello.idPub.slice(), peerX25519Public: this.hello.xPub.slice(),
+      peerName: this.hello.name, peerPlatform: this.hello.platform,
       keyEpoch: this.invitation.epoch, keys: this.invitation.keyEntries,
       wrapC: encodePairWrap(this.wrap), issuedAtMs: this.wrap.issuedAtMs,
       transcript: this.transcript.slice(),
@@ -233,6 +258,9 @@ export interface PairingClientConfig {
   knotId: Uint8Array;
   inviterDeviceId: Uint8Array;
   joinToken: Uint8Array;
+  /** This candidate's display name/platform, sent in PairHello (optional). */
+  name?: string;
+  platform?: number;
   random?: RandomBytes;
 }
 
@@ -257,6 +285,8 @@ export class PairingClient {
       joinToken: cfg.joinToken.slice(), deviceId: cfg.identity.deviceId.slice(),
       idPub: cfg.identity.ed25519Public.slice(), xPub: cfg.identity.x25519Public.slice(), nonce,
     };
+    if (cfg.name) this.helloValue.name = cfg.name;
+    if (cfg.platform !== undefined) this.helloValue.platform = cfg.platform;
     this.helloBody = encodePairHello(this.helloValue);
     this.tokenHash = joinTokenHash(cfg.joinToken);
   }
@@ -285,7 +315,8 @@ export class PairingClient {
       confirm: confirmBody,
       result: {
         knotId: this.config.knotId.slice(), peerDeviceId: tID, peerEd25519Public: accept.idPub.slice(),
-        peerX25519Public: accept.xPub.slice(), keyEpoch: wrap.epoch, keys: entries,
+        peerX25519Public: accept.xPub.slice(), peerName: accept.name, peerPlatform: accept.platform,
+        keyEpoch: wrap.epoch, keys: entries,
         wrapC: accept.wrapC.slice(), issuedAtMs: wrap.issuedAtMs, transcript: transcript.slice(),
       },
     };

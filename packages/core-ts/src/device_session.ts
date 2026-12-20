@@ -192,6 +192,8 @@ export interface DeviceSessionConfig {
   /** Optional persistence hook for direct-peer resume across connections. */
   fileResumeStore?: DeviceFileResumeStore;
   onStateChange?: (state: DeviceSessionState) => void;
+  /** Called after the hub's authoritative DevList replaces the peer table. */
+  onDevicesChanged?: (peers: DevicePeerRecord[]) => void;
   onError?: (error: Error) => void;
 }
 
@@ -308,6 +310,7 @@ export class DeviceSession {
   private readonly fileResumeStore?: DeviceFileResumeStore;
   private readonly directPeer: boolean;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
+  private readonly onDevicesChanged?: (peers: DevicePeerRecord[]) => void;
   private readonly onError?: (error: Error) => void;
 
   private readonly keys = new Map<number, Uint8Array>();
@@ -351,6 +354,7 @@ export class DeviceSession {
     this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
     this.onStateChange = config.onStateChange;
+    this.onDevicesChanged = config.onDevicesChanged;
     this.onError = config.onError;
     this.nextSeq = config.nextSeq ?? 1;
     this.seenMessages = [];
@@ -1325,6 +1329,25 @@ export class DeviceSession {
     this.peers.clear();
     for (const [id, peer] of next) this.peers.set(id, peer);
     this.emitState();
+    if (this.onDevicesChanged) {
+      try { this.onDevicesChanged(this.devices()); } catch (err) { this.noteError(err); }
+    }
+  }
+
+  /**
+   * Ask the hub to admit a member that was paired over a direct LAN session.
+   * MemberAdmit is idempotent on the hub, so callers may safely resend it
+   * after a reconnect until the hub's DevList includes the member.
+   */
+  admitMember(member: {
+    deviceId: Uint8Array; idPub: Uint8Array; xPub: Uint8Array;
+    name?: string; platform?: number; capabilities?: number | bigint; joinedAtMs?: number;
+  }): void {
+    this.transport.sendControl(MessageTypes.MemberAdmit, new Map<number, any>([
+      [1, member.deviceId.slice()], [2, member.idPub.slice()], [3, member.xPub.slice()],
+      [4, member.name ?? "Paired device"], [5, member.platform ?? 0],
+      [6, member.capabilities ?? 0], [7, member.joinedAtMs ?? this.now()],
+    ]));
   }
 
   /** Stop the pump, reject pending waits, close the transport and wipe keys. */

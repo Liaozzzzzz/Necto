@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import type {RuntimeSnapshot} from '../runtime';
+import type {PairingOutcome, RuntimeSnapshot} from '../runtime';
 import {C} from '../theme';
 import {StatusBadge} from '../ui';
 import {
@@ -30,6 +30,8 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [historySection, setHistorySection] =
     useState<HistorySection>('clipboard');
   const [overviewDraft, setOverviewDraft] = useState('');
+  const [toast, setToast] = useState<PairingOutcome | null>(null);
+  const seenOutcome = useRef<number | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const current =
     CONNECTED_TABS.find(item => item.key === tab) ?? CONNECTED_TABS[0];
@@ -37,6 +39,19 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   useEffect(() => {
     scrollRef.current?.scrollTo({y: 0, animated: false});
   }, [tab, historySection]);
+
+  useEffect(() => {
+    const outcome = snapshot.pairingOutcome;
+    if (!outcome || outcome.id === seenOutcome.current) return;
+    seenOutcome.current = outcome.id;
+    setToast(outcome);
+  }, [snapshot.pairingOutcome]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   const navigate = (next: ConnectedTab, section?: HistorySection) => {
     if (next === 'history' && section) setHistorySection(section);
@@ -118,6 +133,51 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
           );
         })}
       </View>
+
+      {toast ? (
+        <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.toast,
+            toast.tone === 'success' ? styles.toastSuccess : styles.toastDanger,
+          ]}>
+          <Text
+            style={[
+              styles.toastMark,
+              toast.tone === 'success'
+                ? styles.toastMarkSuccess
+                : styles.toastMarkDanger,
+            ]}>
+            {toast.tone === 'success' ? '✓' : '!'}
+          </Text>
+          <Text
+            style={[
+              styles.toastMessage,
+              toast.tone === 'success'
+                ? styles.toastMessageSuccess
+                : styles.toastMessageDanger,
+            ]}>
+            {toast.message}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭提示"
+            onPress={() => setToast(null)}
+            hitSlop={8}
+            style={styles.toastClose}>
+            <Text
+              style={[
+                styles.toastCloseText,
+                toast.tone === 'success'
+                  ? styles.toastCloseTextSuccess
+                  : styles.toastCloseTextDanger,
+              ]}>
+              ×
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -172,4 +232,39 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   tabLabelActive: {color: C.accent, fontWeight: '800'},
+  toast: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    bottom: 80,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    elevation: 14,
+    shadowColor: C.ink,
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: {width: 0, height: 4},
+  },
+  toastSuccess: {backgroundColor: C.ink, borderColor: C.ink},
+  toastDanger: {backgroundColor: C.dangerSoft, borderColor: C.danger},
+  toastMark: {fontSize: 15, lineHeight: 19, fontWeight: '800'},
+  toastMarkSuccess: {color: '#a8d5b9'},
+  toastMarkDanger: {color: C.danger},
+  toastMessage: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  toastMessageSuccess: {color: C.card},
+  toastMessageDanger: {color: C.danger},
+  toastClose: {paddingHorizontal: 4, paddingVertical: 1},
+  toastCloseText: {fontSize: 18, lineHeight: 18, fontWeight: '600'},
+  toastCloseTextSuccess: {color: C.card},
+  toastCloseTextDanger: {color: C.danger},
 });

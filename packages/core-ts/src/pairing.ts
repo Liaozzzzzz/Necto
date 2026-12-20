@@ -17,6 +17,9 @@ export interface PairHello {
   idPub: Uint8Array;
   xPub: Uint8Array;
   nonce: Uint8Array;
+  /** Optional display metadata (CBOR fields 6/7); advisory, not in transcript. */
+  name?: string;
+  platform?: number;
 }
 
 export interface PairAccept {
@@ -25,6 +28,9 @@ export interface PairAccept {
   nonce: Uint8Array;
   confirm: Uint8Array;
   wrapC: Uint8Array;
+  /** Optional display metadata (CBOR fields 6/7); advisory, not in transcript. */
+  name?: string;
+  platform?: number;
 }
 
 export interface PairConfirm {
@@ -74,9 +80,12 @@ export function validatePairConfirm(p: PairConfirm): void {
 
 export function encodePairHello(p: PairHello): Uint8Array {
   validatePairHello(p);
-  return encodeCbor(new Map<number, CborValue>([
+  const fields = new Map<number, CborValue>([
     [1, p.joinToken], [2, p.deviceId], [3, p.idPub], [4, p.xPub], [5, p.nonce],
-  ]));
+  ]);
+  if (p.name) fields.set(6, p.name);
+  if (p.platform !== undefined && (p.platform !== 0 || Boolean(p.name))) fields.set(7, p.platform);
+  return encodeCbor(fields);
 }
 export function decodePairHello(data: Uint8Array): PairHello {
   const m = asMap(decodeCbor(data));
@@ -84,15 +93,22 @@ export function decodePairHello(data: Uint8Array): PairHello {
     joinToken: getBytes(m, 1), deviceId: getBytes(m, 2), idPub: getBytes(m, 3),
     xPub: getBytes(m, 4), nonce: getBytes(m, 5),
   };
+  const name = m.get(6);
+  if (typeof name === "string") p.name = name;
+  const platform = m.get(7);
+  if (typeof platform === "number") p.platform = platform;
   validatePairHello(p);
   return p;
 }
 
 export function encodePairAccept(p: PairAccept): Uint8Array {
   validatePairAccept(p);
-  return encodeCbor(new Map<number, CborValue>([
+  const fields = new Map<number, CborValue>([
     [1, p.idPub], [2, p.xPub], [3, p.nonce], [4, p.confirm], [5, p.wrapC],
-  ]));
+  ]);
+  if (p.name) fields.set(6, p.name);
+  if (p.platform !== undefined && (p.platform !== 0 || Boolean(p.name))) fields.set(7, p.platform);
+  return encodeCbor(fields);
 }
 export function decodePairAccept(data: Uint8Array): PairAccept {
   const m = asMap(decodeCbor(data));
@@ -100,6 +116,10 @@ export function decodePairAccept(data: Uint8Array): PairAccept {
     idPub: getBytes(m, 1), xPub: getBytes(m, 2), nonce: getBytes(m, 3),
     confirm: getBytes(m, 4), wrapC: getBytes(m, 5),
   };
+  const name = m.get(6);
+  if (typeof name === "string") p.name = name;
+  const platform = m.get(7);
+  if (typeof platform === "number") p.platform = platform;
   validatePairAccept(p);
   return p;
 }

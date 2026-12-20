@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
 import type { DesktopStatus } from "../lib/types";
@@ -6,6 +6,7 @@ import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../l
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { WindowChromeOverlay } from "../components/WindowChrome";
+import { JoinSasDialog } from "../components/JoinSasDialog";
 
 interface ConnectionGateProps {
   status: DesktopStatus;
@@ -20,12 +21,24 @@ interface ConnectionGateProps {
 export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
   const [uri, setUri] = useState("");
   const [joining, setJoining] = useState(false);
+  const [joinSas, setJoinSas] = useState<string | null>(null);
+  const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // JoinHub blocks while the user compares the six-digit code. The modal is
+    // rendered here in the unpaired gate; no native OS message box is used.
+    return desktop.onPairingJoinSas((sas) => {
+      setJoinConfirmBusy(false);
+      setJoinSas(sas);
+    });
+  }, []);
 
   async function join() {
     const candidate = uri.trim();
     if (!candidate || joining) return;
     setJoining(true);
+    setJoinSas(null);
     setError(null);
     try {
       await desktop.joinHub(candidate);
@@ -35,6 +48,21 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
       setError(errorText(caught));
     } finally {
       setJoining(false);
+      setJoinSas(null);
+      setJoinConfirmBusy(false);
+    }
+  }
+
+  async function answerJoinSas(accept: boolean) {
+    if (joinConfirmBusy) return;
+    setJoinConfirmBusy(true);
+    setJoinSas(null);
+    try {
+      await desktop.answerPairingConfirmation(accept);
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setJoinConfirmBusy(false);
     }
   }
 
@@ -67,7 +95,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-paper/30">连接之前</p>
           <p>不会读取或监听剪贴板</p>
           <p>不会启动同步与文件传输</p>
-          <p>不会扫描局域网或监听端口</p>
+          <p>配对时只查找提供配对码的设备</p>
         </div>
       </aside>
 
@@ -160,6 +188,12 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
           </p>
         </div>
       </main>
+
+      <JoinSasDialog
+        sas={joinSas}
+        busy={joinConfirmBusy}
+        onAnswer={(accept) => void answerJoinSas(accept)}
+      />
     </div>
   );
 }

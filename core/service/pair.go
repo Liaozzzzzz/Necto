@@ -113,9 +113,18 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 		return InvitationView{}, err
 	}
 	defer corecrypto.Wipe(token)
-	uri, err := inv.URI(token, pairing.URIOptions{
+	uriOpts := pairing.URIOptions{
 		Host: host, WebPort: webPort, QUICPort: quicPort, Fingerprint: fingerprint,
-	})
+	}
+	// Carry the NAS identity so a candidate that can only reach this device
+	// over the LAN can persist a complete hub binding for later admission.
+	if s.hub.URL != "" && len(s.hub.DeviceID) == 16 && len(s.hub.Ed25519Public) == ed25519.PublicKeySize {
+		uriOpts.HubURL = s.hub.URL
+		uriOpts.HubQUICURL = s.hub.QUICURL
+		uriOpts.HubDeviceID = append([]byte(nil), s.hub.DeviceID...)
+		uriOpts.HubEd25519Public = append([]byte(nil), s.hub.Ed25519Public...)
+	}
+	uri, err := inv.URI(token, uriOpts)
 	if err != nil {
 		return InvitationView{}, err
 	}
@@ -224,6 +233,7 @@ func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame
 		}
 		srv, err := pairing.NewServer(pairing.ServerConfig{
 			Identity: s.identity, Invite: inv, PeerEd25519Public: peerPub,
+			Name: s.deviceName, Platform: s.platform,
 			Rand: s.random, Now: s.now,
 		})
 		if err != nil {
@@ -317,31 +327,46 @@ func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c fra
 }
 
 func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, result *pairing.Result) error {
-	if !bytesEqual(result.KnotID, s.hub.KnotID) {
+	// The hub relay path still sends MemberAdmit over the authenticated hub
+	// session immediately, after persisting the queue record (so a crash
+	// between the two is retried on the next connect).
+	if err := s.persistPairedPeer(ctx, result); err != nil {
 		result.Wipe()
+		return err
+	}
+	result.Wipe()
+	return s.flushPendingAdmits(ctx, client)
+}
+
+// persistPairedPeer stores the newly paired member locally and queues its
+// MemberAdmit. The queue is durable and idempotent, which is what lets a LAN
+// pairing finish while the NAS is offline and be admitted on a later connect.
+func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result) error {
+	if !bytesEqual(result.KnotID, s.hub.KnotID) {
 		return errors.New("service: paired knot does not match configured hub knot")
 	}
 	nowMs := s.now().UnixMilli()
 	// Upserting an inviter peer is idempotent for an identical active row. If a
 	// local row exists, verify keys rather than silently replacing its name.
+	peerName := result.PeerName
+	if peerName == "" {
+		peerName = "Paired device"
+	}
 	existing, err := s.store.GetPeer(ctx, result.PeerDeviceID)
 	if errors.Is(err, localstore.ErrNotFound) {
 		if err := s.store.UpsertPeer(ctx, localstore.Peer{
-			DeviceID: result.PeerDeviceID, KnotID: result.KnotID, Name: "Paired device",
-			Platform: 0, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
+			DeviceID: result.PeerDeviceID, KnotID: result.KnotID, Name: peerName,
+			Platform: result.PeerPlatform, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
 			JoinedAtMs: nowMs,
 		}); err != nil {
-			result.Wipe()
 			return err
 		}
 	} else if err != nil {
-		result.Wipe()
 		return err
 	} else {
 		if !bytesEqual(existing.KnotID, result.KnotID) ||
 			!bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
 			!bytesEqual(existing.XPub, result.PeerX25519Public) {
-			result.Wipe()
 			return localstore.ErrPeerConflict
 		}
 		if existing.State == localstore.PeerRevoked {
@@ -349,11 +374,9 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 			existing.RevokedAtMs = 0
 			existing.JoinedAtMs = nowMs
 			if err := s.store.ReactivatePeer(ctx, existing); err != nil {
-				result.Wipe()
 				return err
 			}
 		} else if existing.State != localstore.PeerActive {
-			result.Wipe()
 			return localstore.ErrPeerConflict
 		}
 	}
@@ -361,13 +384,28 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 		1: append([]byte(nil), result.PeerDeviceID...),
 		2: append([]byte(nil), result.PeerEd25519Public...),
 		3: append([]byte(nil), result.PeerX25519Public...),
-		4: "Paired device", 5: uint8(0), 6: uint64(0), 7: nowMs,
+		4: peerName, 5: result.PeerPlatform, 6: uint64(0), 7: nowMs,
+	}
+	if err := s.store.PutPendingAdmit(ctx, localstore.PendingAdmit{
+		DeviceID: append([]byte(nil), result.PeerDeviceID...),
+		IDPub:    append([]byte(nil), result.PeerEd25519Public...),
+		XPub:     append([]byte(nil), result.PeerX25519Public...),
+		Name:     peerName, Platform: result.PeerPlatform, Capabilities: 0, JoinedAtMs: nowMs,
+	}); err != nil {
+		return err
 	}
 	s.pair.mu.Lock()
 	s.pair.pendingAdmits[string(result.PeerDeviceID)] = fields
 	s.pair.mu.Unlock()
-	result.Wipe()
-	return s.flushPendingAdmits(ctx, client)
+	return nil
+}
+
+func pendingAdmitFields(p localstore.PendingAdmit) map[uint8]any {
+	return map[uint8]any{
+		1: append([]byte(nil), p.DeviceID...), 2: append([]byte(nil), p.IDPub...),
+		3: append([]byte(nil), p.XPub...), 4: p.Name, 5: p.Platform,
+		6: p.Capabilities, 7: p.JoinedAtMs,
+	}
 }
 
 func (s *Service) flushPendingAdmits(ctx context.Context, client hubClient) error {
@@ -391,8 +429,10 @@ func (s *Service) flushPendingAdmits(ctx context.Context, client hubClient) erro
 		s.pair.mu.Lock()
 		delete(s.pair.pendingAdmits, it.key)
 		s.pair.mu.Unlock()
+		// The hub is idempotent for MemberAdmit; a failed removal only means
+		// the same admit is retried after reconnect.
+		_ = s.store.RemovePendingAdmit(ctx, []byte(it.key))
 	}
-	_ = ctx
 	return nil
 }
 
@@ -415,6 +455,10 @@ type JoinOptions struct {
 	KeyStore *keystore.Store
 	Identity *identity.Identity
 	URI      string
+	// DeviceName/Platform are shown to the inviter during pairing so the
+	// device list has a useful name before the first hub DevList arrives.
+	DeviceName string
+	Platform   uint8
 	// HubURL overrides the WSS URL. When empty it is derived from the URI's
 	// host/WebPort using ws:// (pass an explicit wss:// URL in production).
 	HubURL  string
@@ -466,6 +510,9 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		timeout = 30 * time.Second
 	}
 	hubURL := opts.HubURL
+	if hubURL == "" && uri.HubURL != "" {
+		hubURL = uri.HubURL
+	}
 	if hubURL == "" {
 		if uri.Host != "" {
 			hubURL = "ws://" + uri.Host + "/ws/v1"
@@ -486,86 +533,9 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 	if !client.Result().NeedsPairing {
 		return out, errors.New("service: hub did not mark this device needs_pairing; it may already be a member")
 	}
-	pclient, err := uri.NewClient(opts.Identity, random)
+	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform, opts.ConfirmSAS)
 	if err != nil {
 		return out, err
-	}
-	helloCtrl, err := pclient.HelloControl()
-	if err != nil {
-		return out, err
-	}
-	if err := client.SendControl(helloCtrl.Type, helloCtrl.Msg); err != nil {
-		return out, err
-	}
-	if err := client.SetReadDeadline(now().Add(timeout)); err != nil {
-		return out, err
-	}
-	var pairResult *pairing.Result
-	for {
-		m, err := client.ReadMessage()
-		if err != nil {
-			return out, err
-		}
-		if m.Kind != frame.SealedControl {
-			continue
-		}
-		c, err := frame.DecodeControl(m.Payload)
-		if err != nil {
-			continue
-		}
-		if c.Type == protocol.MsgError {
-			if code, e := codec.GetUint16(c.Msg, 1); e == nil {
-				return out, fmt.Errorf("service: pairing rejected: %s", protocol.ErrorCode(code))
-			}
-			return out, errors.New("service: pairing rejected")
-		}
-		if c.Type == protocol.MsgPairReject {
-			reject, rejectErr := pairing.DecodePairRejectControl(c)
-			if rejectErr == nil &&
-				bytesEqual(reject.CandidateDeviceID, opts.Identity.DeviceID) &&
-				bytesEqual(reject.InviterDeviceID, uri.InviterDeviceID) {
-				switch reject.Reason {
-				case pairing.PairRejectInvitationExpired:
-					return out, pairing.ErrInvitationExpired
-				case pairing.PairRejectInvitationUsed:
-					return out, pairing.ErrInvitationUsed
-				case pairing.PairRejectCanceled:
-					return out, pairing.ErrInvitationCanceled
-				}
-			}
-			continue
-		}
-		if c.Type != protocol.MsgPairAccept {
-			continue
-		}
-		confirm, res, err := pclient.HandleAcceptControl(c)
-		if err != nil {
-			if errors.Is(err, pairing.ErrBadConfirm) {
-				// PairAccept is relayed to all unbonded hubs/candidates; an
-				// accept whose inviter is not this URI's inviter is ignored.
-				continue
-			}
-			return out, err
-		}
-		pairResult = res
-		if opts.ConfirmSAS != nil {
-			ok, err := opts.ConfirmSAS(pairing.SAS(res.Transcript))
-			if err != nil {
-				res.Wipe()
-				sendPairCancel(client, opts.Identity, uri.InviterDeviceID)
-				return out, err
-			}
-			if !ok {
-				res.Wipe()
-				sendPairCancel(client, opts.Identity, uri.InviterDeviceID)
-				return out, errors.New("service: pairing aborted by SAS confirmation")
-			}
-		}
-		if err := client.SendControl(confirm.Type, confirm.Msg); err != nil {
-			res.Wipe()
-			return out, err
-		}
-		break
 	}
 	defer pairResult.Wipe()
 	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
@@ -595,10 +565,15 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
 		return out, fmt.Errorf("service: persist hub binding: %w", err)
 	}
+	inviterName := pairResult.PeerName
+	if inviterName == "" {
+		inviterName = "Inviter"
+	}
 	inviter := localstore.Peer{
 		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), KnotID: uri.KnotID,
-		Name: "Inviter", Platform: 0, IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
-		XPub: append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
+		Name: inviterName, Platform: pairResult.PeerPlatform,
+		IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
+		XPub:  append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
 	}
 	// The bootstrap flow uses the hub's own identity as a temporary inviter.
 	// That identity is not a knot member and must not be persisted as a peer;
@@ -617,6 +592,94 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
 		SAS: pairing.SAS(pairResult.Transcript),
 	}, nil
+}
+
+// pairOverTransport drives PairHello -> PairAccept -> PairConfirm on an
+// authenticated connection where the hub (or a LAN inviter) marked this
+// device as needing pairing. It is shared by hub relay and LAN pairing.
+func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Identity, random io.Reader, now func() time.Time, timeout time.Duration, deviceName string, platform uint8, confirmSAS func(string) (bool, error)) (*pairing.Result, error) {
+	pclient, err := pairing.NewClient(pairing.ClientConfig{
+		Identity: identity, KnotID: uri.KnotID, InviterDeviceID: uri.InviterDeviceID,
+		JoinToken: uri.Token, Name: deviceName, Platform: platform, Rand: random,
+	})
+	if err != nil {
+		return nil, err
+	}
+	helloCtrl, err := pclient.HelloControl()
+	if err != nil {
+		return nil, err
+	}
+	if err := client.SendControl(helloCtrl.Type, helloCtrl.Msg); err != nil {
+		return nil, err
+	}
+	if err := client.SetReadDeadline(now().Add(timeout)); err != nil {
+		return nil, err
+	}
+	for {
+		m, err := client.ReadMessage()
+		if err != nil {
+			return nil, err
+		}
+		if m.Kind != frame.SealedControl {
+			continue
+		}
+		c, err := frame.DecodeControl(m.Payload)
+		if err != nil {
+			continue
+		}
+		if c.Type == protocol.MsgError {
+			if code, e := codec.GetUint16(c.Msg, 1); e == nil {
+				return nil, fmt.Errorf("service: pairing rejected: %s", protocol.ErrorCode(code))
+			}
+			return nil, errors.New("service: pairing rejected")
+		}
+		if c.Type == protocol.MsgPairReject {
+			reject, rejectErr := pairing.DecodePairRejectControl(c)
+			if rejectErr == nil &&
+				bytesEqual(reject.CandidateDeviceID, identity.DeviceID) &&
+				bytesEqual(reject.InviterDeviceID, uri.InviterDeviceID) {
+				switch reject.Reason {
+				case pairing.PairRejectInvitationExpired:
+					return nil, pairing.ErrInvitationExpired
+				case pairing.PairRejectInvitationUsed:
+					return nil, pairing.ErrInvitationUsed
+				case pairing.PairRejectCanceled:
+					return nil, pairing.ErrInvitationCanceled
+				}
+			}
+			continue
+		}
+		if c.Type != protocol.MsgPairAccept {
+			continue
+		}
+		confirm, res, err := pclient.HandleAcceptControl(c)
+		if err != nil {
+			if errors.Is(err, pairing.ErrBadConfirm) {
+				// PairAccept is relayed to all unbonded hubs/candidates; an
+				// accept whose inviter is not this URI's inviter is ignored.
+				continue
+			}
+			return nil, err
+		}
+		if confirmSAS != nil {
+			ok, err := confirmSAS(pairing.SAS(res.Transcript))
+			if err != nil {
+				res.Wipe()
+				sendPairCancel(client, identity, uri.InviterDeviceID)
+				return nil, err
+			}
+			if !ok {
+				res.Wipe()
+				sendPairCancel(client, identity, uri.InviterDeviceID)
+				return nil, errors.New("service: pairing aborted by SAS confirmation")
+			}
+		}
+		if err := client.SendControl(confirm.Type, confirm.Msg); err != nil {
+			res.Wipe()
+			return nil, err
+		}
+		return res, nil
+	}
 }
 
 // sendPairCancel tells the inviter to clear its pending SAS prompt. The

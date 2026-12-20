@@ -271,6 +271,7 @@ func runPairJoin(configPath string, explicit bool, keyfile string, args []string
 	}
 	opts := service.JoinOptions{
 		Store: st, KeyStore: ks, Identity: id, URI: uri,
+		DeviceName: cfg.Device.Name, Platform: localPlatform(),
 		HubURL: *hubURL, Timeout: *timeout,
 	}
 	if *useSAS {

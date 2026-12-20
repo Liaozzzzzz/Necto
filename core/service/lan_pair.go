@@ -1,0 +1,161 @@
+package service
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/liaozzzzzz/necto/core/discovery"
+	"github.com/liaozzzzzz/necto/core/handshake"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/pairing"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
+)
+
+// JoinLANOptions configures joining a device group through an inviter on the
+// same LAN, without contacting the NAS. The invitation URI must have been
+// created by a paired device and carry its hub coordinates (new invitations
+// include them). The NAS may be offline for the whole process; the saved hub
+// binding is used once it becomes reachable again.
+type JoinLANOptions struct {
+	Store    *localstore.Store
+	KeyStore *keystore.Store
+	Identity *identity.Identity
+	URI      string
+	// DeviceName/Platform are advertised in PairHello so the inviter can show
+	// this new device by name immediately (before any hub DevList).
+	DeviceName string
+	Platform   uint8
+	// Endpoint optionally pins the inviter QUIC address (host:port or
+	// quic://host:port). When empty the inviter device id from the QR is
+	// resolved over mDNS.
+	Endpoint         string
+	DiscoveryTimeout time.Duration
+	Rand             io.Reader
+	Now              func() time.Time
+	Timeout          time.Duration
+	// ConfirmSAS is called after PairAccept and before PairConfirm. Returning
+	// false aborts and tells the inviter the attempt was cancelled.
+	ConfirmSAS func(sas string) (bool, error)
+}
+
+// JoinLAN pairs this (new) device with an already-trusted inviter reachable on
+// the local network. Pairing messages are sealed by the direct QUIC session
+// and require the same one-time invitation and six-digit SAS as the NAS relay
+// path. After success the inviter is persisted as a peer and the NAS binding
+// is saved for the moment the NAS returns.
+func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
+	var out JoinResult
+	if opts.Store == nil || opts.KeyStore == nil || opts.Identity == nil || opts.URI == "" {
+		return out, fmt.Errorf("%w: JoinLAN requires store, keystore, identity and URI", ErrInvalidConfig)
+	}
+	uri, err := pairing.ParseURI(opts.URI)
+	if err != nil {
+		return out, err
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	if uri.Expired(now()) {
+		return out, pairing.ErrInvitationExpired
+	}
+	if len(uri.HubDeviceID) != 16 || len(uri.HubEd25519Public) != ed25519.PublicKeySize ||
+		(uri.HubURL == "" && uri.HubQUICURL == "") {
+		return out, errors.New("service: LAN pairing requires a newer invitation that includes the NAS identity")
+	}
+	random := opts.Rand
+	if random == nil {
+		random = rand.Reader
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	endpoint := strings.TrimSpace(opts.Endpoint)
+	if endpoint == "" {
+		discoveryTimeout := opts.DiscoveryTimeout
+		if discoveryTimeout <= 0 {
+			discoveryTimeout = 3000 * time.Millisecond
+		}
+		entry, err := discovery.Resolve(ctx, hex.EncodeToString(uri.InviterDeviceID), discoveryTimeout)
+		if err != nil {
+			return out, fmt.Errorf("service: find the inviter on the local network: %w", err)
+		}
+		endpoint = entry.Address
+	}
+	if !strings.Contains(endpoint, "://") {
+		endpoint = "quic://" + endpoint
+	}
+	client, err := quictransport.Dial(ctx, endpoint, quictransport.ClientConfig{
+		Identity: opts.Identity, AllowUnpaired: true,
+		ExpectedServerID: append([]byte(nil), uri.InviterDeviceID...),
+		PeerLookup: func([]byte) (ed25519.PublicKey, error) {
+			return nil, handshake.ErrUnknownPeer
+		},
+		Rand: random,
+	})
+	if err != nil {
+		return out, err
+	}
+	defer client.Close()
+	if !client.Result().NeedsPairing {
+		return out, errors.New("service: the LAN inviter did not accept a new device; it may already be a member")
+	}
+	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform, opts.ConfirmSAS)
+	if err != nil {
+		return out, err
+	}
+	defer pairResult.Wipe()
+	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
+		return out, errors.New("service: pairing result knot does not match QR")
+	}
+	if !bytesEqual(pairResult.PeerDeviceID, uri.InviterDeviceID) {
+		return out, errors.New("service: LAN pairing result inviter does not match QR")
+	}
+	if err := opts.KeyStore.StoreKnotKeys(ctx, uri.KnotID, pairResult.Keys); err != nil {
+		return out, fmt.Errorf("service: persist paired knot keys: %w", err)
+	}
+	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
+		return out, fmt.Errorf("service: bind paired device id: %w", err)
+	}
+	binding := localstore.HubBinding{
+		URL: uri.HubURL, QUICURL: uri.HubQUICURL,
+		DeviceID: append([]byte(nil), uri.HubDeviceID...),
+		IDPub:    append([]byte(nil), uri.HubEd25519Public...),
+		KnotID:   append([]byte(nil), uri.KnotID...),
+	}
+	if binding.URL == "" {
+		// HubBinding requires a URL. A QUIC-only hub uses the same endpoint
+		// as its fallback value; it is never dialed as WSS when no URL is set.
+		binding.URL = binding.QUICURL
+	}
+	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
+		return out, fmt.Errorf("service: persist hub binding: %w", err)
+	}
+	inviterName := pairResult.PeerName
+	if inviterName == "" {
+		inviterName = "Inviter"
+	}
+	inviter := localstore.Peer{
+		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), KnotID: uri.KnotID,
+		Name: inviterName, Platform: pairResult.PeerPlatform,
+		IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
+		XPub:  append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
+	}
+	if err := opts.Store.UpsertPeer(ctx, inviter); err != nil {
+		return out, fmt.Errorf("service: persist inviter peer: %w", err)
+	}
+	return JoinResult{
+		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
+		SAS: pairing.SAS(pairResult.Transcript),
+	}, nil
+}

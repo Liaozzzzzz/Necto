@@ -15,6 +15,21 @@ import {
   generateIdentity,
   isPeerClosedError,
   joinPairingViaWss,
+  joinPairingViaLan,
+  parsePairingURI,
+  createInvitation,
+  PairingServer,
+  PairRejectReason,
+  encodePairReject,
+  decodePairHello,
+  encodeCbor,
+  decodeCbor,
+  asMap,
+  MessageTypes,
+  SealedKind,
+  decodeControl,
+  type Invitation,
+  type PairingResult,
   type DeviceClipRecord,
   type DeviceFileRecord,
   type DeviceIdentity,
@@ -43,6 +58,10 @@ const HISTORY_KEY = 'necto.history.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
 const REVOKED_KEY = 'necto.revoked.v1';
+const PENDING_ADMITS_KEY = 'necto.pendingAdmits.v1';
+const PAIRING_INVITE_TTL_MS = 5 * 60 * 1000;
+const PAIRING_INVITE_SUCCESS = '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。';
+const PAIRING_INVITE_FAILED = '新设备未完成配对，这个配对码已失效。请重新生成配对码。';
 const REVOKED_MESSAGE = '这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。';
 const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -65,6 +84,13 @@ function portFromListenAddress(address: string): number {
 export type RuntimePhase = 'loading' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'paused' | 'error';
 export type TransportKind = 'quic' | 'wss';
 
+/** One-shot result of the most recent pairing invitation, for the UI toast. */
+export interface PairingOutcome {
+  id: number;
+  tone: 'success' | 'danger';
+  message: string;
+}
+
 export interface RuntimeSnapshot {
   phase: RuntimePhase;
   paired: boolean;
@@ -78,6 +104,24 @@ export interface RuntimeSnapshot {
   history: HistoryEntry[];
   batteryIgnored: boolean | null;
   notificationListenerEnabled: boolean | null;
+  /** Expiry of the newest LAN pairing invitation, or null when none is live. */
+  pairingInviteExpiresAtMs: number | null;
+  /** SAS for a waiting LAN pairing candidate (computer screen shows it too). */
+  pairingSas: string | null;
+  /** Device id (hex) of the candidate currently checking its SAS. */
+  pairingCandidateId: string | null;
+  /** Latest completed or abandoned invitation; UI consumes it by `id`. */
+  pairingOutcome: PairingOutcome | null;
+}
+
+interface PendingMemberAdmit {
+  deviceId: string; // hex
+  idPub: string; // base64
+  xPub: string; // base64
+  name: string;
+  platform: number;
+  capabilities: number;
+  joinedAtMs: number;
 }
 
 interface Settings {
@@ -150,6 +194,30 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+function hostPortFromURL(raw: string): {hostPort: string; port: number} | null {
+  const match = /^(wss?|https?):\/\/(\[[^\]]+\]|[^/:?#]+)(?::(\d+))?/i.exec(raw);
+  if (!match) return null;
+  const host = match[2];
+  const explicit = match[3] ? Number(match[3]) : 0;
+  const fallback = /^wss?$|^https$/i.test(match[1]) ? 443 : 80;
+  const port = explicit > 0 && explicit <= 65535 ? explicit : fallback;
+  return {hostPort: `${host}:${port}`, port};
+}
+
+function parsePendingAdmits(raw: string | null): PendingMemberAdmit[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is PendingMemberAdmit =>
+      item && typeof item.deviceId === 'string' && /^[0-9a-f]{32}$/i.test(item.deviceId) &&
+      typeof item.idPub === 'string' && typeof item.xPub === 'string' &&
+      typeof item.joinedAtMs === 'number');
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Owns the paired-device lifecycle for the Android app: Keystore-sealed
  * identity, persisted DeviceSessionState, QUIC-first/WSS-fallback transport,
@@ -207,10 +275,25 @@ export class MobileRuntime {
   private shareRetryAt = 0;
   private lastStatusLabel = '';
   private revoked = false;
+  /** Live, in-memory one-time LAN pairing invitations (never persisted). */
+  private invitations: Invitation[] = [];
+  private readonly pairingServers = new Map<string, {
+    server: PairingServer;
+    sas: string;
+    close: () => void;
+  }>();
+  private pairingSas: string | null = null;
+  private pairingInviteExpiresAtMs: number | null = null;
+  private pairingCandidateId: string | null = null;
+  private pairingOutcome: PairingOutcome | null = null;
+  private pairingOutcomeSeq = 0;
+  /** MemberAdmits for devices paired over LAN; retried until the hub lists them. */
+  private pendingAdmits: PendingMemberAdmit[] = [];
   private current: RuntimeSnapshot = {
     phase: 'loading', paired: false, revoked: false, transport: null, error: null, deviceId: null,
     model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
-    notificationListenerEnabled: null,
+    notificationListenerEnabled: null, pairingInviteExpiresAtMs: null, pairingSas: null,
+    pairingCandidateId: null, pairingOutcome: null,
   };
 
   getSnapshot = (): RuntimeSnapshot => this.current;
@@ -230,10 +313,14 @@ export class MobileRuntime {
       deviceId: this.identity ? toHex(this.identity.deviceId) : null,
       model: this.model,
       deviceName: this.settings.deviceName,
-      devices: this.session ? this.session.devices() : this.state?.peers ?? [],
+      devices: this.snapshotDevices(),
       history: this.history,
       batteryIgnored: this.batteryIgnored,
       notificationListenerEnabled: this.notificationListenerEnabled,
+      pairingInviteExpiresAtMs: this.pairingInviteExpiresAtMs,
+      pairingSas: this.pairingSas,
+      pairingCandidateId: this.pairingCandidateId,
+      pairingOutcome: this.pairingOutcome,
     };
     const label = this.statusLabel();
     if (nectoNative && label !== this.lastStatusLabel) {
@@ -241,6 +328,37 @@ export class MobileRuntime {
       void nectoNative.updateStatus(label, this.phase === 'online').catch(() => undefined);
     }
     for (const listener of [...this.listeners]) listener(this.current);
+  }
+
+  private setPairingOutcome(tone: PairingOutcome['tone'], message: string): void {
+    this.pairingOutcomeSeq += 1;
+    this.pairingOutcome = {id: this.pairingOutcomeSeq, tone, message};
+  }
+
+  /** The newest pending candidate owns the prompt shown by the UI. */
+  private syncPairingPrompt(): void {
+    const last = [...this.pairingServers.entries()].at(-1);
+    this.pairingSas = last?.[1].sas ?? null;
+    this.pairingCandidateId = last?.[0] ?? null;
+  }
+
+  /**
+   * The hub session's DevList is live, but it can lag behind a LAN pairing
+   * (MemberAdmit still in flight). Merge both lists so a device just paired
+   * over LAN is visible immediately; session fields win for presence.
+   */
+  private snapshotDevices(): DevicePeerRecord[] {
+    const merged = new Map<string, DevicePeerRecord>();
+    for (const peer of this.state?.peers ?? []) merged.set(toHex(peer.deviceId), peer);
+    for (const live of this.session?.devices() ?? []) {
+      const id = toHex(live.deviceId);
+      const saved = merged.get(id);
+      merged.set(id, {
+        ...saved, ...live,
+        idPub: live.idPub ?? saved?.idPub, xPub: live.xPub ?? saved?.xPub,
+      });
+    }
+    return [...merged.values()];
   }
 
   private statusLabel(): string {
@@ -287,6 +405,7 @@ export class MobileRuntime {
         nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
       };
       this.history = parseHistory(await AsyncStorage.getItem(HISTORY_KEY));
+      this.pendingAdmits = parsePendingAdmits(await AsyncStorage.getItem(PENDING_ADMITS_KEY));
       if (nectoNative?.historyLoad) {
         try {
           const stored = await nectoNative.historyLoad();
@@ -366,16 +485,46 @@ export class MobileRuntime {
     this.error = null;
     this.emit();
     try {
-      const result = await joinPairingViaWss(uriText.trim(), this.identity, {
-        confirmSAS, capabilities: CAPABILITIES, timeoutMs: 60_000,
-      });
-      this.binding = bindingFromJoinResult(result, quicUrlFromURI(result.uri));
+      let result;
+      try {
+        result = await joinPairingViaWss(uriText.trim(), this.identity, {
+          confirmSAS, capabilities: CAPABILITIES, timeoutMs: 60_000,
+          deviceName: this.settings.deviceName, platform: 3,
+        });
+      } catch (hubError) {
+        // A semantic rejection (expired/used code, declined SAS) is final:
+        // do not re-prompt through mDNS.
+        if (/aborted by SAS|invitation (expired|already used|canceled|cancelled)|invalid confirm/i.test(errorText(hubError))) {
+          throw hubError;
+        }
+        // The inviter may still be reachable directly on the LAN while the
+        // NAS is offline. Its mDNS record is only an address hint; the
+        // handshake still pins the inviter device id from the QR.
+        if (!quicBridge || typeof nectoNative?.discoverHubQuic !== 'function') throw hubError;
+        let parsed;
+        try { parsed = parsePairingURI(uriText.trim()); } catch { throw hubError; }
+        const found = await nectoNative.discoverHubQuic(toHex(parsed.inviterDeviceId), 2000).catch(() => null);
+        if (!found) throw hubError;
+        result = await joinPairingViaLan(uriText.trim(), this.identity, {
+          bridge: quicBridge, endpoint: found.address, confirmSAS,
+          capabilities: CAPABILITIES, timeoutMs: 60_000,
+          deviceName: this.settings.deviceName, platform: 3,
+        });
+      }
+      this.binding = bindingFromJoinResult(result, result.uri.hubQuicUrl ?? quicUrlFromURI(result.uri));
       this.state = {
         nextSeq: 1,
         keys: result.keys.map(entry => ({epoch: entry.epoch, key: entry.key.slice()})),
-        seenMessageIds: [], seenEventIds: [], peers: [],
+        seenMessageIds: [], seenEventIds: [],
+        peers: [{
+          deviceId: result.inviterDeviceId.slice(), name: result.inviterName || 'Inviter',
+          online: true, platform: result.inviterPlatform ?? 0,
+          capabilities: 0, idPub: result.inviterEd25519Public.slice(),
+          xPub: result.peerX25519Public.slice(),
+        }],
       };
       this.history = [];
+      this.pendingAdmits = [];
       this.transportKind = null;
       this.paused = false;
       this.revoked = false;
@@ -386,6 +535,7 @@ export class MobileRuntime {
         [HISTORY_KEY, '[]'],
         [SETTINGS_KEY, JSON.stringify(this.settings)],
         [REVOKED_KEY, '0'],
+        [PENDING_ADMITS_KEY, '[]'],
       ]);
       if (nectoNative?.historyReplaceAll) {
         void nectoNative.historyReplaceAll('[]').catch(() => undefined);
@@ -393,6 +543,7 @@ export class MobileRuntime {
       try { await nectoNative.startService(); } catch { /* best effort */ }
       void this.startDirectServer();
       void this.startRelayListener();
+      this.setPairingOutcome('success', `配对成功。验证码：${result.sas}。正在开始同步。`);
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -402,6 +553,70 @@ export class MobileRuntime {
       this.emit();
       throw error;
     }
+  }
+
+  /**
+   * Generate a one-time LAN pairing invitation (shown as a QR / copied code).
+   * It works while the NAS is unreachable: a new computer discovers this
+   * device over mDNS, completes the same PairHello/Accept/Confirm exchange
+   * over QUIC, and checks the six-digit SAS before joining. The new member is
+   * admitted to the hub on the next hub connection.
+   */
+  async createPairingInvitation(): Promise<{uri: string; expiresAtMs: number}> {
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
+    if (!this.identity || !this.binding || !this.state) {
+      throw new Error('请先完成配对，再生成配对码。');
+    }
+    if (this.paused) throw new Error('同步已暂停，请恢复后再生成配对码。');
+    let epoch = 0;
+    for (const entry of this.state.keys) if (entry.epoch > epoch) epoch = entry.epoch;
+    if (epoch === 0) throw new Error('本机还没有可用的设备组密钥。');
+    if (typeof nectoNative?.encodeQr !== 'function') {
+      throw new Error('当前版本不支持显示二维码，请更新 Necto。');
+    }
+    const now = Date.now();
+    this.invitations = this.invitations.filter((item) => item.eligible(now));
+    const {invitation, token} = createInvitation({
+      identity: this.identity,
+      knotId: decodeBase64(this.binding.knotId),
+      keyEntries: this.state.keys.map((entry) => ({epoch: entry.epoch, key: entry.key.slice()})),
+      epoch, ttlMs: PAIRING_INVITE_TTL_MS, nowMs: now,
+    });
+    const parsed = hostPortFromURL(this.binding.url);
+    const quicPortMatch = this.binding.quicUrl ? /:(\d+)(?:\/)?$/.exec(this.binding.quicUrl) : null;
+    const quicPort = quicPortMatch ? Number(quicPortMatch[1]) : undefined;
+    const fingerprint = blake3Parts(this.identity.ed25519Public).slice(0, 8);
+    const uri = invitation.uri(token, {
+      host: parsed?.hostPort,
+      webPort: parsed?.port,
+      quicPort: quicPort && quicPort > 0 && quicPort <= 65535 ? quicPort : undefined,
+      fingerprint,
+      hubUrl: this.binding.url,
+      hubQuicUrl: this.binding.quicUrl,
+      hubDeviceId: decodeBase64(this.binding.deviceId),
+      hubEd25519Public: decodeBase64(this.binding.ed25519Public),
+    });
+    this.invitations.push(invitation);
+    if (!this.pairingInviteExpiresAtMs || invitation.expiresAtMs > this.pairingInviteExpiresAtMs) {
+      this.pairingInviteExpiresAtMs = invitation.expiresAtMs;
+    }
+    this.pairingSas = null;
+    this.pairingCandidateId = null;
+    this.pairingOutcome = null;
+    this.emit();
+    void this.startDirectServer();
+    return {uri, expiresAtMs: invitation.expiresAtMs};
+  }
+
+  cancelPairingInvitation(): void {
+    for (const pending of this.pairingServers.values()) pending.close();
+    this.invitations = [];
+    this.pairingServers.clear();
+    this.pairingSas = null;
+    this.pairingCandidateId = null;
+    this.pairingInviteExpiresAtMs = null;
+    this.pairingOutcome = null;
+    this.emit();
   }
 
   /**
@@ -423,10 +638,8 @@ export class MobileRuntime {
     try {
       server = await QuicServer.listen(quicBridge, '0.0.0.0:0', {
         identity: this.identity, capabilities: CAPABILITIES, knotId: decodeBase64(this.binding.knotId), keyEpoch,
-        peerLookup: (id) => {
-          const peers = this.state?.peers ?? [];
-          return peers.find((peer) => sameBytes(peer.deviceId, id))?.idPub;
-        },
+        allowPairing: true,
+        peerLookup: (id) => this.lanPeerKey(id),
         acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
       });
       if (generation !== this.directGeneration || this.paused) {
@@ -456,10 +669,32 @@ export class MobileRuntime {
     }
   }
 
+  /**
+   * Ed25519 key for an inbound LAN peer. Normally the peer is in state.peers;
+   * a freshly LAN-paired member is also searched in the durable admit queue,
+   * because a hub DevList may replace state.peers while its MemberAdmit is
+   * still in flight.
+   */
+  private lanPeerKey(id: Uint8Array): Uint8Array | undefined {
+    const peer = this.state?.peers.find((item) => sameBytes(item.deviceId, id));
+    if (peer?.idPub) return peer.idPub;
+    const pending = this.pendingAdmits.find((item) => sameBytes(fromHex(item.deviceId), id));
+    return pending ? decodeBase64(pending.idPub) : undefined;
+  }
+
   private async stopDirectServer(): Promise<void> {
     this.directGeneration++;
     this.directStarting = false;
     this.stopRelayListener();
+    // Invitations are in-memory capabilities tied to this listener. Stopping
+    // the listener (pause, revoke, foreground-service stop) invalidates them.
+    for (const pending of this.pairingServers.values()) pending.close();
+    this.invitations = [];
+    this.pairingServers.clear();
+    this.pairingSas = null;
+    this.pairingCandidateId = null;
+    this.pairingInviteExpiresAtMs = null;
+    this.pairingOutcome = null;
     const server = this.directServer;
     this.directServer = null;
     const sessions = [...this.directSessions];
@@ -562,17 +797,216 @@ export class MobileRuntime {
         transport = await server.accept();
       } catch (error) {
         if (this.directServer !== server) return;
+        console.warn('[necto] local direct accept failed', error);
         this.error = '本地直连接入失败，请检查网络后重试。';
         this.emit();
         await new Promise((resolve) => setTimeout(resolve, 250));
         continue;
       }
       if (this.directServer !== server) { transport.close(); return; }
+      if (transport.result.needsPairing) {
+        void this.handlePairingTransport(transport);
+        continue;
+      }
       void this.attachDirectTransport(transport).catch(() => {
         this.error = '本地直连会话失败，请稍后重试。';
         this.emit();
         transport.close();
       });
+    }
+  }
+
+  /**
+   * A LAN candidate completed the direct handshake with NeedsPairing set.
+   * Only Pair* controls are accepted on this connection; the invitation token
+   * and the six-digit SAS are the same as in the hub-relayed pairing flow.
+   */
+  private async handlePairingTransport(transport: QuicClient): Promise<void> {
+    if (!this.identity) { transport.close(); return; }
+    let server: PairingServer | null = null;
+    let candidateId = '';
+    // A candidate that never completes PairConfirm cannot hold this session
+    // (or the UI's SAS prompt) open forever. Clients give up at 60 seconds.
+    const deadline = setTimeout(() => { try { transport.close(); } catch { /* best effort */ } }, 65_000);
+    const now = Date.now();
+    this.invitations = this.invitations.filter((item) => item.eligible(now) ||
+      (item.expiresAtMs > now - 60_000));
+    const reject = (candidate: Uint8Array, reason: PairRejectReason): void => {
+      const body = encodePairReject({
+        candidateDeviceId: candidate, inviterDeviceId: this.identity!.deviceId, reason,
+      });
+      transport.sendControl(MessageTypes.PairReject, asMap(decodeCbor(body)));
+    };
+    const fail = (): void => {
+      if (candidateId) this.pairingServers.delete(candidateId);
+      this.syncPairingPrompt();
+      // The invitation was claimed by this candidate; the code is spent even
+      // though pairing did not finish, so close the card like the desktop.
+      this.invitations = [];
+      this.pairingInviteExpiresAtMs = null;
+      this.setPairingOutcome('danger', PAIRING_INVITE_FAILED);
+      this.emit();
+    };
+    try {
+      for (;;) {
+        const message = await transport.receiveMessage();
+        if (message.kind !== SealedKind.Control) break;
+        const control = decodeControl(message.payload);
+        if (control.type === MessageTypes.PairHello) {
+          if (server) break;
+          let hello: ReturnType<typeof decodePairHello>;
+          try {
+            hello = decodePairHello(encodeCbor(control.msg));
+          } catch {
+            break;
+          }
+          const invitation = this.invitations.find((item) => item.matchesToken(hello.joinToken));
+          console.warn('[necto] LAN pairing hello', toHex(hello.deviceId), 'invitation=' + Boolean(invitation));
+          if (!invitation) break;
+          if (!invitation.eligible(Date.now())) {
+            console.warn('[necto] LAN pairing invitation not eligible');
+            reject(hello.deviceId, Date.now() >= invitation.expiresAtMs
+              ? PairRejectReason.InvitationExpired
+              : PairRejectReason.InvitationUsed);
+            break;
+          }
+          let next: PairingServer;
+          try {
+            next = new PairingServer({
+              identity: this.identity,
+              invitation,
+              peerEd25519Public: transport.result.peerEd25519Public,
+              name: this.settings.deviceName, platform: 3,
+              nowMs: () => Date.now(),
+            });
+            const accept = next.handleHello(encodeCbor(control.msg));
+            transport.sendControl(MessageTypes.PairAccept, asMap(decodeCbor(accept)));
+            console.warn('[necto] LAN pairing accept sent', toHex(hello.deviceId));
+          } catch (error) {
+            console.warn('[necto] LAN pairing hello failed', error);
+            break;
+          }
+          server = next;
+          candidateId = toHex(hello.deviceId);
+          this.pairingServers.set(candidateId, {
+            server: next, sas: next.sas(),
+            close: () => { try { transport.close(); } catch { /* best effort */ } },
+          });
+          this.syncPairingPrompt();
+          this.emit();
+          continue;
+        }
+        if (control.type === MessageTypes.PairConfirm) {
+          if (!server) break;
+          // "关闭配对码" wins over a confirmation that arrives afterwards.
+          if (this.pairingServers.get(candidateId)?.server !== server) break;
+          let result: PairingResult;
+          try {
+            result = server.handleConfirm(encodeCbor(control.msg));
+            console.warn('[necto] LAN pairing confirm received', toHex(result.peerDeviceId));
+          } catch (error) {
+            console.warn('[necto] LAN pairing confirm failed', error);
+            break;
+          }
+          await this.handleLanPaired(result, transport.result.capabilities);
+          console.warn('[necto] LAN pairing completed', candidateId, 'peers=' + (this.state?.peers.length ?? -1));
+          this.pairingServers.delete(candidateId);
+          this.syncPairingPrompt();
+          this.invitations = [];
+          this.pairingInviteExpiresAtMs = null;
+          this.setPairingOutcome('success', PAIRING_INVITE_SUCCESS);
+          this.emit();
+          return;
+        }
+        if (control.type === MessageTypes.PairReject) {
+          if (server && candidateId && this.pairingServers.get(candidateId)?.server === server) {
+            fail();
+          }
+          return;
+        }
+        break;
+      }
+    } catch (error) {
+      console.warn('[necto] LAN pairing session ended', error);
+      if (server && candidateId && this.pairingServers.get(candidateId)?.server === server) {
+        fail();
+      }
+    } finally {
+      clearTimeout(deadline);
+      if (server && candidateId && this.pairingServers.get(candidateId)?.server === server) {
+        fail();
+      }
+      transport.close();
+    }
+  }
+
+  /** Persist a member confirmed over LAN and queue its hub MemberAdmit. */
+  private async handleLanPaired(result: PairingResult, capabilities: number | bigint): Promise<void> {
+    if (!this.state || !this.identity) return;
+    const deviceIdHex = toHex(result.peerDeviceId);
+    const peerName = result.peerName || 'Paired device';
+    const peerPlatform = result.peerPlatform ?? 0;
+    const peer: DevicePeerRecord = {
+      deviceId: result.peerDeviceId.slice(),
+      name: peerName,
+      online: true,
+      platform: peerPlatform,
+      capabilities: typeof capabilities === 'bigint' ? Number(capabilities) : capabilities,
+      idPub: result.peerEd25519Public.slice(),
+      xPub: result.peerX25519Public.slice(),
+    };
+    const item: PendingMemberAdmit = {
+      deviceId: deviceIdHex,
+      idPub: encodeBase64(result.peerEd25519Public),
+      xPub: encodeBase64(result.peerX25519Public),
+      name: peerName, platform: peerPlatform,
+      capabilities: typeof capabilities === 'bigint' ? Number(capabilities) : capabilities,
+      joinedAtMs: Date.now(),
+    };
+    // Queue the admit BEFORE the first await. A hub state event arriving
+    // during the storage write replaces the peer list; applySessionState
+    // re-adds every queued member, so this ordering is what keeps the new
+    // peer (and its idPub for the direct handshake) from being dropped.
+    this.pendingAdmits = [
+      ...this.pendingAdmits.filter((pending) => pending.deviceId !== deviceIdHex), item,
+    ];
+    this.state = {
+      ...this.state,
+      peers: [...this.state.peers.filter((entry) => !sameBytes(entry.deviceId, peer.deviceId)), peer],
+    };
+    await AsyncStorage.setItem(SYNC_KEY, serializeSyncState(this.state));
+    await AsyncStorage.setItem(PENDING_ADMITS_KEY, JSON.stringify(this.pendingAdmits));
+    this.emit();
+    this.flushPendingAdmits();
+  }
+
+  /** Send queued MemberAdmits over an active hub session (idempotent). */
+  private flushPendingAdmits(): void {
+    const session = this.session;
+    if (!session || this.phase !== 'online' || this.pendingAdmits.length === 0) return;
+    for (const item of this.pendingAdmits) {
+      try {
+        session.admitMember({
+          deviceId: fromHex(item.deviceId), idPub: decodeBase64(item.idPub),
+          xPub: decodeBase64(item.xPub), name: item.name, platform: item.platform,
+          capabilities: item.capabilities, joinedAtMs: item.joinedAtMs,
+        });
+      } catch (error) {
+        console.warn('[necto] send MemberAdmit failed', error);
+      }
+    }
+  }
+
+  /** A hub DevList is authoritative: stop retrying admits it already includes. */
+  private handleDevicesFromHub(peers: DevicePeerRecord[]): void {
+    const before = this.pendingAdmits.length;
+    this.pendingAdmits = this.pendingAdmits.filter((pending) => {
+      const id = fromHex(pending.deviceId);
+      return !peers.some((peer) => sameBytes(peer.deviceId, id));
+    });
+    if (this.pendingAdmits.length !== before) {
+      void AsyncStorage.setItem(PENDING_ADMITS_KEY, JSON.stringify(this.pendingAdmits)).catch(() => undefined);
+      this.emit();
     }
   }
 
@@ -730,6 +1164,7 @@ export class MobileRuntime {
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
         onStateChange: (state: DeviceSessionState) => this.handleStateChange(state),
+        onDevicesChanged: (peers) => this.handleDevicesFromHub(peers),
         onError: (error: Error) => this.handleSessionError(attached, error),
       });
       attached = session;
@@ -740,6 +1175,7 @@ export class MobileRuntime {
       this.backoffMs = RECONNECT_MIN_MS;
       this.emit();
       session.start();
+      this.flushPendingAdmits();
       void this.drainPendingShares();
       void this.drainPendingNotifications();
     } catch (error) {
@@ -773,11 +1209,12 @@ export class MobileRuntime {
     this.binding = null;
     this.state = {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []};
     this.routeMemory = {};
+    this.pendingAdmits = [];
     this.transportKind = null;
     this.revoked = true;
     this.phase = 'unpaired';
     this.error = REVOKED_MESSAGE;
-    await AsyncStorage.multiRemove([BINDING_KEY, SYNC_KEY, ROUTE_MEMORY_KEY]).catch(() => undefined);
+    await AsyncStorage.multiRemove([BINDING_KEY, SYNC_KEY, ROUTE_MEMORY_KEY, PENDING_ADMITS_KEY]).catch(() => undefined);
     await AsyncStorage.setItem(REVOKED_KEY, '1').catch(() => undefined);
     console.warn('[necto] device membership was revoked', errorText(cause));
     this.emit();
@@ -807,11 +1244,26 @@ export class MobileRuntime {
       const keys = new Map<number, DeviceSessionState['keys'][number]>();
       for (const entry of current.keys) keys.set(entry.epoch, entry);
       for (const entry of incoming.keys) keys.set(entry.epoch, entry);
+      let peers = replacePeers ? incoming.peers : current.peers;
+      if (replacePeers) {
+        // A hub DevList may race the queued MemberAdmit after a LAN pairing.
+        // Keep the locally paired peer visible until the hub confirms it.
+        for (const pending of this.pendingAdmits) {
+          const id = fromHex(pending.deviceId);
+          if (!peers.some((peer) => sameBytes(peer.deviceId, id))) {
+            peers = [...peers, {
+              deviceId: id, name: pending.name, online: true, platform: pending.platform,
+              capabilities: pending.capabilities, idPub: decodeBase64(pending.idPub),
+              xPub: decodeBase64(pending.xPub),
+            }];
+          }
+        }
+      }
       this.state = {
         nextSeq: Math.max(current.nextSeq, incoming.nextSeq),
         keys: [...keys.values()].sort((a, b) => a.epoch - b.epoch),
         seenMessageIds, seenEventIds,
-        peers: replacePeers ? incoming.peers : current.peers,
+        peers,
       };
     }
     void AsyncStorage.setItem(SYNC_KEY, serializeSyncState(this.state)).catch(() => undefined);
