@@ -169,13 +169,13 @@ resolve_wails() {
     fi
   done
 
-  say "本机没有与 go.mod 匹配的 Wails CLI $want，安装到 .cache/tools（只需一次）"
+  say "本机没有与 go.mod 匹配的 Wails CLI ${want}，安装到 .cache/tools（只需一次）"
   mkdir -p "$ROOT_DIR/.cache/tools/bin"
   GOBIN="$ROOT_DIR/.cache/tools/bin" go install "github.com/wailsapp/wails/v2/cmd/wails@$want" \
     || die "Wails CLI $want 安装失败；请手动执行: go install github.com/wailsapp/wails/v2/cmd/wails@$want"
   candidate="$ROOT_DIR/.cache/tools/bin/wails"
   got=$(wails_version_of "$candidate")
-  [ "$got" = "$want" ] || die "Wails CLI 安装后版本仍不匹配（期望 $want，得到 ${got:-unknown}）"
+  [ "$got" = "$want" ] || die "Wails CLI 安装后版本仍不匹配（期望 ${want}，得到 ${got:-unknown}）"
   WAILS_BIN="$candidate"
 }
 
@@ -218,7 +218,7 @@ build_macos() {
   case "$arch" in
     x86_64|amd64) arch=amd64 ;;
     arm64|aarch64) arch=arm64 ;;
-    *) die "不支持的 macOS 架构: $arch（可选 arm64、amd64）" ;;
+    *) die "不支持的 macOS 架构: ${arch}（可选 arm64、amd64）" ;;
   esac
 
   say "构建 macOS 桌面 (darwin/$arch)"
@@ -344,7 +344,9 @@ build_docker() {
   done
 }
 
-if any_target windows || any_target macos || any_target nas || any_target docker; then
+# Android's Metro config watches the repo-root node_modules (for the
+# `@necto/core-ts` workspace package), so it needs the workspace deps too.
+if any_target windows || any_target macos || any_target android || any_target nas || any_target docker; then
   install_web_deps
 fi
 

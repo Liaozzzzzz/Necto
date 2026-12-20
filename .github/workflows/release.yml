@@ -115,9 +115,14 @@ jobs:
           test -d "$sdk/ndk/26.1.10909125"
           echo "ANDROID_NDK_HOME=$sdk/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: false
+
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
+          cache: pnpm
 
       - uses: actions/setup-go@v6
         with:
