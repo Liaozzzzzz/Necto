@@ -4,6 +4,7 @@ import {
   QuicError, QuicFrameReader, QuicServer, SealedKind, Session, decodeControl, decodeFrame,
   decodeHandshakeMessage, deriveSessionKeys, encodeFrame, encodeHandshakeMessage, encodeHelloAckBody,
   isPeerClosedError, parseQuicEndpoint, signEd25519, transcriptHash, verifyEd25519,
+  sealPayload,
   type Frame, type Hello, type HelloAck, type QuicBridgePort,
 } from "../src";
 import { generateIdentity, type DeviceIdentity } from "../src/identity";
@@ -340,6 +341,105 @@ describe("QuicClient over the native bridge boundary", () => {
     expect(closed).toBeInstanceOf(PeerClosedError);
     expect(isPeerClosedError(closed)).toBe(true);
     expect(isPeerClosedError(new QuicError("quic: actual failure"))).toBe(false);
+
+    client.close();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+
+  it("uploads a prepared file through the native bridge with the session key", async () => {
+    const bridge = new FakeQuicBridge();
+    const port = bridge as QuicBridgePort;
+    const clientIdentity = generateIdentity();
+    const serverIdentity = generateIdentity();
+    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x40);
+    let observedHandle = -1;
+    let observedStream = -1;
+    let observedKey = new Uint8Array(0);
+    let observedDirection = -1;
+    port.uploadPreparedFile = async (fileHandle, stream, sendKey, direction) => {
+      observedHandle = fileHandle;
+      observedStream = stream;
+      observedKey = sendKey.slice();
+      observedDirection = direction;
+      const payload = Uint8Array.from([0xde, 0xad, 0xbe, 0xef]);
+      const outer = sealPayload(sendKey, FrameType.BlobChunk, 0, payload, direction).frame;
+      await bridge.write(stream, record(outer));
+      return { chunkCount: 1, uploadedBytes: payload.length };
+    };
+    const { handle: listener, address } = await bridge.listen("hub.test:4433", "necto/1");
+    const serverPromise = (async () => {
+      const serverConn = await bridge.accept(listener);
+      const serverStream = await bridge.acceptStream(serverConn);
+      const handshake = await serveQuicHandshake(
+        bridge, serverConn, serverStream, serverIdentity, clientIdentity, knotId,
+      );
+      return { serverStream, ...handshake };
+    })();
+    const client = await QuicClient.connect(bridge, `quic://${address}`, {
+      identity: clientIdentity,
+      capabilities: 0x1b,
+      peerLookup: (id) => id.every((b, i) => b === serverIdentity.deviceId[i]) ? serverIdentity.ed25519Public : undefined,
+    });
+    const server = await serverPromise;
+
+    client.sendControl(MessageTypes.Ping, new Map<number, any>([[1, new Uint8Array(8)], [2, 1]]));
+    const uploadPromise = client.uploadPreparedFile(123);
+    const first = await nextFrame(bridge, server.serverStream);
+    expect(first.type).toBe(FrameType.Sealed);
+    expect(server.session.openMessage(first).kind).toBe(SealedKind.Control);
+    const second = await nextFrame(bridge, server.serverStream);
+    expect(second.type).toBe(FrameType.BlobChunk);
+    expect(server.session.openPayload(second)).toEqual(Uint8Array.from([0xde, 0xad, 0xbe, 0xef]));
+    expect(await uploadPromise).toEqual({ chunkCount: 1, uploadedBytes: 4 });
+    expect(observedHandle).toBe(123);
+    expect(observedStream).toBeGreaterThan(0);
+    expect(observedKey).toHaveLength(32);
+    expect(observedKey.some((byte) => byte !== 0)).toBe(true);
+    expect(observedDirection).toBe(0);
+
+    client.close();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+
+  it("cancels a native prepared-file upload when its signal aborts", async () => {
+    const bridge = new FakeQuicBridge();
+    const port = bridge as QuicBridgePort;
+    const clientIdentity = generateIdentity();
+    const serverIdentity = generateIdentity();
+    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x60);
+    let rejectUpload!: (err: Error) => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    let canceledHandle = -1;
+    port.uploadPreparedFile = async () => new Promise((_, reject) => {
+      rejectUpload = reject;
+      markStarted();
+    });
+    port.cancelPreparedFileUpload = async (fileHandle) => {
+      canceledHandle = fileHandle;
+      rejectUpload(new Error("native upload cancelled"));
+    };
+    const { handle: listener, address } = await bridge.listen("hub.test:4433", "necto/1");
+    const serverPromise = (async () => {
+      const serverConn = await bridge.accept(listener);
+      const serverStream = await bridge.acceptStream(serverConn);
+      await serveQuicHandshake(
+        bridge, serverConn, serverStream, serverIdentity, clientIdentity, knotId,
+      );
+      return { serverStream };
+    })();
+    const client = await QuicClient.connect(bridge, `quic://${address}`, {
+      identity: clientIdentity,
+      capabilities: 0x1b,
+      peerLookup: (id) => id.every((b, i) => b === serverIdentity.deviceId[i]) ? serverIdentity.ed25519Public : undefined,
+    });
+    await serverPromise;
+    const controller = new AbortController();
+    const uploadPromise = client.uploadPreparedFile(456, { signal: controller.signal });
+    await started;
+    controller.abort();
+    await expect(uploadPromise).rejects.toThrow("native upload cancelled");
+    expect(canceledHandle).toBe(456);
 
     client.close();
     await new Promise((resolve) => setTimeout(resolve, 1));

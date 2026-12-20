@@ -22,6 +22,17 @@ extern int nectoQuicWrite(uint64_t stream, uint8_t *buf, int length, char **errO
 extern int nectoQuicExportKeyingMaterial(uint64_t conn, char *label, int length, uint8_t *outBuf, char **errOut);
 extern int nectoQuicClose(uint64_t handle);
 extern void nectoQuicFreeString(char *value);
+extern int nectoFileOpen(char *path, char *knotKeyB64, char *transferIDB64,
+                         uint64_t *outHandle, uint64_t *outSize, char **errOut);
+extern int nectoFileNext(uint64_t handle, char **outJSON, char **errOut);
+extern int nectoFileFinish(uint64_t handle, char *name, char *mime, uint32_t epoch,
+                           int64_t createdAtMs, char **outJSON, char **errOut);
+extern int nectoFileClose(uint64_t handle);
+extern int nectoFileUpload(uint64_t handle, uint64_t stream, char *sendKeyB64, int direction,
+                           uint32_t *outChunks, uint64_t *outBytes, char **errOut);
+extern int nectoFileCancelUpload(uint64_t handle);
+extern int nectoFileUploadProgress(uint64_t handle, uint32_t *outChunks,
+                                   uint64_t *outBytes, char **errOut);
 
 static void bridgeThrow(JNIEnv *env, const char *fallback, char *err) {
   const char *message = err != NULL ? err : fallback;
@@ -242,6 +253,142 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeClose(
   (void)env;
   (void)clazz;
   nectoQuicClose((uint64_t)handle);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileOpen(
+    JNIEnv *env, jclass clazz, jstring pathValue, jstring knotKeyValue, jstring transferIDValue) {
+  (void)clazz;
+  char *path = bridgeCopyJString(env, pathValue);
+  char *knotKey = bridgeCopyJString(env, knotKeyValue);
+  char *transferID = bridgeCopyJString(env, transferIDValue);
+  uint64_t handle = 0;
+  uint64_t size = 0;
+  char *err = NULL;
+  int rc = -1;
+  if (path != NULL && knotKey != NULL && transferID != NULL) {
+    rc = nectoFileOpen(path, knotKey, transferID, &handle, &size, &err);
+  } else {
+    bridgeThrow(env, "quicbridge: file open requires path and keys", NULL);
+  }
+  free(path);
+  free(knotKey);
+  free(transferID);
+  if (rc != 0) {
+    bridgeThrow(env, "quicbridge: file open failed", err);
+    return NULL;
+  }
+  char buffer[64];
+  snprintf(buffer, sizeof(buffer), "%llu\n%llu",
+           (unsigned long long)handle, (unsigned long long)size);
+  return (*env)->NewStringUTF(env, buffer);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileNext(
+    JNIEnv *env, jclass clazz, jlong handle) {
+  (void)clazz;
+  char *result = NULL;
+  char *err = NULL;
+  if (nectoFileNext((uint64_t)handle, &result, &err) != 0) {
+    bridgeThrow(env, "quicbridge: file next failed", err);
+    return NULL;
+  }
+  if (result == NULL) {
+    return NULL;
+  }
+  jstring out = (*env)->NewStringUTF(env, result);
+  nectoQuicFreeString(result);
+  return out;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileFinish(
+    JNIEnv *env, jclass clazz, jlong handle, jstring nameValue, jstring mimeValue,
+    jint epoch, jlong createdAtMs) {
+  (void)clazz;
+  char *name = bridgeCopyJString(env, nameValue);
+  char *mime = bridgeCopyJString(env, mimeValue);
+  char *result = NULL;
+  char *err = NULL;
+  int rc = -1;
+  if (name != NULL && mime != NULL) {
+    rc = nectoFileFinish((uint64_t)handle, name, mime, (uint32_t)epoch,
+                         (int64_t)createdAtMs, &result, &err);
+  } else {
+    bridgeThrow(env, "quicbridge: file finish requires name and mime", NULL);
+  }
+  free(name);
+  free(mime);
+  if (rc != 0) {
+    bridgeThrow(env, "quicbridge: file finish failed", err);
+    return NULL;
+  }
+  jstring out = (*env)->NewStringUTF(env, result);
+  nectoQuicFreeString(result);
+  return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileClose(
+    JNIEnv *env, jclass clazz, jlong handle) {
+  (void)clazz;
+  if (nectoFileClose((uint64_t)handle) != 0) {
+    bridgeThrow(env, "quicbridge: file close failed", NULL);
+  }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileUpload(
+    JNIEnv *env, jclass clazz, jlong handle, jlong stream, jstring sendKeyValue,
+    jint direction) {
+  (void)clazz;
+  char *sendKey = bridgeCopyJString(env, sendKeyValue);
+  uint32_t chunks = 0;
+  uint64_t uploadedBytes = 0;
+  char *err = NULL;
+  int rc = -1;
+  if (sendKey != NULL) {
+    rc = nectoFileUpload((uint64_t)handle, (uint64_t)stream, sendKey, (int)direction,
+                         &chunks, &uploadedBytes, &err);
+  } else {
+    bridgeThrow(env, "quicbridge: file upload requires a session key", NULL);
+  }
+  free(sendKey);
+  if (rc != 0) {
+    bridgeThrow(env, "quicbridge: file upload failed", err);
+    return NULL;
+  }
+  char buffer[64];
+  snprintf(buffer, sizeof(buffer), "%u\n%llu",
+           (unsigned)chunks, (unsigned long long)uploadedBytes);
+  return (*env)->NewStringUTF(env, buffer);
+}
+
+JNIEXPORT void JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileCancelUpload(
+    JNIEnv *env, jclass clazz, jlong handle) {
+  (void)clazz;
+  if (nectoFileCancelUpload((uint64_t)handle) != 0) {
+    bridgeThrow(env, "quicbridge: file upload cancel failed", NULL);
+  }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileUploadProgress(
+    JNIEnv *env, jclass clazz, jlong handle) {
+  (void)clazz;
+  uint32_t chunks = 0;
+  uint64_t uploadedBytes = 0;
+  char *err = NULL;
+  if (nectoFileUploadProgress((uint64_t)handle, &chunks, &uploadedBytes, &err) != 0) {
+    bridgeThrow(env, "quicbridge: file upload progress failed", err);
+    return NULL;
+  }
+  char buffer[64];
+  snprintf(buffer, sizeof(buffer), "%u\n%llu",
+           (unsigned)chunks, (unsigned long long)uploadedBytes);
+  return (*env)->NewStringUTF(env, buffer);
 }
 
 #endif

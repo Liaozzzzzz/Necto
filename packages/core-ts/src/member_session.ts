@@ -37,11 +37,19 @@ export interface MemberTransport {
   readonly result: { peerDeviceId: Uint8Array; peerEd25519Public: Uint8Array; capabilities: number | bigint };
   sendControl(type: number, msg: Map<number, any>): void;
   sendEnvelope(envelopeBytes: Uint8Array): void;
-  sendChunkFrame?(payload: Uint8Array): void;
+  sendChunkFrame?(payload: Uint8Array): void | Promise<void>;
   sendDeliveredAck(msgIds: Uint8Array[]): void;
   receiveMessage(): Promise<SealedMessage>;
   close(): void;
   setChunkHandler(handler: ((payload: Uint8Array) => void | Promise<void>) | undefined): void;
+  /**
+   * Optional fast path for a native prepared file. QuicClient implements it
+   * when the Android bridge can write the sealed frames itself; returning null
+   * means the caller must fall back to sendChunkFrame().
+   */
+  uploadPreparedFile?(
+    fileHandle: number, options?: { signal?: AbortSignal },
+  ): Promise<{ chunkCount: number; uploadedBytes: number } | null>;
 }
 
 export interface MemberSessionConfig {
@@ -345,9 +353,10 @@ export class MemberSession {
       const frame = encodeChunkFrame({
         transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
-      this.transport.sendChunkFrame(frame);
+      const pending = this.transport.sendChunkFrame(frame);
       refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
       offset += part.length;
+      if (pending) await pending;
       options.onProgress?.(i + 1, parts.length);
     }
     const manifest = {
@@ -434,22 +443,23 @@ export class MemberSession {
     const refs: ChunkRef[] = [];
     let offset = 0;
     let index = 0;
-    const upload = (part: Uint8Array) => {
+    const upload = async (part: Uint8Array) => {
       const sealed = sealChunk(knotKey, transferId, index, offset, part);
       const frame = encodeChunkFrame({
         transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
-      sendChunkFrame.call(this.transport, frame);
+      const pending = sendChunkFrame.call(this.transport, frame);
       refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
       offset += part.length;
       index++;
+      if (pending) await pending;
       options.onProgress?.(index, null);
     };
     for await (const piece of source) {
       if (!(piece instanceof Uint8Array)) throw new MemberSessionError("member: file stream yielded a non-byte chunk");
-      for (const part of chunker.push(piece)) upload(part);
+      for (const part of chunker.push(piece)) await upload(part);
     }
-    for (const part of chunker.finish()) upload(part);
+    for (const part of chunker.finish()) await upload(part);
     if (offset !== size) throw new MemberSessionError(`member: file stream yielded ${offset} bytes, declared size is ${size}`);
     options.onProgress?.(refs.length, refs.length);
     const manifest = {

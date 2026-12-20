@@ -4,7 +4,7 @@ import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
-import { fastCdcSplit } from "./chunker";
+import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
 import {
@@ -12,7 +12,7 @@ import {
   encodeChunkFetch, encodeChunkFrame, encodeFileAccept, encodeFileCancel, encodeFileDone, encodeFileOffer,
   type ChunkFetch, type ChunkWant, type FileAccept, type FileCancel, type FileDone, type FileOffer,
 } from "./transfer";
-import { blobId, contentId, uuidV7 } from "./ids";
+import { blobId, contentId, manifestId, uuidV7 } from "./ids";
 import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
 import { decodeNotifyPut, decodeNotifyReply, encodeNotifyPut, encodeNotifyReply, type NotifyPut, type NotifyReply } from "./notify";
 import type { KeyEntry } from "./pairwrap";
@@ -136,6 +136,63 @@ export interface DeviceSendFileOptions {
   /** Reuse a transfer id when retrying the same file in a new connection. */
   transferId?: Uint8Array;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
+  /** Eager transfer progress by plaintext bytes; used by the mobile share UI. */
+  onBytesProgress?: (uploadedBytes: number, totalBytes: number) => void;
+}
+
+/** Inputs the sender must supply when opening a native-prepared file stream. */
+export interface PreparedFileContext {
+  transferId: Uint8Array;
+  epoch: number;
+  knotKey: Uint8Array;
+  nowMs: number;
+}
+
+/** One already-encrypted CBOR ChunkFrame body and its plaintext length. */
+export interface PreparedFileChunk {
+  frame: Uint8Array;
+  plainLen: number;
+}
+
+/**
+ * A pull-based file source that has already performed FastCDC and convergent
+ * chunk encryption (for example in the Android Go core). The session still
+ * owns the FileOffer send, ack, retry/cancel and history state machine.
+ */
+export interface PreparedFileChunks {
+  readonly size: number;
+  nextFrame(): Promise<PreparedFileChunk | null>;
+  finish(meta: {
+    name: string;
+    mime?: string;
+    epoch: number;
+    createdAtMs: number;
+  }): Promise<{ manifest: Uint8Array; chunkCount: number; size: number }>;
+  close(): void | Promise<void>;
+  /**
+   * Optional fast path. When the transport can consume the still-unconsumed
+   * frames natively (for example the Android QUIC bridge), this avoids pulling
+   * every chunk through the JS thread. Return null when the transport has no
+   * such capability; the session then falls back to nextFrame().
+   */
+  uploadDirect?(
+    transport: MemberTransport,
+    context: PreparedFileDirectUploadContext,
+  ): Promise<PreparedFileDirectUploadResult | null>;
+}
+
+export interface PreparedFileDirectUploadContext {
+  transferId: Uint8Array;
+  epoch: number;
+  knotKey: Uint8Array;
+  nowMs: number;
+  signal?: AbortSignal;
+  onBytesProgress?: (uploadedBytes: number, totalBytes: number) => void;
+}
+
+export interface PreparedFileDirectUploadResult {
+  chunkCount: number;
+  uploadedBytes: number;
 }
 
 /** Persisted receiver-side prefix used to resume a direct file after reconnect. */
@@ -250,6 +307,22 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, what
     promise.then(
       (value) => { clearTimeout(timer); resolve(value); },
       (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DeviceSessionError("device: file transfer cancelled"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      reject(new DeviceSessionError("device: file transfer cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
     );
   });
 }
@@ -667,8 +740,10 @@ export class DeviceSession {
     const lazy = this.directPeer || options.uploadPolicy === "lazy";
     if (!lazy) {
       for (let i = 0; i < frames.length; i++) {
-        this.transport.sendChunkFrame(frames[i]);
+        const pending = this.transport.sendChunkFrame(frames[i]);
+        if (pending) await withAbort(pending, options.signal);
         options.onProgress?.(i + 1, frames.length);
+        options.onBytesProgress?.(refs[i].offset + refs[i].len, data.length);
       }
     }
     const manifest = {
@@ -731,9 +806,11 @@ export class DeviceSession {
             // FileAccept.have is the receiver's persisted prefix. Resume by
             // sending only missing chunk ids; a plain retry used to resend all.
             if (have.has(hexBytes(refs[i].chunkId))) continue;
-            this.transport.sendChunkFrame!(frames[i]);
+            const pending = this.transport.sendChunkFrame!(frames[i]);
             sentThisRound += 1;
+            if (pending) await withAbort(pending, options.signal);
             options.onProgress?.(have.size + sentThisRound, frames.length);
+            options.onBytesProgress?.(refs[i].offset + refs[i].len, data.length);
           }
           try {
             completed = await withTimeout(outcome, directTimeoutMs, "FileDone");
@@ -765,8 +842,10 @@ export class DeviceSession {
           const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
           if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
           for (let i = 0; i < frames.length; i++) {
-            this.transport.sendChunkFrame!(frames[i]);
+            const pending = this.transport.sendChunkFrame!(frames[i]);
+            if (pending) await withAbort(pending, options.signal);
             options.onProgress?.(i + 1, frames.length);
+            options.onBytesProgress?.(refs[i].offset + refs[i].len, data.length);
           }
         }
         done = await withTimeout(outcome, options.timeoutMs, "FileDone");
@@ -785,6 +864,248 @@ export class DeviceSession {
     } finally {
       this.pendingFiles.delete(transferKey);
       for (const ref of refs) ref.cid.fill(0);
+    }
+  }
+
+  /**
+   * Eager hub-mode file drop that consumes a byte stream without retaining the
+   * file or the sealed chunk frames in memory. Direct-peer and lazy uploads
+   * need a second pass over the source, so callers should keep using sendFile
+   * for those paths.
+   */
+  async sendFileStream(
+    source: AsyncIterable<Uint8Array>,
+    size: number,
+    name: string,
+    options: DeviceSendFileOptions = {},
+  ): Promise<SendFileResult> {
+    this.ensureRunning();
+    if (typeof this.transport.sendChunkFrame !== "function") {
+      throw new DeviceSessionError("device: transport cannot upload chunks");
+    }
+    if (this.directPeer || options.uploadPolicy === "lazy") {
+      throw new DeviceSessionError("device: streaming file send requires an eager hub upload");
+    }
+    if (this.pendingFiles.size > 0) {
+      throw new DeviceSessionError("device: another file transfer is in progress");
+    }
+    if (!Number.isSafeInteger(size) || size < 0) {
+      throw new DeviceSessionError("device: invalid file size");
+    }
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const knotKey = this.keyForEpoch(epoch);
+    const transferId = options.transferId ? options.transferId.slice() : this.random(16);
+    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
+    const transferKey = hexBytes(transferId);
+    let outcome: Promise<FileDone>;
+    let resolveOutcome!: (done: FileDone) => void;
+    let rejectOutcome!: (err: Error) => void;
+    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    outcome.catch(() => undefined);
+    this.pendingFiles.set(transferKey, {
+      transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+    });
+    const refs: ChunkRef[] = [];
+    let offset = 0;
+    let index = 0;
+    try {
+      const chunker = new StreamingFastCdc();
+      let lastYieldAt = Date.now();
+      const upload = async (part: Uint8Array): Promise<void> => {
+        if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+        const sealed = sealChunk(knotKey, transferId, index, offset, part);
+        const pending = this.transport.sendChunkFrame!(encodeChunkFrame({
+          transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+        }));
+        refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
+        offset += part.length;
+        index += 1;
+        if (pending) await withAbort(pending, options.signal);
+        options.onBytesProgress?.(offset, size);
+        if (Date.now() - lastYieldAt >= 8) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          lastYieldAt = Date.now();
+        }
+      };
+      for await (const piece of source) {
+        if (!(piece instanceof Uint8Array)) {
+          throw new DeviceSessionError("device: file stream yielded a non-byte chunk");
+        }
+        if (piece.length === 0) continue;
+        for (const part of chunker.push(piece)) await upload(part);
+      }
+      for (const part of chunker.finish()) await upload(part);
+      if (offset !== size) {
+        throw new DeviceSessionError(`device: file stream yielded ${offset} bytes, declared size is ${size}`);
+      }
+      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+
+      const manifest = {
+        version: 1, name, size, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
+        mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
+      };
+      const manifestBytes = encodeManifest(manifest);
+      const manifestDigest = computeManifestId(manifest);
+      const offer: FileOffer = {
+        transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
+        chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
+        keepSeed: false, ttlMs: 0,
+      };
+      const offerBody = encodeFileOffer(offer);
+      const msgId = uuidV7(now, this.random(10));
+      const header: EnvelopeHeader = {
+        knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+        sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+      };
+      const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+      const ack = this.waitForAck(msgId, options.timeoutMs);
+      this.transport.sendEnvelope(encodeEnvelope(env));
+      await withAbort(ack, options.signal);
+      const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
+      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      options.onProgress?.(refs.length, refs.length);
+      return {
+        msgId, transferId: transferId.slice(), name, size, chunkCount: refs.length,
+        manifestDigest, blobId: done.blobId.slice(), epoch,
+      };
+    } catch (err) {
+      if (options.signal?.aborted) {
+        this.cancelFile(transferId);
+        throw new DeviceSessionError("device: file transfer cancelled");
+      }
+      throw err;
+    } finally {
+      this.pendingFiles.delete(transferKey);
+      for (const ref of refs) ref.cid.fill(0);
+    }
+  }
+
+  /**
+   * Eager hub-mode file drop whose chunk scanning and sealing were already
+   * done by a native helper. Only sealed CBOR ChunkFrame bodies cross from the
+   * helper; the session still sends the offer, waits for FileDone, supports
+   * cancellation and reports backpressure just like sendFileStream.
+   */
+  async sendPreparedFile(
+    open: (context: PreparedFileContext) => Promise<PreparedFileChunks>,
+    name: string,
+    options: DeviceSendFileOptions = {},
+  ): Promise<SendFileResult> {
+    this.ensureRunning();
+    if (typeof this.transport.sendChunkFrame !== "function") {
+      throw new DeviceSessionError("device: transport cannot upload chunks");
+    }
+    if (this.directPeer || options.uploadPolicy === "lazy") {
+      throw new DeviceSessionError("device: prepared file send requires an eager hub upload");
+    }
+    if (this.pendingFiles.size > 0) {
+      throw new DeviceSessionError("device: another file transfer is in progress");
+    }
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const knotKey = this.keyForEpoch(epoch);
+    const transferId = options.transferId ? options.transferId.slice() : this.random(16);
+    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
+    const transferKey = hexBytes(transferId);
+    let outcome: Promise<FileDone>;
+    let resolveOutcome!: (done: FileDone) => void;
+    let rejectOutcome!: (err: Error) => void;
+    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    outcome.catch(() => undefined);
+    this.pendingFiles.set(transferKey, {
+      transferId: transferId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+    });
+    let prepared: PreparedFileChunks | undefined;
+    let uploadedBytes = 0;
+    let chunkCount = 0;
+    let lastYieldAt = Date.now();
+    try {
+      prepared = await open({ transferId: transferId.slice(), epoch, knotKey, nowMs: now });
+      const declaredSize = prepared.size;
+      if (!Number.isSafeInteger(declaredSize) || declaredSize < 0) {
+        throw new DeviceSessionError("device: invalid prepared file size");
+      }
+      let uploadedDirectly = false;
+      if (prepared.uploadDirect) {
+        const direct = await prepared.uploadDirect(this.transport, {
+          transferId: transferId.slice(), epoch, knotKey, nowMs: now,
+          signal: options.signal, onBytesProgress: options.onBytesProgress,
+        });
+        if (direct) {
+          if (!Number.isSafeInteger(direct.chunkCount) || direct.chunkCount < 0 ||
+              !Number.isSafeInteger(direct.uploadedBytes) || direct.uploadedBytes < 0) {
+            throw new DeviceSessionError("device: prepared file returned invalid upload counts");
+          }
+          uploadedBytes = direct.uploadedBytes;
+          chunkCount = direct.chunkCount;
+          uploadedDirectly = true;
+        }
+      }
+      if (!uploadedDirectly) {
+        for (;;) {
+          if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+          const next = await prepared.nextFrame();
+          if (!next) break;
+          if (!(next.frame instanceof Uint8Array) || next.frame.length === 0 || next.plainLen <= 0) {
+            throw new DeviceSessionError("device: prepared file yielded an invalid chunk");
+          }
+          const pending = this.transport.sendChunkFrame!(next.frame);
+          if (pending) await withAbort(pending, options.signal);
+          chunkCount += 1;
+          uploadedBytes += next.plainLen;
+          options.onBytesProgress?.(uploadedBytes, declaredSize);
+          if (Date.now() - lastYieldAt >= 8) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            lastYieldAt = Date.now();
+          }
+        }
+      }
+      if (uploadedBytes !== declaredSize) {
+        throw new DeviceSessionError(`device: prepared file yielded ${uploadedBytes} bytes, declared size is ${declaredSize}`);
+      }
+      if (uploadedDirectly) options.onBytesProgress?.(uploadedBytes, declaredSize);
+      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+      const finished = await prepared.finish({ name, mime: options.mime, epoch, createdAtMs: now });
+      if (finished.size !== declaredSize || finished.chunkCount !== chunkCount) {
+        throw new DeviceSessionError("device: prepared file manifest does not match its chunks");
+      }
+      const manifestDigest = manifestId(finished.manifest);
+      const offer: FileOffer = {
+        transferId, name, size: declaredSize, mime: options.mime, manifestDigest, chunkCount,
+        manifest: finished.manifest, compress: COMPRESS_NONE, mode: 0,
+        keepSeed: false, ttlMs: 0,
+      };
+      const offerBody = encodeFileOffer(offer);
+      const msgId = uuidV7(now, this.random(10));
+      const header: EnvelopeHeader = {
+        knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+        sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+      };
+      const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+      const ack = this.waitForAck(msgId, options.timeoutMs);
+      this.transport.sendEnvelope(encodeEnvelope(env));
+      await withAbort(ack, options.signal);
+      const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
+      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      options.onProgress?.(chunkCount, chunkCount);
+      return {
+        msgId, transferId: transferId.slice(), name, size: declaredSize, chunkCount,
+        manifestDigest, blobId: done.blobId.slice(), epoch,
+      };
+    } catch (err) {
+      if (options.signal?.aborted) {
+        this.cancelFile(transferId);
+        throw new DeviceSessionError("device: file transfer cancelled");
+      }
+      throw err;
+    } finally {
+      this.pendingFiles.delete(transferKey);
+      if (prepared) {
+        try { await prepared.close(); } catch { /* best effort cleanup */ }
+      }
     }
   }
 

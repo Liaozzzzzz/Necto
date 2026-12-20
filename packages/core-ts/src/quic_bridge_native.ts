@@ -17,6 +17,11 @@ export interface NativeQuicBridgeModule {
   write(stream: number, data: string): Promise<void>;
   exportKeyingMaterial(conn: number, label: string, length: number): Promise<string>;
   close(handle: number): Promise<void>;
+  /** Optional Android fast path: upload a Go-core prepared file to one stream. */
+  uploadPreparedFile?(
+    fileHandle: number, stream: number, sendKeyBase64: string, direction: number,
+  ): Promise<{ chunkCount: number; uploadedBytes: number }>;
+  cancelPreparedFileUpload?(fileHandle: number): Promise<void>;
 }
 
 export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort {
@@ -33,5 +38,12 @@ export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort
     exportKeyingMaterial: async (conn, label, length) =>
       decodeBase64(await module.exportKeyingMaterial(conn, label, length)),
     close: async (handle) => { await module.close(handle); },
+    ...(module.uploadPreparedFile ? {
+      uploadPreparedFile: (fileHandle: number, stream: number, sendKey: Uint8Array, direction: number) =>
+        module.uploadPreparedFile!(fileHandle, stream, encodeBase64(sendKey), direction),
+    } : {}),
+    ...(module.cancelPreparedFileUpload ? {
+      cancelPreparedFileUpload: (fileHandle: number) => module.cancelPreparedFileUpload!(fileHandle),
+    } : {}),
   };
 }

@@ -45,6 +45,10 @@ type Bridge struct {
 	conns       map[uint64]*quicgo.Conn
 	streams     map[uint64]*quicgo.Stream
 	streamOwner map[uint64]uint64
+	// writeLocks keeps one frame record from interleaving with another writer.
+	// The JS transport and the native prepared-file upload share a stream
+	// handle, so a single mutex per stream is the serialization boundary.
+	writeLocks sync.Map // map[uint64]*sync.Mutex
 }
 
 // NewBridge returns an empty bridge registry.
@@ -302,8 +306,20 @@ func (b *Bridge) Read(streamHandle uint64, buf []byte) (int, error) {
 }
 
 // Write writes all of data, looping over short writes. It returns the number
-// of bytes written.
+// of bytes written. Whole records are serialized per stream.
 func (b *Bridge) Write(streamHandle uint64, data []byte) (int, error) {
+	lock := b.streamWriteLock(streamHandle)
+	lock.Lock()
+	defer lock.Unlock()
+	return b.writeLocked(streamHandle, data)
+}
+
+func (b *Bridge) streamWriteLock(streamHandle uint64) *sync.Mutex {
+	lock, _ := b.writeLocks.LoadOrStore(streamHandle, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
+func (b *Bridge) writeLocked(streamHandle uint64, data []byte) (int, error) {
 	stream, err := b.stream(streamHandle)
 	if err != nil {
 		return 0, err

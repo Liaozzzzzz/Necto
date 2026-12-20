@@ -26,18 +26,21 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.necto.mobile.quicbridge.QuicBridgeNative
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.integration.android.IntentIntegrator
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.Executors
 
 /**
  * Small React Native boundary for Android system integration only: clipboard,
  * Android Keystore sealing, share inbox hand-off, foreground service and
- * battery-optimization settings. It contains no necto protocol or crypto.
+ * battery-optimization settings. Heavy shared-file chunking/sealing is
+ * delegated to the Go bridge, not implemented in Kotlin or JS.
  */
 class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactApplicationContext) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -242,6 +245,77 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
         val file = ShareInbox.fileFor(reactApplicationContext, id)
         if (!file.exists()) throw IllegalStateException("shared file no longer exists")
         Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+    }
+
+    /**
+     * Read one bounded slice of a shared file. Large videos cannot cross the
+     * React Native bridge as one base64 string without risking an OOM, so the
+     * JS sender pulls them in chunks and streams them through the file channel.
+     */
+    @ReactMethod
+    fun readSharedFileChunk(id: String, offset: Double, length: Double, promise: Promise) = onIo(promise) {
+        if (offset < 0 || length <= 0 || offset % 1.0 != 0.0 || length % 1.0 != 0.0) {
+            throw IllegalArgumentException("无效的分享文件读取范围。")
+        }
+        val file = ShareInbox.fileFor(reactApplicationContext, id)
+        if (!file.exists()) throw IllegalStateException("shared file no longer exists")
+        val start = offset.toLong()
+        if (start >= file.length()) return@onIo ""
+        val remaining = file.length() - start
+        val count = minOf(length.toLong(), remaining, MAX_SHARED_FILE_CHUNK.toLong()).toInt()
+        val bytes = ByteArray(count)
+        RandomAccessFile(file, "r").use { source ->
+            source.seek(start)
+            source.readFully(bytes)
+        }
+        Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    /**
+     * Prepare already-sealed file chunks in the Go core. Chunk scanning and
+     * XChaCha20 encryption stay off the React Native JS thread; only sealed
+     * ChunkFrame JSON crosses the bridge one chunk at a time.
+     */
+    @ReactMethod
+    fun prepareSharedFile(id: String, knotKeyBase64: String, transferIDBase64: String, promise: Promise) = onIo(promise) {
+        val file = ShareInbox.fileFor(reactApplicationContext, id)
+        if (!file.exists()) throw IllegalStateException("shared file no longer exists")
+        val result = QuicBridgeNative.nativeFileOpen(file.absolutePath, knotKeyBase64, transferIDBase64)
+        val parts = result.split("\n", limit = 2)
+        Arguments.createMap().apply {
+            putDouble("handle", parts[0].toDouble())
+            putDouble("size", parts.getOrElse(1) { "0" }.toDouble())
+        }
+    }
+
+    @ReactMethod
+    fun nextPreparedFileFrame(handle: Double, promise: Promise) = onIo(promise) {
+        QuicBridgeNative.nativeFileNext(handle.toLong())
+    }
+
+    @ReactMethod
+    fun finishPreparedFile(handle: Double, name: String, mime: String, epoch: Double, createdAtMs: Double, promise: Promise) = onIo(promise) {
+        QuicBridgeNative.nativeFileFinish(handle.toLong(), name, mime, epoch.toInt(), createdAtMs.toLong())
+    }
+
+    @ReactMethod
+    fun closePreparedFile(handle: Double, promise: Promise) = onIo(promise) {
+        QuicBridgeNative.nativeFileClose(handle.toLong())
+        null
+    }
+
+    /**
+     * Lock-free progress query for a prepared file whose chunks are currently
+     * being uploaded by QuicBridgeModule on a different worker thread.
+     */
+    @ReactMethod
+    fun preparedFileUploadProgress(handle: Double, promise: Promise) = onIo(promise) {
+        val result = QuicBridgeNative.nativeFileUploadProgress(handle.toLong())
+        val parts = result.split("\n", limit = 2)
+        Arguments.createMap().apply {
+            putDouble("chunkCount", parts[0].toDouble())
+            putDouble("uploadedBytes", parts.getOrElse(1) { "0" }.toDouble())
+        }
     }
 
     @ReactMethod
@@ -494,6 +568,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     companion object {
+        private const val MAX_SHARED_FILE_CHUNK = 1024 * 1024
         private const val SCAN_REQUEST = 0x4e43
     }
 }

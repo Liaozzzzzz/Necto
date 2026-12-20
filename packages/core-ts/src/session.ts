@@ -56,6 +56,16 @@ export class Session {
     return sealPayload(this.sendKey, frameType, flags, plaintext, this.sendDir, n).frame;
   }
 
+  /**
+   * Copy of the outbound key and direction for a transport-native sealing
+   * helper. Callers must zero the returned copy after handing it off. Only the
+   * Android QUIC bridge uses this; normal session frames stay in this class.
+   */
+  sendContextForNative(): { key: Uint8Array; direction: number } {
+    this.ensureOpen();
+    return { key: this.sendKey.slice(), direction: this.sendDir };
+  }
+
   openPayload(frame: Frame): Uint8Array {
     this.ensureOpen();
     return openPayload(this.recvKey, frame, this.recvDir);

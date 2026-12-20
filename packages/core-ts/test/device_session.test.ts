@@ -5,6 +5,8 @@ import {
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
   encodeFileAccept, encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   encodeClipPin, decodeClipPin, encodeClipDelete,
+  encodeChunkFrame, encodeManifest, decodeManifest, computeManifestId, sealChunk, fastCdcSplit,
+  CHUNKER_FASTCDC, COMPRESS_NONE,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
   type EnvelopeHeader, type MemberTransport, type SealedMessage,
 } from "../src";
@@ -317,6 +319,301 @@ describe("DeviceSession", () => {
     const result = await sendPromise;
     expect(result.size).toBe(data.length);
     expect(result.chunkCount).toBe(offer.chunkCount);
+    await session.stop();
+  });
+
+  it("streams an eager hub file upload without retaining the whole file", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 750_000 }, (_, i) => (i * 13 + Math.floor(i / 307)) & 0xff);
+    async function* source(): AsyncGenerator<Uint8Array> {
+      for (let offset = 0; offset < data.length; offset += 19_321) {
+        yield data.subarray(offset, Math.min(offset + 19_321, data.length));
+      }
+    }
+    const bytesProgress: number[] = [];
+    const sendPromise = session.sendFileStream(source(), data.length, "clip.mp4", {
+      mime: "video/mp4", timeoutMs: 2000,
+      onBytesProgress: (uploaded) => bytesProgress.push(uploaded),
+    });
+    await waitFor(() => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    expect(offer.name).toBe("clip.mp4");
+    expect(offer.size).toBe(data.length);
+    expect(offer.mime).toBe("video/mp4");
+    expect(offer.chunks?.length).toBe(transport.chunks.length);
+    expect(transport.chunks.length).toBe(offer.chunkCount);
+    expect(transport.chunks.some((bytes) => decodeChunkFrame(bytes).offset === 0)).toBe(true);
+    expect(bytesProgress[bytesProgress.length - 1]).toBe(data.length);
+
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6d),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(9), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    const result = await sendPromise;
+    expect(result.name).toBe("clip.mp4");
+    expect(result.size).toBe(data.length);
+    expect(result.chunkCount).toBe(offer.chunkCount);
+    expect(result.blobId).toEqual(new Uint8Array(32).fill(9));
+    await session.stop();
+  });
+
+  it("waits for transport backpressure before streaming the next chunk", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 600_000 }, (_, i) => (i * 7) & 0xff);
+    async function* source(): AsyncGenerator<Uint8Array> {
+      yield data;
+    }
+    let releaseFirst!: () => void;
+    const blocked = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let calls = 0;
+    const originalSend = transport.sendChunkFrame.bind(transport);
+    transport.sendChunkFrame = (payload: Uint8Array): void | Promise<void> => {
+      originalSend(payload);
+      calls += 1;
+      return calls === 1 ? blocked : undefined;
+    };
+    const sendPromise = session.sendFileStream(source(), data.length, "backpressure.bin", { timeoutMs: 2000 });
+    await waitFor(() => calls === 1, "first chunk write");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toBe(1);
+    expect(transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer)).toBe(false);
+    releaseFirst();
+    await waitFor(() => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6e),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(10), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    await sendPromise;
+    await session.stop();
+  });
+
+  it("cancels a streamed upload while a chunk write is waiting", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 600_000 }, (_, i) => (i * 11) & 0xff);
+    async function* source(): AsyncGenerator<Uint8Array> {
+      yield data;
+    }
+    let blockWrite = true;
+    const originalSend = transport.sendChunkFrame.bind(transport);
+    transport.sendChunkFrame = (payload: Uint8Array): void | Promise<void> => {
+      originalSend(payload);
+      if (!blockWrite) return undefined;
+      blockWrite = false;
+      return new Promise<void>(() => undefined);
+    };
+    const controller = new AbortController();
+    const sendPromise = session.sendFileStream(source(), data.length, "cancel.bin", {
+      timeoutMs: 2000, signal: controller.signal,
+    });
+    await waitFor(() => transport.chunks.length === 1, "first chunk");
+    controller.abort();
+    await expect(sendPromise).rejects.toThrow("cancelled");
+    expect(transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer)).toBe(false);
+    await session.stop();
+  });
+
+  it("uploads a prepared native-sealed file and builds its FileOffer", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 29 + i / 607) & 0xff);
+    let closed = false;
+    const sendPromise = session.sendPreparedFile(async (ctx) => {
+      const parts = fastCdcSplit(data);
+      let offset = 0;
+      const frames = parts.map((part, index) => {
+        const sealed = sealChunk(ctx.knotKey, ctx.transferId, index, offset, part);
+        const frame = encodeChunkFrame({
+          transferId: ctx.transferId, index, offset,
+          chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+        });
+        const ref = {
+          offset, len: part.length, chunkId: sealed.chunkId,
+          plainLen: part.length, cid: sealed.cid,
+        };
+        offset += part.length;
+        return { frame, plainLen: part.length, ref };
+      });
+      let cursor = 0;
+      return {
+        size: data.length,
+        async nextFrame() {
+          const item = frames[cursor++];
+          return item ? { frame: item.frame, plainLen: item.plainLen } : null;
+        },
+        async finish(meta) {
+          const manifest = {
+            version: 1, name: meta.name, size: data.length, chunker: CHUNKER_FASTCDC,
+            epoch: meta.epoch, chunks: frames.map((item) => item.ref), mime: meta.mime,
+            createdAtMs: meta.createdAtMs, compress: COMPRESS_NONE,
+          };
+          return {
+            manifest: encodeManifest(manifest), chunkCount: frames.length, size: data.length,
+          };
+        },
+        close() { closed = true; },
+      };
+    }, "prepared.mp4", { mime: "video/mp4", timeoutMs: 2000 });
+    await waitFor(() => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "FileOffer");
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    expect(offer.name).toBe("prepared.mp4");
+    expect(offer.size).toBe(data.length);
+    expect(offer.mime).toBe("video/mp4");
+    expect(offer.chunks).toBeUndefined();
+    expect(offer.manifest).toBeTruthy();
+    const manifest = decodeManifest(offer.manifest!);
+    expect(manifest.chunks.length).toBe(transport.chunks.length);
+    expect(manifest.chunks.length).toBe(offer.chunkCount);
+    expect(computeManifestId(manifest)).toEqual(offer.manifestDigest);
+
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6f),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(11), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    const result = await sendPromise;
+    expect(result.size).toBe(data.length);
+    expect(result.chunkCount).toBe(offer.chunkCount);
+    expect(result.blobId).toEqual(new Uint8Array(32).fill(11));
+    expect(closed).toBe(true);
+    await session.stop();
+  });
+
+  it("lets a transport upload prepared chunks directly without pulling them through JS", async () => {
+    const sender = generateIdentity();
+    const receiver = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(sender, transport);
+    session.start();
+    transport.push(devList([receiver]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+    const data = Uint8Array.from({ length: 650_000 }, (_, i) => (i * 19 + i / 503) & 0xff);
+    let closed = false;
+    let nextFrameCalls = 0;
+    let directUploadCalls = 0;
+    const sendPromise = session.sendPreparedFile(async (ctx) => {
+      const parts = fastCdcSplit(data);
+      let offset = 0;
+      const frames = parts.map((part, index) => {
+        const sealed = sealChunk(ctx.knotKey, ctx.transferId, index, offset, part);
+        const frame = encodeChunkFrame({
+          transferId: ctx.transferId, index, offset,
+          chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+        });
+        const ref = {
+          offset, len: part.length, chunkId: sealed.chunkId,
+          plainLen: part.length, cid: sealed.cid,
+        };
+        offset += part.length;
+        return { frame, ref };
+      });
+      return {
+        size: data.length,
+        async nextFrame() {
+          nextFrameCalls += 1;
+          throw new Error("nextFrame must not run after a direct upload");
+        },
+        async finish(meta) {
+          const manifest = {
+            version: 1, name: meta.name, size: data.length, chunker: CHUNKER_FASTCDC,
+            epoch: meta.epoch, chunks: frames.map((item) => item.ref), mime: meta.mime,
+            createdAtMs: meta.createdAtMs, compress: COMPRESS_NONE,
+          };
+          return {
+            manifest: encodeManifest(manifest), chunkCount: frames.length, size: data.length,
+          };
+        },
+        close() { closed = true; },
+        async uploadDirect(viaTransport, uploadCtx) {
+          directUploadCalls += 1;
+          expect(viaTransport).toBe(transport);
+          expect(uploadCtx.transferId).toEqual(ctx.transferId);
+          expect(uploadCtx.epoch).toBe(1);
+          expect(uploadCtx.nowMs).toBe(1_766_000_000_000);
+          for (const item of frames) viaTransport.sendChunkFrame!(item.frame);
+          uploadCtx.onBytesProgress?.(data.length, data.length);
+          return {chunkCount: frames.length, uploadedBytes: data.length };
+        },
+      };
+    }, "direct.mp4", { mime: "video/mp4", timeoutMs: 2000 });
+    await waitFor(
+      () => transport.sentEnvelopes.some((bytes) => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer),
+      "FileOffer",
+    );
+    const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
+    const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
+    expect(offer.name).toBe("direct.mp4");
+    expect(offer.size).toBe(data.length);
+    expect(offer.chunkCount).toBe(transport.chunks.length);
+    expect(offer.chunks).toBeUndefined();
+    expect(offer.manifest).toBeTruthy();
+    const doneEnv = sealEnvelopeCBOR({
+      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x70),
+      sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
+      bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
+    }, k1, receiver.ed25519Seed, encodeFileDone({
+      transferId: offer.transferId.slice(), blobId: new Uint8Array(32).fill(12), size: data.length,
+      chunkCount: offer.chunkCount, ok: true,
+    }));
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(doneEnv) });
+    const result = await sendPromise;
+    expect(directUploadCalls).toBe(1);
+    expect(nextFrameCalls).toBe(0);
+    expect(result.chunkCount).toBe(offer.chunkCount);
+    expect(result.blobId).toEqual(new Uint8Array(32).fill(12));
+    expect(closed).toBe(true);
+    await session.stop();
+  });
+
+  it("rejects a streaming file whose bytes do not match the declared size", async () => {
+    const transport = new FakeTransport();
+    const session = await baseSession(generateIdentity(), transport);
+    session.start();
+    async function* source(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array([1, 2, 3]);
+    }
+    await expect(session.sendFileStream(source(), 4, "bad.bin", { timeoutMs: 1000 }))
+      .rejects.toThrow("yielded 3 bytes");
     await session.stop();
   });
 

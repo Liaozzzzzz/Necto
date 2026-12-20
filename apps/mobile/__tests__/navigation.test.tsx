@@ -5,6 +5,7 @@ import {ConnectedShell} from '../src/connected/ConnectedShell';
 import {OverviewTab} from '../src/connected/OverviewTab';
 import {SendTab} from '../src/connected/SendTab';
 import {TabIcon} from '../src/connected/TabIcon';
+import {mobileRuntime as runtime} from '../src/appRuntime';
 import type {RuntimeSnapshot} from '../src/runtime';
 
 function snapshot(): RuntimeSnapshot {
@@ -272,6 +273,64 @@ test('a recent file opens directly in the merged history file section', async ()
     findHistorySection(renderer, 'files').props.accessibilityState.selected,
   ).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('an active file share shows progress above every tab', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell
+        snapshot={{
+          ...snapshot(),
+          shareTransfer: {
+            id: 'video-share',
+            name: '90 分钟视频.mp4',
+            size: 1000,
+            transferredBytes: 420,
+          },
+        }}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const progress = renderer.root.findAll(
+    node => node.props.accessibilityRole === 'progressbar',
+  )[0];
+  expect(progress).toBeTruthy();
+  expect(progress.props.accessibilityValue).toEqual({
+    min: 0,
+    max: 100,
+    now: 42,
+  });
+  expect(JSON.stringify(renderer.toJSON())).toContain('分享发送中');
+  expect(JSON.stringify(renderer.toJSON())).toContain('90 分钟视频.mp4');
+  expect(JSON.stringify(renderer.toJSON())).toContain('42%');
+  const cancel = jest
+    .spyOn(runtime, 'cancelShareTransfer')
+    .mockImplementation(() => undefined);
+  const cancelButton = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '取消分享' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    cancelButton.props.onPress();
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  cancel.mockRestore();
+
+  await pressTab(renderer, 'history');
+  expect(
+    renderer.root.findAll(
+      node => node.props.accessibilityRole === 'progressbar',
+    ),
+  ).not.toHaveLength(0);
 
   await act(async () => {
     renderer?.unmount();

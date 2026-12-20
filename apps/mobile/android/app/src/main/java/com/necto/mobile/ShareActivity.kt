@@ -67,6 +67,7 @@ class ShareActivity : Activity() {
     }
 
     private fun copyFiles(uris: List<Uri>, mime: String?) {
+        toast("正在准备分享内容，请稍候…")
         Thread {
             var copied = 0
             try {

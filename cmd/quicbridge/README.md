@@ -1,9 +1,11 @@
 # cmd/quicbridge
 
 A thin QUIC transport bridge for the Android app: Go `c-shared` + a small
-hand-written JNI/C ABI wrapper around **quic-go primitives only**. It does not
-know about necto frames, the necto handshake, envelopes, clipboard content or
-keys. All protocol and cryptography stays in `packages/core-ts`.
+hand-written JNI/C ABI wrapper. QUIC transport stays primitive; the file
+preparation helper below calls the shared Go core (`chunk`, `manifest`,
+`transfer`, `frame`) so large outgoing shares can be chunked, sealed, and
+written to the QUIC stream off the React Native JS thread. The file-offer/
+ack/cancel state machine still lives in `packages/core-ts`.
 
 The native side owns the TLS certificate (self-signed, ephemeral) and the
 QUIC connection. Application-layer authentication is still the necto four
@@ -12,7 +14,7 @@ to TypeScript, which feeds it into the existing QUIC binding transcript.
 
 ## C ABI
 
-Exactly ten exported functions (see the generated `libquicbridge.h`):
+QUIC transport functions (see the generated `libquicbridge.h`):
 
 | Function | Purpose |
 |---|---|
@@ -27,6 +29,21 @@ Exactly ten exported functions (see the generated `libquicbridge.h`):
 | `nectoQuicClose(handle)` | close a listener, connection or stream; idempotent |
 | `nectoQuicFreeString(p)` | release an error/bound-address string allocated by the bridge |
 
+File preparation functions (outgoing shared files):
+
+| Function | Purpose |
+|---|---|
+| `nectoFileOpen(path, keyB64, transferIDB64, &handle, &size, &err)` | open a file for native FastCDC scanning and convergent chunk sealing |
+| `nectoFileNext(handle, &json, &err)` | return `{frame,plainLen}` where `frame` is a base64 canonical ChunkFrame body, or no JSON at EOF |
+| `nectoFileFinish(handle, name, mime, epoch, createdAtMs, &json, &err)` | build `{manifest,chunkCount,size}` after EOF; `manifest` is base64 canonical CBOR |
+| `nectoFileUpload(handle, stream, sendKeyB64, direction, &chunks, &bytes, &err)` | seal each remaining ChunkFrame in the session layer and write complete length-prefixed BLOB_CHUNK records directly on `stream` |
+| `nectoFileCancelUpload(handle)` | ask a running upload to stop at the next chunk boundary |
+| `nectoFileUploadProgress(handle, &chunks, &bytes, &err)` | lock-free chunk/byte progress while an upload holds the preparation handle |
+| `nectoFileClose(handle)` | wipe the key copy and release the file handle |
+
+The frame JSON is returned in the same `nectoQuicFreeString` ownership
+convention as other output strings.
+
 All functions return `0` on success and `-1` on failure except
 `nectoQuicRead`/`nectoQuicExportKeyingMaterial`, which return the byte count.
 Error strings are newly allocated C strings and must be freed with
@@ -35,8 +52,10 @@ valid. The Kotlin/JNI wrapper is added with `apps/mobile`; it only converts
 strings/byte arrays and bridges callbacks, and contains no protocol logic.
 
 Streams carry the same 4-byte big-endian length-prefixed necto frames as the
-desktop QUIC binding (`core/quic`). The bridge does not frame; `core-ts`
-reads and writes the length prefix.
+desktop QUIC binding (`core/quic`). `nectoQuicWrite` takes raw stream bytes;
+`nectoFileUpload` writes complete frame records itself so the per-chunk
+session sealing never returns to JS. Both paths take the same per-stream write
+lock, so records cannot interleave at the byte level.
 
 ## Build
 

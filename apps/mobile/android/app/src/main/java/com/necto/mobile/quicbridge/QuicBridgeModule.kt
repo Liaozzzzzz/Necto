@@ -72,6 +72,36 @@ class QuicBridgeModule(reactContext: ReactApplicationContext) :
         null
     }
 
+    /**
+     * Fast path for large outgoing shares: the Go core consumes the prepared
+     * file itself, seals every BLOB_CHUNK frame with the session send key and
+     * writes it straight to this QUIC stream. The JS thread sees one promise
+     * instead of a base64 frame round-trip per chunk.
+     */
+    @ReactMethod
+    fun uploadPreparedFile(
+        fileHandle: Double,
+        stream: Double,
+        sendKeyBase64: String,
+        direction: Double,
+        promise: Promise,
+    ) = run(promise) {
+        val result = QuicBridgeNative.nativeFileUpload(
+            fileHandle.toLong(), stream.toLong(), sendKeyBase64, direction.toInt(),
+        )
+        val parts = result.split("\n", limit = 2)
+        Arguments.createMap().apply {
+            putDouble("chunkCount", parts[0].toDouble())
+            putDouble("uploadedBytes", parts.getOrElse(1) { "0" }.toDouble())
+        }
+    }
+
+    @ReactMethod
+    fun cancelPreparedFileUpload(fileHandle: Double, promise: Promise) = run(promise) {
+        QuicBridgeNative.nativeFileCancelUpload(fileHandle.toLong())
+        null
+    }
+
     @ReactMethod
     fun exportKeyingMaterial(conn: Double, label: String, length: Double, promise: Promise) = run(promise) {
         val bytes = QuicBridgeNative.nativeExportKeyingMaterial(conn.toLong(), label, length.toInt())

@@ -21,6 +21,8 @@ type FrameWaiter = {
   reject: (error: Error) => void;
 };
 
+const WSS_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+
 /** Minimal queued reader around a browser-compatible WebSocket. */
 class FrameSocket {
   private queue: Uint8Array[] = [];
@@ -85,6 +87,17 @@ class FrameSocket {
   send(frame: Frame): void {
     if (this.isClosed) throw new WssError("websocket is closed");
     this.ws.send(encodeFrame(frame));
+  }
+
+  async waitForWritable(): Promise<void> {
+    if (this.isClosed) throw new WssError("websocket is closed");
+    const buffered = this.ws.bufferedAmount;
+    if (typeof buffered !== "number") return;
+    while (this.ws.bufferedAmount > WSS_MAX_BUFFERED_BYTES) {
+      if (this.failure) throw this.failure;
+      await new Promise<void>((resolve) => setTimeout(resolve, 8));
+    }
+    if (this.failure) throw this.failure;
   }
 
   nextFrame(): Promise<Frame> {
@@ -182,8 +195,9 @@ export class WssClient {
     ]));
   }
 
-  sendChunkFrame(payload: Uint8Array): void {
+  sendChunkFrame(payload: Uint8Array): Promise<void> {
     this.sendPlainFrame(this.session.sealPayload(FrameType.BlobChunk, 0, payload));
+    return this.socket.waitForWritable();
   }
 
   sendTransportPing(payload: Uint8Array): void {

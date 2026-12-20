@@ -101,7 +101,13 @@ test('offline share sends text and files through the LAN path', async () => {
   await runtime.drainPendingShares();
 
   expect(sendText).toHaveBeenCalledWith('hello');
-  expect(sendFile).toHaveBeenCalledWith(bytes, 'report.txt', 'text/plain');
+  expect(sendFile).toHaveBeenCalledWith(
+    bytes,
+    'report.txt',
+    'text/plain',
+    expect.any(Function),
+    expect.anything(),
+  );
   expect(native.deleteSharedFile).toHaveBeenCalledTimes(2);
   expect(native.requeuePendingShare).not.toHaveBeenCalled();
 });
@@ -116,5 +122,6 @@ test('an offline share is requeued instead of being lost when LAN is unavailable
 
   expect(native.requeuePendingShare).toHaveBeenCalledWith(item);
   expect(native.deleteSharedFile).not.toHaveBeenCalled();
-  expect(runtime.getSnapshot().error).toContain('NAS 离线');
+  expect(runtime.getSnapshot().error).toBeNull();
+  expect(runtime.getSnapshot().pairingOutcome?.message).toContain('NAS 离线');
 });

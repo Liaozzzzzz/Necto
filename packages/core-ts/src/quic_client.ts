@@ -54,6 +54,15 @@ export interface QuicBridgePort {
   write(stream: number, data: Uint8Array): Promise<void>;
   exportKeyingMaterial(conn: number, label: string, length: number): Promise<Uint8Array>;
   close(handle: number): Promise<void>;
+  /**
+   * Optional Android fast path: consume a Go-core prepared file, seal its
+   * BLOB_CHUNK frames with the session send key and write them on one stream.
+   * The session state machine and FileOffer still live in TypeScript.
+   */
+  uploadPreparedFile?(
+    fileHandle: number, stream: number, sendKey: Uint8Array, direction: number,
+  ): Promise<{ chunkCount: number; uploadedBytes: number }>;
+  cancelPreparedFileUpload?(fileHandle: number): Promise<void>;
 }
 
 export interface QuicClientConfig extends Omit<HandshakeClientConfig, "binding" | "bindingData"> {
@@ -254,8 +263,52 @@ export class QuicClient {
     ]));
   }
 
-  sendChunkFrame(payload: Uint8Array): void {
+  sendChunkFrame(payload: Uint8Array): Promise<void> {
     this.enqueue(this.session.sealPayload(FrameType.BlobChunk, 0, payload));
+    return this.writeQueue;
+  }
+
+  /**
+   * Upload already-sealed file chunks straight from a native preparer. Returns
+   * null when the installed native bridge does not implement the fast path so
+   * callers can fall back to the JS frame loop. The native side shares the
+   * per-stream write lock with bridge.write(), so control frames may interleave
+   * between MESSAGE records but never inside one.
+   */
+  async uploadPreparedFile(
+    fileHandle: number,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<{ chunkCount: number; uploadedBytes: number } | null> {
+    const upload = this.bridge.uploadPreparedFile;
+    if (typeof upload !== "function") return null;
+    if (!this.accepting) throw new QuicError("quic: connection is closed");
+    if (options.signal?.aborted) throw new QuicError("quic: prepared file upload cancelled");
+    await this.writeQueue;
+    if (this.writeFailure) throw this.writeFailure;
+    if (options.signal?.aborted) throw new QuicError("quic: prepared file upload cancelled");
+    const context = this.session.sendContextForNative();
+    let aborted = false;
+    const onAbort = (): void => {
+      aborted = true;
+      void this.bridge.cancelPreparedFileUpload?.(fileHandle).catch(() => undefined);
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const result = await upload.call(
+        this.bridge, fileHandle, this.stream, context.key, context.direction,
+      );
+      if (aborted || options.signal?.aborted) {
+        throw new QuicError("quic: prepared file upload cancelled");
+      }
+      if (!Number.isSafeInteger(result.chunkCount) || result.chunkCount < 0 ||
+          !Number.isSafeInteger(result.uploadedBytes) || result.uploadedBytes < 0) {
+        throw new QuicError("quic: native prepared file returned invalid counts");
+      }
+      return result;
+    } finally {
+      options.signal?.removeEventListener("abort", onAbort);
+      context.key.fill(0);
+    }
   }
 
   sendTransportPing(payload: Uint8Array): void {

@@ -41,9 +41,10 @@ import {
   type AddressOrigin,
   type DeviceFileResumeState,
   type DeviceFileResumeStore,
+  type SendFileResult,
 } from '@necto/core-ts';
 import {selectAddress} from '@necto/core-ts';
-import {nectoNative, quicBridge} from './native';
+import {nectoNative, quicBridge, type PendingShare} from './native';
 import {chooseClipboardContent} from './clipboard_choice';
 import {
   bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState,
@@ -63,6 +64,11 @@ const PAIRING_INVITE_TTL_MS = 5 * 60 * 1000;
 const PAIRING_INVITE_SUCCESS = '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。';
 const PAIRING_INVITE_FAILED = '新设备未完成配对，这个配对码已失效。请重新生成配对码。';
 const REVOKED_MESSAGE = '这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。';
+const SHARE_FAILED_MESSAGE = '分享发送失败，请稍后重试。';
+const SHARE_OFFLINE_MESSAGE =
+  'NAS 离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+const SHARED_FILE_CHUNK_BYTES = 256 * 1024;
+const SHARED_FILE_TIMEOUT_MS = 10 * 60_000;
 const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
@@ -84,7 +90,7 @@ function portFromListenAddress(address: string): number {
 export type RuntimePhase = 'loading' | 'unpaired' | 'connecting' | 'online' | 'offline' | 'paused' | 'error';
 export type TransportKind = 'quic' | 'wss';
 
-/** One-shot result of the most recent pairing invitation, for the UI toast. */
+/** One-shot pairing result or transient share notice, for the UI toast. */
 export interface PairingOutcome {
   id: number;
   tone: 'success' | 'danger';
@@ -112,6 +118,18 @@ export interface RuntimeSnapshot {
   pairingCandidateId: string | null;
   /** Latest completed or abandoned invitation; UI consumes it by `id`. */
   pairingOutcome: PairingOutcome | null;
+  /** Bounded live progress for a shared file; null when nothing is sending. */
+  shareTransfer?: ShareTransferProgress | null;
+}
+
+export interface ShareTransferProgress {
+  id: string;
+  name: string;
+  size: number;
+  transferredBytes: number;
+  /** All bytes reached the transport; now waiting for the receiver's FileDone. */
+  awaitingConfirmation?: boolean;
+  cancelling?: boolean;
 }
 
 interface PendingMemberAdmit {
@@ -273,6 +291,9 @@ export class MobileRuntime {
   private serviceEventsBound = false;
   private drainingShares = false;
   private shareRetryAt = 0;
+  private shareTransfer: ShareTransferProgress | null = null;
+  private shareProgressEmitAt = 0;
+  private shareAbort: AbortController | null = null;
   private lastStatusLabel = '';
   private revoked = false;
   /** Live, in-memory one-time LAN pairing invitations (never persisted). */
@@ -293,7 +314,7 @@ export class MobileRuntime {
     phase: 'loading', paired: false, revoked: false, transport: null, error: null, deviceId: null,
     model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
     notificationListenerEnabled: null, pairingInviteExpiresAtMs: null, pairingSas: null,
-    pairingCandidateId: null, pairingOutcome: null,
+    pairingCandidateId: null, pairingOutcome: null, shareTransfer: null,
   };
 
   getSnapshot = (): RuntimeSnapshot => this.current;
@@ -321,6 +342,7 @@ export class MobileRuntime {
       pairingSas: this.pairingSas,
       pairingCandidateId: this.pairingCandidateId,
       pairingOutcome: this.pairingOutcome,
+      shareTransfer: this.shareTransfer,
     };
     const label = this.statusLabel();
     if (nectoNative && label !== this.lastStatusLabel) {
@@ -1589,7 +1611,13 @@ export class MobileRuntime {
     this.appendHistory(history);
   }
 
-  private async sendFileToLANPeers(data: Uint8Array, name: string, mime?: string): Promise<AddressOrigin> {
+  private async sendFileToLANPeers(
+    data: Uint8Array,
+    name: string,
+    mime?: string,
+    onBytesProgress?: (uploadedBytes: number, totalBytes: number) => void,
+    signal?: AbortSignal,
+  ): Promise<AddressOrigin> {
     if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
     if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     const peers = this.directSendPeers();
@@ -1598,13 +1626,19 @@ export class MobileRuntime {
     let deliveredId: string | null = null;
     let lastError: unknown;
     for (const peer of peers) {
+      if (signal?.aborted) break;
       try {
         const {session, origin} = await this.connectPeer(toHex(peer.deviceId));
-        const result = await session.sendFile(data, name, {mime, timeoutMs: 120_000});
+        const result = await session.sendFile(data, name, {
+          mime, timeoutMs: SHARED_FILE_TIMEOUT_MS,
+          ...(onBytesProgress ? {onBytesProgress} : {}),
+          ...(signal ? {signal} : {}),
+        });
         delivered = origin;
         if (!deliveredId) deliveredId = toHex(result.msgId);
       } catch (error) {
         lastError = error;
+        if (signal?.aborted) break;
       }
     }
     if (delivered) {
@@ -1725,6 +1759,184 @@ export class MobileRuntime {
     return removed;
   }
 
+  private beginShareTransfer(item: PendingShare): void {
+    this.shareTransfer = {
+      id: item.id,
+      name: item.name || 'shared-file',
+      size: item.size,
+      transferredBytes: 0,
+    };
+    this.shareProgressEmitAt = Date.now();
+    this.emit();
+  }
+
+  private updateShareTransfer(itemID: string, uploadedBytes: number, force = false): void {
+    const current = this.shareTransfer;
+    if (!current || current.id !== itemID) return;
+    const bounded = Math.max(current.transferredBytes, Math.min(current.size, uploadedBytes));
+    const uploaded = current.size > 0 && bounded >= current.size;
+    const becameAwaiting = uploaded && !current.awaitingConfirmation;
+    this.shareTransfer = {
+      ...current,
+      transferredBytes: bounded,
+      ...(uploaded ? {awaitingConfirmation: true} : {}),
+    };
+    const now = Date.now();
+    // The last poll often lands just under the throttle window. Always publish
+    // the transition to "uploaded, waiting for the peer" so the progress bar
+    // cannot stay stuck at an older percentage while FileOffer/FileDone run.
+    if (!force && !becameAwaiting && now - this.shareProgressEmitAt < 500) return;
+    this.shareProgressEmitAt = now;
+    this.emit();
+  }
+
+  private clearShareTransfer(itemID?: string): void {
+    if (!this.shareTransfer || (itemID && this.shareTransfer.id !== itemID)) return;
+    this.shareTransfer = null;
+    this.emit();
+  }
+
+  /** Ask the active shared-file upload to stop. The queued item is discarded. */
+  cancelShareTransfer(): void {
+    if (!this.shareAbort || !this.shareTransfer) return;
+    this.shareAbort.abort();
+    this.shareTransfer = {...this.shareTransfer, cancelling: true};
+    this.emit();
+  }
+
+  /**
+   * Read a queued share in bounded slices. The native module copies the URI
+   * into its inbox first; videos are far too large to pass through the bridge
+   * as one base64 value.
+   */
+  private async readSharedFileBytes(item: PendingShare): Promise<Uint8Array> {
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
+    if (nectoNative.readSharedFileChunk && Number.isSafeInteger(item.size) && item.size > 0) {
+      const bytes = new Uint8Array(item.size);
+      let offset = 0;
+      while (offset < item.size) {
+        const length = Math.min(SHARED_FILE_CHUNK_BYTES, item.size - offset);
+        const base64 = await nectoNative.readSharedFileChunk(item.id, offset, length);
+        if (!base64) break;
+        const chunk = decodeBase64(base64);
+        if (chunk.length === 0) break;
+        if (offset + chunk.length > item.size) throw new Error('分享的文件内容已变化，请重新分享。');
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+      if (offset !== item.size) throw new Error('无法读取完整的分享文件，请重新分享。');
+      return bytes;
+    }
+    return decodeBase64(await nectoNative.readSharedFile(item.id));
+  }
+
+  private async *readSharedFileChunks(item: PendingShare): AsyncGenerator<Uint8Array> {
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
+    if (!nectoNative.readSharedFileChunk || !Number.isSafeInteger(item.size) || item.size <= 0) {
+      yield await this.readSharedFileBytes(item);
+      return;
+    }
+    let offset = 0;
+    while (offset < item.size) {
+      const length = Math.min(SHARED_FILE_CHUNK_BYTES, item.size - offset);
+      const base64 = await nectoNative.readSharedFileChunk(item.id, offset, length);
+      if (!base64) break;
+      const chunk = decodeBase64(base64);
+      if (chunk.length === 0) break;
+      if (offset + chunk.length > item.size) throw new Error('分享的文件内容已变化，请重新分享。');
+      yield chunk;
+      offset += chunk.length;
+    }
+    if (offset !== item.size) throw new Error('无法读取完整的分享文件，请重新分享。');
+  }
+
+  private nativeFileEncoderAvailable(): boolean {
+    return Boolean(
+      nectoNative?.prepareSharedFile &&
+        nectoNative.nextPreparedFileFrame &&
+        nectoNative.finishPreparedFile &&
+        nectoNative.closePreparedFile,
+    );
+  }
+
+  private sendSharedFileNatively(
+    session: DeviceSession,
+    item: PendingShare,
+    name: string,
+    onBytesProgress: (uploadedBytes: number, totalBytes: number) => void,
+    signal: AbortSignal,
+  ): Promise<SendFileResult> {
+    const native = nectoNative;
+    if (!native?.prepareSharedFile || !native.nextPreparedFileFrame ||
+        !native.finishPreparedFile || !native.closePreparedFile) {
+      return Promise.reject(new Error('当前版本不支持原生分享编码，请更新 Necto。'));
+    }
+    return session.sendPreparedFile(async ({transferId, epoch, knotKey}) => {
+      const prepared = await native.prepareSharedFile!(
+        item.id, encodeBase64(knotKey), encodeBase64(transferId),
+      );
+      return {
+        size: prepared.size,
+        async nextFrame() {
+          const raw = await native.nextPreparedFileFrame!(prepared.handle);
+          if (!raw) return null;
+          let parsed: {frame?: unknown; plainLen?: unknown};
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            throw new Error('无法读取原生分享分块。');
+          }
+          if (typeof parsed.frame !== 'string' || typeof parsed.plainLen !== 'number') {
+            throw new Error('无法读取原生分享分块。');
+          }
+          return {frame: decodeBase64(parsed.frame), plainLen: parsed.plainLen};
+        },
+        async finish(meta) {
+          const raw = await native.finishPreparedFile!(
+            prepared.handle, meta.name, meta.mime ?? '', meta.epoch, meta.createdAtMs,
+          );
+          let parsed: {manifest?: unknown; chunkCount?: unknown; size?: unknown};
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            throw new Error('无法生成原生分享文件描述。');
+          }
+          if (typeof parsed.manifest !== 'string' ||
+              typeof parsed.chunkCount !== 'number' ||
+              typeof parsed.size !== 'number') {
+            throw new Error('无法生成原生分享文件描述。');
+          }
+          return {
+            manifest: decodeBase64(parsed.manifest),
+            chunkCount: parsed.chunkCount,
+            size: parsed.size,
+          };
+        },
+        async uploadDirect(transport, ctx) {
+          const upload = transport.uploadPreparedFile;
+          if (typeof upload !== 'function') return null;
+          let timer: ReturnType<typeof setInterval> | null = null;
+          const readProgress = nectoNative?.preparedFileUploadProgress;
+          if (readProgress) {
+            timer = setInterval(() => {
+              void readProgress.call(nectoNative, prepared.handle).then((progress) => {
+                ctx.onBytesProgress?.(progress.uploadedBytes, prepared.size);
+              }).catch(() => undefined);
+            }, 500);
+          }
+          try {
+            return await upload.call(transport, prepared.handle, {signal: ctx.signal});
+          } finally {
+            if (timer !== null) clearInterval(timer);
+          }
+        },
+        close: () => native.closePreparedFile!(prepared.handle).catch(() => undefined),
+      };
+    }, name, {
+      mime: item.mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, onBytesProgress, signal,
+    });
+  }
+
   /** Push pending ACTION_SEND / quick-tile items via NAS or the LAN fallback. */
   async drainPendingShares(): Promise<void> {
     if (this.drainingShares || !nectoNative || !this.binding || this.paused) return;
@@ -1735,45 +1947,79 @@ export class MobileRuntime {
       for (;;) {
         const item = await nectoNative.takePendingShare();
         if (!item) break;
+        let shareController: AbortController | null = null;
         try {
           if (item.kind === 'text' && item.text) {
             await this.sendText(item.text);
           } else if (item.kind === 'file') {
-            const base64 = await nectoNative.readSharedFile(item.id);
-            const bytes = decodeBase64(base64);
-            if (this.session && this.phase === 'online') {
-              const result = await this.session.sendFile(bytes, item.name || 'shared-file', {
-                mime: item.mime, timeoutMs: 120_000,
-              });
-              this.appendHistory({
-                id: toHex(result.msgId), direction: 'out', kind: 'file',
-                name: item.name, size: item.size, atMs: Date.now(),
-              });
-            } else {
-              await this.sendFileToLANPeers(bytes, item.name || 'shared-file', item.mime);
+            const name = item.name || 'shared-file';
+            const controller = new AbortController();
+            shareController = controller;
+            this.shareAbort = controller;
+            this.beginShareTransfer(item);
+            try {
+              const onBytesProgress = (uploadedBytes: number) =>
+                this.updateShareTransfer(item.id, uploadedBytes);
+              if (this.session && this.phase === 'online') {
+                const session = this.session;
+                const result = this.nativeFileEncoderAvailable()
+                  ? await this.sendSharedFileNatively(
+                      session, item, name, onBytesProgress, controller.signal,
+                    )
+                  : nectoNative.readSharedFileChunk && item.size > 0
+                  ? await session.sendFileStream(this.readSharedFileChunks(item), item.size, name, {
+                      mime: item.mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, onBytesProgress,
+                      signal: controller.signal,
+                    })
+                  : await session.sendFile(await this.readSharedFileBytes(item), name, {
+                      mime: item.mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, onBytesProgress,
+                      signal: controller.signal,
+                    });
+                if (controller.signal.aborted) throw new Error('device: file transfer cancelled');
+                this.appendHistory({
+                  id: toHex(result.msgId), direction: 'out', kind: 'file',
+                  name: item.name, size: item.size, atMs: Date.now(),
+                });
+              } else {
+                const bytes = await this.readSharedFileBytes(item);
+                await this.sendFileToLANPeers(
+                  bytes, name, item.mime, onBytesProgress, controller.signal,
+                );
+              }
+            } finally {
+              if (this.shareAbort === controller) this.shareAbort = null;
+              this.clearShareTransfer(item.id);
             }
           }
           this.shareRetryAt = 0;
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
         } catch (error) {
+          if (shareController?.signal.aborted) {
+            this.shareRetryAt = 0;
+            await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
+            this.setPairingOutcome('success', '已取消分享。');
+            this.emit();
+            break;
+          }
           const offlineNow = !(this.session && this.phase === 'online');
           if (offlineNow && nectoNative.requeuePendingShare) {
             await nectoNative.requeuePendingShare(item).catch(() => undefined);
             this.shareRetryAt = Date.now() + 30_000;
-            this.error =
-              'NAS 离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+            this.setPairingOutcome('danger', SHARE_OFFLINE_MESSAGE);
             this.emit();
             break;
           }
-          this.error = '分享发送失败，请稍后重试。';
+          this.setPairingOutcome('danger', SHARE_FAILED_MESSAGE);
           this.emit();
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
         }
       }
     } catch (error) {
-      this.error = errorText(error);
+      console.warn('[necto] share send failed', error);
+      this.setPairingOutcome('danger', SHARE_FAILED_MESSAGE);
       this.emit();
     } finally {
+      this.clearShareTransfer();
       this.drainingShares = false;
     }
   }

@@ -8,8 +8,9 @@ import {
   View,
 } from 'react-native';
 import type {PairingOutcome, RuntimeSnapshot} from '../runtime';
+import {mobileRuntime as runtime} from '../appRuntime';
 import {C} from '../theme';
-import {StatusBadge} from '../ui';
+import {StatusBadge, formatBytes} from '../ui';
 import {
   CONNECTED_TABS,
   type ConnectedTab,
@@ -36,6 +37,20 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   const scrollRef = useRef<ScrollView>(null);
   const current =
     CONNECTED_TABS.find(item => item.key === tab) ?? CONNECTED_TABS[0];
+  const shareTransfer = snapshot.shareTransfer ?? null;
+  const sharePercent =
+    shareTransfer && shareTransfer.size > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.floor(
+              (shareTransfer.transferredBytes / shareTransfer.size) * 100,
+            ),
+          ),
+        )
+      : 0;
+  const awaitingConfirmation = Boolean(shareTransfer?.awaitingConfirmation);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({y: 0, animated: false});
@@ -75,6 +90,72 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
         </View>
         <StatusBadge snapshot={snapshot} />
       </View>
+
+      {shareTransfer ? (
+        <View
+          style={styles.shareProgress}
+          accessibilityRole="progressbar"
+          accessibilityLabel={
+            awaitingConfirmation
+              ? `已发送 ${shareTransfer.name}，等待对方确认`
+              : `正在发送 ${shareTransfer.name}`
+          }
+          accessibilityValue={{min: 0, max: 100, now: sharePercent}}>
+          <View style={styles.shareProgressHead}>
+            <View style={styles.shareProgressCopy}>
+              <Text style={styles.shareProgressEyebrow}>
+                {awaitingConfirmation
+                  ? 'SHARING · 等待对方确认'
+                  : 'SHARING · 分享发送中'}
+              </Text>
+              <Text style={styles.shareProgressName} numberOfLines={1}>
+                {shareTransfer.name}
+              </Text>
+            </View>
+            <Text style={styles.shareProgressPercent}>
+              {shareTransfer.transferredBytes > 0
+                ? `${sharePercent}%`
+                : '准备中'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                shareTransfer.cancelling ? '正在取消分享' : '取消分享'
+              }
+              accessibilityState={{disabled: Boolean(shareTransfer.cancelling)}}
+              disabled={Boolean(shareTransfer.cancelling)}
+              hitSlop={8}
+              onPress={() => runtime.cancelShareTransfer()}
+              style={[
+                styles.shareCancel,
+                shareTransfer.cancelling && styles.shareCancelDisabled,
+              ]}>
+              <Text style={styles.shareCancelText}>
+                {shareTransfer.cancelling ? '正在取消…' : '取消'}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={styles.shareProgressTrack}>
+            <View
+              style={[
+                styles.shareProgressFill,
+                {width: `${Math.max(2, sharePercent)}%`},
+              ]}
+            />
+          </View>
+          <Text style={styles.shareProgressMeta}>
+            {awaitingConfirmation
+              ? '文件已上传，正在等待对方确认接收…'
+              : shareTransfer.transferredBytes > 0
+              ? `${formatBytes(shareTransfer.transferredBytes)} / ${formatBytes(
+                  shareTransfer.size,
+                )} · 发送时可继续使用其他页面`
+              : `${formatBytes(
+                  shareTransfer.size,
+                )} · 正在准备文件，发送时可继续使用其他页面`}
+          </Text>
+        </View>
+      ) : null}
 
       <ScrollView
         ref={scrollRef}
@@ -205,6 +286,72 @@ const styles = StyleSheet.create({
   brand: {fontSize: 18, fontWeight: '800', letterSpacing: 1.8, color: C.ink},
   slash: {fontSize: 15, color: C.faint, marginHorizontal: 7},
   crumb: {flexShrink: 1, fontSize: 12, fontWeight: '600', color: C.muted},
+  shareProgress: {
+    marginHorizontal: 14,
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.card,
+    elevation: 2,
+    shadowColor: C.ink,
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: {width: 0, height: 2},
+  },
+  shareProgressHead: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  shareProgressCopy: {flex: 1},
+  shareProgressEyebrow: {
+    fontSize: 9,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    color: C.accent,
+  },
+  shareProgressName: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '700',
+    color: C.ink,
+    marginTop: 2,
+  },
+  shareProgressPercent: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: C.accent,
+    fontVariant: ['tabular-nums'],
+  },
+  shareCancel: {
+    marginLeft: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.paperQuiet,
+  },
+  shareCancelDisabled: {opacity: 0.55},
+  shareCancelText: {fontSize: 10.5, fontWeight: '700', color: C.muted},
+  shareProgressTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: C.divider,
+    marginTop: 9,
+  },
+  shareProgressFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: C.accent,
+  },
+  shareProgressMeta: {
+    fontSize: 10,
+    lineHeight: 14,
+    color: C.faint,
+    marginTop: 6,
+  },
   scrollView: {flex: 1},
   content: {paddingHorizontal: 18, paddingTop: 15, paddingBottom: 28},
   tabBar: {

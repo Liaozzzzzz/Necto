@@ -55,4 +55,22 @@ describe("nativeQuicBridge", () => {
       "acceptStream:3:100", "read:4:64", "write:4:CQgH", "exporter:3:necto/1/bind:4", "close:4",
     ]);
   });
+
+  it("exposes the optional prepared-file upload fast path", async () => {
+    const calls: string[] = [];
+    const native = {
+      async uploadPreparedFile(fileHandle: number, stream: number, key: string, direction: number) {
+        calls.push(`upload:${fileHandle}:${stream}:${key}:${direction}`);
+        return { chunkCount: 2, uploadedBytes: 123 };
+      },
+      async cancelPreparedFileUpload(handle: number) {
+        calls.push(`cancel:${handle}`);
+      },
+    } as unknown as NativeQuicBridgeModule;
+    const bridge = nativeQuicBridge(native);
+    expect(await bridge.uploadPreparedFile!(7, 9, Uint8Array.from([1, 2, 3]), 0))
+      .toEqual({ chunkCount: 2, uploadedBytes: 123 });
+    await bridge.cancelPreparedFileUpload!(7);
+    expect(calls).toEqual(["upload:7:9:AQID:0", "cancel:7"]);
+  });
 });
