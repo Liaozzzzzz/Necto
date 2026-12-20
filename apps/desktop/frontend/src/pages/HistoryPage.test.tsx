@@ -171,7 +171,7 @@ describe("HistoryPage history details", () => {
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
 
-  it("keeps sensitive detail action labels intact in an adaptive grid", () => {
+  it("keeps sensitive detail actions on two adaptive rows without stretching delete", () => {
     const detail = makeDetail({ sensitive: true, text: "password = hidden" });
     renderDetail(detail, [], undefined, undefined, null, { onShare: vi.fn() });
     const apply = screen.getByRole("button", { name: "放回剪贴板" });
@@ -185,8 +185,10 @@ describe("HistoryPage history details", () => {
     }
     expect(actionRow).toHaveClass(
       "grid",
-      "grid-cols-[repeat(auto-fit,minmax(132px,1fr))]",
+      "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]",
     );
+    expect(apply).toHaveClass("col-span-full");
+    expect(remove).toHaveClass("shrink-0");
     for (const button of [apply, share, pin, remove]) {
       expect(button.parentElement).toBe(actionRow);
     }

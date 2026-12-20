@@ -684,13 +684,13 @@ export function HistoryPage({
                 className={cn(
                   "mt-5 gap-2",
                   showSensitiveShare
-                    ? "grid grid-cols-[repeat(auto-fit,minmax(132px,1fr))]"
+                    ? "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                     : "flex flex-wrap",
                 )}
               >
                 <button
                   type="button"
-                  className={cn(buttonPrimary, "flex-1 whitespace-nowrap")}
+                  className={cn(buttonPrimary, "col-span-full flex-1 whitespace-nowrap")}
                   disabled={busy === `apply:${detail.id}`}
                   onClick={() => onApply(detail.id)}
                 >
@@ -725,7 +725,7 @@ export function HistoryPage({
                   type="button"
                   aria-label="删除这条记录"
                   title="删除这条记录"
-                  className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
+                  className={cn(buttonGhost, "shrink-0 text-danger hover:bg-danger-soft hover:text-danger")}
                   disabled={busy === `delete:${detail.id}`}
                   onClick={() => onDelete(detail.id)}
                 >
