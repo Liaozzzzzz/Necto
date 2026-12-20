@@ -258,7 +258,7 @@ export function HistoryTab({
       </Panel>
 
       <Text style={styles.footnote}>
-        收到的文字会自动放进系统剪贴板；如果剪贴板中的重要内容被覆盖，可以在上方找到并再次复制。
+        收到的普通文字会自动放进系统剪贴板；敏感内容只保存在历史里，可点「复制」手动放回。
       </Text>
     </>
   );

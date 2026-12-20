@@ -341,6 +341,11 @@ const (
 	AckApplied AckResult = 0
 	AckSkipped AckResult = 1
 	AckFailed  AckResult = 2
+	// AckStored means the receiver saved the clip to its local history but
+	// deliberately did not write it to the system clipboard. The receiving
+	// user can apply it manually. This is the acknowledgement for a
+	// peer-confirmed sensitive clip.
+	AckStored AckResult = 3
 )
 
 func (r AckResult) String() string {
@@ -351,6 +356,8 @@ func (r AckResult) String() string {
 		return "skipped"
 	case AckFailed:
 		return "failed"
+	case AckStored:
+		return "stored"
 	default:
 		return fmt.Sprintf("unknown(%d)", uint8(r))
 	}

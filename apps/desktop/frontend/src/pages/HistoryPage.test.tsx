@@ -117,6 +117,27 @@ describe("HistoryPage delivery ledger", () => {
     expect(screen.getByText("尝试 3 次")).toBeInTheDocument();
     expect(screen.getByText("no applier")).toBeInTheDocument();
   });
+
+  it("shows a stored sensitive receipt as received, without offering a retry", () => {
+    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a9", preview: "sensitive" });
+    const detail = makeDetail({ ...event, text: "sensitive", sensitive: true });
+    const rows: DesktopDelivery[] = [
+      {
+        peer_id: "55555555555555555555555555555555",
+        peer_name: "客厅电脑",
+        state: "stored",
+        state_code: 5,
+        attempts: 1,
+        next_try_ms: 0,
+        acked_at_ms: 1_766_000_001_000,
+        expires_at_ms: 0,
+        reason: "sensitive: stored; manual confirmation required",
+      },
+    ];
+    renderDetail(detail, rows);
+    expect(screen.getByText("已收到")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  });
 });
 
 

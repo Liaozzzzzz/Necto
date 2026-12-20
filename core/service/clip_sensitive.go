@@ -14,8 +14,9 @@ import (
 
 // handleSensitiveRemoteClip stores a peer-confirmed sensitive ClipPut in
 // local history but never writes it to the system clipboard automatically.
-// The sender gets ClipAck(skipped); the receiving user can still apply the
-// entry manually from history (the "手动优于自动" rule).
+// The sender gets ClipAck(stored) so it can show that the content arrived;
+// the receiving user can still apply the entry manually from history (the
+// "手动优于自动" rule).
 func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClient, env envelope.Envelope,
 	clip clipboard.ClipPut, key []byte, nowMs int64) error {
 	if clip.Payload.Inline == nil || clip.Kind == protocol.KindFileList {
@@ -64,8 +65,8 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}
-	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
-		"sensitive: manual confirmation required", 0)
+	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckStored,
+		"sensitive: stored; manual confirmation required", 0)
 }
 
 // RepublishEvent explicitly publishes an already stored local clipboard event.

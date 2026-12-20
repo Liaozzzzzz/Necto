@@ -208,7 +208,8 @@ func TestClipAckRoundTrip(t *testing.T) {
 	cases := []ClipAck{
 		{EventID: seq(1, 16), Origin: seq(2, 16), Seq: 9, Result: AckApplied, AppliedAtMs: 1766000000001},
 		{EventID: seq(3, 16), Origin: seq(4, 16), Seq: 10, Result: AckSkipped, Reason: &reason, AppliedAtMs: -1},
-		{EventID: seq(5, 16), Origin: seq(6, 16), Seq: 11, Result: 99, AppliedAtMs: 0},
+		{EventID: seq(5, 16), Origin: seq(6, 16), Seq: 11, Result: AckStored, AppliedAtMs: 0},
+		{EventID: seq(7, 16), Origin: seq(8, 16), Seq: 12, Result: 99, AppliedAtMs: 0},
 	}
 	for i, a := range cases {
 		b, err := a.Encode()
@@ -223,7 +224,7 @@ func TestClipAckRoundTrip(t *testing.T) {
 			t.Fatalf("case %d decoded = %#v, want %#v", i, got, a)
 		}
 	}
-	if AckApplied.String() != "applied" || AckResult(99).String() != "unknown(99)" {
+	if AckApplied.String() != "applied" || AckStored.String() != "stored" || AckResult(99).String() != "unknown(99)" {
 		t.Error("unexpected AckResult.String output")
 	}
 	if _, err := (ClipAck{EventID: make([]byte, 15)}).Encode(); !errors.Is(err, ErrBadMessage) {

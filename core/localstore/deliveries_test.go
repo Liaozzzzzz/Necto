@@ -129,6 +129,35 @@ func TestDeliveryUnknownResultIsFailed(t *testing.T) {
 	}
 }
 
+func TestDeliveryStoredAckIsTerminal(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	eventID := bytes.Repeat([]byte{0x35}, 16)
+	msgID := bytes.Repeat([]byte{0x45}, 16)
+	peer := bytes.Repeat([]byte{0x56}, 16)
+	if err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
+		MsgID: msgID, Kind: "clip", Payload: []byte{0xa0}, CreatedAtMs: 1000,
+	}, eventID, [][]byte{peer}, 1100, 5000); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := st.AckDelivery(ctx, eventID, peer, 3, "sensitive: stored", 1200); err != nil || !changed {
+		t.Fatalf("stored ack = %v, %v", changed, err)
+	}
+	rows, err := st.DeliveriesForEvent(ctx, eventID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("stored delivery rows = %+v, %v", rows, err)
+	}
+	if rows[0].State != DeliveryStored || !rows[0].State.Terminal() || rows[0].AckedAtMs != 1200 {
+		t.Fatalf("stored delivery = %+v", rows[0])
+	}
+	if err := rows[0].Validate(); err != nil {
+		t.Fatalf("stored delivery validation = %v", err)
+	}
+	if due, err := st.DueDeliveryMessages(ctx, 1300, 10); err != nil || len(due) != 0 {
+		t.Fatalf("stored delivery still due: %x, %v", due, err)
+	}
+}
+
 func TestListEventsSentToPeer(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

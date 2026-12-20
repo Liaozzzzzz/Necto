@@ -237,6 +237,11 @@ export interface DeviceSessionConfig {
   directPeer?: boolean;
   /** Clipboard kinds this caller can apply. Defaults to plain text only. */
   acceptedClipKinds?: number[];
+  /**
+   * Called for every verified ClipPut, including sensitive ones. A sensitive
+   * record must be stored for manual confirmation by the caller, not written
+   * to the clipboard automatically.
+   */
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
@@ -1283,31 +1288,31 @@ export class DeviceSession {
       }
       this.sendClipAck(env, clip, result, reason, appliedAtMs);
     };
-    if (this.seenMessageSet.has(hexBytes(env.msgId))) {
+    const messageSeen = this.seenMessageSet.has(hexBytes(env.msgId));
+    const eventSeen = this.seenEventSet.has(hexBytes(clip.eventId));
+    if (messageSeen || eventSeen) {
       const prior = this.clipOutcomes.get(outcomeKey);
-      if (prior) this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
-      else this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate or already handled");
-      return;
+      if (prior) {
+        this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
+        return;
+      }
+      if (!clip.sensitive) {
+        this.sendClipAck(env, clip, ClipAckResult.Skipped,
+          messageSeen ? "duplicate or already handled" : "duplicate event");
+        return;
+      }
+      // Older app builds marked sensitive clips as seen while dropping them.
+      // Let the handler see them again; it ignores events already in history.
     }
     const freshMessage = this.rememberMessage(env.msgId);
-    const freshEvent = this.rememberEvent(clip.eventId);
+    this.rememberEvent(clip.eventId);
     if (freshMessage) this.emitState();
-    if (!freshEvent) {
-      const prior = this.clipOutcomes.get(outcomeKey);
-      if (prior) this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
-      else this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate event");
-      return;
-    }
     if (clip.payload.inline === undefined) {
       sendOutcome(ClipAckResult.Skipped, "unsupported clip kind or payload");
       return;
     }
     if (!this.acceptedClipKinds.has(clip.kind)) {
       sendOutcome(ClipAckResult.Skipped, "unsupported clip kind");
-      return;
-    }
-    if (clip.sensitive) {
-      sendOutcome(ClipAckResult.Skipped, "sensitive");
       return;
     }
     if (!this.onClip) {
@@ -1323,10 +1328,15 @@ export class DeviceSession {
     };
     try {
       await this.onClip(record);
-      sendOutcome(ClipAckResult.Applied);
+      if (clip.sensitive) {
+        sendOutcome(ClipAckResult.Stored, "sensitive: stored; manual confirmation required");
+      } else {
+        sendOutcome(ClipAckResult.Applied);
+      }
     } catch (err) {
       this.noteError(err);
-      sendOutcome(ClipAckResult.Failed, "clipboard apply failed");
+      sendOutcome(ClipAckResult.Failed,
+        clip.sensitive ? "sensitive clip store failed" : "clipboard apply failed");
     }
   }
 

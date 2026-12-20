@@ -36,6 +36,7 @@ function deliveryStateLabel(state: DesktopDelivery["state"]): string {
     case "queued": return "待发送";
     case "sent": return "已发送";
     case "acked": return "已确认";
+    case "stored": return "已收到";
     case "skipped": return "已跳过";
     case "failed": return "失败";
     default: return "未知";
@@ -44,7 +45,8 @@ function deliveryStateLabel(state: DesktopDelivery["state"]): string {
 
 function deliveryStateTone(state: DesktopDelivery["state"]): string {
   switch (state) {
-    case "acked": return "bg-moss-soft text-moss";
+    case "acked":
+    case "stored": return "bg-moss-soft text-moss";
     case "skipped":
     case "failed": return "bg-danger-soft text-danger";
     case "queued":
@@ -535,7 +537,9 @@ export function HistoryPage({
                   {detail.sensitive && (
                     <p className="flex items-start gap-1.5 rounded-xl border border-danger/15 bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger">
                       <Icon name="shield" size={13} className="mt-0.5 shrink-0" />
-                      敏感内容：默认只保存在本机，不会自动写入剪贴板或自动发送；如需发送，请手动确认。
+                      {detail.apply_state === 2
+                        ? "敏感内容：已收到并保存在本机历史，但未自动写入剪贴板；可点「放回剪贴板」手动使用。"
+                        : "敏感内容：默认只保存在本机，不会自动写入剪贴板或自动发送；如需发送，请手动确认。"}
                     </p>
                   )}
                   {detail.degraded_from ? (
@@ -635,10 +639,10 @@ export function HistoryPage({
                           <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium", deliveryStateTone(delivery.state))}>
                             {deliveryStateLabel(delivery.state)}
                           </span>
-                          {delivery.state === "acked" && delivery.acked_at_ms > 0 && (
+                          {(delivery.state === "acked" || delivery.state === "stored") && delivery.acked_at_ms > 0 && (
                             <p className="mt-0.5 text-[10px] text-faint">{formatDateTime(delivery.acked_at_ms)}</p>
                           )}
-                          {delivery.state !== "acked" && (
+                          {delivery.state !== "acked" && delivery.state !== "stored" && (
                             <button
                               type="button"
                               className="mt-1 block text-[10px] font-medium text-moss underline decoration-dotted underline-offset-2 disabled:opacity-50"

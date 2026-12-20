@@ -165,21 +165,54 @@ describe("DeviceSession", () => {
     expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[1]), k1, receiver.ed25519Public).result)
       .toBe(ClipAckResult.Applied);
 
-    // Sensitive clips are acknowledged and never stored or applied.
+    // Sensitive clips reach the handler so the caller can store them, but the
+    // caller must not auto-apply them. The sender gets an explicit Stored ack.
     const sensitive = clipEnvelope(sender, "secret", 2, true);
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sensitive.env) });
     await waitFor(() => transport.delivered.length === 3, "sensitive DeliveredAck");
-    expect(records).toHaveLength(1);
+    expect(records).toHaveLength(2);
+    expect(records[1].text).toBe("secret");
+    expect(records[1].sensitive).toBe(true);
     await waitFor(() => transport.sentEnvelopes.length === 3, "sensitive ClipAck");
-    const skipped = openClipAck(decodeEnvelope(transport.sentEnvelopes[2]), k1, receiver.ed25519Public);
-    expect(skipped.result).toBe(ClipAckResult.Skipped);
-    expect(skipped.reason).toBe("sensitive");
+    const stored = openClipAck(decodeEnvelope(transport.sentEnvelopes[2]), k1, receiver.ed25519Public);
+    expect(stored.result).toBe(ClipAckResult.Stored);
+    expect(stored.reason).toBe("sensitive: stored; manual confirmation required");
 
     const state = session.stateSnapshot();
     expect(state.nextSeq).toBe(1);
     expect(state.seenMessageIds).toContain(header.msgId.reduce((s, b) => s + b.toString(16).padStart(2, "0"), ""));
     expect(state.peers[0].deviceId).toEqual(sender.deviceId);
     expect(states.length).toBeGreaterThan(0);
+    await session.stop();
+  });
+
+  it("redelivers a previously seen sensitive clip that has no stored outcome", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const sensitive = clipEnvelope(sender, "legacy secret", 2, true);
+    const session = await baseSession(receiver, transport, {
+      onClip: (record) => { records.push(record); },
+      seenMessageIds: [hexId(sensitive.header.msgId)],
+      seenEventIds: [hexId(sensitive.eventId)],
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList for legacy clip");
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sensitive.env) });
+    await waitFor(() => records.length === 1, "legacy sensitive clip callback");
+    expect(records[0].sensitive).toBe(true);
+    await waitFor(() => transport.sentEnvelopes.length === 1, "Stored ClipAck for legacy clip");
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Stored);
+
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sensitive.env) });
+    await waitFor(() => transport.delivered.length === 2, "delivered ack for duplicate");
+    await waitFor(() => transport.sentEnvelopes.length === 2, "duplicate Stored ClipAck");
+    expect(records).toHaveLength(1);
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[1]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Stored);
     await session.stop();
   });
 

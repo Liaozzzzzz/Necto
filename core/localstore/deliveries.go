@@ -18,11 +18,14 @@ const (
 	DeliveryAcked   DeliveryState = 2
 	DeliverySkipped DeliveryState = 3
 	DeliveryFailed  DeliveryState = 4
+	// DeliveryStored means the receiver saved a sensitive clip to its history
+	// for manual confirmation. It is terminal: the content did arrive.
+	DeliveryStored DeliveryState = 5
 )
 
 // Terminal reports whether no further retry should be scheduled.
 func (s DeliveryState) Terminal() bool {
-	return s == DeliveryAcked || s == DeliverySkipped || s == DeliveryFailed
+	return s == DeliveryAcked || s == DeliverySkipped || s == DeliveryFailed || s == DeliveryStored
 }
 
 // Delivery is one per-recipient state for a local event. MsgID links it back
@@ -54,7 +57,7 @@ func (d Delivery) Validate() error {
 		return fmt.Errorf("localstore: delivery msg_id is %d bytes", len(d.MsgID))
 	}
 	switch d.State {
-	case DeliveryQueued, DeliverySent, DeliveryAcked, DeliverySkipped, DeliveryFailed:
+	case DeliveryQueued, DeliverySent, DeliveryAcked, DeliverySkipped, DeliveryFailed, DeliveryStored:
 	default:
 		return fmt.Errorf("localstore: unknown delivery state %d", d.State)
 	}
@@ -436,6 +439,8 @@ func (s *Store) AckDelivery(ctx context.Context, eventID, peerID []byte, result 
 		state = DeliverySkipped
 	case 2:
 		state = DeliveryFailed
+	case 3:
+		state = DeliveryStored
 	default:
 		state = DeliveryFailed
 		if reason == "" {

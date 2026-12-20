@@ -58,7 +58,7 @@ export interface HistoryDetail extends HistoryEvent {
 export interface DesktopDelivery {
   peer_id: string;
   peer_name: string;
-  state: "queued" | "sent" | "acked" | "skipped" | "failed" | "unknown";
+  state: "queued" | "sent" | "acked" | "stored" | "skipped" | "failed" | "unknown";
   state_code: number;
   attempts: number;
   next_try_ms: number;

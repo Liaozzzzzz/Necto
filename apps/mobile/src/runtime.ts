@@ -1390,23 +1390,27 @@ export class MobileRuntime {
   }
 
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
+    const id = toHex(record.eventId);
+    if (this.history.some(entry => entry.kind === 'text' && entry.id === id)) return;
     let historyText = record.text;
     let clipKind: HistoryEntry['clipKind'] = 'text';
     let payloadBase64: string | undefined;
     if (record.kind === ClipKind.HTML || record.kind === ClipKind.RTF || record.kind === ClipKind.ImagePNG) {
       if (!record.inline || record.inline.length === 0) throw new Error('剪贴板内容为空。');
-      if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
-        throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
-      }
       const kind = record.kind === ClipKind.HTML ? 'html' : record.kind === ClipKind.RTF ? 'rtf' : 'png';
-      const written = await nectoNative.writeClipboardRich(
-        kind, encodeBase64(record.inline), record.preview ?? null,
-      );
-      if (!written) throw new Error('写入剪贴板失败。');
       historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : kind === 'rtf' ? 'RTF 剪贴板' : 'PNG 图片');
       clipKind = kind;
       payloadBase64 = encodeBase64(record.inline);
-    } else {
+      if (!record.sensitive) {
+        if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
+          throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
+        }
+        const written = await nectoNative.writeClipboardRich(
+          kind, payloadBase64, record.preview ?? null,
+        );
+        if (!written) throw new Error('写入剪贴板失败。');
+      }
+    } else if (!record.sensitive) {
       try {
         await nectoNative?.writeClipboard(record.text);
       } catch (error) {
@@ -1414,9 +1418,10 @@ export class MobileRuntime {
       }
     }
     this.appendHistory({
-      id: toHex(record.eventId), direction: 'in', kind: 'text', clipKind, payloadBase64, text: historyText,
+      id, direction: 'in', kind: 'text', clipKind, payloadBase64, text: historyText,
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
       pinned: record.pinned || undefined, sensitive: record.sensitive || undefined,
+      sensitiveRule: record.sensitive ? 'peer' : undefined,
     });
   }
 

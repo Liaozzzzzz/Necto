@@ -39,6 +39,8 @@ func deliveryStateName(state localstore.DeliveryState) string {
 		return "skipped"
 	case localstore.DeliveryFailed:
 		return "failed"
+	case localstore.DeliveryStored:
+		return "stored"
 	default:
 		return "unknown"
 	}
@@ -46,7 +48,7 @@ func deliveryStateName(state localstore.DeliveryState) string {
 
 // GetEventDeliveries returns the per-recipient ClipAck ledger for one local
 // clipboard event so the history detail can show queued/sent/acked/skipped/
-// failed state. It returns an empty list when sync has no active service.
+// failed/stored state. It returns an empty list when sync has no active service.
 func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, error) {
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {

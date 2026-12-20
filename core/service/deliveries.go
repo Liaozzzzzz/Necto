@@ -245,5 +245,8 @@ func (s *Service) clipAckOutcomeForStoredClip(ctx context.Context, clip clipboar
 	if ev.ApplyState == 1 {
 		return clipboard.AckApplied, "", ev.AppliedAtMs, nil
 	}
+	if ev.ApplyState == 2 && ev.Sensitive {
+		return clipboard.AckStored, "sensitive: stored; manual confirmation required", 0, nil
+	}
 	return clipboard.AckFailed, "clipboard apply did not complete", 0, nil
 }

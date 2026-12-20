@@ -42,18 +42,33 @@ func TestSensitiveRemoteClipIsStoredButNotApplied(t *testing.T) {
 	waitFor(t, func() bool {
 		got, err := b.ls.GetEvent(context.Background(), ev.ID)
 		return err == nil && got.Sensitive && got.ApplyState == 2
-	}, "B to store the confirmed-sensitive clip as skipped")
+	}, "B to store the confirmed-sensitive clip without applying it")
 	select {
 	case applied := <-b.applied:
 		t.Fatalf("sensitive clip was auto-applied: %q", applied)
 	case <-time.After(200 * time.Millisecond):
 	}
-	// The sender's delivery ledger records ClipAck(skipped), not acked.
+	// The sender gets an explicit receipt: B stored the clip for manual use.
 	u, _ := uuid.Parse(ev.ID)
 	waitFor(t, func() bool {
 		rows, err := a.ls.DeliveriesForEvent(context.Background(), u[:])
-		return err == nil && len(rows) == 1 && rows[0].State == localstore.DeliverySkipped
-	}, "sender delivery ledger to record skipped sensitive clip")
+		return err == nil && len(rows) == 1 && rows[0].State == localstore.DeliveryStored
+	}, "sender delivery ledger to record the sensitive clip as received")
+
+	// Retrying the delivery must keep reporting "received" instead of turning
+	// the duplicate into a failure because the clip was not auto-applied.
+	if err := a.svc.RetryDelivery(context.Background(), ev.ID, bID.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		rows, err := a.ls.DeliveriesForEvent(context.Background(), u[:])
+		return err == nil && len(rows) == 1 && rows[0].State == localstore.DeliveryStored
+	}, "sender delivery ledger to retain the stored receipt after retry")
+	select {
+	case applied := <-b.applied:
+		t.Fatalf("duplicate sensitive clip was auto-applied: %q", applied)
+	case <-time.After(200 * time.Millisecond):
+	}
 }
 
 func TestHTMLFallsBackToTextWhenRichWriterUnavailable(t *testing.T) {
