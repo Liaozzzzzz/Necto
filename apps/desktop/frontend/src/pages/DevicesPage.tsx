@@ -13,6 +13,7 @@ import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../l
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { MessageDialog } from "../components/MessageDialog";
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -20,6 +21,7 @@ interface DevicesPageProps {
 }
 
 interface Notice {
+  title: string;
   text: string;
   tone: ToastTone;
 }
@@ -53,22 +55,6 @@ function deviceIcon(device: DesktopDevice): IconName {
     default:
       return "devices";
   }
-}
-
-function NoticeBar({ notice }: { notice: Notice | null }) {
-  if (!notice) return null;
-  const tone =
-    notice.tone === "danger"
-      ? "border-danger/15 bg-danger-soft text-danger"
-      : notice.tone === "success"
-        ? "border-moss/20 bg-moss-soft text-moss"
-        : "border-line bg-paper text-muted";
-  return (
-    <div role="status" className={cn("mt-5 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-[12px]", tone)}>
-      <Icon name={notice.tone === "danger" ? "alert" : "check"} size={15} className="mt-0.5 shrink-0" />
-      <span className="break-words leading-relaxed">{notice.text}</span>
-    </div>
-  );
 }
 
 function DeviceRow({
@@ -152,6 +138,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
+  const [acknowledgedSasIds, setAcknowledgedSasIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
@@ -166,7 +153,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       const next = await desktop.getDevices();
       setDevices(next);
     } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
+      setNotice({ title: "读取设备失败", text: errorText(caught), tone: "danger" });
     } finally {
       setLoading(false);
     }
@@ -182,13 +169,14 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     try {
       const reachable = await desktop.probeLanPeer(device.device_id);
       setNotice({
+        title: reachable ? "LAN 直连可用" : "LAN 直连未通过",
         text: reachable
           ? `LAN 直连握手成功：${device.name || "未命名设备"}`
           : `LAN 直连握手未通过：${device.name || "未命名设备"}`,
         tone: reachable ? "success" : "danger",
       });
     } catch (caught) {
-      setNotice({ text: `LAN 直连失败：${errorText(caught)}`, tone: "danger" });
+      setNotice({ title: "LAN 检测失败", text: `LAN 直连失败：${errorText(caught)}`, tone: "danger" });
     } finally {
       setLanProbing(null);
     }
@@ -219,7 +207,11 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
             emptyPendingPolls.current = 0;
             setInvite(null);
             setPending([]);
-            setNotice({ text: "新设备已加入并完成配对，现在可以给它发送剪贴板和文件。", tone: "success" });
+            setNotice({
+              title: "新设备已加入",
+              text: "新设备已加入并完成配对，现在可以给它发送剪贴板和文件。",
+              tone: "success",
+            });
             await onRefreshStatus();
           } else if (pendingSeen.current && nextPending.length === 0) {
             emptyPendingPolls.current += 1;
@@ -231,7 +223,11 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
               emptyPendingPolls.current = 0;
               setInvite(null);
               setPending([]);
-              setNotice({ text: "新设备未完成配对，这个配对码已失效。请重新生成配对码。", tone: "danger" });
+              setNotice({
+                title: "配对码已失效",
+                text: "新设备未完成配对，这个配对码已失效。请重新生成配对码。",
+                tone: "danger",
+              });
             } else {
               setPending(nextPending);
             }
@@ -251,6 +247,14 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     };
   }, [invite, onRefreshStatus]);
 
+  useEffect(() => {
+    setAcknowledgedSasIds((current) => {
+      if (current.length === 0) return current;
+      const live = current.filter((id) => pending.some((item) => item.device_id === id));
+      return live.length === current.length ? current : live;
+    });
+  }, [pending]);
+
   async function handleJoin() {
     const candidate = uri.trim();
     if (!candidate || joining) return;
@@ -260,13 +264,14 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       const result = await desktop.joinHub(candidate);
       setUri("");
       setNotice({
+        title: "配对成功",
         text: `配对成功。已连接到 ${result.hub_url}，SAS ${result.sas}，epoch ${result.epoch}。同步引擎正在启动。`,
         tone: "success",
       });
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
+      setNotice({ title: "配对失败", text: errorText(caught), tone: "danger" });
     } finally {
       setJoining(false);
     }
@@ -281,11 +286,12 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       baselineCount.current = devices.length;
       pendingSeen.current = false;
       emptyPendingPolls.current = 0;
+      setAcknowledgedSasIds([]);
       setPending([]);
       setInvite(next);
       setNow(Date.now());
     } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
+      setNotice({ title: "生成配对码失败", text: errorText(caught), tone: "danger" });
     } finally {
       setInviteBusy(false);
     }
@@ -295,9 +301,13 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     if (!invite) return;
     try {
       await navigator.clipboard.writeText(invite.uri);
-      setNotice({ text: "配对码已复制。请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。", tone: "success" });
+      setNotice({
+        title: "配对码已复制",
+        text: "请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。",
+        tone: "success",
+      });
     } catch {
-      setNotice({ text: "无法访问剪贴板，请手动选中配对码后复制。", tone: "info" });
+      setNotice({ title: "无法复制配对码", text: "无法访问剪贴板，请手动选中配对码后复制。", tone: "info" });
     }
   }
 
@@ -308,17 +318,21 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     try {
       if (securityAction.kind === "rotate") {
         const epoch = await desktop.rotateKey();
-        setNotice({ text: `密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`, tone: "success" });
+        setNotice({
+          title: "密钥已轮换",
+          text: `密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`,
+          tone: "success",
+        });
       } else {
         const name = securityAction.device.name || "未命名设备";
         const epoch = await desktop.revokeDevice(securityAction.device.device_id);
-        setNotice({ text: `已移除 ${name} 并轮换到 epoch ${epoch}。`, tone: "success" });
+        setNotice({ title: "设备已移除", text: `已移除 ${name} 并轮换到 epoch ${epoch}。`, tone: "success" });
       }
       setSecurityAction(null);
       await loadDevices();
       await onRefreshStatus();
     } catch (caught) {
-      setNotice({ text: errorText(caught), tone: "danger" });
+      setNotice({ title: "操作未完成", text: errorText(caught), tone: "danger" });
       setSecurityAction(null);
     } finally {
       setSecurityBusy(false);
@@ -330,6 +344,20 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const remainingSeconds = Math.floor((remaining % 60000) / 1000);
   const local = devices.find((device) => device.local);
   const onlinePeers = devices.filter((device) => !device.local && device.online).length;
+  const activeSas = pending.find((item) => !acknowledgedSasIds.includes(item.device_id)) ?? null;
+
+  function acknowledgeSas() {
+    if (!activeSas) return;
+    setAcknowledgedSasIds((ids) =>
+      ids.includes(activeSas.device_id) ? ids : [...ids, activeSas.device_id],
+    );
+  }
+
+  function reviewSas() {
+    const first = pending[0];
+    if (!first) return;
+    setAcknowledgedSasIds((ids) => ids.filter((id) => id !== first.device_id));
+  }
 
   return (
     <div className="animate-fade-up">
@@ -517,22 +545,36 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
                 className={cn(inputClass, "min-h-[96px] resize-y font-mono text-[10.5px] leading-[1.7]")}
                 onFocus={(event) => event.currentTarget.select()}
               />
+              <p className="mt-2 text-[11px] leading-relaxed text-muted" role="status">
+                {pending.length > 0 ? (
+                  <>
+                    {pending.length === 1 ? (
+                      <>
+                        新设备 <span className="font-mono">{shortDeviceId(pending[0].device_id)}</span>{" "}
+                        正在配对，请核对 6 位验证码。
+                      </>
+                    ) : (
+                      `${pending.length} 台新设备正在配对，请逐台核对 6 位验证码。`
+                    )}
+                    {!activeSas && (
+                      <button
+                        type="button"
+                        className="ml-1.5 font-medium text-vermilion underline decoration-dotted underline-offset-2 hover:text-vermilion-dark"
+                        onClick={reviewSas}
+                      >
+                        查看验证码
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  "等待新设备使用配对码连接…"
+                )}
+              </p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <button type="button" className={buttonPrimary} onClick={() => void copyInvite()} disabled={remaining <= 0}>
                   <Icon name="copy" size={15} /> 复制配对码
                 </button>
-                <span className="text-[11px] text-muted">在新设备上粘贴并确认；两台设备会显示相同的 6 位 SAS。</span>
-              </div>
-              <div className="mt-3 rounded-xl bg-paper-deep/70 px-3.5 py-3 text-[11px] leading-relaxed text-muted" role="status">
-                {pending.length > 0
-                  ? pending.map((item) => (
-                    <p key={item.device_id}>
-                      新设备 <span className="font-mono">{shortDeviceId(item.device_id)}</span> 正在配对，SAS：
-                      <strong className="mx-1 font-mono text-[14px] tracking-[0.15em] text-vermilion">{item.sas}</strong>
-                      请在它那边核对这 6 位数字。
-                    </p>
-                  ))
-                  : "等待新设备使用配对码连接…"}
+                <span className="text-[11px] text-muted">在新设备上粘贴并确认。</span>
               </div>
             </div>
           )}
@@ -588,7 +630,38 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
         </div>
       </section>
 
-      <NoticeBar notice={notice} />
+      <MessageDialog
+        open={notice !== null && securityAction === null}
+        title={notice?.title ?? ""}
+        description={notice?.text}
+        tone={notice?.tone ?? "info"}
+        onConfirm={() => setNotice(null)}
+      />
+
+      <MessageDialog
+        open={activeSas !== null && notice === null && securityAction === null}
+        title="请核对新设备的验证码"
+        description={
+          activeSas
+            ? `新设备 ${shortDeviceId(activeSas.device_id)} 请求加入这个 knot。请确认它显示的 6 位验证码与下方一致。`
+            : undefined
+        }
+        dismissible={false}
+        onConfirm={acknowledgeSas}
+      >
+        {activeSas && (
+          <div className="mt-5 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">SAS · 一次性验证码</p>
+            <p
+              aria-label={`6 位验证码 ${activeSas.sas}`}
+              className="mt-2 pl-[0.26em] font-mono text-[36px] font-semibold leading-none tracking-[0.26em] text-vermilion"
+            >
+              {activeSas.sas}
+            </p>
+            <p className="mt-3 text-[11.5px] text-muted">手机端也显示这组数字；核对一致后点“确认”。</p>
+          </div>
+        )}
+      </MessageDialog>
 
       <ConfirmDialog
         open={securityAction !== null}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DevicesPage } from "./DevicesPage";
 import { makeStatus } from "../test/fixtures";
@@ -47,7 +47,7 @@ describe("DevicesPage", () => {
     await user.type(input, "necto://pair?v=1&knot=abc");
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
     await waitFor(() => expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&knot=abc"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/配对成功/);
+    expect(await screen.findByRole("dialog", { name: "配对成功" })).toHaveTextContent(/配对成功/);
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -60,12 +60,14 @@ describe("DevicesPage", () => {
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /测试 LAN 直连 客厅电脑/ }));
     await waitFor(() => expect(bindings.ProbeLanPeer).toHaveBeenCalledWith("remote-id"));
-    expect(await screen.findByText(/LAN 直连握手成功/)).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "LAN 直连可用" })).toHaveTextContent(/LAN 直连握手成功/);
+    await user.click(screen.getByRole("button", { name: "确认" }));
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
     expect(await screen.findByDisplayValue("necto://pair?v=1&knot=test")).toBeInTheDocument();
     expect(screen.getByText(/等待新设备使用配对码连接/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /选择文件/ })).not.toBeInTheDocument();
     expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
   });
@@ -86,9 +88,17 @@ describe("DevicesPage", () => {
       () => expect(screen.getByText("123456")).toBeInTheDocument(),
       { timeout: 3000 },
     );
+    const sasDialog = screen.getByRole("dialog", { name: "请核对新设备的验证码" });
+    expect(within(sasDialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["确认"]);
+    await user.click(within(sasDialog).getByRole("button", { name: "确认" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "查看验证码" })).toBeInTheDocument();
 
     await waitFor(
-      () => expect(screen.getByText(/新设备未完成配对，这个配对码已失效/)).toBeInTheDocument(),
+      () =>
+        expect(screen.getByRole("dialog", { name: "配对码已失效" })).toHaveTextContent(
+          /新设备未完成配对，这个配对码已失效/,
+        ),
       { timeout: 8000 },
     );
     expect(screen.queryByDisplayValue("necto://pair?v=1&knot=test")).not.toBeInTheDocument();
@@ -113,7 +123,7 @@ describe("DevicesPage", () => {
 
     await user.click(screen.getByRole("button", { name: "确认轮换" }));
     await waitFor(() => expect(bindings.RotateKey).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("status")).toHaveTextContent(/epoch 2/);
+    expect(await screen.findByRole("dialog", { name: "密钥已轮换" })).toHaveTextContent(/epoch 2/);
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -133,6 +143,8 @@ describe("DevicesPage", () => {
 
     await user.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));
-    expect(await screen.findByRole("status")).toHaveTextContent(/已移除 客厅电脑 并轮换到 epoch 3/);
+    expect(await screen.findByRole("dialog", { name: "设备已移除" })).toHaveTextContent(
+      /已移除 客厅电脑 并轮换到 epoch 3/,
+    );
   });
 });
