@@ -412,9 +412,9 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	if revoked {
 		syncInfo = syncStatus{}
 	}
-	if syncInfo.lastError != "" && lastError == "" {
-		lastError = syncInfo.lastError
-	}
+	// Sync transport failures are described by SyncNote. Only clipboard
+	// capture errors belong in LastError, which the UI labels as a
+	// clipboard-listener failure.
 	hubURL := cfg.Hub.URL
 	if syncInfo.hubURL != "" {
 		hubURL = syncInfo.hubURL

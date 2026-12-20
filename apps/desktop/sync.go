@@ -514,7 +514,6 @@ type syncStatus struct {
 	transport string
 	epoch     uint32
 	note      string
-	lastError string
 	hubURL    string
 }
 
@@ -529,14 +528,34 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	st := rt.service.Status()
 	out := syncStatus{
 		available: true, paired: true, online: st.Connected, transport: st.Transport,
-		epoch: st.Epoch, lastError: st.LastError, hubURL: rt.binding.URL,
+		epoch: st.Epoch, hubURL: rt.binding.URL,
 	}
 	if st.Connected {
 		out.note = "已连接 NAS：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
 	} else if st.LastError != "" {
-		out.note = "NAS 暂时不可用：" + st.LastError + "。同一局域网内的已配对设备仍可直接收发；Necto 会自动重连。"
+		out.note = friendlySyncConnectionError(st.LastError)
 	} else {
 		out.note = "正在连接 NAS；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
 	}
 	return out
+}
+
+// friendlySyncConnectionError turns transport details into an actionable
+// status sentence for the UI. The raw error stays in Service.Status for logs
+// and diagnostics and must never be rendered as a clipboard-listener error.
+func friendlySyncConnectionError(raw string) string {
+	lower := strings.ToLower(raw)
+	detail := "暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。"
+	switch {
+	case strings.Contains(lower, "timeout"), strings.Contains(lower, "timed out"),
+		strings.Contains(lower, "deadline exceeded"):
+		detail = "连接 NAS 超时。请确认 NAS 是否正常运行，并检查当前网络。"
+	case strings.Contains(lower, "no such host"), strings.Contains(lower, "no route to host"),
+		strings.Contains(lower, "network is unreachable"):
+		detail = "无法访问 NAS。请检查 NAS 地址和当前网络连接。"
+	case strings.Contains(lower, "unknown server"), strings.Contains(lower, "expected server"),
+		strings.Contains(lower, "bad signature"), strings.Contains(lower, "identity"):
+		detail = "无法验证 NAS 身份。请确认连接的是已配对的 NAS。"
+	}
+	return detail + "Necto 会自动重试；同一局域网内的已配对设备仍可直接收发。"
 }

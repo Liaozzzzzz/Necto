@@ -8,7 +8,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keygrant"
@@ -86,6 +88,28 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 		status.HubURL != binding.URL || status.SyncNote == "" {
 		t.Fatalf("bound desktop status = %+v", status)
 	}
+	app.startSync()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && app.syncRT.service.Status().LastError == "" {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if app.syncRT.service.Status().LastError == "" {
+		t.Fatal("sync service did not report the refused connection")
+	}
+	failed, err := app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.LastError != "" {
+		t.Fatalf("sync transport error became a clipboard error: %q", failed.LastError)
+	}
+	if strings.Contains(failed.SyncNote, "wss:") || strings.Contains(failed.SyncNote, "127.0.0.1:1") ||
+		strings.Contains(failed.SyncNote, "connection refused") {
+		t.Fatalf("sync note exposed raw transport details: %q", failed.SyncNote)
+	}
+	if !strings.Contains(failed.SyncNote, "同一局域网") || !strings.Contains(failed.SyncNote, "自动重试") {
+		t.Fatalf("sync note does not explain the fallback: %q", failed.SyncNote)
+	}
 
 	clip.copyText("captured while hub is offline")
 	res, err := app.CaptureCurrentClipboard()
@@ -111,5 +135,30 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	after, _ := app.GetHistory(HistoryQuery{})
 	if len(after) != len(before) {
 		t.Fatalf("history count changed after remote write: %d -> %d", len(before), len(after))
+	}
+}
+
+func TestFriendlySyncConnectionErrorCoversTransportFailures(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{
+			raw:  "wss: dial ws://192.168.31.65:8080/ws/v1: dial tcp 192.168.31.65:8080: connect: connection refused",
+			want: "暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。",
+		},
+		{raw: "quic: timeout waiting for HelloAck", want: "连接 NAS 超时。"},
+		{raw: "dial tcp: lookup necto.lan: no such host", want: "无法访问 NAS。"},
+		{raw: "handshake: unknown server", want: "无法验证 NAS 身份。"},
+		{raw: "quic: stream reset", want: "暂时无法连接 NAS。"},
+	}
+	for _, tc := range cases {
+		got := friendlySyncConnectionError(tc.raw)
+		if !strings.HasPrefix(got, tc.want) {
+			t.Errorf("friendlySyncConnectionError(%q) = %q, want prefix %q", tc.raw, got, tc.want)
+		}
+		if strings.Contains(got, "wss:") || strings.Contains(got, "dial") || strings.Contains(got, "192.168") {
+			t.Errorf("friendlySyncConnectionError(%q) leaked transport detail: %q", tc.raw, got)
+		}
 	}
 }

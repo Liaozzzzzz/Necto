@@ -89,6 +89,24 @@ function errorText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
 }
 
+/** Turn transport-library errors into a message a phone user can act on. */
+export function friendlyConnectionError(value: unknown): string {
+  const raw = errorText(value).toLowerCase();
+  if (/unknown server|expected server|bad signature|identity mismatch|peer identity/.test(raw)) {
+    return '无法验证 NAS 身份。请确认连接的是已配对的 NAS。';
+  }
+  if (/timeout|timed out|deadline exceeded/.test(raw)) {
+    return '连接 NAS 超时。请确认 NAS 是否正常运行，并检查当前网络。Necto 会自动重试。';
+  }
+  if (/no such host|no route to host|network is unreachable/.test(raw)) {
+    return '无法访问 NAS。请检查 NAS 地址和当前网络连接。Necto 会自动重试。';
+  }
+  if (/connection refused|websocket transport error|websocket closed|dial tcp|connectex|peer closed|stream closed|session stopped|connection is closed/.test(raw)) {
+    return '暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。Necto 会自动重试。';
+  }
+  return 'NAS 连接中断，Necto 会自动重试。已保存的历史仍在本机。';
+}
+
 function isRevokedError(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as {code?: unknown; cause?: unknown};
@@ -732,7 +750,8 @@ export class MobileRuntime {
         await this.handleRevoked(error);
         return;
       }
-      this.error = errorText(error);
+      console.warn('[necto] hub connection failed', error);
+      this.error = friendlyConnectionError(error);
       this.phase = this.binding ? 'offline' : 'unpaired';
       this.emit();
       this.scheduleReconnect();
@@ -805,7 +824,8 @@ export class MobileRuntime {
 
   private handleSessionError(session: DeviceSession | null, error: Error): void {
     if (this.session !== session) return;
-    this.error = errorText(error);
+    console.warn('[necto] hub session error', error);
+    this.error = friendlyConnectionError(error);
     this.emit();
     setTimeout(() => {
       if (session && this.session === session && !session.isRunning && !this.paused) {
