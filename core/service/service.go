@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -121,6 +122,46 @@ type hubClient interface {
 	SendChunkFrame([]byte) error
 	ReadMessage() (frame.Message, error)
 	SetReadDeadline(time.Time) error
+}
+
+// transportHeartbeatInterval keeps idle hub connections alive through
+// NATs, VPNs and Wi-Fi access points that expire idle flows. QUIC also has
+// its own transport keepalive; this is the equivalent for the WSS fallback.
+const transportHeartbeatInterval = 20 * time.Second
+
+type transportPingCloser interface {
+	SendTransportPing([]byte) error
+	Close() error
+}
+
+// startTransportHeartbeat periodically sends a transport PING. A send error
+// closes the connection so the blocked reader exits and Run reconnects.
+func startTransportHeartbeat(ctx context.Context, client transportPingCloser,
+	interval time.Duration, now func() time.Time) func() {
+	if interval <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				var nonce [8]byte
+				binary.LittleEndian.PutUint64(nonce[:], uint64(now().UnixNano()))
+				if err := client.SendTransportPing(nonce[:]); err != nil {
+					_ = client.Close()
+					return
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
 }
 
 // HubConfig pins the NAS identity and its transport addresses. URL is the
@@ -712,7 +753,7 @@ func (s *Service) Run(ctx context.Context) error {
 		if s.isClosed() {
 			return nil
 		}
-		err := s.runOnce(ctx)
+		err := s.runOnce(ctx, func() { delay = s.retryMin })
 		if ctx.Err() != nil || s.isClosed() {
 			return nil
 		}
@@ -793,7 +834,7 @@ func (s *Service) dialHub(ctx context.Context) (hubClient, string, error) {
 	return nil, "", lastErr
 }
 
-func (s *Service) runOnce(ctx context.Context) error {
+func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	client, transport, err := s.dialHub(ctx)
 	if err != nil {
 		return err
@@ -829,6 +870,13 @@ func (s *Service) runOnce(ctx context.Context) error {
 	}
 	s.lastErr = ""
 	s.mu.Unlock()
+	if onConnected != nil {
+		onConnected()
+	}
+	if pinger, ok := client.(transportPingCloser); ok {
+		stopHeartbeat := startTransportHeartbeat(ctx, pinger, transportHeartbeatInterval, s.now)
+		defer stopHeartbeat()
+	}
 	s.pruneExpiredEpochKeys(ctx)
 	s.notifyPeersChanged()
 	stopWatch := make(chan struct{})
