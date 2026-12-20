@@ -58,7 +58,7 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
       ? `将在 ${formatPauseRemaining(status.paused_until_ms)}后自动恢复。`
       : "需要手动恢复后才会继续监听。";
     return {
-      title: "先歇一会儿。",
+      title: "剪贴板监听已暂停",
       note: `暂停期间不会读取或收录新的剪贴板内容。${until} 已有历史不受影响。`,
       label: status.paused_until_ms ? "定时暂停中" : "已暂停监听",
       dot: "bg-gold",
@@ -66,7 +66,7 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
   }
   if (!status.clipboard_enabled) {
     return {
-      title: "监听正关着。",
+      title: "剪贴板监听已关闭",
       note: "剪贴板监听已在设置中关闭。你可以随时重新开启，也可以手动把当前剪贴板内容收入本机历史。",
       label: "监听已关闭",
       dot: "bg-paper/40",
@@ -74,19 +74,19 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
   }
   if (status.last_error) {
     return {
-      title: "没能读到剪贴板。",
-      note: "系统剪贴板这一次没有回应。Necto 会继续重试；你也可以手动再读一次。错误详情显示在下方。",
+      title: "无法读取剪贴板",
+      note: "读取系统剪贴板失败。Necto 会自动重试，你也可以手动再读取一次。错误详情见下方。",
       label: "监听遇到问题",
       dot: "bg-vermilion",
     };
   }
   return {
-    title: "剪贴板在听。",
+    title: "剪贴板监听已开启",
     note: status.paired
       ? status.online
-        ? "每次复制都会留在本机，并加密同步给 knot 中已配对的设备。到期或超出上限后，未置顶的记录会被自动整理。"
-        : "每次复制仍会留在本机；已配对，但当前正在等待 hub 连接。到期或超出上限后，未置顶的记录会被自动整理。"
-      : "每次复制都会安静地留在这台电脑上。到期或超出上限后，未置顶的记录会被自动整理。",
+        ? "每次复制都会留在本机，并加密同步给同一设备组中已配对的设备。到期或超出上限后，未置顶的记录会被自动清理。"
+        : "每次复制仍会留在本机；当前已配对，正在等待连接 NAS。到期或超出上限后，未置顶的记录会被自动清理。"
+      : "每次复制都会保存在这台电脑上。到期或超出上限后，未置顶的记录会被自动清理。",
     label: "本机 · 正在监听",
     dot: "bg-moss",
   };
@@ -107,16 +107,12 @@ export function OverviewPage({
   return (
     <div className="animate-fade-up">
       <PageHeader
-        eyebrow="OVERVIEW · 今天"
-        title={
-          <>
-            把今天，<em className="not-italic text-vermilion">系在一起。</em>
-          </>
-        }
+        eyebrow="OVERVIEW · 总览"
+        title="本机总览"
         description={
           status.paired
-            ? "Necto 在本机记住每一次复制；已配对的内容会端到端加密同步到同一个 knot 的其他设备。"
-            : "Necto 在本机记住每一次复制。当前尚未配对，所以这份历史只属于这台电脑。"
+            ? "Necto 在本机保存剪贴板历史；连接 NAS 后，内容会端到端加密同步到同一设备组的其他设备。"
+            : "Necto 在本机保存剪贴板历史。当前尚未连接 NAS，历史只保存在这台电脑上。"
         }
       />
 
@@ -171,7 +167,7 @@ export function OverviewPage({
                 className="inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium text-paper/60 transition hover:bg-paper/[0.07] hover:text-paper disabled:opacity-50"
               >
                 <Icon name={busy === "capture" ? "spinner" : "copy"} size={15} className={busy === "capture" ? "animate-spin" : ""} />
-                立即读取
+                  读取当前剪贴板
               </button>
             </div>
           </div>
@@ -182,7 +178,7 @@ export function OverviewPage({
                 <p className="font-display text-[58px] font-semibold leading-none tracking-[-0.06em]">
                   {status.today_count}
                 </p>
-                <p className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-paper/40">今日捕获</p>
+                <p className="mt-2 text-[10px] font-semibold tracking-[0.22em] text-paper/40">今日收录</p>
               </div>
             </div>
           </div>
@@ -193,7 +189,7 @@ export function OverviewPage({
         <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-danger/15 bg-danger-soft px-4 py-3 text-[12px] text-danger">
           <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
           <div>
-            <span className="font-semibold">剪贴板监听报告：</span>
+            <span className="font-semibold">剪贴板监听错误：</span>
             <span className="break-all">{status.last_error}</span>
           </div>
         </div>
@@ -203,7 +199,7 @@ export function OverviewPage({
         <StatCard
           label="本机历史"
           value={status.history_count}
-          hint="保存于 necto.db，不上传"
+          hint="保存在本机剪贴板历史中"
           icon="database"
           accent="pine"
         />
@@ -215,16 +211,16 @@ export function OverviewPage({
           accent="gold"
         />
         <StatCard
-          label="本次运行捕获"
+          label="本次运行收录"
           value={status.captures_this_run}
-          hint="重启后重新计数"
+          hint="重启 Necto 后重新计数"
           icon="spark"
           accent="moss"
         />
         <StatCard
-          label="敏感内容跳过"
+          label="已跳过的敏感内容"
           value={status.sensitive_skipped}
-          hint="系统标记为敏感的内容不会入库"
+          hint="系统标记为敏感的内容不会保存到剪贴板历史"
           icon="shield"
           accent="vermilion"
         />
@@ -235,7 +231,7 @@ export function OverviewPage({
           <div className="flex items-center justify-between gap-4 px-5 pb-1 pt-5">
             <div>
               <p className={eyebrow}>RECENT · 最近</p>
-              <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.025em] text-ink">刚刚捕获的内容</h2>
+              <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.025em] text-ink">最近收录的内容</h2>
             </div>
             <button type="button" className={buttonGhost} onClick={() => onNavigate("history")}>
               全部历史
@@ -248,9 +244,9 @@ export function OverviewPage({
               <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted">
                 <Icon name="history" size={21} />
               </span>
-              <p className="mt-4 font-display text-[20px] font-semibold text-ink">还没有捕获。</p>
+              <p className="mt-4 font-display text-[20px] font-semibold text-ink">还没有收录内容。</p>
               <p className="mt-1.5 max-w-[320px] text-[12px] leading-relaxed text-muted">
-                复制一段文字试试，或者让 Necto 把当前剪贴板内容收入历史。
+                复制一段文字，或者读取当前剪贴板内容。
               </p>
             </div>
           ) : (
@@ -308,13 +304,13 @@ export function OverviewPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-[10.5px] text-faint">Hub</dt>
+                <dt className="text-[10.5px] text-faint">NAS 地址</dt>
                 <dd className="mt-0.5 break-all font-mono text-[11px] text-ink-soft">
                   {status.hub_url ? status.hub_url : status.hub_enabled ? "未配置（仅局域网直连）" : "已禁用"}
                 </dd>
               </div>
               <div>
-                <dt className="text-[10.5px] text-faint">最近捕获</dt>
+                <dt className="text-[10.5px] text-faint">最近收录</dt>
                 <dd className="mt-0.5 font-medium text-ink-soft">{formatRelativeTime(status.last_capture_ms)}</dd>
               </div>
             </dl>

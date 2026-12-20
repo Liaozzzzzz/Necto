@@ -64,11 +64,11 @@ const platformLabels: Record<number, string> = {
   2: "Linux",
   3: "Android",
   4: "NAS",
-  5: "Web",
+  5: "浏览器",
 };
 
 export function platformLabel(platform: number): string {
-  return platformLabels[platform] ?? `平台 ${platform}`;
+  return platformLabels[platform] ?? "未知平台";
 }
 
 const bodyTypeLabels: Record<number, string> = {
@@ -92,7 +92,7 @@ const bodyTypeLabels: Record<number, string> = {
 };
 
 export function bodyTypeLabel(type: number): string {
-  return bodyTypeLabels[type] ?? `消息 0x${type.toString(16).padStart(2, "0")}`;
+  return bodyTypeLabels[type] ?? "其他消息";
 }
 
 const actionLabels: Record<string, string> = {
@@ -102,10 +102,10 @@ const actionLabels: Record<string, string> = {
   "admin.account.add": "创建管理员",
   "admin.account.disable": "停用管理员",
   "admin.account.enable": "启用管理员",
-  "admin.passwd.change": "修改管理员口令",
-  "web.unlock": "Web 成员解锁",
-  "web.clip_put": "Web 发送剪贴板",
-  "web.file_offer": "Web 发送文件",
+  "admin.passwd.change": "修改管理员密码",
+  "web.unlock": "配对浏览器成员",
+  "web.clip_put": "浏览器发送剪贴板",
+  "web.file_offer": "浏览器发送文件",
   "device.remove": "移除设备",
   "device.revoke": "撤销设备",
   "key.rotate": "轮换密钥",
@@ -113,18 +113,19 @@ const actionLabels: Record<string, string> = {
 };
 
 export function actionLabel(action: string): string {
-  return actionLabels[action] ?? action;
+  return actionLabels[action] ?? "其他操作";
 }
 
 export function resultLabel(result: string): string {
+  if (!result) return "—";
   switch (result) {
     case "ok":
       return "成功";
     case "invalid_credentials":
-      return "凭据无效";
+      return "用户名或密码错误";
     case "fail":
       return "失败";
     default:
-      return result || "—";
+      return "未知结果";
   }
 }

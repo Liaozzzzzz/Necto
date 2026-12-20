@@ -69,7 +69,9 @@ function pairingErrorText(caught: unknown): string {
   if (message.includes('hub rejected pairing')) {
     return '配对被拒绝，请在桌面端重新生成配对码后再试。';
   }
-  return message;
+  return /[\u3400-\u9fff]/.test(message)
+    ? message
+    : '配对失败，请检查配对码和网络后重试。';
 }
 
 function PairingCard({onPaired}: {onPaired: () => void}) {
@@ -96,12 +98,12 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
       const clip = await nectoNative?.readClipboard();
       if (!clip || !clip.hasText) {
         setError(
-          '剪贴板中没有文本。可以先复制桌面端生成的 necto://pair 配对码。',
+          '剪贴板中没有文本。请先复制桌面端生成的配对码。',
         );
         return;
       }
       if (clip.sensitive || !clip.text) {
-        setError('剪贴板内容被系统标记为敏感，已跳过。');
+        setError('系统将这条剪贴板内容标记为敏感，已跳过。');
         return;
       }
       setUri(clip.text.trim());
@@ -156,16 +158,16 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
   return (
     <View style={styles.card}>
       <Text style={ui.eyebrow}>PAIR · 配对</Text>
-      <Text style={styles.cardTitle}>把这台手机系到 NAS 上</Text>
+      <Text style={styles.cardTitle}>连接这台手机到 NAS</Text>
       <Text style={styles.body}>
-        在已配对的桌面端「设备」页生成配对码，扫描屏幕上的二维码，或复制
-        necto://pair 文本粘贴到下面。 配对时需要核对 6 位 SAS。
+        在已配对的桌面设备上打开 Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。配对时需要核对
+        6 位验证码。
       </Text>
       <TextInput
         style={[ui.input, styles.mono]}
         value={uri}
         onChangeText={setUri}
-        placeholder="necto://pair?v=1&knot=..."
+        placeholder="粘贴配对码"
         placeholderTextColor={C.faint}
         autoCapitalize="none"
         autoCorrect={false}
@@ -205,7 +207,7 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
         </Pressable>
       </View>
       <Text style={styles.footnote}>
-        分享菜单中的文本、图片或文件会直接交给 Necto 发送，不需要先打开应用。
+        分享的文本、图片或文件会加入待发送队列，连接后由 Necto 自动发送。
       </Text>
 
       <Modal
@@ -215,12 +217,11 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
         onRequestClose={() => answerSAS(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={ui.eyebrow}>SAS · 核对短码</Text>
-            <Text style={styles.cardTitle}>两台设备显示的是同一组数字吗？</Text>
+            <Text style={ui.eyebrow}>安全验证码</Text>
+            <Text style={styles.cardTitle}>请核对桌面端显示的 6 位验证码</Text>
             <Text style={styles.sasCode}>{sasRequest?.sas}</Text>
             <Text style={styles.body}>
-              只有桌面端也显示这 6
-              位数字时才点“一致”。否则请取消，配对码可能被截获。
+              请确认桌面端显示的数字与这里完全一致。不一致时请取消，以免连到错误的设备。
             </Text>
             <View style={styles.row}>
               <Pressable
@@ -231,7 +232,7 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
               <Pressable
                 style={[styles.button, styles.buttonPrimary]}
                 onPress={() => answerSAS(true)}>
-                <Text style={styles.buttonPrimaryText}>一致</Text>
+                <Text style={styles.buttonPrimaryText}>确认一致</Text>
               </Pressable>
             </View>
           </View>
@@ -260,9 +261,9 @@ export default function App(): React.JSX.Element {
           <View style={styles.header}>
             <View>
               <Text style={styles.brand}>
-                NECTON <Text style={styles.brandSub}>· 结绳</Text>
+                Necto <Text style={styles.brandSub}>· 结绳</Text>
               </Text>
-              <Text style={styles.subtitle}>把剪贴板、文件与通知系在一起</Text>
+              <Text style={styles.subtitle}>剪贴板、文件与通知同步</Text>
             </View>
             <StatusBadge snapshot={snapshot} />
           </View>
@@ -270,7 +271,7 @@ export default function App(): React.JSX.Element {
           {snapshot.phase === 'loading' ? (
             <View style={styles.loading}>
               <ActivityIndicator color={C.accent} />
-              <Text style={styles.body}>正在打开本机身份与历史…</Text>
+              <Text style={styles.body}>正在加载本机数据…</Text>
             </View>
           ) : (
             <>
@@ -286,10 +287,10 @@ export default function App(): React.JSX.Element {
               ) : null}
               {snapshot.revoked ? (
                 <View style={styles.card} accessibilityRole="alert">
-                  <Text style={styles.cardTitle}>这台设备已被撤销</Text>
+                  <Text style={styles.cardTitle}>这台设备已被移除</Text>
                   <View style={styles.errorBox}>
                     <Text style={styles.errorText}>
-                      它已被移出 knot，与 NAS 的连接已断开。请向管理员重新获取配对码后再连接。
+                      这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。
                     </Text>
                   </View>
                 </View>
@@ -299,7 +300,7 @@ export default function App(): React.JSX.Element {
           )}
 
           <Text style={styles.version}>
-            Necto Android · P1 · 本地优先，端到端加密
+            Necto 手机版 · 本地优先，端到端加密
           </Text>
         </ScrollView>
       )}

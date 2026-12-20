@@ -32,23 +32,23 @@ class ClipActivity : Activity() {
             val text = item?.text?.toString()
             val sensitive = clip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) ?: false
             if (sensitive) {
-                toast("已跳过（敏感内容）")
+                toast("系统将这条剪贴板内容标记为敏感，已跳过。")
                 finish()
                 return
             }
             if (text.isNullOrEmpty()) {
-                toast("没有可发送的文本")
+                toast("剪贴板中没有文本。")
                 finish()
                 return
             }
             ShareInbox.enqueueText(applicationContext, text)
-            toast("已交给 Necto 发送")
+            toast("已加入待发送队列。")
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         } catch (error: Throwable) {
-            toast("读取剪贴板失败：${error.message ?: "未知错误"}")
+            toast("读取剪贴板失败，请稍后重试。")
         } finally {
             finish()
         }

@@ -8,7 +8,7 @@ import { Icon } from "../components/Icon";
 import { Select } from "../components/Select";
 
 const filters: { value: string; label: string; matches: (action: string) => boolean }[] = [
-  { value: "all", label: "全部活动", matches: () => true },
+  { value: "all", label: "全部操作", matches: () => true },
   {
     value: "auth",
     label: "管理员登录与退出",
@@ -16,7 +16,7 @@ const filters: { value: string; label: string; matches: (action: string) => bool
   },
   {
     value: "accounts",
-    label: "管理员账号与口令",
+    label: "管理员账号与密码",
     matches: (action) => action.startsWith("admin.account.") || action === "admin.passwd.change",
   },
   {
@@ -25,7 +25,7 @@ const filters: { value: string; label: string; matches: (action: string) => bool
     matches: (action) =>
       action.startsWith("device.") || action.startsWith("key.") || action.startsWith("pair."),
   },
-  { value: "web", label: "Web 成员与发送", matches: (action) => action.startsWith("web.") },
+  { value: "web", label: "浏览器成员与发送", matches: (action) => action.startsWith("web.") },
 ];
 
 export function AuditPage({ data }: { data: DashboardData }) {
@@ -57,14 +57,14 @@ export function AuditPage({ data }: { data: DashboardData }) {
     <>
       <PageHeader
         eyebrow="AUDIT · 审计"
-        title={<>每一次动作，<em>都有回响。</em></>}
-        description="审计只追加、不记录正文与密钥。即使管理员也只能读取，不能从这里抹去记录。"
+        title="审计"
+        description="记录管理员登录、设备配对和发送等操作，不包含内容正文或密钥。记录只追加，管理员无法删除。"
       />
 
       <section className={panel} aria-labelledby="audit-list-title">
         <PanelHeading
-          title="活动记录"
-          description={`显示 ${visible.length} / 最近 ${entries.length} 条`}
+          title="操作记录"
+          description={`当前显示 ${visible.length} 条，已加载最近 ${entries.length} 条`}
           action={
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.04em] whitespace-nowrap text-muted">
               <Icon name="lock" size={14} /> 只追加
@@ -73,7 +73,7 @@ export function AuditPage({ data }: { data: DashboardData }) {
         />
         <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
           <Select
-            label="按活动类型筛选"
+            label="按操作类型筛选"
             value={filter}
             options={filters.map((item) => ({ value: item.value, label: item.label }))}
             onChange={setFilter}
@@ -94,15 +94,15 @@ export function AuditPage({ data }: { data: DashboardData }) {
         {entries.length === 0 ? (
           <EmptyState
             icon="audit"
-            title="还没有审计记录"
-            description="创建账号、登录管理台或接入设备之后，相关动作会按时间顺序出现在这里。"
+            title="还没有操作记录"
+            description="创建账号、登录管理台或接入设备后，相关操作会按时间顺序显示在这里。"
           />
         ) : visible.length === 0 ? (
           <EmptyState
             compact
             icon="search"
             title="没有符合条件的记录"
-            description="换一个关键词，或把活动类型改回“全部活动”。"
+            description="换个关键词，或将操作类型改回“全部操作”。"
             action={
               <button
                 type="button"
@@ -114,7 +114,7 @@ export function AuditPage({ data }: { data: DashboardData }) {
             }
           />
         ) : (
-          <AuditTable entries={visible} detailed caption="审计活动记录" />
+          <AuditTable entries={visible} detailed caption="操作记录" />
         )}
       </section>
     </>

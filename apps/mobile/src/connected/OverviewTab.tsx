@@ -27,38 +27,36 @@ function heroCopy(
   switch (snapshot.phase) {
     case 'online':
       return {
-        title:
-          snapshot.transport === 'quic'
-            ? '线已经接上了。'
-            : '回退线路也接上了。',
-        note: `手机正通过 ${(
-          snapshot.transport ?? 'wss'
-        ).toUpperCase()} 加密同步，另有 ${onlinePeers} 台设备在线。`,
-        pill: `同步在线 · ${(snapshot.transport ?? 'wss').toUpperCase()}`,
+        title: '已连接',
+        note:
+          onlinePeers > 0
+            ? `手机正在通过加密连接同步，另有 ${onlinePeers} 台设备在线。`
+            : '手机正在通过加密连接同步，目前没有其他设备在线。',
+        pill: '已连接',
       };
     case 'paused':
       return {
-        title: '先歇一会儿。',
-        note: '同步已经暂停，已经保存的历史不受影响。需要时在这里恢复。',
+        title: '同步已暂停',
+        note: '同步已暂停，已保存的历史不受影响。需要时可在此恢复。',
         pill: '已暂停同步',
       };
     case 'connecting':
       return {
-        title: '正在把线接上。',
-        note: '先尝试 QUIC 直连，必要时会回退到 WSS；不用手动操作。',
+        title: '正在连接…',
+        note: '正在连接 NAS，请稍候。',
         pill: '正在连接',
       };
     case 'error':
       return {
-        title: '这次没能接上。',
+        title: '连接遇到问题',
         note: 'Necto 会继续重试，也可以手动立即重连。已保存的历史仍然在本机。',
-        pill: '连接遇到问题',
+        pill: '连接异常',
       };
     default:
       return {
-        title: '暂时没有回声。',
-        note: 'NAS 现在联系不上，Necto 会自动重试；恢复连接后会补收离线期间的内容。',
-        pill: '离线 · 自动重试',
+        title: '已离线',
+        note: '当前无法连接 NAS，Necto 会自动重试；恢复连接后会补收离线期间的内容。',
+        pill: '已离线 · 自动重试',
       };
   }
 }
@@ -152,13 +150,11 @@ export function OverviewTab({
   );
   const online = snapshot.phase === 'online';
   const onlinePeers = snapshot.devices.filter(device => device.online).length;
-  const textCount = snapshot.history.filter(
-    entry => entry.kind === 'text',
-  ).length;
-  const fileCount = snapshot.history.length - textCount;
-  const todayCount = snapshot.history.filter(
+  const todayEntries = snapshot.history.filter(
     entry => entry.atMs >= todayStartMs(),
-  ).length;
+  );
+  const todayTextCount = todayEntries.filter(entry => entry.kind === 'text').length;
+  const todayFileCount = todayEntries.length - todayTextCount;
   const copy = heroCopy(snapshot, onlinePeers);
 
   const send = async () => {
@@ -169,7 +165,7 @@ export function OverviewTab({
     try {
       await runtime.sendText(draft);
       onDraftChange('');
-      setComposerNotice('已发送到同一 knot 的其他设备。');
+      setComposerNotice('已发送给其他设备。');
     } catch (caught) {
       setComposerError(errorText(caught));
     } finally {
@@ -184,7 +180,7 @@ export function OverviewTab({
     setComposerNotice(null);
     try {
       await runtime.sendClipboardRich();
-      setComposerNotice('已按剪贴板原格式发送。');
+      setComposerNotice('已发送当前剪贴板内容。');
     } catch (caught) {
       setComposerError(errorText(caught));
     } finally {
@@ -199,11 +195,11 @@ export function OverviewTab({
     try {
       const clip = await nectoNative?.readClipboard();
       if (!clip || !clip.hasText || !clip.text) {
-        setComposerError('剪贴板里没有文本。');
+        setComposerError('剪贴板中没有文本。');
         return;
       }
       if (clip.sensitive) {
-        setComposerError('系统把这个剪贴板条目标记为敏感，已跳过。');
+        setComposerError('系统将这条剪贴板内容标记为敏感，已跳过。');
         return;
       }
       onDraftChange(clip.text);
@@ -245,9 +241,9 @@ export function OverviewTab({
   return (
     <>
       <PageHeading
-        eyebrow="OVERVIEW · 今天"
-        title="把今天，系在一起。"
-        description="手机在后台收发文字和文件；这里可以一眼看到连接、最近往来和发送入口。"
+        eyebrow="OVERVIEW · 总览"
+        title="总览"
+        description="查看连接状态、最近记录和发送入口。"
       />
 
       <View style={styles.hero}>
@@ -299,15 +295,15 @@ export function OverviewTab({
         />
         <StatTile
           label="今日收发"
-          value={todayCount}
-          hint={`文字 ${textCount} · 文件 ${fileCount}`}
+          value={todayEntries.length}
+          hint={`文字 ${todayTextCount} · 文件 ${todayFileCount}`}
         />
-        <StatTile label="在线设备" value={onlinePeers} hint="同一 knot" />
+        <StatTile label="在线设备" value={onlinePeers} hint="同一设备组" />
       </View>
 
       <Panel>
-        <Text style={ui.eyebrow}>SEND · 发一段文字</Text>
-        <Text style={ui.sectionTitle}>说给另一台设备听。</Text>
+        <Text style={ui.eyebrow}>SEND · 发送文字</Text>
+        <Text style={ui.sectionTitle}>发送文字</Text>
         <TextInput
           style={[ui.input, styles.composer]}
           value={draft}
@@ -316,7 +312,7 @@ export function OverviewTab({
             setComposerNotice(null);
           }}
           placeholder={
-            online ? '输入要同步到其他设备的文字…' : '离线，恢复连接后可以发送'
+            online ? '输入要发送的文字…' : '离线，连接恢复后可发送'
           }
           placeholderTextColor={C.faint}
           multiline
@@ -329,7 +325,7 @@ export function OverviewTab({
         ) : null}
         <View style={styles.composerActions}>
           <Button
-            label="读剪贴板"
+            label="填入剪贴板文本"
             variant="secondary"
             disabled={!online || sending}
             onPress={() => void fillFromClipboard()}
@@ -344,7 +340,7 @@ export function OverviewTab({
           />
         </View>
         <Button
-          label={sendingClipboard ? '发送剪贴板中…' : '发送剪贴板原文'}
+          label={sendingClipboard ? '正在发送剪贴板…' : '发送当前剪贴板'}
           variant="ghost"
           disabled={!online || sending || sendingClipboard}
           onPress={() => void sendClipboardRich()}
@@ -352,7 +348,7 @@ export function OverviewTab({
         />
         <Text style={ui.footnote}>
           也可以从任意应用的分享菜单选择
-          Necto；图片与文件会走加密文件投递，不会进入文字历史。
+          Necto；图片与文件会通过加密文件发送，不计入剪贴板历史。
         </Text>
       </Panel>
 
@@ -360,10 +356,10 @@ export function OverviewTab({
         <View style={styles.recentHead}>
           <View style={styles.recentHeadCopy}>
             <Text style={ui.eyebrow}>RECENT · 最近</Text>
-            <Text style={ui.sectionTitle}>刚刚的往来</Text>
+            <Text style={ui.sectionTitle}>最近记录</Text>
           </View>
           <Button
-            label="全部历史 ›"
+            label="查看剪贴板历史 ›"
             variant="ghost"
             compact
             onPress={() => onNavigate('history', 'clipboard')}
@@ -372,8 +368,8 @@ export function OverviewTab({
         {recent.length === 0 ? (
           <EmptyState
             glyph="○"
-            title="还没有往来。"
-            description="发一段文字，或从其他设备发来内容，这里就会留下记录。"
+            title="还没有记录。"
+            description="收到或发送内容后，这里会显示最近记录。"
           />
         ) : (
           recent.map((entry, index) => (

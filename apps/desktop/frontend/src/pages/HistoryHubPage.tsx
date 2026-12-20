@@ -15,8 +15,8 @@ interface HistoryHubPageProps {
 }
 
 const sections: Array<{ key: HistorySection; label: string; icon: IconName; hint: string }> = [
-  { key: "clipboard", label: "剪贴板历史", icon: "history", hint: "文字、图片与富文本" },
-  { key: "files", label: "文件历史", icon: "files", hint: "文件投递与保存位置" },
+  { key: "clipboard", label: "剪贴板历史", icon: "history", hint: "文字、图片和带格式内容" },
+  { key: "files", label: "文件历史", icon: "files", hint: "文件发送与保存位置" },
 ];
 
 export function HistoryHubPage({ section, onSectionChange, clipboard, files }: HistoryHubPageProps) {
@@ -27,15 +27,11 @@ export function HistoryHubPage({ section, onSectionChange, clipboard, files }: H
     <div className="animate-fade-up">
       <PageHeader
         eyebrow="HISTORY · 历史"
-        title={
-          <>
-            剪贴板与文件，<em className="not-italic text-vermilion">都在这里。</em>
-          </>
-        }
+        title="历史"
         description={
           clipboardView
-            ? "保存本机采集和同步来的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
-            : "这里只记录本机真实发生的文件投递：发送了什么、收到了什么、落在哪里，以及失败时对端返回的原因。"
+            ? "查看、搜索和管理本机保存的剪贴板历史。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
+            : "这里记录本机发送和接收的文件，以及保存位置和失败原因。"
         }
         actions={
           clipboardView ? (

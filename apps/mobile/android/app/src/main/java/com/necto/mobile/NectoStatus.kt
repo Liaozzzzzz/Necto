@@ -6,7 +6,7 @@ import android.service.quicksettings.TileService
 
 object NectoStatus {
     @Volatile
-    var label: String = "Necto · 未连接"
+    var label: String = "Necto · 已离线"
         private set
     @Volatile
     var active: Boolean = false

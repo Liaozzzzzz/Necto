@@ -31,7 +31,7 @@ const platformNames: Record<number, string> = {
   2: "Linux",
   3: "Android",
   4: "NAS",
-  5: "Web",
+  5: "浏览器",
 };
 
 function devicePlatform(platform: number): string {
@@ -86,18 +86,18 @@ function DeviceRow({
                 type="button"
                 className="text-moss underline decoration-dotted underline-offset-2 hover:text-pine-700 disabled:opacity-50"
                 disabled={lanProbing}
-                title={`mDNS: ${device.lan_address}${device.lan_last_success_ms ? ` · 上次成功 ${formatDateTime(device.lan_last_success_ms)}` : " · 点击做 QUIC 握手探测"}`}
-                aria-label={`测试 LAN 直连 ${device.name || "未命名设备"}`}
+                title={`局域网地址 ${device.lan_address}${device.lan_last_success_ms ? ` · 上次成功 ${formatDateTime(device.lan_last_success_ms)}` : ""} · 点击测试局域网直连`}
+                aria-label={`测试局域网直连 ${device.name || "未命名设备"}`}
                 onClick={() => onProbeLan(device)}
               >
-                {lanProbing ? "检测 LAN…" : "LAN 候选 · 测试"}
+                {lanProbing ? "正在检测…" : "局域网直连 · 测试"}
               </button>
             </>
           )}
           {!device.local && !device.online && device.last_seen_ms > 0 && (
             <>
               <span>·</span>
-              <span>最近在线 {formatRelativeTime(device.last_seen_ms)}</span>
+              <span>最后在线：{formatRelativeTime(device.last_seen_ms)}</span>
             </>
           )}
         </p>
@@ -164,12 +164,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       const reachable = await desktop.probeLanPeer(device.device_id);
       onToast(
         reachable
-          ? `LAN 直连握手成功：${device.name || "未命名设备"}`
-          : `LAN 直连握手未通过：${device.name || "未命名设备"}`,
+          ? `局域网直连成功：${device.name || "未命名设备"}`
+          : `局域网直连未通过：${device.name || "未命名设备"}`,
         reachable ? "success" : "danger",
       );
     } catch (caught) {
-      onToast(`LAN 直连失败：${errorText(caught)}`, "danger");
+      onToast(`局域网直连失败：${errorText(caught)}`, "danger");
     } finally {
       setLanProbing(null);
     }
@@ -247,10 +247,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     try {
       const result = await desktop.joinHub(candidate);
       setUri("");
-      onToast(
-        `配对成功。已连接到 ${result.hub_url}，SAS ${result.sas}，epoch ${result.epoch}。同步引擎正在启动。`,
-        "success",
-      );
+      onToast(`配对成功，已连接到 NAS。验证码：${result.sas}。正在开始同步。`, "success");
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
@@ -283,7 +280,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     if (!invite) return;
     try {
       await navigator.clipboard.writeText(invite.uri);
-      onToast("配对码已复制。请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。", "success");
+      onToast("配对码已复制。请在另一台设备上打开 Necto 的配对入口并粘贴。", "success");
     } catch {
       onToast("无法访问剪贴板，请手动选中配对码后复制。", "info");
     }
@@ -295,11 +292,11 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     try {
       if (securityAction.kind === "rotate") {
         const epoch = await desktop.rotateKey();
-        onToast(`密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`, "success");
+        onToast(`安全密钥已更新为第 ${epoch} 版，并已发送给所有设备。`, "success");
       } else {
         const name = securityAction.device.name || "未命名设备";
         const epoch = await desktop.revokeDevice(securityAction.device.device_id);
-        onToast(`已移除 ${name} 并轮换到 epoch ${epoch}。`, "success");
+        onToast(`已移除 ${name}。安全密钥已更新为第 ${epoch} 版。`, "success");
       }
       setSecurityAction(null);
       await loadDevices();
@@ -338,15 +335,15 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         eyebrow="DEVICES · 设备"
         title={
           status.paired ? (
-            <>这根绳上，<em className="not-italic text-vermilion">不止你一个。</em></>
+            "设备与配对"
           ) : (
-            <>把下一根线，<em className="not-italic text-vermilion">接到这里。</em></>
+            "连接新设备"
           )
         }
         description={
           status.paired
-            ? "在这里管理已加入的设备和配对邀请；需要发送或追踪文件时，请到“历史”页的“文件历史”视图使用文件投递。"
-            : "这台设备还没有加入 knot。从一台已配对的设备生成配对码，在下面粘贴即可完成 SAS/二维码配对。"
+            ? "在这里管理已配对的设备、连接状态和配对码；发送或查看文件请前往“历史”页的“文件历史”。"
+            : "从已配对的设备获取配对码，粘贴到下方完成配对。"
         }
       />
 
@@ -394,17 +391,17 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               <dd className="mt-1 font-medium text-ink-soft">{status.online ? `${onlinePeers + 1} 台` : "仅本机"}</dd>
             </div>
             <div>
-              <dt className="text-[10.5px] text-faint">密钥 epoch</dt>
-              <dd className="mt-1 font-medium text-ink-soft">{status.paired ? `epoch ${status.epoch}` : "—"}</dd>
+              <dt className="text-[10.5px] text-faint">密钥版本</dt>
+              <dd className="mt-1 font-medium text-ink-soft">{status.paired ? `第 ${status.epoch} 版` : "—"}</dd>
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">本机历史</dt>
               <dd className="mt-1 font-medium text-ink-soft">{status.history_count} 条</dd>
             </div>
             <div>
-              <dt className="text-[10.5px] text-faint">最近捕获</dt>
+              <dt className="text-[10.5px] text-faint">最近收录</dt>
               <dd className="mt-1 font-medium text-ink-soft">
-                {status.last_capture_ms ? formatDateTime(status.last_capture_ms) : "尚未捕获"}
+                {status.last_capture_ms ? formatDateTime(status.last_capture_ms) : "尚未收录"}
               </dd>
             </div>
           </dl>
@@ -413,30 +410,28 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         <section className={cn(panel, "p-6")}>
           <p className={eyebrow}>LINK · 连接</p>
           <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-            {status.paired ? status.online ? "已系在同一个 knot 上" : "正在寻找 hub…" : "从另一台设备加入"}
+            {status.paired ? status.online ? "已连接到 NAS" : "正在连接 NAS…" : "从其他设备加入"}
           </h2>
           <dl className="mt-5 space-y-3">
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <dt className="text-muted">Hub 地址</dt>
+              <dt className="text-muted">NAS 地址</dt>
               <dd className="max-w-[240px] truncate font-mono text-[11px] text-ink-soft" title={status.hub_url || undefined}>
                 {status.hub_url || (status.hub_enabled ? "未配置" : "已禁用")}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <dt className="text-muted">传输状态</dt>
+              <dt className="text-muted">连接方式</dt>
               <dd className={cn("inline-flex items-center gap-1.5 font-medium", status.online ? "text-moss" : "text-faint")}>
                 <span className={cn("size-1.5 rounded-full", status.online ? "bg-moss" : "bg-faint")} />
                 {status.online
-                  ? status.transport === "quic"
-                    ? "QUIC · 同步中"
-                    : "WSS 回退 · 同步中"
+                  ? "已加密同步"
                   : status.paired
-                    ? "离线重连中"
-                    : "未接入"}
+                    ? "正在重连…"
+                    : "未连接"}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <dt className="text-muted">远端设备</dt>
+              <dt className="text-muted">其他设备</dt>
               <dd className="font-medium text-ink-soft">{devices.filter((device) => !device.local).length} 台</dd>
             </div>
           </dl>
@@ -446,12 +441,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
 
       {!status.paired && (
         <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
-          <p className={eyebrow}>PAIR · 加入现有 knot</p>
+          <p className={eyebrow}>PAIR · 加入设备组</p>
           <h2 id="pair-join-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
             粘贴可信设备给出的配对码
           </h2>
           <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-            在已经受信任的设备上打开“设备 → 配对新设备”，复制以 <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[10.5px]">necto://pair</code> 开头的配对码，粘贴到这里。配对码有效期 5 分钟，只能使用一次。
+            在已配对的设备上打开“设备”页，生成并复制配对码，粘贴到下方。配对码有效期 5 分钟，只能使用一次。
           </p>
           <div className="mt-4 flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
@@ -459,7 +454,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               id="pair-uri"
               value={uri}
               onChange={(event) => setUri(event.target.value)}
-              placeholder="necto://pair?v=1&knot=..."
+              placeholder="粘贴配对码"
               className={cn(inputClass, "min-h-[108px] resize-y font-mono text-[11px] leading-[1.7]")}
               disabled={joining}
               spellCheck={false}
@@ -482,10 +477,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             <div className="max-w-[620px]">
               <p className={eyebrow}>PAIR · 配对新设备</p>
               <h2 id="pair-invite-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                给新设备发一把一次性钥匙
+                让新设备加入设备组
               </h2>
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
-                生成后把配对码交给新设备。配对码只在本机内存中保留 5 分钟，不在日志或磁盘留下明文 token。
+                生成后将配对码交给新设备。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
               </p>
             </div>
             <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={!status.online || inviteBusy}>
@@ -506,7 +501,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 </div>
               )}
               <div className="mb-2 flex items-center justify-between gap-3">
-                <label htmlFor="pair-invite-uri" className="text-[11px] font-semibold text-ink-soft">一次性配对码</label>
+                <label htmlFor="pair-invite-uri" className="text-[11px] font-semibold text-ink-soft">配对码</label>
                 <span className={cn("text-[10.5px] font-medium", remaining > 0 ? "text-muted" : "text-danger")}>
                   {remaining > 0 ? `${remainingMinutes}:${remainingSeconds.toString().padStart(2, "0")} 后失效` : "已失效，请重新生成"}
                 </span>
@@ -571,7 +566,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 onClick={() => setSecurityAction({ kind: "rotate" })}
               >
                 <Icon name="refresh" size={13} />
-                轮换密钥
+                更新密钥
               </button>
             )}
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
@@ -584,8 +579,8 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           {devices.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
               <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="devices" size={25} /></span>
-              <p className="mt-4 font-display text-[20px] font-semibold text-ink">还没读到设备</p>
-              <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">刷新页面后再试；配对新设备后这里会出现它的名称、平台和在线状态。</p>
+              <p className="mt-4 font-display text-[20px] font-semibold text-ink">无法读取设备列表</p>
+              <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">请重试；配对新设备后，这里会显示设备名称、平台和在线状态。</p>
             </div>
           ) : (
             <ul className="grid gap-2.5 md:grid-cols-2">
@@ -608,7 +603,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         title="请核对新设备的验证码"
         description={
           activeSas
-            ? `新设备 ${shortDeviceId(activeSas.device_id)} 请求加入这个 knot。请确认它显示的 6 位验证码与下方一致。`
+            ? `新设备 ${shortDeviceId(activeSas.device_id)} 请求加入这个设备组。请确认它显示的 6 位验证码与下方一致。`
             : undefined
         }
         dismissible={false}
@@ -616,7 +611,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       >
         {activeSas && (
           <div className="mt-5 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">SAS · 一次性验证码</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">一次性验证码</p>
             <p
               aria-label={`6 位验证码 ${activeSas.sas}`}
               className="mt-2 pl-[0.26em] font-mono text-[36px] font-semibold leading-none tracking-[0.26em] text-vermilion"
@@ -632,15 +627,15 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         open={securityAction !== null}
         title={
           securityAction?.kind === "rotate"
-            ? "立即轮换密钥？"
+            ? "立即更新安全密钥？"
             : `移除 ${securityAction?.device.name || "未命名设备"}？`
         }
         description={
           securityAction?.kind === "rotate"
-            ? `当前 epoch ${status.epoch}。确认后会生成 epoch ${status.epoch + 1} 的新 knot key，把 KeyGrant 发给所有成员并通知 hub；旧 epoch 的 key 仍按保留期保存。`
-            : `该设备会立即失去成员资格，未投递的队列会被清理，并轮换到 epoch ${status.epoch + 1}；它无法解密之后的内容。此操作不能撤销。`
+            ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备组密钥，并发送给所有设备、通知 NAS。旧版密钥将在保留期内继续保存。`
+            : `该设备会立即被移出设备组，尚未发送的内容会被清除；设备组密钥会更新为第 ${status.epoch + 1} 版，该设备将无法解密之后的内容。此操作无法撤销。`
         }
-        confirmLabel={securityAction?.kind === "rotate" ? "确认轮换" : "确认移除"}
+        confirmLabel={securityAction?.kind === "rotate" ? "确认更新" : "确认移除"}
         danger={securityAction?.kind === "revoke"}
         busy={securityBusy}
         onConfirm={() => void confirmSecurityAction()}

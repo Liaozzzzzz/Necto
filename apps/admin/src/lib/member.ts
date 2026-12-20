@@ -34,14 +34,14 @@ export interface StoredMemberState {
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+    request.onerror = () => reject(request.error ?? new Error("无法读取浏览器保存的成员信息。"));
   });
 }
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
-      reject(new Error("IndexedDB is not available in this browser"));
+      reject(new Error("当前浏览器不支持保存成员信息，请更换浏览器或关闭隐私模式。"));
       return;
     }
     const request = indexedDB.open(MEMBER_DB_NAME, 1);
@@ -50,7 +50,7 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(MEMBER_STORE)) db.createObjectStore(MEMBER_STORE);
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Cannot open member IndexedDB"));
+    request.onerror = () => reject(request.error ?? new Error("无法打开浏览器中的成员数据。"));
   });
 }
 
@@ -63,8 +63,8 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore
     const value: T = pending instanceof Promise ? await pending : await requestResult(pending);
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+      tx.onerror = () => reject(tx.error ?? new Error("读写浏览器中的成员数据失败。"));
+      tx.onabort = () => reject(tx.error ?? new Error("读写浏览器中的成员数据被中断。"));
     });
     return value;
   } finally {
@@ -140,7 +140,7 @@ export async function loadMemberState(): Promise<StoredMemberState | null> {
 
 export async function saveMemberState(state: StoredMemberState): Promise<void> {
   const normalized = normalizeMemberState(state);
-  if (!normalized) throw new Error("invalid browser member state");
+  if (!normalized) throw new Error("浏览器中保存的成员信息无效，请重新配对。");
   await withStore("readwrite", (store) => requestResult(store.put(normalized, MEMBER_KEY)));
 }
 

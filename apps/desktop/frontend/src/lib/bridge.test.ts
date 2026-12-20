@@ -65,7 +65,7 @@ afterEach(() => {
 describe("Wails bridge", () => {
   it("reports absence instead of inventing local data", async () => {
     expect(hasDesktopBridge()).toBe(false);
-    expect(() => desktop.getStatus()).toThrow("未连接到桌面后端");
+    expect(() => desktop.getStatus()).toThrow("未连接到本机服务");
     expect(desktop.onStatusChanged(() => undefined)).toEqual(expect.any(Function));
   });
 

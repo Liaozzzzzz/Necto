@@ -34,6 +34,19 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
+const localizedErrors: Record<string, string> = {
+  unauthorized: "登录已过期，请重新登录。",
+  invalid_credentials: "用户名或密码错误。",
+  too_many_attempts: "尝试次数过多，请稍后再试。",
+  invalid_request: "请求参数不正确。",
+  not_found: "请求的数据不存在。",
+  method_not_allowed: "请求方式不受支持。",
+  not_implemented: "该功能暂未开放。",
+  origin_not_allowed: "当前来源不允许访问管理台。",
+  internal_error: "服务器处理请求时出错，请稍后重试。",
+  http_error: "服务器处理请求失败，请稍后重试。",
+};
+
 async function readError(response: Response): Promise<ApiErrorBody> {
   try {
     const value: unknown = await response.json();
@@ -48,7 +61,7 @@ async function readError(response: Response): Promise<ApiErrorBody> {
       if (typeof error.code === "string" && typeof error.message === "string") {
         return {
           code: error.code,
-          message: error.message,
+          message: localizedErrors[error.code] ?? "请求失败，请稍后重试。",
           retry_after_ms:
             typeof error.retry_after_ms === "number" ? error.retry_after_ms : undefined,
         };
@@ -57,7 +70,7 @@ async function readError(response: Response): Promise<ApiErrorBody> {
   } catch {
     // Fall through to a generic message when the proxy returned HTML.
   }
-  return { code: "http_error", message: `Request failed with status ${response.status}.` };
+  return { code: "http_error", message: localizedErrors.http_error };
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {

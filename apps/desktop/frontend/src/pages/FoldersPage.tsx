@@ -13,7 +13,7 @@ interface FoldersPageProps {
 
 function modeLabel(folder: DesktopFolder): string {
   if (folder.mode === "backup") {
-    return folder.role === "target" ? "单向备份 · 接收端" : "单向备份 · 来源";
+    return folder.role === "target" ? "单向备份 · 仅接收" : "单向备份 · 仅发送";
   }
   return "双向同步";
 }
@@ -21,13 +21,13 @@ function modeLabel(folder: DesktopFolder): string {
 function reasonLabel(reason: string): string {
   switch (reason) {
     case "sent":
-      return "本地发送";
+      return "本机版本";
     case "received":
-      return "远端更新";
+      return "接收版本";
     case "overwritten":
-      return "被覆盖前";
+      return "覆盖前备份";
     case "deleted":
-      return "已删除";
+      return "删除前备份";
     default:
       return reason || "版本";
   }
@@ -74,7 +74,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
     setBusy("sync");
     try {
       await desktop.syncFoldersNow();
-      onToast("已触发一次文件夹扫描，变更会通过现有加密队列发送。", "success");
+      onToast("已开始检查文件夹，变化会加密同步到其他设备。", "success");
       await loadFolders();
     } catch (caught) {
       onToast(errorText(caught), "danger");
@@ -87,7 +87,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
     setBusy(version.id);
     try {
       await desktop.restoreFolderVersion(version.id);
-      onToast(`已恢复 ${version.path}；同步扫描会把恢复后的内容作为本地变更发送。`, "success");
+      onToast(`已恢复 ${version.path}，恢复后的内容会同步到其他设备。`, "success");
       if (active) await loadVersions(active, trash);
       await loadFolders();
     } catch (caught) {
@@ -98,13 +98,13 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
   }
 
   async function purge(version: DesktopFileVersion) {
-    if (typeof window !== "undefined" && !window.confirm(`彻底删除 ${version.path} 的这个本地版本？此操作不可撤销。`)) {
+    if (typeof window !== "undefined" && !window.confirm(`彻底删除 ${version.path} 的这个本地版本？此操作无法撤销。`)) {
       return;
     }
     setBusy(version.id);
     try {
       await desktop.purgeFolderVersion(version.id);
-      onToast("已彻底删除该本地版本。", "success");
+      onToast("已彻底删除这个本地版本。", "success");
       if (active) await loadVersions(active, trash);
     } catch (caught) {
       onToast(errorText(caught), "danger");
@@ -116,9 +116,9 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
   return (
     <div>
       <PageHeader
-        eyebrow="文件夹同步 · P2"
+        eyebrow="文件夹同步"
         title="文件夹"
-        description="双向同步会在所有已配对且支持文件夹同步的 Go 桌面成员之间传播变更；冲突会保留一份带设备名与日期的冲突副本。每个被覆盖或删除的文件都会先归档到本地版本/回收站。"
+        description="双向同步会在已配对且支持文件夹同步的桌面设备之间进行；发生冲突时会保留一份带设备名与日期的副本。被覆盖或删除的文件会先保存到版本历史或回收站。"
         actions={
           <>
             <button type="button" className={buttonSecondary} onClick={() => void loadFolders()} disabled={loading}>
@@ -146,9 +146,9 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
       {!loading && folders.length === 0 && (
         <div className={cn(panel, "p-6 text-[13px] leading-relaxed text-muted")}>
           还没有配置文件夹。请在 <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[11px]">necto.toml</code> 中添加{" "}
-          <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[11px]">[[folders]]</code>{" "}
-          （<code>name</code>、<code>path</code>、<code>mode = "sync"</code>，备份模式再加{" "}
-          <code>role = "source"</code> 或 <code>"target"</code>），重启桌面端后即可在这里查看状态、版本与回收站。
+          <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[11px]">[[folders]]</code> 配置项{" "}
+          （包含 <code>name</code>、<code>path</code> 和 <code>mode</code>；备份模式还需设置{" "}
+          <code>role</code>），重启 Necto 后即可在这里查看状态、版本与回收站。
         </div>
       )}
 
@@ -167,8 +167,8 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                   </div>
                   <p className="mt-1.5 break-all font-mono text-[11px] text-muted">{folder.path}</p>
                   <p className="mt-2 text-[11.5px] text-muted">
-                    已跟踪 {folder.file_count} 个文件 · {formatBytes(folder.sync_bytes)}
-                    {folder.peer_count > 0 ? ` · 限定 ${folder.peer_count} 个收件人` : " · 自动选择支持同步的成员"}
+                    已纳入同步 {folder.file_count} 个文件 · {formatBytes(folder.sync_bytes)}
+                    {folder.peer_count > 0 ? ` · 仅限 ${folder.peer_count} 台设备` : " · 自动同步到支持此文件夹的设备"}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -214,7 +214,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                   </div>
                   {versions.length === 0 ? (
                     <p className="py-3 text-[12px] text-muted">
-                      {trash ? "回收站为空。" : "还没有归档版本。文件首次发送或被远端更新覆盖后会出现在这里。"}
+                      {trash ? "回收站为空。" : "还没有归档版本。文件首次发送或被其他设备的更新覆盖后会出现在这里。"}
                     </p>
                   ) : (
                     <div className="overflow-x-auto">

@@ -32,7 +32,7 @@ const directionOptions: Array<SelectOption<FileDirection>> = [
 
 const statusOptions: Array<SelectOption<FileStatus>> = [
   { value: "all", label: "全部状态" },
-  { value: "active", label: "进行中", hint: "等待接收方领取或确认" },
+  { value: "active", label: "进行中", hint: "等待对方接收或确认" },
   { value: "done", label: "已完成" },
   { value: "failed", label: "失败", hint: "包含接收方返回的错误" },
   { value: "cancelled", label: "已取消" },
@@ -54,13 +54,13 @@ function stateMeta(state: FileHistoryItem["state"]): {
     case "waiting":
       return {
         label: "等待中",
-        hint: "文件已加密并进入队列，等待接收方领取。",
+        hint: "文件已加入待发送队列，等待对方接收。",
         className: "bg-paper-deep text-muted",
       };
     case "active":
       return {
         label: "传输中",
-        hint: "正在等待接收方完成分块校验与确认。",
+        hint: "正在等待对方接收并确认。",
         className: "bg-info-soft text-info",
       };
     case "done":
@@ -159,7 +159,7 @@ function FileRow({
                 >
                   {incoming ? "收到" : "发送"}
                 </span>
-                <span>{incoming ? `来自 ${item.sender_name || "未知设备"}` : "发往 knot 成员"}</span>
+                <span>{incoming ? `来自 ${item.sender_name || "未知设备"}` : "发送给其他设备"}</span>
                 <span className="size-0.5 rounded-full bg-faint/70" />
                 <span>{formatBytes(item.size_bytes)}</span>
                 <span className="size-0.5 rounded-full bg-faint/70" />
@@ -220,7 +220,7 @@ function FileRow({
               <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
               <span className="break-words">
                 <strong className="mr-1 font-semibold">失败原因</strong>
-                {item.error || "对端没有返回具体原因。"}
+                {item.error || "对方没有说明具体原因。"}
               </span>
             </div>
           )}
@@ -242,7 +242,7 @@ function FileRow({
           )}
 
           <p className="mt-2.5 font-mono text-[9.5px] text-faint/80" title={item.transfer_id}>
-            投递 {item.transfer_id.slice(0, 16)}… · 创建于 {formatDateTime(item.created_at_ms)}
+            记录编号 {item.transfer_id.slice(0, 16)}… · 创建于 {formatDateTime(item.created_at_ms)}
           </p>
         </div>
       </div>
@@ -355,7 +355,7 @@ export function FileHistoryPage({
     try {
       const sent = await desktop.chooseFilesToSend();
       if (sent.length > 0) {
-        onToast(`已开始投递 ${sent.length} 个文件，进度会出现在下方。`, "success");
+        onToast(`已开始发送 ${sent.length} 个文件，进度会出现在下方。`, "success");
         setVersion((value) => value + 1);
       }
     } catch (caught) {
@@ -371,7 +371,7 @@ export function FileHistoryPage({
     try {
       const sent = await desktop.sendFiles(paths);
       if (sent.length > 0) {
-        onToast(`已开始投递 ${sent.length} 个文件，进度会出现在下方。`, "success");
+        onToast(`已开始发送 ${sent.length} 个文件，进度会出现在下方。`, "success");
         setVersion((value) => value + 1);
       }
     } catch (caught) {
@@ -404,12 +404,8 @@ export function FileHistoryPage({
       {!embedded && (
         <PageHeader
           eyebrow="FILES · 文件历史"
-          title={
-            <>
-              发出去的，<em className="not-italic text-vermilion">收回来的。</em>
-            </>
-          }
-          description="这里只记录本机真实发生的文件投递：发送了什么、收到了什么、落在哪里，以及失败时对端返回的原因。"
+          title="文件历史"
+          description="查看文件发送与接收记录，包括状态、保存位置和失败原因。"
         />
       )}
 
@@ -435,12 +431,12 @@ export function FileHistoryPage({
         </span>
         <div className="min-w-[220px] flex-1">
           <h2 id="file-send-title" className="font-display text-[20px] font-semibold tracking-[-0.025em] text-ink">
-            {canSend ? "把文件拖到这里，或者直接选择" : "配对后才能发送文件"}
+            {canSend ? "选择或拖入要发送的文件" : "配对后才能发送文件"}
           </h2>
           <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-muted">
             {canSend
-              ? "文件在设备上分块并端到端加密，由接收设备校验后落入其下载目录；重名会自动追加序号，不会覆盖原文件。"
-              : "请先在“设备”页完成配对并连接，文件投递才会出现在这里。"}
+              ? "文件会先端到端加密再发送，接收方确认后保存到其文件保存位置；重名会自动追加序号，不会覆盖原文件。"
+              : "请先在“设备”页完成配对并连接，然后即可发送文件。"}
           </p>
         </div>
         <button
@@ -473,7 +469,7 @@ export function FileHistoryPage({
             />
           </label>
           <Select
-            label="文件方向"
+            label="发送方向"
             value={direction}
             options={directionOptions}
             onChange={setDirection}
@@ -501,8 +497,8 @@ export function FileHistoryPage({
               : result
                 ? filtersActive
                   ? `筛选出 ${result.total} 条 · 共 ${summary.sent + summary.received} 条历史`
-                  : `共 ${result.total} 条文件投递`
-                : "还没有读到文件历史"}
+                  : `共 ${result.total} 条文件记录`
+                : "无法读取文件历史"}
           </span>
           {filtersActive && (
             <button type="button" className={cn(buttonGhost, "ml-auto")} onClick={clearFilters}>
@@ -531,7 +527,7 @@ export function FileHistoryPage({
       <section className={cn(panel, "overflow-hidden")} aria-labelledby="file-history-title">
         <div className="flex items-center justify-between gap-3 border-b border-line/70 px-5 py-4">
           <div>
-            <p className={eyebrow}>TRANSFERS · 文件投递</p>
+            <p className={eyebrow}>TRANSFERS · 文件记录</p>
             <h2
               id="file-history-title"
               className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink"
@@ -561,7 +557,7 @@ export function FileHistoryPage({
               <Icon name={filtersActive ? "search" : "files"} size={22} />
             </span>
             <p className="mt-4 font-display text-[22px] font-semibold tracking-[-0.02em] text-ink">
-              {filtersActive ? "没有符合条件的文件。" : "还没有文件投递记录。"}
+              {filtersActive ? "没有符合条件的文件。" : "还没有文件记录。"}
             </p>
             <p className="mt-2 max-w-[400px] text-[12px] leading-relaxed text-muted">
               {filtersActive

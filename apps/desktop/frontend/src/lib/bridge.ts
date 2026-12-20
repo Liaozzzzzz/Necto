@@ -84,7 +84,7 @@ declare global {
 
 export class BridgeUnavailableError extends Error {
   constructor() {
-    super("未连接到桌面后端。请通过 wails dev 或 necto-desktop 启动应用。");
+    super("未连接到本机服务。请从 Necto 桌面应用打开。");
     this.name = "BridgeUnavailableError";
   }
 }

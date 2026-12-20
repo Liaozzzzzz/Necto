@@ -60,7 +60,7 @@ describe("SettingsPage", () => {
       />,
     );
     expect(screen.getByRole("switch", { name: "登录后自动启动" })).toBeDisabled();
-    expect(screen.getByText("当前平台暂不支持在应用内设置开机自启动。")).toBeInTheDocument();
+    expect(screen.getByText("当前平台暂不支持在应用内设置登录后自动启动。")).toBeInTheDocument();
   });
 
   it("explains the close-to-tray fallback when the tray is unavailable", () => {
@@ -71,7 +71,7 @@ describe("SettingsPage", () => {
         onSave={vi.fn(async (input: SettingsUpdate) => makeSettings(input))}
       />,
     );
-    expect(screen.getByText(/当前运行环境未启用系统托盘/)).toBeInTheDocument();
+    expect(screen.getByText(/当前环境无法使用系统托盘/)).toBeInTheDocument();
   });
 
   it("lets the user pick a download directory and resets to the system default", async () => {
@@ -86,14 +86,14 @@ describe("SettingsPage", () => {
         onChooseDirectory={onChooseDirectory}
       />,
     );
-    const input = screen.getByLabelText("下载目录");
+    const input = screen.getByLabelText("接收文件保存位置");
     expect(input).toHaveValue("D:/Incoming");
 
     await user.click(screen.getByRole("button", { name: "选择文件夹" }));
     await waitFor(() => expect(input).toHaveValue("D:/Downloads"));
     expect(onChooseDirectory).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "恢复系统默认目录" }));
+    await user.click(screen.getByRole("button", { name: "恢复默认位置" }));
     expect(input).toHaveValue("C:/Users/test/Downloads");
     await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({

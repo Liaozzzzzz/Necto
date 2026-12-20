@@ -47,19 +47,19 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	var out desktopPairingView
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
-		return out, errors.New("请粘贴可信设备生成的 necto://pair 配对码")
+		return out, errors.New("请粘贴可信设备生成的配对码。")
 	}
 	if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
 		return out, err
 	} else if ok {
-		return out, errors.New("这台设备已经加入一个 knot，不能重复配对")
+		return out, errors.New("这台设备已经加入一个设备组，不能重复配对。")
 	}
 	if a.syncRT != nil {
 		a.mu.RLock()
 		revoked := a.revoked
 		a.mu.RUnlock()
 		if !revoked {
-			return out, errors.New("同步引擎已启动，不能重复配对")
+			return out, errors.New("同步服务已启动，不能重复配对。")
 		}
 		a.stopSync()
 		a.syncRT = nil
@@ -101,10 +101,10 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	a.lastError = ""
 	a.mu.Unlock()
 	if err := a.store.SetMeta(context.Background(), metaHubRevoked, "0"); err != nil {
-		return out, fmt.Errorf("配对已保存，但清除撤销标记失败: %w", err)
+		return out, fmt.Errorf("配对已保存，但清除移除标记失败：%w", err)
 	}
 	if err := a.initSync(context.Background()); err != nil {
-		return out, fmt.Errorf("配对已保存，但启动同步失败: %w", err)
+		return out, fmt.Errorf("配对已保存，但启动同步服务失败：%w", err)
 	}
 	a.mu.RLock()
 	wailsCtx := a.wailsCtx
@@ -124,10 +124,10 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	var out desktopInvitation
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return out, errors.New("请先完成配对并连接到 hub")
+		return out, errors.New("请先完成配对并连接到 NAS。")
 	}
 	if !rt.service.Status().Connected {
-		return out, errors.New("尚未连接到 hub，暂时不能生成配对码")
+		return out, errors.New("尚未连接到 NAS，暂时不能生成配对码。")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -205,7 +205,7 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 	results := make([]desktopTransferResult, 0, len(paths))
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return results, errors.New("尚未配对，无法发送文件")
+		return results, errors.New("请先完成配对，再发送文件。")
 	}
 	if !rt.service.Status().Connected {
 		return a.sendFilesViaLAN(rt, paths)
@@ -241,11 +241,11 @@ func (a *DesktopApp) CancelTransfer(transferID string) (bool, error) {
 	}
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return false, errors.New("尚未配对，无法取消文件传输")
+		return false, errors.New("请先完成配对，再取消文件传输。")
 	}
 	if err := rt.service.CancelTransfer(context.Background(), id); err != nil {
 		if errors.Is(err, service.ErrTransferNotActive) {
-			return false, errors.New("该文件传输已经结束，无法取消")
+			return false, errors.New("该文件传输已结束，无法取消。")
 		}
 		return false, fmt.Errorf("取消文件传输失败: %w", err)
 	}
@@ -261,7 +261,7 @@ func (a *DesktopApp) ChooseFilesToSend() ([]desktopTransferResult, error) {
 		return nil, errors.New("桌面窗口尚未就绪")
 	}
 	if rt := a.syncRT; rt == nil || rt.service == nil {
-		return nil, errors.New("尚未配对，无法发送文件")
+		return nil, errors.New("请先完成配对，再发送文件。")
 	}
 	paths, err := wailsruntime.OpenMultipleFilesDialog(ctx, wailsruntime.OpenDialogOptions{
 		Title: "选择要通过 Necto 发送的文件",

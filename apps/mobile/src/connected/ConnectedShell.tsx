@@ -49,7 +49,7 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
       <View style={styles.topbar}>
         <View style={styles.wordmark}>
           <Text style={styles.brand} numberOfLines={1}>
-            NECTON
+            Necto
           </Text>
           <Text style={styles.slash}>/</Text>
           <Text style={styles.crumb} numberOfLines={1}>

@@ -55,7 +55,7 @@ test("lists folders, loads versions and restores one", async () => {
   expect(screen.getByText("双向同步")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "版本历史" }));
   expect(await screen.findByText("docs/a.txt")).toBeInTheDocument();
-  expect(screen.getByText("被覆盖前")).toBeInTheDocument();
+  expect(screen.getByText("覆盖前备份")).toBeInTheDocument();
   expect(bridge.GetFolderVersions).toHaveBeenCalledWith("Notes", "", false, 100);
   await userEvent.click(screen.getByRole("button", { name: "恢复" }));
   await waitFor(() => expect(bridge.RestoreFolderVersion).toHaveBeenCalledWith("v-1"));

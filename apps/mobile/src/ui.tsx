@@ -80,7 +80,7 @@ export function platformLabel(platform: number): string {
     case 4:
       return 'NAS';
     case 5:
-      return 'Web';
+      return '浏览器';
     default:
       return '设备';
   }
@@ -132,9 +132,8 @@ export function statusColor(phase: RuntimeSnapshot['phase']): string {
 }
 
 export function statusLabel(snapshot: RuntimeSnapshot): string {
-  if (snapshot.revoked) return '已撤销';
-  if (snapshot.phase === 'online')
-    return `在线 · ${(snapshot.transport ?? 'wss').toUpperCase()}`;
+  if (snapshot.revoked) return '已移除';
+  if (snapshot.phase === 'online') return '在线';
   if (snapshot.phase === 'paused') return '已暂停';
   if (snapshot.phase === 'connecting') return '连接中';
   if (snapshot.phase === 'loading') return '启动中';

@@ -43,7 +43,7 @@ function HistoryRow({
         {entry.text || '（空）'}
       </Text>
       <Text style={styles.meta}>
-        {entry.from ? `来自 ${entry.from}` : '发送到同一 knot 的其他设备'}
+        {entry.from ? `来自 ${entry.from}` : '发送给同一设备组的其他设备'}
         {entry.clipKind && entry.clipKind !== 'text' ? ` · ${entry.clipKind.toUpperCase()}` : ''}
         {entry.sensitive ? ' · 敏感' : ''}
         {entry.pinned ? ' · 已置顶' : ''}
@@ -58,7 +58,9 @@ function HistoryRow({
           onPress={onCopy}
         />
         <Button
-          label={pinBusy ? '处理中…' : entry.pinned ? '取消置顶' : '置顶'}
+          label={
+            pinBusy ? '正在更新…' : entry.pinned ? '取消置顶' : '置顶'
+          }
           variant="ghost"
           compact
           disabled={busy !== null}
@@ -124,7 +126,7 @@ export function HistoryTab({
     setNotice(null);
     try {
       await runtime.removeHistoryEntry(entry.id);
-      setNotice('已删除这条文字记录。');
+      setNotice('已删除这条剪贴板记录。');
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -153,7 +155,7 @@ export function HistoryTab({
     try {
       const removed = await runtime.clearTextHistory();
       setConfirmingClear(false);
-      setNotice(`已清空 ${removed} 条文字记录；文件历史不受影响。`);
+      setNotice(`已清空 ${removed} 条剪贴板记录；文件历史不受影响。`);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -166,8 +168,8 @@ export function HistoryTab({
       {!embedded ? (
         <PageHeading
           eyebrow="HISTORY · 剪贴板"
-          title="收发过的，都在这里。"
-          description="这台手机收到和发出的文本与富剪贴板记录会留在本机，可搜索、复制、置顶或删除；置顶条目不会被自动清理。"
+          title="剪贴板历史"
+          description="查看、搜索和管理本机保存的剪贴板历史。置顶条目不会被自动清理。"
         />
       ) : null}
 
@@ -176,20 +178,20 @@ export function HistoryTab({
           style={[ui.input, styles.search]}
           value={query}
           onChangeText={setQuery}
-          placeholder="搜索文字或来源…"
+          placeholder="搜索文字内容或设备 ID…"
           placeholderTextColor={C.faint}
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="搜索文字历史"
+          accessibilityLabel="搜索剪贴板历史"
         />
         <Button
-          label={confirmingClear ? '取消' : '清空'}
+          label={confirmingClear ? '取消' : '清空历史'}
           variant={confirmingClear ? 'secondary' : 'ghost'}
           compact
           disabled={
             busy !== null || (textEntries.length === 0 && !confirmingClear)
           }
-          accessibilityLabel={confirmingClear ? '取消清空' : '清空文字历史'}
+          accessibilityLabel={confirmingClear ? '取消清空' : '清空剪贴板历史'}
           onPress={() => setConfirmingClear(value => !value)}
         />
       </View>
@@ -202,7 +204,7 @@ export function HistoryTab({
       {confirmingClear ? (
         <View style={styles.confirmBox}>
           <Text style={styles.confirmText}>
-            将清空这台手机保存的未置顶剪贴板记录，已置顶条目和文件历史不受影响。此操作不能撤销。
+            将清空这台手机保存的未置顶剪贴板记录，已置顶条目和文件历史不受影响。此操作无法撤销。
           </Text>
           <View style={ui.row}>
             <Button
@@ -213,7 +215,7 @@ export function HistoryTab({
               style={styles.flexButton}
             />
             <Button
-              label={busy === 'clear' ? '正在清空…' : '确认清空未置顶'}
+              label={busy === 'clear' ? '正在清空…' : '确认清空'}
               variant="danger"
               compact
               disabled={busy !== null}
@@ -231,11 +233,11 @@ export function HistoryTab({
         {filtered.length === 0 ? (
           <EmptyState
             glyph={filtering ? '⌕' : '☰'}
-            title={filtering ? '没有找到匹配的文字。' : '文字历史还是空的。'}
+            title={filtering ? '没有找到匹配的内容。' : '剪贴板历史还是空的。'}
             description={
               filtering
                 ? '换一个关键词试试；搜索只会在本机已保存的文字中进行。'
-                : '收到或发出的文字会出现在这里；从其他应用分享文字给 Necto 也会记入。'
+                : '收到或发出的文本会出现在这里；从其他应用分享文本给 Necto 也会记入剪贴板历史。'
             }
           />
         ) : (

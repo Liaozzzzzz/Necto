@@ -28,7 +28,7 @@ class NsdLanAdvertiser(context: Context) {
         }
         val manager = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         if (manager == null) {
-            callback(false, "NsdManager 不可用")
+            callback(false, "本地网络发现功能不可用。")
             return true
         }
         val info = NsdServiceInfo().apply {
@@ -55,7 +55,7 @@ class NsdLanAdvertiser(context: Context) {
                     active = false
                     nsd = null
                 }
-                callback(false, "mDNS 注册失败 ($errorCode)")
+                callback(false, "本地网络广播失败（错误码 $errorCode）。")
             }
 
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
@@ -94,7 +94,7 @@ class NsdLanAdvertiser(context: Context) {
                     nsd = null
                 }
             }
-            callback(false, error.message ?: "mDNS 注册失败")
+            callback(false, error.message ?: "本地网络广播失败。")
             true
         }
     }

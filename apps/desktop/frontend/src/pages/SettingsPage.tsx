@@ -136,12 +136,8 @@ export function SettingsPage({
     <div className="animate-fade-up">
       <PageHeader
         eyebrow="SETTINGS · 设置"
-        title={
-          <>
-            让 Necto <em className="not-italic text-vermilion">按你的方式听。</em>
-          </>
-        }
-        description="这些设置直接写入本机的 necto.toml，并立即生效。保存时会保留注释和其他配置键。"
+        title="设置"
+        description="管理剪贴板监听、启动方式、文件保存位置和本机存储。更改保存后立即生效。"
         actions={
           dirty ? (
             <>
@@ -173,7 +169,7 @@ export function SettingsPage({
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
           <div className="space-y-5">
             <section className={cn(panel, "p-6")}>
-              <p className={eyebrow}>PROFILE · 身份</p>
+              <p className={eyebrow}>PROFILE · 本机</p>
               <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">这台设备</h2>
               <label className="mt-5 block">
                 <span className="mb-1.5 block text-[11.5px] font-medium text-muted">设备名称</span>
@@ -195,8 +191,8 @@ export function SettingsPage({
             </section>
 
             <section className={cn(panel, "p-6")}>
-              <p className={eyebrow}>CAPTURE · 监听</p>
-              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">剪贴板捕获</h2>
+              <p className={eyebrow}>LISTEN · 监听</p>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">剪贴板监听</h2>
               <div className="mt-4">
                 <SettingRow
                   title="自动监听系统剪贴板"
@@ -209,11 +205,11 @@ export function SettingsPage({
                   />
                 </SettingRow>
                 <SettingRow
-                  title="轮询间隔"
-                  description="Necto 读取剪贴板变更的频率。更短更及时，更长更省电；仅支持 300–2000 毫秒。"
+                  title="检查间隔"
+                  description="Necto 检查剪贴板变化的间隔。间隔越短响应越快，耗电也越多（300–2000 毫秒）。"
                 >
                   <Select
-                    label="剪贴板轮询间隔"
+                    label="剪贴板检查间隔"
                     value={draft.poll_interval_ms}
                     options={pollOptions.map((value) => ({ value, label: `${value} 毫秒` }))}
                     onChange={(value) =>
@@ -225,20 +221,20 @@ export function SettingsPage({
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-[11px] leading-relaxed text-pine-700">
                 <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
-                当前版本只采集文本。全局暂停后不会读取新内容，已有历史和置顶条目不受影响。
+                当前版本仅支持文本。暂停监听后不会读取新内容；已有历史和置顶条目不受影响。
               </p>
             </section>
 
             <section className={cn(panel, "p-6")}>
               <p className={eyebrow}>SYSTEM · 系统集成</p>
-              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">开机与后台</h2>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">启动与后台</h2>
               <div className="mt-4">
                 <SettingRow
                   title="登录后自动启动"
                   description={
                     settings.autostart_supported
-                      ? "以 --autostart 启动并直接留在系统托盘，不弹出主窗口。"
-                      : "当前平台暂不支持在应用内设置开机自启动。"
+                      ? "登录后 Necto 会自动启动并留在系统托盘，不打开主窗口。"
+                      : "当前平台暂不支持在应用内设置登录后自动启动。"
                   }
                 >
                   <Switch
@@ -251,11 +247,11 @@ export function SettingsPage({
               </div>
               {trayAvailable ? (
                 <p className="mt-2 text-[10.5px] leading-relaxed text-faint">
-                  关闭主窗口时 Necto 会留在托盘继续监听；可在托盘菜单或这里暂停。开机自启由当前用户级启动项实现，不需要管理员权限。
+                  关闭主窗口时 Necto 会留在托盘继续监听；可在托盘菜单或这里暂停。登录后自动启动由当前用户设置，不需要管理员权限。
                 </p>
               ) : (
                 <p className="mt-2 rounded-xl border border-gold/20 bg-gold-soft/60 px-3 py-2.5 text-[10.5px] leading-relaxed text-ink-soft">
-                  当前运行环境未启用系统托盘（使用了 --no-tray，或系统拒绝了托盘注册）。关闭主窗口会直接退出；开机自启仍会在登录后启动应用。
+                  当前环境无法使用系统托盘。关闭主窗口会直接退出；登录后自动启动仍会生效。
                 </p>
               )}
             </section>
@@ -263,20 +259,20 @@ export function SettingsPage({
             <section className={cn(panel, "p-6")}>
               <p className={eyebrow}>FILES · 文件接收</p>
               <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                下载到哪里
+                文件保存位置
               </h2>
               <div className="mt-4 border-b border-line/60 pb-5">
                 <label htmlFor="download-dir" className="text-[13px] font-medium text-ink-soft">
-                  接收文件保存目录
+                  接收文件保存位置
                 </label>
                 <p className="mt-1 max-w-[620px] text-[11.5px] leading-relaxed text-muted">
-                  默认使用系统的“下载”目录。已接收的文件不会移动；修改后，新完成的文件会直接保存到新目录，并立即生效。
+                  默认使用系统的“下载”文件夹。已接收的文件不会移动；修改后，之后接收完成的文件会保存到新位置，并立即生效。
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                   <input
                     id="download-dir"
                     type="text"
-                    aria-label="下载目录"
+                    aria-label="接收文件保存位置"
                     value={draft.download_dir}
                     onChange={(event) =>
                       setDraft((current) => ({ ...current, download_dir: event.target.value }))
@@ -313,13 +309,13 @@ export function SettingsPage({
                     }
                   >
                     <Icon name="refresh" size={12} />
-                    恢复系统默认目录
+                    恢复默认位置
                   </button>
                 )}
               </div>
               <p className="mt-4 flex items-start gap-2 text-[10.5px] leading-relaxed text-faint">
                 <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
-                文件内容始终端到端加密传输，目录只决定在本机落盘的位置。
+                文件内容始终端到端加密传输；此位置仅决定接收文件保存在本机何处。
               </p>
             </section>
           </div>
@@ -327,17 +323,17 @@ export function SettingsPage({
           <aside className="space-y-5">
             <section className={cn(panel, "p-6")}>
               <p className={eyebrow}>FILES · 本机文件</p>
-              <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.03em] text-ink">数据放在哪里</h2>
+              <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.03em] text-ink">本机数据位置</h2>
               <dl className="mt-4">
                 <ReadonlyPath label="配置文件" value={settings.config_path} />
                 <ReadonlyPath label="数据目录" value={settings.data_dir} />
                 <ReadonlyPath
-                  label="Hub"
+                  label="NAS 地址"
                   value={settings.hub_url || (settings.hub_enabled ? "未配置（仅局域网直连）" : "已禁用")}
                 />
               </dl>
               <p className="mt-4 text-[10.5px] leading-relaxed text-faint">
-                手动编辑 necto.toml 后重启应用即可生效。从设置页保存只会更新设备名称、监听开关、轮询间隔和下载目录，不会覆盖你的其他配置。
+                手动修改配置文件后需重启 Necto。此页保存只会更新设备名称、剪贴板监听、检查间隔和文件保存位置，不会覆盖其他高级配置。
               </p>
             </section>
 
@@ -357,7 +353,7 @@ export function SettingsPage({
                 </div>
               </dl>
               <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
-                可在 necto.toml 的 [retention] 中调整。置顶条目不会被这些规则自动删除。
+                可在配置文件中调整。置顶条目不会被这些规则自动删除。
               </p>
             </section>
 

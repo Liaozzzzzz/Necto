@@ -18,10 +18,10 @@ import { Select, type SelectOption } from "../components/Select";
 const kindFilterOptions: Array<SelectOption<string>> = [
   { value: "all", label: "全部类型" },
   { value: "0", label: "文本" },
-  { value: "1", label: "HTML" },
-  { value: "2", label: "RTF" },
+  { value: "1", label: "网页内容（HTML）" },
+  { value: "2", label: "富文本（RTF）" },
   { value: "3", label: "图片" },
-  { value: "4", label: "文件列表" },
+  { value: "4", label: "文件" },
 ];
 
 const timeFilterOptions: Array<SelectOption<"all" | "today" | "7d" | "30d">> = [
@@ -35,7 +35,7 @@ function deliveryStateLabel(state: DesktopDelivery["state"]): string {
   switch (state) {
     case "queued": return "待发送";
     case "sent": return "已发送";
-    case "acked": return "已应用";
+    case "acked": return "已确认";
     case "skipped": return "已跳过";
     case "failed": return "失败";
     default: return "未知";
@@ -131,8 +131,8 @@ function EmptyHistory({
   pinnedOnly: boolean;
   onCapture: () => void;
 }) {
-  let title = "历史还是空的。";
-  let description = "复制任何一段文字后，它会自动出现在这里；也可以手动读取当前剪贴板。";
+  let title = "还没有剪贴板记录。";
+  let description = "复制文字后，记录会自动出现在这里；也可以读取当前剪贴板。";
   if (searching) {
     title = "没有找到匹配的内容。";
     description = "换一个关键词试试。搜索只会在这台设备已保存的文本历史中进行。";
@@ -249,12 +249,8 @@ export function HistoryPage({
       {!embedded && (
         <PageHeader
           eyebrow="HISTORY · 剪贴板"
-          title={
-            <>
-              复制过的，<em className="not-italic text-vermilion">都在这里。</em>
-            </>
-          }
-          description="保存本机采集和同步来的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
+          title="剪贴板历史"
+          description="查看、搜索和管理本机保存的剪贴板历史。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
           actions={
             <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
               <Icon
@@ -338,6 +334,8 @@ export function HistoryPage({
               type="button"
               className={buttonGhost}
               onClick={() => {
+                onQueryChange("");
+                onPinnedOnlyChange(false);
                 onKindFilterChange?.(null);
                 onOriginFilterChange?.("");
                 onTimeFilterChange?.("all");
@@ -451,7 +449,7 @@ export function HistoryPage({
                             <>
                               <span className="size-0.5 rounded-full bg-faint/70" />
                               <span className="inline-flex items-center gap-1 text-danger">
-                                <Icon name="shield" size={10} /> 敏感 · 仅本机
+                                <Icon name="shield" size={10} /> 敏感 · 默认仅本机
                               </span>
                             </>
                           )}
@@ -459,7 +457,7 @@ export function HistoryPage({
                             <>
                               <span className="size-0.5 rounded-full bg-faint/70" />
                               <span className="inline-flex items-center gap-1 text-gold">
-                                <Icon name="alert" size={10} /> 已降级
+                                <Icon name="alert" size={10} /> 格式已转换
                               </span>
                             </>
                           ) : null}
@@ -554,12 +552,12 @@ export function HistoryPage({
                   {detail.sensitive && (
                     <p className="flex items-start gap-1.5 rounded-xl border border-danger/15 bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger">
                       <Icon name="shield" size={13} className="mt-0.5 shrink-0" />
-                      敏感内容：仅保存在本机，不会自动写入剪贴板，也不会自动发送；需要你手动确认。
+                      敏感内容：默认只保存在本机，不会自动写入剪贴板或自动发送；如需发送，请手动确认。
                     </p>
                   )}
                   {detail.degraded_from ? (
                     <p className="rounded-xl border border-gold/20 bg-gold-soft px-3 py-2 text-[11px] leading-relaxed text-gold">
-                      已降级：原格式是 {kindLabel(detail.degraded_from)}，当前以更通用的格式保存。
+                      格式已转换：原格式为 {kindLabel(detail.degraded_from)}，已转换为兼容格式保存。
                     </p>
                   ) : null}
                 </div>
@@ -573,7 +571,7 @@ export function HistoryPage({
               ) : detail.kind === 1 && detail.content_base64 ? (
                 <>
                   <iframe
-                    title="HTML 剪贴板预览"
+                    title="网页内容预览"
                     sandbox=""
                     referrerPolicy="no-referrer"
                     srcDoc={htmlPreviewDocument(htmlContent)}
@@ -581,7 +579,7 @@ export function HistoryPage({
                     className="mt-4 block h-[320px] max-h-[320px] w-full overflow-y-auto rounded-xl border border-line/70 bg-white"
                   />
                   <details className="mt-2 text-[11px] text-muted">
-                    <summary className="cursor-pointer">查看 HTML 源码</summary>
+                    <summary className="cursor-pointer">查看网页源代码</summary>
                     <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-[10.5px]">
                       {htmlSource}
                     </pre>
@@ -608,7 +606,7 @@ export function HistoryPage({
               )}
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-b border-line/70 pb-4 text-[11px]">
                 <div>
-                  <dt className="text-[10px] text-faint">捕获时间</dt>
+                  <dt className="text-[10px] text-faint">收录时间</dt>
                   <dd className="mt-0.5 text-ink-soft">{formatDateTime(detail.received_at_ms)}</dd>
                 </div>
                 <div>
@@ -622,13 +620,13 @@ export function HistoryPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[10px] text-faint">最近捕获</dt>
+                  <dt className="text-[10px] text-faint">最近收录</dt>
                   <dd className="mt-0.5 text-ink-soft">{formatRelativeTime(detail.received_at_ms)}</dd>
                 </div>
               </dl>
               {deliveries.length > 0 && (
                 <div className="mt-4 rounded-xl border border-line/70 bg-paper p-3">
-                  <p className="text-[10px] font-semibold tracking-[0.18em] text-faint">DELIVERIES · 投递</p>
+                  <p className="text-[10px] font-semibold tracking-[0.18em] text-faint">DELIVERIES · 发送状态</p>
                   <ul className="mt-2 space-y-2">
                     {deliveries.map((delivery) => (
                       <li key={delivery.peer_id} className="flex items-start justify-between gap-3 text-[11px]">

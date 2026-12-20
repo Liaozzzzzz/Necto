@@ -232,26 +232,26 @@ var lanProbeDial = dialLanPeer
 func (a *DesktopApp) ProbeLanPeer(deviceID string) (bool, error) {
 	idHex := strings.ToLower(strings.TrimSpace(deviceID))
 	if len(idHex) != 32 {
-		return false, errors.New("LAN 直连: device_id 必须是 32 位 hex")
+		return false, errors.New("局域网直连：设备 ID 必须是 32 位十六进制字符串。")
 	}
 	rawID, err := hex.DecodeString(idHex)
 	if err != nil {
-		return false, errors.New("LAN 直连: device_id 不是合法 hex")
+		return false, errors.New("局域网直连：设备 ID 不是有效的十六进制字符串。")
 	}
 	address := a.lanAddress(idHex)
 	if address == "" {
-		return false, errors.New("LAN 直连: 没有可用的 mDNS 候选地址")
+		return false, errors.New("局域网直连：没有可用的设备地址。")
 	}
 	peer, err := a.store.GetPeer(context.Background(), rawID)
 	if err != nil {
-		return false, fmt.Errorf("LAN 直连: 读取设备公钥失败: %w", err)
+		return false, fmt.Errorf("局域网直连：读取设备公钥失败：%w", err)
 	}
 	if peer.State != localstore.PeerActive {
-		return false, errors.New("LAN 直连: 该设备已被撤销")
+		return false, errors.New("局域网直连：该设备已被移除。")
 	}
 	rt := a.syncRT
 	if rt == nil || rt.identity == nil {
-		return false, errors.New("LAN 直连: 当前没有可用的本地身份")
+		return false, errors.New("局域网直连：当前设备身份不可用。")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -276,7 +276,7 @@ func dialLanClient(ctx context.Context, id *identity.Identity, peer localstore.P
 		HandshakeTimeout: 2 * time.Second,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("LAN 直连握手失败: %w", err)
+		return nil, fmt.Errorf("局域网直连握手失败：%w", err)
 	}
 	return client, nil
 }
@@ -296,20 +296,20 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 	defer func() { _ = client.Close() }()
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
-		return fmt.Errorf("LAN 直连: generate ping nonce: %w", err)
+		return fmt.Errorf("局域网直连：生成探测随机数失败：%w", err)
 	}
 	if err := client.SendControl(protocol.MsgPing, map[uint8]any{
 		1: nonce, 2: time.Now().UnixMilli(),
 	}); err != nil {
-		return fmt.Errorf("LAN 直连: send Ping: %w", err)
+		return fmt.Errorf("局域网直连：发送探测消息失败：%w", err)
 	}
 	for {
 		if err := client.SetReadDeadline(readDeadline(ctx)); err != nil {
-			return fmt.Errorf("LAN 直连: set read deadline: %w", err)
+			return fmt.Errorf("局域网直连：设置读取超时失败：%w", err)
 		}
 		message, err := client.ReadMessage()
 		if err != nil {
-			return fmt.Errorf("LAN 直连: 等待 Pong 失败: %w", err)
+			return fmt.Errorf("局域网直连：等待探测响应失败：%w", err)
 		}
 		if message.Kind != frame.SealedControl {
 			continue
@@ -339,15 +339,15 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 	}
 	defer func() { _ = client.Close() }()
 	if err := client.SendEnvelope(payload); err != nil {
-		return fmt.Errorf("LAN 直连: send envelope: %w", err)
+		return fmt.Errorf("局域网直连：发送消息失败：%w", err)
 	}
 	for {
 		if err := client.SetReadDeadline(readDeadline(ctx)); err != nil {
-			return fmt.Errorf("LAN 直连: set read deadline: %w", err)
+			return fmt.Errorf("局域网直连：设置读取超时失败：%w", err)
 		}
 		message, err := client.ReadMessage()
 		if err != nil {
-			return fmt.Errorf("LAN 直连: 等待 EnvelopeAck 失败: %w", err)
+			return fmt.Errorf("局域网直连：等待送达确认失败：%w", err)
 		}
 		if message.Kind != frame.SealedControl {
 			continue
@@ -366,7 +366,7 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 			got, _ := codec.GetBytes(control.Msg, 1)
 			if bytes.Equal(got, msgID) {
 				reason, _ := codec.GetText(control.Msg, 3)
-				return fmt.Errorf("LAN 直连: envelope rejected: %s", reason)
+				return fmt.Errorf("局域网直连：对方拒绝了这条消息：%s", reason)
 			}
 		}
 	}
@@ -469,7 +469,7 @@ func sendEnvelopeViaRelay(ctx context.Context, svc *service.Service, peerID, msg
 		_ = client.SetReadDeadline(deadline)
 		message, err := client.ReadMessage()
 		if err != nil {
-			return fmt.Errorf("relay: wait for EnvelopeAck: %w", err)
+			return fmt.Errorf("中继：等待送达确认失败：%w", err)
 		}
 		if message.Kind != frame.SealedControl {
 			continue
@@ -488,7 +488,7 @@ func sendEnvelopeViaRelay(ctx context.Context, svc *service.Service, peerID, msg
 			got, _ := codec.GetBytes(control.Msg, 1)
 			if bytes.Equal(got, msgID) {
 				reason, _ := codec.GetText(control.Msg, 3)
-				return fmt.Errorf("relay: envelope rejected: %s", reason)
+				return fmt.Errorf("中继：对方拒绝了这条消息：%s", reason)
 			}
 		}
 	}
@@ -551,7 +551,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		}
 	}
 	if len(targets) == 0 {
-		return nil, errors.New("尚未连接到 hub，也没有可用的 LAN 或 relay 文件直连候选")
+		return nil, errors.New("尚未连接到 NAS，也没有可用的局域网或中继连接。")
 	}
 	results := make([]desktopTransferResult, 0, len(paths))
 	for _, path := range paths {

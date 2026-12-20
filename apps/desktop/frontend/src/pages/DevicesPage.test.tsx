@@ -73,9 +73,9 @@ describe("DevicesPage", () => {
 
     expect(await screen.findByText("2 台设备")).toBeInTheDocument();
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /测试 LAN 直连 客厅电脑/ }));
+    await user.click(await screen.findByRole("button", { name: /测试局域网直连 客厅电脑/ }));
     await waitFor(() => expect(bindings.ProbeLanPeer).toHaveBeenCalledWith("remote-id"));
-    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/LAN 直连握手成功/), "success"));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/局域网直连成功/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
@@ -142,14 +142,14 @@ describe("DevicesPage", () => {
     );
 
     await screen.findByText("2 台设备");
-    expect(screen.getByText("epoch 1")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "轮换密钥" }));
+    expect(screen.getByText("第 1 版")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更新密钥" }));
     expect(bindings.RotateKey).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "立即轮换密钥？" })).toHaveTextContent(/当前 epoch 1/);
+    expect(screen.getByRole("dialog", { name: "立即更新安全密钥？" })).toHaveTextContent(/当前为第 1 版密钥/);
 
-    await user.click(screen.getByRole("button", { name: "确认轮换" }));
+    await user.click(screen.getByRole("button", { name: "确认更新" }));
     await waitFor(() => expect(bindings.RotateKey).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/epoch 2/), "success"));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/安全密钥已更新为第 2 版/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
   });
@@ -173,7 +173,7 @@ describe("DevicesPage", () => {
     await user.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));
     await waitFor(() =>
-      expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/已移除 客厅电脑 并轮换到 epoch 3/), "success"),
+      expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/已移除 客厅电脑。安全密钥已更新为第 3 版/), "success"),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

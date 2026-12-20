@@ -53,8 +53,8 @@ afterEach(async () => { await clearMemberState(); });
 describe("SendPage", () => {
   it("stays locked without a browser member and offers the pairing URI form", async () => {
     render(<SendPage />);
-    expect(await screen.findByLabelText("配对 URI")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /配对并解锁/ })).toBeDisabled();
+    expect(await screen.findByLabelText("配对码")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /配对并连接/ })).toBeDisabled();
     expect(screen.queryByLabelText("文本内容")).not.toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe("SendPage", () => {
     await user.type(textarea, "hello from admin");
     await user.click(screen.getByRole("button", { name: /^发送$/ }));
     await vi.waitFor(() => expect(sendClipPut).toHaveBeenCalledWith("hello from admin"));
-    expect(await screen.findByRole("status")).toHaveTextContent("已发送到全部设备");
+    expect(await screen.findByRole("status")).toHaveTextContent("已发送给全部可用设备。");
     expect(textarea).toHaveValue("");
   });
 
@@ -122,7 +122,7 @@ describe("SendPage", () => {
     expect(size).toBe(4);
     expect(name).toBe("notes.bin");
     expect(options.mime).toBe("application/octet-stream");
-    expect(await screen.findByRole("status")).toHaveTextContent("文件已投递");
+    expect(await screen.findByRole("status")).toHaveTextContent("文件已发送：notes.bin");
   });
   it("sends a ClipPut only to the selected devices", async () => {
     const state = pairedState();
@@ -150,14 +150,14 @@ describe("SendPage", () => {
     render(<SendPage />);
     const textarea = await screen.findByLabelText("文本内容");
     await vi.waitFor(() => expect(textarea).toBeEnabled());
-    const checkbox = await screen.findByLabelText("收件人 Pixel");
+    const checkbox = await screen.findByLabelText("接收成员 Pixel");
     await user.click(checkbox);
     await user.type(textarea, "only phone");
     await user.click(screen.getByRole("button", { name: /^发送$/ }));
     await vi.waitFor(() => expect(sendClipPut).toHaveBeenCalledWith("only phone", {
       recipients: [Uint8Array.from({ length: 16 }, () => 0x11)],
     }));
-    expect(await screen.findByRole("status")).toHaveTextContent("已发送到选中的 1 台设备");
+    expect(await screen.findByRole("status")).toHaveTextContent("已发送给选中的 1 台设备。");
   });
 
 });

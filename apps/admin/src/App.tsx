@@ -50,8 +50,8 @@ function NotFoundPage({ onHome }: { onHome: () => void }) {
   return (
     <>
       <PageHeader
-        eyebrow="404 · NOT FOUND"
-        title={<>这根绳结，<em>没有通向这里。</em></>}
+        eyebrow="404 · 页面未找到"
+        title="页面未找到"
         description="这个地址不属于管理台的任何页面。"
       />
       <section className={cn(panel, "flex min-h-[330px] flex-col items-center justify-center gap-[17px] text-center")}>
@@ -213,8 +213,8 @@ export default function App() {
       <>
         <PageHeader
           eyebrow="CONNECTION · 连接"
-          title={<>管理台暂时<em>没有回声。</em></>}
-          description="会话仍然有效，但这次数据请求失败了。"
+          title="无法加载管理台数据"
+          description="会话仍然有效，但本次数据请求失败。"
         />
         <section className={panel}>
           <InlineError message={error ?? "无法加载管理台数据。"} onRetry={handleRefresh} />

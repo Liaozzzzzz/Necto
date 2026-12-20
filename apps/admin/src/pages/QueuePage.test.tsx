@@ -119,7 +119,7 @@ describe("QueuePage", () => {
     expect(screen.getByTitle("bb".repeat(16))).toHaveTextContent("设备 bbbbbbbbbb…");
   });
 
-  it("shows one 文件投递 row and per-device 受理/完成 operations", async () => {
+  it("shows one 文件发送 row and per-device 受理/完成 operations", async () => {
     const item = makeItem({
       envelope_id: 77,
       body_type: 0x20,
@@ -177,20 +177,20 @@ describe("QueuePage", () => {
     });
     const user = userEvent.setup();
     render(<QueuePage data={makeData([item])} />);
-    expect(screen.getByText("文件投递")).toBeInTheDocument();
+    expect(screen.getByText("文件发送")).toBeInTheDocument();
     expect(screen.queryByText("文件受理")).not.toBeInTheDocument();
     expect(screen.queryByText("共 3 条协议消息")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
-    const dialog = await screen.findByRole("dialog", { name: /文件投递/ });
+    await user.click(screen.getByRole("button", { name: /投递进度和记录/ }));
+    const dialog = await screen.findByRole("dialog", { name: /文件发送/ });
     await within(dialog).findByText("Bob Mac");
-    expect(within(dialog).getByRole("heading", { name: "文件投递" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "文件发送" })).toBeInTheDocument();
     expect(within(dialog).getByText("已受理")).toBeInTheDocument();
     expect(within(dialog).getByText("已完成")).toBeInTheDocument();
     expect(within(dialog).queryByText("文件受理")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("文件完成")).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: /详细日志/ }));
+    await user.click(within(dialog).getByRole("button", { name: /投递记录/ }));
     expect(within(dialog).getByText("已写入 NAS 持久队列，等待接收设备领取")).toBeInTheDocument();
     expect(within(dialog).getByText("设备已收到文件投递")).toBeInTheDocument();
     expect(within(dialog).getByText("设备已受理文件投递")).toBeInTheDocument();
@@ -260,7 +260,7 @@ describe("QueuePage", () => {
     const user = userEvent.setup();
     const { container } = render(<QueuePage data={makeData([item])} />);
 
-    await user.click(screen.getByRole("button", { name: /收件进度与详细日志/ }));
+    await user.click(screen.getByRole("button", { name: /投递进度和记录/ }));
     expect(fetchQueueDetail).toHaveBeenCalledWith(42, expect.any(AbortSignal));
 
     const dialog = await screen.findByRole("dialog", { name: /剪贴板片段/ });
@@ -273,14 +273,14 @@ describe("QueuePage", () => {
     expect(within(dialog).getByText("投递中")).toBeInTheDocument();
     expect(within(dialog).getByText(/^送达 /)).toBeInTheDocument();
 
-    const logButton = within(dialog).getByRole("button", { name: /详细日志/ });
+    const logButton = within(dialog).getByRole("button", { name: /投递记录/ });
     expect(logButton).toHaveAttribute("aria-expanded", "false");
     await user.click(logButton);
     expect(logButton).toHaveAttribute("aria-expanded", "true");
     expect(within(dialog).getByText("设备通过 DeliveredAck 确认收到并持久化")).toBeInTheDocument();
     expect(within(dialog).getByText("入队")).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "关闭收件进度" }));
+    await user.click(within(dialog).getByRole("button", { name: "关闭投递进度窗口" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

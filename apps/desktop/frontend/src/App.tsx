@@ -51,23 +51,23 @@ const pageTitles: Record<PageKey, string> = {
 function captureReason(reason: string): { message: string; tone: ToastTone } {
   switch (reason) {
     case "sensitive":
-      return { message: "系统把这个剪贴板条目标记为敏感，已跳过收录。", tone: "info" };
+      return { message: "系统将这条剪贴板内容标记为敏感，已跳过收录。", tone: "info" };
     case "blocked":
-      return { message: "前台应用在剪贴板黑名单中，这次内容已跳过。", tone: "info" };
+      return { message: "当前应用在排除列表中，这次内容已跳过。", tone: "info" };
     case "empty":
-      return { message: "剪贴板里没有可收录的文本。", tone: "info" };
+      return { message: "剪贴板中没有可收录的文本。", tone: "info" };
     case "too_large":
-      return { message: "剪贴板内容超过了允许捕获的大小，已跳过。", tone: "info" };
+      return { message: "剪贴板内容过大，已跳过本次收录。", tone: "info" };
     case "changing":
-      return { message: "剪贴板正在变化，请再试一次。", tone: "info" };
+      return { message: "剪贴板内容正在变化，请稍后重试。", tone: "info" };
     case "paused":
-      return { message: "当前处于暂停状态，没有读取新的剪贴板内容。", tone: "info" };
+      return { message: "当前已暂停剪贴板监听，没有读取新内容。", tone: "info" };
     case "unavailable":
-      return { message: "当前系统剪贴板暂不可用。", tone: "danger" };
+      return { message: "系统剪贴板暂时不可用。", tone: "danger" };
     case "unchanged":
-      return { message: "剪贴板内容没有变化。", tone: "info" };
+      return { message: "剪贴板内容没有变化，无需重复收录。", tone: "info" };
     default:
-      return { message: "这次没有捕获到新的内容。", tone: "info" };
+      return { message: "这次没有新的内容可收录。", tone: "info" };
   }
 }
 
@@ -114,7 +114,7 @@ function TopBar({
       }}
     >
       <div className="flex min-w-0 items-center gap-2.5 text-[12px]">
-        <span className="font-semibold tracking-[0.16em] text-ink-soft">NECTON</span>
+        <span className="font-semibold tracking-[0.16em] text-ink-soft">Necto</span>
         <span className="text-faint">/</span>
         <span className="truncate text-muted">{pageTitles[page]}</span>
         <span className="ml-2 hidden items-center gap-1.5 rounded-full border border-line bg-paper-raised px-2.5 py-0.5 text-[10px] text-muted sm:inline-flex">
@@ -296,7 +296,7 @@ export default function App() {
       } catch (caught) {
         if (cancelled) return;
         const message = errorText(caught);
-        if (message.includes("未连接到桌面后端")) {
+        if (message.includes("未连接到本机服务")) {
           setBridgeMissing(true);
         } else {
           setFatalError(message);
@@ -593,7 +593,7 @@ export default function App() {
     try {
       const next = await desktop.pauseFor(minutes);
       setStatus(next);
-      showToast(`已暂停 ${minutes} 分钟，届时会恢复监听。`, "success");
+      showToast(`已暂停剪贴板监听 ${minutes} 分钟，届时会自动恢复。`, "success");
     } catch (caught) {
       showToast(errorText(caught), "danger");
     } finally {
@@ -607,7 +607,7 @@ export default function App() {
     try {
       const result = await desktop.captureCurrent();
       if (result.captured) {
-        showToast("已把当前剪贴板收入本机历史。", "success");
+        showToast("已收录到本机剪贴板历史。", "success");
         setGlobalError(null);
         if (result.event && page === "history" && historySection === "clipboard") setSelectedId(result.event.id);
         void refreshStatusOnly();
@@ -650,7 +650,7 @@ export default function App() {
     setBusy(key);
     try {
       await desktop.retryEventDelivery(eventID, peerID);
-      showToast("已重新投递到该设备，等待收件方确认。", "success");
+      showToast("已重新发送到该设备，等待对方确认。", "success");
       setDetailVersion((value) => value + 1);
     } catch (caught) {
       showToast(errorText(caught), "danger");
@@ -748,7 +748,7 @@ export default function App() {
     setBusy(`share:${id}`);
     try {
       await desktop.shareEvent(id);
-      showToast("已手动发送这条敏感记录；该决定只对本次发送生效。", "success");
+      showToast("已发送这条敏感记录；仅本次发送，不会自动发送以后的内容。", "success");
       setHistoryVersion((value) => value + 1);
       setDetailVersion((value) => value + 1);
     } catch (caught) {
@@ -778,12 +778,12 @@ export default function App() {
         <WindowChromeOverlay />
         <FullScreenState
           title="需要在桌面应用中打开"
-          description="这是 Necto 的 Wails 前端。请使用 `wails dev` 或已构建的 necto-desktop 启动；在普通浏览器里没有可用的本机后端，因此不会显示任何虚构数据。"
+          description="请从 Necto 桌面应用打开。浏览器中无法访问本机剪贴板、设置和同步功能。"
           action={{
             label: "重新检测",
             onClick: () => {
               if (!hasDesktopBridge()) {
-                showToast("仍然没有检测到 Wails 后端。", "danger");
+                showToast("仍无法连接本机服务。请确认 Necto 正在运行，然后重试。", "danger");
                 return;
               }
               setBridgeMissing(false);
@@ -800,7 +800,7 @@ export default function App() {
       <div className="relative z-10 h-full min-h-0">
         <WindowChromeOverlay />
         <FullScreenState
-          title="Necto 暂时没有回声"
+          title="无法连接本机服务"
           description={fatalError}
           action={{ label: "再试一次", onClick: handleRefresh }}
         />
@@ -814,7 +814,7 @@ export default function App() {
         <WindowChromeOverlay />
         <div className="flex flex-col items-center text-center">
           <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-          <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在整理线头…</p>
+          <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在载入…</p>
           <p className="mt-1 text-[12px] text-muted">正在读取本机状态。</p>
         </div>
       </div>
@@ -944,7 +944,7 @@ export default function App() {
             ) : (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-                <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在整理线头…</p>
+                <p className="mt-4 font-display text-[22px] font-semibold text-ink">正在载入…</p>
                 <p className="mt-1 text-[12px] text-muted">读取本机剪贴板历史与设置。</p>
               </div>
             )}
@@ -1015,7 +1015,7 @@ export default function App() {
           ) : (
             <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-3 text-[10px] text-faint">
               <span>{notifications.length > 1 ? `还有 ${notifications.length - 1} 条通知` : "此通知不支持直接回复"}</span>
-              <span>来自手机通知镜像</span>
+              <span>来自手机通知</span>
             </div>
           )}
         </div>

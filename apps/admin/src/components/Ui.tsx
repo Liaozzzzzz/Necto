@@ -85,7 +85,7 @@ export function InlineError({ message, onRetry }: { message: string; onRetry?: (
     >
       <Icon name="alert" size={20} className="mt-0.5 shrink-0" />
       <div className="flex-1">
-        <strong className="mb-0.5 block text-[13px]">无法刷新管理台数据</strong>
+        <strong className="mb-0.5 block text-[13px]">无法加载管理台数据</strong>
         <p className="leading-[1.6]">{message}</p>
       </div>
       {onRetry && (
@@ -123,7 +123,7 @@ export function AuditTable({
   entries,
   detailed = false,
   compact = false,
-  caption = "最近审计记录",
+  caption = "最近操作记录",
 }: {
   entries: AuditEntry[];
   detailed?: boolean;
@@ -135,8 +135,8 @@ export function AuditTable({
       <EmptyState
         compact
         icon="audit"
-        title="暂时没有活动记录"
-        description="管理员登录、设备操作和发送动作会留下脱敏的审计痕迹。"
+        title="还没有操作记录"
+        description="管理员登录、设备操作和发送等操作会记录在这里，不包含内容正文或密钥。"
       />
     );
   }
@@ -155,7 +155,7 @@ export function AuditTable({
               时间
             </th>
             <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[43%] !px-2")}>
-              活动
+              操作
             </th>
             {detailed && (
               <th scope="col" className="border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted">
@@ -178,7 +178,6 @@ export function AuditTable({
                 <td className={cn("border-b border-line/65 px-3 py-3.5 align-middle text-ink-soft", compact && "!px-2")}>
                   <div className="flex flex-col items-start">
                     <strong className="text-xs font-semibold">{actionLabel(entry.action)}</strong>
-                    <code className="mt-0.5 block text-[10px] leading-[1.5] text-muted">{entry.action}</code>
                   </div>
                 </td>
                 {detailed && (
@@ -187,7 +186,7 @@ export function AuditTable({
                       <span className="max-w-[250px] truncate">{entry.target || "—"}</span>
                       {entry.actor && (
                         <code className="mt-0.5 block text-[10px] leading-[1.5] text-muted" title={entry.actor}>
-                          设备 {shortId(entry.actor, 8)}
+                          操作者 {shortId(entry.actor, 8)}
                         </code>
                       )}
                     </div>

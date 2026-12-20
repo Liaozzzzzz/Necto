@@ -43,14 +43,14 @@ describe("format helpers", () => {
   });
 
   it("maps protocol labels without inventing names", () => {
-    expect(platformLabel(5)).toBe("Web");
-    expect(platformLabel(99)).toBe("平台 99");
+    expect(platformLabel(5)).toBe("浏览器");
+    expect(platformLabel(99)).toBe("未知平台");
     expect(bodyTypeLabel(0x10)).toBe("剪贴板片段");
-    expect(bodyTypeLabel(0x99)).toBe("消息 0x99");
+    expect(bodyTypeLabel(0x99)).toBe("其他消息");
     for (const type of [0x20, 0x21, 0x23, 0x24]) {
       expect(bodyTypeLabel(type)).toBe("文件投递");
     }
     expect(actionLabel("admin.login.ok")).toBe("管理员登录成功");
-    expect(actionLabel("custom.event")).toBe("custom.event");
+    expect(actionLabel("custom.event")).toBe("其他操作");
   });
 });

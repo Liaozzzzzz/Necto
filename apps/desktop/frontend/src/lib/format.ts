@@ -43,7 +43,7 @@ export function formatShortDate(ms: number, now = Date.now()): string {
 }
 
 export function formatRelativeTime(ms: number, now = Date.now()): string {
-  if (!ms) return "尚未捕获";
+  if (!ms) return "尚未收录";
   const diff = Math.max(0, now - ms);
   if (diff < MINUTE) return "刚刚";
   if (diff < HOUR) return `${Math.floor(diff / MINUTE)} 分钟前`;
@@ -80,9 +80,9 @@ export function kindLabel(kind: number): string {
     case 0:
       return "文本";
     case 1:
-      return "HTML";
+      return "网页内容（HTML）";
     case 2:
-      return "RTF";
+      return "富文本（RTF）";
     case 3:
       return "图片";
     case 4:

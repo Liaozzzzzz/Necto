@@ -16,10 +16,6 @@ import {
 
 type Phase = "loading" | "locked" | "connecting" | "ready";
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 async function readFileSlice(blob: Blob): Promise<Uint8Array> {
   if (typeof blob.arrayBuffer === "function") return new Uint8Array(await blob.arrayBuffer());
   return await new Promise<Uint8Array>((resolve, reject) => {
@@ -89,10 +85,10 @@ export function SendPage() {
           setSession(opened);
           setPhase("ready");
         } catch (caught) {
-          if (!cancelled) { setError(`已保存的 Web 成员暂时无法连接：${errorText(caught)}`); setPhase("locked"); }
+          if (!cancelled) { setError("已保存的浏览器成员暂时无法连接。"); setPhase("locked"); }
         }
       } catch (caught) {
-        if (!cancelled) { setError(`无法读取此浏览器的成员状态：${errorText(caught)}`); setPhase("locked"); }
+        if (!cancelled) { setError("无法读取此浏览器保存的成员信息，请重新配对。"); setPhase("locked"); }
       }
     })();
     return () => {
@@ -112,7 +108,7 @@ export function SendPage() {
       setSession(opened);
       setPhase("ready");
     } catch (caught) {
-      setError(`连接 hub 失败：${errorText(caught)}`);
+      setError("连接 NAS 失败，请检查网络后重试。");
       setPhase("locked");
     } finally {
       setBusy(false);
@@ -128,7 +124,7 @@ export function SendPage() {
         hubUrl: currentAdminHubUrl(),
         timeoutMs: 15_000,
         confirmSAS: (sas) => window.confirm(
-          `请核对可信设备上显示的 SAS 码：${sas}\n\n确认两边一致后继续。`,
+          `请核对可信设备上显示的 6 位验证码：${sas}\n\n确认两边一致后继续。`,
         ),
       });
       if (sessionRef.current) sessionRef.current.close();
@@ -136,9 +132,9 @@ export function SendPage() {
       setSession(unlocked.session);
       setPhase("ready");
       setUri("");
-      setNotice(`已解锁为 Web 成员 ${shortId(Array.from(unlocked.state.identity.deviceId).map((b) => b.toString(16).padStart(2, "0")).join(""))}。`);
+      setNotice(`已配对为浏览器成员 ${shortId(Array.from(unlocked.state.identity.deviceId).map((b) => b.toString(16).padStart(2, "0")).join(""))}。`);
     } catch (caught) {
-      setError(`配对解锁失败：${errorText(caught)}`);
+      setError("配对失败，请确认配对码有效且未过期。");
       // Pairing may have completed and stored the new identity before the
       // follow-up member connection failed. Keep the saved state visible so
       // the user can retry instead of generating a second browser identity.
@@ -159,9 +155,9 @@ export function SendPage() {
       setMember(null);
       await clearMemberState();
       setPhase("locked");
-      setNotice("已清除此浏览器的 Web 成员密钥；请在可信设备上移除旧 web 成员。");
+      setNotice("已清除此浏览器中的成员凭据；请在可信设备上撤销该浏览器成员。");
     } catch (caught) {
-      setError(`清除浏览器成员状态失败：${errorText(caught)}`);
+      setError("无法清除浏览器成员状态，请稍后重试。");
     } finally {
       setBusy(false);
     }
@@ -173,15 +169,15 @@ export function SendPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       const targets = recipientBytes();
-      const result = targets
-        ? await session.sendClipPut(text, { recipients: targets })
-        : await session.sendClipPut(text);
+      await (targets
+        ? session.sendClipPut(text, { recipients: targets })
+        : session.sendClipPut(text));
       const next = await persistMemberSequence(member, session.nextSequence);
       setMember(next);
       setText("");
-      setNotice(`${targets ? `已发送到选中的 ${targets.length} 台设备` : "已发送到全部设备"} · seq ${result.seq} · epoch ${result.epoch} · msg ${shortId(Array.from(result.msgId).map((b) => b.toString(16).padStart(2, "0")).join(""))}`);
+      setNotice(targets ? `已发送给选中的 ${targets.length} 台设备。` : "已发送给全部可用设备。");
     } catch (caught) {
-      setError(`发送失败：${errorText(caught)}`);
+      setError("发送失败，请稍后重试。");
     } finally {
       setBusy(false);
     }
@@ -198,11 +194,11 @@ export function SendPage() {
         onProgress: (done, total) => setFileProgress({ done, total }),
         ...(targets ? { recipients: targets } : {}),
       });
-      setNotice(`文件已投递 · ${result.name} · ${result.size} 字节 · ${result.chunkCount} 块 · epoch ${result.epoch}`);
+      setNotice(`文件已发送：${result.name}（${result.size} 字节）。`);
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (caught) {
-      setError(`文件发送失败：${errorText(caught)}`);
+      setError("文件发送失败，请稍后重试。");
     } finally {
       setBusy(false); setFileUploading(false); setFileProgress(null);
     }
@@ -237,17 +233,17 @@ export function SendPage() {
   }
 
   function recipientSummary(): string {
-    if (selectedRecipients.length === 0) return "收件人：全部设备";
-    return `收件人：已选 ${selectedRecipients.length} 台设备`;
+    if (selectedRecipients.length === 0) return "接收成员：全部可用成员";
+    return `接收成员：已选 ${selectedRecipients.length} 台设备`;
   }
 
   return (
     <>
       <PageHeader
         eyebrow="SEND · 发送"
-        title={<>发送之前，<em>先成为成员。</em></>}
-        description="管理员账号只解锁只读面板。浏览器只有经过 SAS 配对成为 Web 成员，才能用 knot_key 加密并签名内容。"
-        actions={<StatusBadge tone={ready ? "success" : "warning"}>{ready ? "已解锁" : "未解锁"}</StatusBadge>}
+        title="发送"
+        description="管理员账号只能查看管理数据。请先用可信设备配对浏览器成员，再发送内容。"
+        actions={<StatusBadge tone={ready ? "success" : "warning"}>{ready ? "已连接" : "未连接"}</StatusBadge>}
       />
 
       {error && (
@@ -265,26 +261,26 @@ export function SendPage() {
       {!member ? (
         <section className={panel} aria-labelledby="send-unlock-title">
           <PanelHeading
-            title="用可信设备配对解锁"
-            description="在已加入 knot 的设备上运行 necto pair invite --sas，把打印出的 necto://pair URI 粘贴到这里。浏览器会生成自己的身份并收到封装的 knot_key。"
+            title="用可信设备配对浏览器"
+            description="在已加入设备组的可信设备上运行 necto pair invite --sas，把命令输出的配对码粘贴到这里。浏览器会生成自己的成员身份，并取得由可信设备授予的空间密钥。"
           />
           <form onSubmit={handleUnlock} className="flex flex-col gap-3">
-            <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对 URI</label>
+            <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
             <textarea
               id="pair-uri"
               className="min-h-[110px] w-full resize-y rounded-[12px] border border-line bg-[#fffdf8] p-3 font-mono text-[11px] leading-[1.7] text-ink outline-none focus:border-pine-700"
               value={uri}
               onChange={(e) => setUri(e.target.value)}
-              placeholder="necto://pair?exp=...&knot=...&inv=...&t=...&v=1"
+              placeholder="粘贴配对码"
               autoComplete="off"
               spellCheck={false}
               disabled={busy}
             />
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className={buttonPrimary} disabled={busy || !uri.trim()}>
-                {busy ? "正在配对…" : "配对并解锁"} <Icon name="lock" size={16} />
+                {busy ? "正在配对…" : "配对并连接"} <Icon name="lock" size={16} />
               </button>
-              <span className="text-[11px] leading-[1.6] text-muted">配对通过当前站点的 /ws/v1 进行；确认两侧显示的 SAS 一致后才会发出 confirm_C。</span>
+              <span className="text-[11px] leading-[1.6] text-muted">配对通过当前 NAS 连接完成。请核对浏览器与可信设备显示的 6 位验证码，再继续。</span>
             </div>
           </form>
         </section>
@@ -292,21 +288,21 @@ export function SendPage() {
         <>
           <section className={cn(panel, "mb-5")} aria-labelledby="send-ready-title">
             <PanelHeading
-              title={ready ? "Web 成员已解锁" : "Web 成员已保存，等待连接"}
-              description="私钥与封装的 wrap_C 只保存在本浏览器的 IndexedDB；knot_key 仅在页面内存中。"
-              action={<button type="button" className={buttonQuiet} onClick={() => void handleForget()} disabled={busy}>忘记此浏览器</button>}
+              title={ready ? "浏览器成员已连接" : "浏览器成员已保存，等待连接"}
+              description="用于发送的成员凭据只保存在当前浏览器中；空间密钥仅在本次页面会话中使用。"
+              action={<button type="button" className={buttonQuiet} onClick={() => void handleForget()} disabled={busy}>清除此浏览器的成员数据</button>}
             />
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
-              <div><dt className="text-muted">Web 成员 device_id</dt><dd className="mt-1 break-all font-mono text-[10.5px] text-ink-soft">{deviceIdHex}</dd></div>
-              <div><dt className="text-muted">Hub</dt><dd className="mt-1 break-all text-ink-soft">{member.hub.url}</dd></div>
-              <div><dt className="text-muted">当前 epoch</dt><dd className="mt-1 text-ink-soft">{session ? session.currentEpoch() : "—"}</dd></div>
-              <div><dt className="text-muted">下一条 seq</dt><dd className="mt-1 text-ink-soft">{session ? session.nextSequence : member.nextSeq}</dd></div>
+              <div><dt className="text-muted">成员 ID</dt><dd className="mt-1 break-all font-mono text-[10.5px] text-ink-soft">{deviceIdHex}</dd></div>
+              <div><dt className="text-muted">NAS 地址</dt><dd className="mt-1 break-all text-ink-soft">{member.hub.url}</dd></div>
+              <div><dt className="text-muted">密钥版本</dt><dd className="mt-1 text-ink-soft">{session ? session.currentEpoch() : "—"}</dd></div>
+              <div><dt className="text-muted">下一条消息序号</dt><dd className="mt-1 text-ink-soft">{session ? session.nextSequence : member.nextSeq}</dd></div>
             </dl>
-            {phase === "connecting" && <p className="mt-4 text-xs text-muted">正在连接 hub…</p>}
+            {phase === "connecting" && <p className="mt-4 text-xs text-muted">正在连接 NAS…</p>}
             {phase === "locked" && (
               <div className="mt-4 flex items-center gap-3">
                 <button type="button" className={buttonPrimary} onClick={() => void retryStored()} disabled={busy}>重试连接</button>
-                <span className="text-[11px] text-muted">如果刚完成配对，可信设备可能还在发送成员准入；稍后重试即可。</span>
+                <span className="text-[11px] text-muted">如果刚完成配对，可信设备可能仍在确认成员资格，请稍后重试。</span>
               </div>
             )}
           </section>
@@ -314,12 +310,12 @@ export function SendPage() {
           <section className={panel} aria-labelledby="send-composer-title">
             <PanelHeading
               title="发送剪贴板"
-              description="输入文本后，用当前 epoch 的 knot_key 加密并签名 Envelope，经 /ws/v1 发给全部设备或选中的设备。"
-              action={<span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted"><Icon name={ready ? "check" : "lock"} size={14} /> {ready ? "已解锁" : "未连线"}</span>}
+              description="输入文本后，内容会先在浏览器中加密，再通过 NAS 发送给所选成员。"
+              action={<span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted"><Icon name={ready ? "check" : "lock"} size={14} /> {ready ? "已连接" : "未连接"}</span>}
             />
             <form onSubmit={handleSend}>
               <fieldset className="mb-4 rounded-[12px] border border-line bg-[#fffdf8]/50 p-3">
-                <legend className="px-1 text-[11px] font-semibold text-muted">收件人</legend>
+                <legend className="px-1 text-[11px] font-semibold text-muted">接收成员</legend>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -327,7 +323,7 @@ export function SendPage() {
                     onClick={() => setRecipients(new Set())}
                     aria-pressed={recipients.size === 0}
                   >
-                    全部设备
+                    全部可用成员
                   </button>
                   {candidateDevices.map((device) => (
                     <label
@@ -336,7 +332,7 @@ export function SendPage() {
                     >
                       <input
                         type="checkbox"
-                        aria-label={`收件人 ${recipientLabel(device)}`}
+                        aria-label={`接收成员 ${recipientLabel(device)}`}
                         checked={recipients.has(device.device_id)}
                         onChange={() => toggleRecipient(device.device_id)}
                         disabled={busy}
@@ -346,7 +342,7 @@ export function SendPage() {
                   ))}
                 </div>
                 <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                  不勾选任何设备 = 发给全部设备；离线设备由 NAS 队列暂存。{selectedRecipients.length > 0 ? `当前：${recipientSummary()}` : ""}
+                  不选择任何成员时，将发送给全部可用成员；离线成员的消息会由 NAS 暂存。{selectedRecipients.length > 0 ? `当前：${recipientSummary()}` : ""}
                 </p>
               </fieldset>
               <label htmlFor="send-text" className="mb-2 block text-[11px] font-semibold text-muted">文本内容</label>
@@ -355,7 +351,7 @@ export function SendPage() {
                 className="block min-h-[150px] w-full resize-y rounded-[10px] border border-line bg-[#fffdf8]/75 p-[13px] text-[13px] leading-[1.7] text-ink disabled:opacity-70"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="输入要同步到设备的文字…"
+                placeholder="输入要发送的文本…"
                 disabled={!ready || busy}
               />
               <div className="mt-[13px] flex flex-col items-start gap-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
@@ -367,14 +363,14 @@ export function SendPage() {
             </form>
             <p className="mt-4 flex items-start gap-[7px] text-[11px] leading-[1.6] text-muted">
               <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
-              文本只在浏览器里加密后发送；NAS 只存签名后的 Envelope 密文。登录 token 不会被用于发送。
+              文本只在浏览器中加密后发送；NAS 只保存签名后的密文。管理员登录凭据不会用于发送内容。
             </p>
           </section>
 
           <section className={cn(panel, "mt-5")} aria-labelledby="send-file-title">
             <PanelHeading
               title="发送文件"
-              description="浏览器本地做 FastCDC 分块、收敛加密并上传 BLOB_CHUNK，随后发 FileOffer；接收设备从 NAS 拉取缺失块后回 FileDone。"
+              description="文件会先在浏览器中加密并分块，再通过 NAS 发送给接收成员；对方确认接收后，本次发送才会完成。"
             />
             <form onSubmit={handleSendFile} className="flex flex-col gap-3">
               <label htmlFor="send-file" className="text-xs font-semibold text-ink-soft">选择文件</label>
@@ -392,31 +388,31 @@ export function SendPage() {
                   {fileProgress ? (fileProgress.total === null ? ` · 已上传 ${fileProgress.done} 块` : ` · 已上传 ${fileProgress.done}/${fileProgress.total} 块`) : ""}
                 </span>
                 <button type="submit" className={cn(buttonPrimary, "min-w-[152px]")} disabled={!ready || busy || !file}>
-                  {fileUploading ? "上传并发送中…" : "发送文件"} <Icon name="send" size={17} />
+                  {fileUploading ? "正在发送文件…" : "发送文件"} <Icon name="send" size={17} />
                 </button>
               </div>
             </form>
             <p className="mt-4 flex items-start gap-[7px] text-[11px] leading-[1.6] text-muted">
               <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
-              需要至少一台已配对且可接收文件的设备在线。文件发送会等到对方回 FileDone 才结束；大文件会按 64–512 KiB 分块上传。
+              接收文件需要至少一台已配对且在线的接收成员。发送会在对方确认完成后结束。
             </p>
           </section>
 
           <section className={cn(panel, "mt-5")} aria-labelledby="send-steps-title">
-            <PanelHeading title="解锁后的状态" description="这个浏览器现在是一个普通的 knot 成员。" />
+            <PanelHeading title="配对后的状态" description="这个浏览器现在是设备组的成员。" />
             <ul className="m-0 list-disc pl-5 text-[11px] leading-[1.8] text-muted">
-              <li>刷新页面后会用 IndexedDB 中的身份私钥重新解封 wrap_C，无需再次配对。</li>
-              <li>收到新的 KeyGrant 会自动安装到内存 KeyRing 并回 KeyAck。</li>
-              <li>如需轮换 epoch 或撤销这个 web 成员，请在可信设备上运行对应的 necto 命令。</li>
+              <li>刷新页面后会用保存在此浏览器中的凭据重新连接，无需再次配对。</li>
+              <li>收到新的空间密钥时，会自动更新本浏览器使用的密钥，并回报确认。</li>
+              <li>如需更新密钥或移除该浏览器成员，请在可信设备上操作。</li>
             </ul>
           </section>
         </>
       )}
 
       <section className="relative mt-5 overflow-hidden rounded-[21px] bg-linear-to-br from-pine-900 via-[#1b4236] to-[#173a30] px-6 py-6 text-paper shadow-[0_18px_42px_rgb(13_32_26/0.15)]">
-        <p className={cn(eyebrowLight, "mb-1 text-[8px]")}>MEMBER-GATED CHANNEL</p>
+        <p className={cn(eyebrowLight, "mb-1 text-[8px]")}>仅成员可发送</p>
         <p className="max-w-[820px] text-xs leading-[1.8] text-paper/70">
-          管理员登录凭据不能代替成员密钥。没有完成 SAS 配对时，发送表单保持禁用；页面不会提供仅凭登录就能发送的绕过接口。
+          管理员登录凭据不能代替成员密钥。请先用可信设备完成配对；未配对时发送表单不可用。
         </p>
       </section>
     </>

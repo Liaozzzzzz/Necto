@@ -33,8 +33,8 @@ export function QueuePage({ data }: { data: DashboardData }) {
     <>
       <PageHeader
         eyebrow="QUEUE · 队列"
-        title={<>离线时，<em>队列替你等。</em></>}
-        description="NAS 持久保存的是标准 Envelope：明文头用于路由，正文是只有 knot 成员能解开的密文。"
+        title="消息投递队列"
+        description="NAS 会暂存待投递消息。正文是端到端密文，只有设备组成员能够解密。"
       />
 
       <section
@@ -51,18 +51,18 @@ export function QueuePage({ data }: { data: DashboardData }) {
 
       <section className={panel} aria-labelledby="queue-table-title">
         <PanelHeading
-          title="信封队列"
-          description={`最近 ${data.queue.length} 封 · 不展示正文、文件名或明文大小`}
+          title="消息队列"
+          description={`最近 ${data.queue.length} 条 · 不展示正文、文件名或明文大小`}
         />
         <div className="mb-3.5 flex items-center gap-2 rounded-[10px] border border-[#d7e0dd] bg-[#eef4f2] px-3 py-2.5 text-[11px] leading-[1.5] text-pine-700">
           <Icon name="lock" size={16} className="shrink-0" />
-          <span>这一页只见信封元数据：发件人、类型、状态、密文长度与时间。点击某行的收件进度，可查看各设备明细与详细日志。收件进度以设备回传的“已送达”（DeliveredAck）为准；应用层“已确认”（ClipAck）尚未接入，当前保持为 0。</span>
+          <span>这里只显示发件人、类型、状态、密文大小和时间，不显示正文。点击投递进度可查看各设备的送达情况；“已确认”表示设备已应用消息，目前暂未开放。</span>
         </div>
         {queue.length === 0 ? (
           <EmptyState
             icon="inbox"
-            title="队列里没有信封"
-            description="设备发送剪贴板或文件后，标准信封会先落到 NAS 的持久队列。即使收件设备离线，也会留在这里等它回来。"
+            title="队列中没有消息"
+            description="设备发送剪贴板或文件后，消息会先保存到 NAS 的队列。即使接收设备离线，也会留在队列中等待投递。"
           />
         ) : (
           <div className="w-full overflow-x-auto">
@@ -72,11 +72,11 @@ export function QueuePage({ data }: { data: DashboardData }) {
                 <tr>
                   <th scope="col" className={tableHead}>消息</th>
                   <th scope="col" className={tableHead}>发件人</th>
-                  <th scope="col" className={tableHead}>收件进度</th>
-                  <th scope="col" className={tableHead}>信封状态</th>
-                  <th scope="col" className={tableHead}>接收时间</th>
-                  <th scope="col" className={tableHead}>过期</th>
-                  <th scope="col" className={tableHead}>密文字节</th>
+                  <th scope="col" className={tableHead}>投递进度</th>
+                  <th scope="col" className={tableHead}>状态</th>
+                  <th scope="col" className={tableHead}>入队时间</th>
+                  <th scope="col" className={tableHead}>过期时间</th>
+                  <th scope="col" className={tableHead}>密文大小</th>
                 </tr>
               </thead>
               <tbody className="[&>tr:last-child>td]:border-b-0">
@@ -120,8 +120,8 @@ export function QueuePage({ data }: { data: DashboardData }) {
                         <button
                           type="button"
                           className="group flex min-w-[135px] cursor-pointer flex-col gap-[5px] rounded-[10px] px-2 py-1.5 text-left text-[10px] text-muted transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/40"
-                          aria-label={`查看 ${itemLabel} ${shortId(item.msg_id, 16)} 的收件进度与详细日志`}
-                          title="查看各设备收件进度与详细日志"
+                          aria-label={`查看这条 ${itemLabel} 消息的投递进度和记录`}
+                          title="查看各设备投递进度和记录"
                           onClick={() => setSelected(item)}
                         >
                           <span className="flex items-center justify-between gap-2">
@@ -134,7 +134,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                             value={counted ? presentation.received : 0}
                             aria-label={`收件送达进度 ${Math.round(progress)}%`}
                           />
-                          {!counted && <small className="text-[9px] text-faint">无收件成员</small>}
+                          {!counted && <small className="text-[9px] text-faint">无接收成员</small>}
                           {item.rejected > 0 && (
                             <small className="text-[9px] text-vermilion-dark">
                               {item.rejected} 个拒收
@@ -150,7 +150,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                       </td>
                       <td className={tableCell}>{formatDateTime(item.received_at_ms)}</td>
                       <td className={tableCell}>
-                        {item.expires_at_ms ? formatDateTime(item.expires_at_ms) : "未设置"}
+                        {item.expires_at_ms ? formatDateTime(item.expires_at_ms) : "不过期"}
                       </td>
                       <td className={tableCell}>{formatBytes(item.body_len)}</td>
                     </tr>

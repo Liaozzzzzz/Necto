@@ -30,9 +30,9 @@ function errorMessage(error: unknown): string {
 }
 
 const features: { icon: IconName; title: string; detail: string }[] = [
-  { icon: "shield", title: "端到端加密", detail: "中继只看得到密文信封" },
-  { icon: "queue", title: "离线也送达", detail: "持久队列等设备重新上线" },
-  { icon: "server", title: "自己掌握节点", detail: "一处部署，设备随时回来" },
+  { icon: "shield", title: "端到端加密", detail: "只有设备持有密钥，NAS 只负责投递" },
+  { icon: "queue", title: "离线先暂存", detail: "NAS 暂存待发送内容，设备上线后继续投递" },
+  { icon: "server", title: "NAS 由你掌控", detail: "自行部署 NAS，连接你的设备" },
 ];
 
 export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
@@ -147,7 +147,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
         </div>
 
         <div className="relative z-10 mt-auto max-w-[620px] pt-[clamp(130px,22vh,240px)] max-[980px]:mt-0 max-[980px]:pt-20 max-[560px]:pt-[62px]">
-          <p className={eyebrowLight}>TIE YOUR DEVICES INTO ONE KNOT</p>
+          <p className={eyebrowLight}>把设备系成一个结</p>
           <h1
             id="login-story-title"
             className="max-w-[12em] font-display text-[clamp(38px,4.2vw,66px)] font-semibold leading-[1.12] tracking-[-0.045em] max-[980px]:text-[clamp(34px,7vw,52px)] max-[560px]:text-[37px]"
@@ -180,7 +180,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
         </ul>
 
         <p className="relative z-10 mt-7 font-mono text-[9px] tracking-[0.18em] text-paper/30 max-[980px]:mt-[26px]">
-          NECTO / SELF-HOSTED INFORMATION BUS
+          Necto / 自托管信息总线
         </p>
       </section>
 
@@ -194,12 +194,12 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
         />
         <div className="relative z-10 w-full max-w-[456px]">
           <div className="rounded-[26px] border border-line/85 bg-paper-raised/90 p-10 shadow-float backdrop-blur-xl max-[560px]:rounded-[21px] max-[560px]:px-[22px] max-[560px]:py-7">
-            <p className={eyebrow}>ADMIN CONSOLE</p>
+            <p className={eyebrow}>管理台</p>
             <h2 className="font-display text-[36px] font-semibold leading-[1.16] tracking-[-0.035em] text-ink max-[560px]:text-[31px]">
               登录管理台
             </h2>
             <p className="mt-2.5 text-[13px] leading-[1.75] text-muted">
-              使用在 NAS 本机创建的账号登录，查看队列、设备与审计记录。
+              使用在 NAS 本机创建的账号登录，查看设备、队列与操作记录。
             </p>
 
             {notice && (
@@ -283,9 +283,9 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               </span>
               <p className="text-[11px] leading-[1.7] text-muted">
                 <strong className="mb-0.5 block text-xs font-semibold text-ink-soft">
-                  登录只解锁只读面板。
+                  登录后可查看管理数据。
                 </strong>
-                查看记忆与发送内容是两把不同的钥匙；发送还需要把此浏览器配对为 Web 成员。
+                查看与发送使用不同权限；发送前还需把此浏览器配对为浏览器成员。
               </p>
             </div>
 
@@ -296,8 +296,8 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               </code>
             </p>
           </div>
-          <p className="mt-[23px] text-center font-mono text-[9px] uppercase tracking-[0.13em] text-faint">
-            Necto {APP_VERSION} · NAS admin
+          <p className="mt-[23px] text-center font-mono text-[9px] tracking-[0.13em] text-faint">
+            Necto {APP_VERSION} · NAS 管理台
           </p>
         </div>
       </section>

@@ -16,8 +16,29 @@ function deviceTone(device: DashboardData["devices"][number]): "success" | "dang
 }
 
 function deviceState(device: DashboardData["devices"][number]): string {
-  if (device.state !== 0) return "已撤销";
+  if (device.state !== 0) return "已移除";
   return device.online ? "在线" : "离线";
+}
+
+const capabilityNames: Array<[number, string]> = [
+  [1 << 0, "文本"],
+  [1 << 1, "网页内容"],
+  [1 << 2, "图片"],
+  [1 << 3, "文件"],
+  [1 << 4, "中继"],
+  [1 << 5, "清单"],
+  [1 << 6, "按需文件"],
+  [1 << 7, "通知"],
+  [1 << 8, "置顶"],
+  [1 << 9, "文件夹同步"],
+  [1 << 10, "压缩"],
+];
+
+function capabilityLabel(capabilities: number): string {
+  const labels = capabilityNames
+    .filter(([bit]) => (capabilities & bit) !== 0)
+    .map(([, label]) => label);
+  return labels.length > 0 ? labels.join("、") : "—";
 }
 
 const tableHead =
@@ -36,8 +57,8 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
     <>
       <PageHeader
         eyebrow="DEVICES · 设备"
-        title={<>认识你的 <em>knot 成员。</em></>}
-        description="成员列表来自 NAS 的信任表。在线状态取 NAS 的实时已认证连接（WSS / QUIC），与桌面端一致。"
+        title="设备"
+        description="这里列出已配对的设备。在线状态根据当前连接实时更新，离线设备显示最后在线时间。"
       />
 
       <section
@@ -53,48 +74,48 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
           <strong className={summaryValue}>{counts.online}</strong>
         </div>
         <div className="flex min-w-[120px] flex-1 flex-col gap-0.5 border-r border-line px-5 py-[15px] last:border-r-0 max-[560px]:min-w-[104px] max-[560px]:px-[15px] max-[560px]:py-[13px]">
-          <span className={summaryLabel}>Web 成员</span>
+          <span className={summaryLabel}>浏览器成员</span>
           <strong className={summaryValue}>{counts.web}</strong>
         </div>
         <div className="flex min-w-[120px] flex-1 flex-col gap-0.5 border-r border-line px-5 py-[15px] last:border-r-0 max-[560px]:min-w-[104px] max-[560px]:px-[15px] max-[560px]:py-[13px]">
-          <span className={summaryLabel}>已撤销</span>
+          <span className={summaryLabel}>已移除</span>
           <strong className={summaryValue}>{counts.revoked}</strong>
         </div>
       </section>
 
       <section className={panel} aria-labelledby="devices-table-title">
         <PanelHeading
-          title="成员与在线状态"
-          description={`共 ${counts.total} 个成员`}
+          title="设备与在线状态"
+          description={`共 ${counts.total} 台设备`}
           action={
             <button
               type="button"
               className={cn(buttonQuiet, buttonSmall)}
               onClick={() => onNavigate("send")}
             >
-              <Icon name="lock" size={15} /> 解锁 Web 成员
+              <Icon name="lock" size={15} /> 配对浏览器成员
             </button>
           }
         />
         {devices.length === 0 ? (
           <EmptyState
             icon="devices"
-            title="还没有设备加入这个 knot"
-            description="在可信设备上完成 necto/1 配对后，新成员会带着公钥与设备类型出现在这里。NAS 不预置设备，也不会生成默认密钥。"
+            title="还没有设备加入设备组"
+            description="在可信设备上完成配对后，新设备会出现在这里。NAS 不会预置设备或密钥。"
             action={
               <button
                 type="button"
                 className={buttonQuiet}
                 onClick={() => onNavigate("send")}
               >
-                查看成员解锁步骤 <Icon name="arrowRight" size={16} />
+                查看配对步骤 <Icon name="arrowRight" size={16} />
               </button>
             }
           />
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <caption className="sr-only">knot 成员列表</caption>
+              <caption className="sr-only">设备组成员列表</caption>
               <thead>
                 <tr>
                   <th scope="col" className={tableHead}>设备</th>
@@ -102,7 +123,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                   <th scope="col" className={tableHead}>状态</th>
                   <th scope="col" className={tableHead}>最近在线</th>
                   <th scope="col" className={tableHead}>加入时间</th>
-                  <th scope="col" className={tableHead}>能力位图</th>
+                  <th scope="col" className={tableHead}>支持功能</th>
                 </tr>
               </thead>
               <tbody className="[&>tr:last-child>td]:border-b-0">
@@ -135,7 +156,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                     </td>
                     <td className={tableCell}>
                       {device.online ? (
-                        <span className="text-moss">在线中</span>
+                        <span className="text-moss">在线</span>
                       ) : (
                         <span title={formatDateTime(device.last_seen_ms)}>
                           {formatRelativeTime(device.last_seen_ms, now)}
@@ -144,9 +165,9 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                     </td>
                     <td className={tableCell}>{formatDateTime(device.joined_at_ms)}</td>
                     <td className={tableCell}>
-                      <code className="block text-[10px] leading-[1.5] text-muted">
-                        0x{device.capabilities.toString(16)}
-                      </code>
+                      <span className="block max-w-[220px] text-[10.5px] leading-[1.5] text-muted">
+                        {capabilityLabel(device.capabilities)}
+                      </span>
                     </td>
                   </tr>
                 ))}

@@ -59,14 +59,14 @@ describe("HistoryPage rich previews", () => {
     const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a4", kind: 1, preview: "" });
     const detail = makeDetail({ ...event, text: "", content_base64: "PHA+aGVsbG8gPGI+cmljaDwvYj48L3A+" });
     renderDetail(detail);
-    const frame = screen.getByTitle("HTML 剪贴板预览");
+    const frame = screen.getByTitle("网页内容预览");
     expect(frame).toHaveAttribute("sandbox", "");
     expect(frame).toHaveAttribute("scrolling", "auto");
     expect(frame.className).toContain("max-h-[320px]");
     expect(frame.className).toContain("overflow-y-auto");
     expect(frame.getAttribute("srcdoc")).toContain("hello <b>rich</b>");
     expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
-    await user.click(screen.getByText("查看 HTML 源码"));
+    await user.click(screen.getByText("查看网页源代码"));
     const source = screen.getByText(/hello <b>rich<\/b>/);
     expect(source.tagName).toBe("PRE");
     expect(source.textContent).toBe("<p>\n  hello <b>rich</b>\n</p>");
@@ -114,7 +114,7 @@ describe("HistoryPage delivery ledger", () => {
     ];
     renderDetail(detail, rows);
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
-    expect(screen.getByText("已应用")).toBeInTheDocument();
+    expect(screen.getByText("已确认")).toBeInTheDocument();
     expect(screen.getByText("尝试 3 次")).toBeInTheDocument();
     expect(screen.getByText("no applier")).toBeInTheDocument();
   });
@@ -165,8 +165,8 @@ describe("HistoryPage history details", () => {
     const onShare = vi.fn();
     renderDetail(detail, [], undefined, undefined, null, { onShare });
     expect(screen.getByText(/敏感内容/)).toBeInTheDocument();
-    expect(screen.getAllByText(/敏感 · 仅本机/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/已降级/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/敏感 · 默认仅本机/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/格式已转换/).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: /确认发送/ }));
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
@@ -181,7 +181,7 @@ describe("HistoryPage history details", () => {
       onKindFilterChange, onTimeFilterChange, onExcludeSensitiveChange,
     });
     await user.click(screen.getByRole("button", { name: "按类型筛选" }));
-    await user.click(await screen.findByRole("option", { name: "HTML" }));
+    await user.click(await screen.findByRole("option", { name: "网页内容（HTML）" }));
     expect(onKindFilterChange).toHaveBeenCalledWith(1);
     await user.click(screen.getByRole("button", { name: "按时间筛选" }));
     await user.click(await screen.findByRole("option", { name: "最近 7 天" }));

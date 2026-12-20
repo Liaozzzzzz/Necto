@@ -19,14 +19,14 @@ export function isFileMessageType(type: number): boolean {
  * FileOffer/FileAccept/FileDone protocol messages separately.
  */
 export function queueItemLabel(item: Pick<QueueItem, "body_type">): string {
-  return isFileMessageType(item.body_type) ? "文件投递" : bodyTypeLabel(item.body_type);
+  return isFileMessageType(item.body_type) ? "文件发送" : bodyTypeLabel(item.body_type);
 }
 
 /** Fine-grained protocol wording used only inside the collapsed technical log. */
 export function queueEventTypeLabel(type: number): string {
   switch (type) {
     case 0x20:
-      return "投递";
+      return "发送";
     case 0x21:
       return "受理";
     case 0x23:
@@ -91,7 +91,7 @@ export function presentQueueItem(item: QueueItem): QueuePresentation {
   const received = Math.min(item.recipient_count, item.delivered + item.acked);
   if (item.state === 1) return { label: "已过期", tone: "warning", received };
   if (item.state === 2) return { label: "全部确认", tone: "success", received };
-  if (item.recipient_count === 0) return { label: "无收件成员", tone: "neutral", received: 0 };
+  if (item.recipient_count === 0) return { label: "无接收成员", tone: "neutral", received: 0 };
   const handled = received + item.rejected;
   if (handled < item.recipient_count) {
     if (handled === 0) return { label: "等待投递", tone: "neutral", received };

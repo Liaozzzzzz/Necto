@@ -93,7 +93,7 @@ function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
     node =>
       typeof node.props.onChangeText === 'function' &&
       typeof node.props.placeholder === 'string' &&
-      node.props.placeholder.includes('输入要同步'),
+      node.props.placeholder.includes('输入要发送'),
   )[0];
 }
 
@@ -121,7 +121,9 @@ test('a connected phone gets four bottom tabs with a shared history area', async
   expect(findTab(renderer, 'overview').props.accessibilityState.selected).toBe(
     true,
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain('把今天，系在一起。');
+  expect(JSON.stringify(renderer.toJSON())).toContain(
+    '查看连接状态、最近记录和发送入口。',
+  );
   const composer = findComposer(renderer);
   await act(async () => {
     composer.props.onChangeText('还没发送的草稿');
@@ -132,7 +134,7 @@ test('a connected phone gets four bottom tabs with a shared history area', async
     true,
   );
   expect(JSON.stringify(renderer.toJSON())).toContain(
-    '剪贴板与文件，都在这里。',
+    '查看、搜索和管理本机保存的剪贴板历史。置顶条目不会被自动清理。',
   );
   expect(
     findHistorySection(renderer, 'clipboard').props.accessibilityState
@@ -153,14 +155,16 @@ test('a connected phone gets four bottom tabs with a shared history area', async
   expect(JSON.stringify(renderer.toJSON())).not.toContain('测试文字');
 
   await pressTab(renderer, 'devices');
-  expect(JSON.stringify(renderer.toJSON())).toContain('这根绳上，不止你一个。');
+  expect(JSON.stringify(renderer.toJSON())).toContain(
+    '查看当前手机、同一设备组的其他设备及在线状态。',
+  );
   expect(JSON.stringify(renderer.toJSON())).toContain('MacBookPro');
 
   await pressTab(renderer, 'settings');
   expect(JSON.stringify(renderer.toJSON())).toContain(
-    '让 Necto 按你的方式运行。',
+    '管理本机信息、同步、通知同步和后台运行权限。',
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain('通知已允许镜像');
+  expect(JSON.stringify(renderer.toJSON())).toContain('通知同步已开启');
 
   await pressTab(renderer, 'overview');
   expect(findComposer(renderer).props.value).toBe('还没发送的草稿');

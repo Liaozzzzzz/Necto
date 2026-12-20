@@ -14,7 +14,7 @@ class ShareActivity : Activity() {
         try {
             handle(intent)
         } catch (error: Throwable) {
-            toast("分享失败：${error.message ?: "未知错误"}")
+            toast("分享失败，请稍后重试。")
             finish()
         }
     }
@@ -30,11 +30,11 @@ class ShareActivity : Activity() {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             if (!text.isNullOrEmpty()) {
                 ShareInbox.enqueueText(applicationContext, text)
-                toast("已交给 Necto")
+                toast("已加入待发送队列。")
                 openApp()
                 return
             }
-            toast("没有可分享的内容")
+            toast("没有可发送的内容。")
             finish()
             return
         }
@@ -44,7 +44,7 @@ class ShareActivity : Activity() {
                 copyFiles(uris, intent.type)
                 return
             }
-            toast("没有可分享的内容")
+            toast("没有可发送的内容。")
             finish()
             return
         }
@@ -76,18 +76,18 @@ class ShareActivity : Activity() {
                     val type = resolver.getType(uri) ?: mime
                     val input = resolver.openInputStream(uri)
                     if (input == null) {
-                        toast("无法读取分享的文件")
+                        toast("无法读取所选文件。")
                         continue
                     }
                     ShareInbox.enqueueFile(applicationContext, name, type, input)
                     copied++
                 }
             } catch (error: Throwable) {
-                toast("分享失败：${error.message ?: "未知错误"}")
+                toast("分享失败，请稍后重试。")
             }
             runOnUiThread {
                 if (copied > 0) {
-                    toast(if (copied == 1) "已交给 Necto" else "已交给 Necto（$copied 个文件）")
+                    toast(if (copied == 1) "已加入待发送队列。" else "已加入待发送队列（$copied 个文件）。")
                     openApp()
                 } else {
                     finish()

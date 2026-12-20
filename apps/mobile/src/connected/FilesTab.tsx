@@ -45,7 +45,7 @@ function FileRow({
       <Text style={styles.meta}>
         {formatWhen(entry.atMs)}
         {entry.size ? ` · ${formatBytes(entry.size)}` : ''}
-        {entry.from ? ` · 来自 ${entry.from}` : ' · 发往同一 knot'}
+        {entry.from ? ` · 来自 ${entry.from}` : ' · 发送给其他设备'}
       </Text>
       {entry.path ? (
         <View style={styles.pathBox}>
@@ -129,14 +129,14 @@ export function FilesTab({
       {!embedded ? (
         <PageHeading
           eyebrow="FILES · 文件"
-          title="传过来的，都放好了。"
-          description="收到的文件保存在本机；从其他应用的分享菜单发给 Necto 的文件也会在这里留下记录。"
+          title="文件历史"
+          description="查看本机收到的文件记录和保存位置；从其他应用分享给 Necto 的文件也会出现在这里。"
         />
       ) : null}
 
       <View style={styles.summaryRow}>
-        <SummaryTile label="收到" value={incoming} hint="已保存到本机历史" />
-        <SummaryTile label="发送" value={outgoing} hint="发往同一 knot" />
+        <SummaryTile label="收到" value={incoming} hint="已保存到本机" />
+        <SummaryTile label="发送" value={outgoing} hint="发送给其他设备" />
       </View>
 
       <View style={styles.filterRow}>
@@ -147,7 +147,13 @@ export function FilesTab({
               key={filter.key}
               accessibilityRole="button"
               accessibilityState={{selected: active}}
-              accessibilityLabel={`只看${filter.label}文件`}
+              accessibilityLabel={
+                filter.key === 'all'
+                  ? '显示全部文件'
+                  : filter.key === 'in'
+                  ? '只看收到的文件'
+                  : '只看发送的文件'
+              }
               onPress={() => setDirection(filter.key)}
               style={[styles.filter, active && styles.filterActive]}>
               <Text
@@ -172,12 +178,12 @@ export function FilesTab({
           <EmptyState
             glyph="▤"
             title={
-              files.length === 0 ? '还没有文件记录。' : '这个方向还没有文件。'
+              files.length === 0 ? '还没有文件记录。' : '当前筛选下没有文件。'
             }
             description={
               files.length === 0
-                ? '从任意应用的分享菜单选择 Necto 即可发送文件；收到的文件会自动保存在这里。'
-                : '切换上面的“全部 / 收到 / 发送”可以查看其他文件。'
+                ? '从任意应用的分享菜单选择 Necto 即可发送文件；收到的文件会显示在这里。'
+                : '切换筛选项可查看其他文件。'
             }
           />
         ) : (
@@ -199,7 +205,7 @@ export function FilesTab({
         <Text style={styles.tipEyebrow}>SEND FILES · 发送文件</Text>
         <Text style={styles.tipText}>
           在相册、文件管理或其他应用里点“分享”，选择 Necto
-          即可加密投递。收到的文件会自动写入系统下载目录中的 Necto 文件夹。
+          即可加密发送。收到的文件会自动保存到系统下载文件夹中的 Necto 文件夹。
         </Text>
       </View>
     </>

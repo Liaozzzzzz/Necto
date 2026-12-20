@@ -30,7 +30,7 @@ test('a revoked handshake returns the runtime to the unpaired state with a notic
   expect(snapshot.phase).toBe('unpaired');
   expect(snapshot.paired).toBe(false);
   expect(snapshot.revoked).toBe(true);
-  expect(snapshot.error).toContain('撤销');
+  expect(snapshot.error).toContain('移除');
   expect(await AsyncStorage.getItem('necto.binding.v1')).toBeNull();
   expect(await AsyncStorage.getItem('necto.revoked.v1')).toBe('1');
 });

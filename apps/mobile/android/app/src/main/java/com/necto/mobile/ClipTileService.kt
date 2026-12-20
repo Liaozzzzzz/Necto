@@ -10,7 +10,7 @@ import android.widget.Toast
 class ClipTileService : TileService() {
     override fun onClick() {
         if (isLocked) {
-            Toast.makeText(applicationContext, "解锁后可使用 Necto 磁贴", Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, "解锁后可使用“发送剪贴板”图块。", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(this, ClipActivity::class.java)
@@ -26,14 +26,14 @@ class ClipTileService : TileService() {
                 startActivityAndCollapse(intent)
             }
         } catch (error: Throwable) {
-            Toast.makeText(applicationContext, "无法打开 Necto：${error.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, "无法打开 Necto，请稍后重试。", Toast.LENGTH_SHORT).show()
         }
     }
 
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
-        tile.label = "Necto"
+        tile.label = "发送剪贴板"
         tile.state = if (NectoStatus.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }

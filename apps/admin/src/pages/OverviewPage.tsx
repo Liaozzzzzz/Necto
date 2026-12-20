@@ -73,8 +73,8 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
     <>
       <PageHeader
         eyebrow="OVERVIEW · 总览"
-        title={<>结绳的脉搏，<em>一目了然。</em></>}
-        description="NAS 常驻在线，负责队列、存储与投递。这里只展示元数据——正文始终以密文停留。"
+        title="系统运行概览"
+        description="查看 NAS 的队列、存储和设备概况。这里仅展示元数据，内容正文始终加密。"
         actions={
           <div className="flex flex-col items-end gap-1.5 text-[11px] text-muted max-[760px]:flex-row max-[760px]:items-center">
             <StatusBadge tone="success">服务运行中</StatusBadge>
@@ -89,10 +89,10 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
       >
         <MetricCard
           icon="queue"
-          label="等待投递"
+          label="待投递消息"
           value={queue.pending.toLocaleString("zh-CN")}
           unit="条"
-          hint={queue.pending > 0 ? "设备上线后会按序领取" : "队列清空，所有等待都已落定"}
+          hint={queue.pending > 0 ? "设备上线后会按顺序接收" : "没有待投递消息"}
           tone="vermilion"
         />
         <MetricCard
@@ -100,7 +100,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
           label="在线设备"
           value={devices.online.toLocaleString("zh-CN")}
           unit={`/ ${devices.active} 活跃`}
-          hint={devices.total > 0 ? `共 ${devices.total} 个成员，含 ${devices.web} 个 Web 成员` : "还没有设备加入这个 knot"}
+          hint={devices.total > 0 ? `共 ${devices.total} 台设备，其中 ${devices.web} 个浏览器成员` : "还没有设备加入设备组"}
           tone="pine"
         />
         <MetricCard
@@ -112,7 +112,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
         />
         <MetricCard
           icon="audit"
-          label="近 24 小时活动"
+          label="近 24 小时操作"
           value={status.audit.last_24h.toLocaleString("zh-CN")}
           unit="条"
           hint="仅保留动作与对象，不记录正文或令牌"
@@ -124,7 +124,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
         <section className={panel} aria-labelledby="storage-overview-title">
           <PanelHeading
             title="存储配额"
-            description="密文块与信封共用这一份额度。"
+            description="密文块与消息信封共用这份配额。"
             action={
               <button type="button" className={textLink} onClick={() => onNavigate("storage")}>
                 存储详情 <Icon name="arrowRight" size={15} />
@@ -135,7 +135,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
             <strong className="font-display text-[34px] font-semibold leading-[1.1] tracking-[-0.035em]">
               {formatBytes(storage.used_bytes)}
             </strong>
-            <span className="text-[11px] text-muted">of {formatBytes(storage.quota_bytes)}</span>
+            <span className="text-[11px] text-muted">共 {formatBytes(storage.quota_bytes)}</span>
           </div>
           <progress
             className="h-[7px]"
@@ -174,16 +174,16 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
         <section className={panel} aria-labelledby="recent-activity-title">
           <div className="mb-4">
             <PanelHeading
-              title="最近活动"
-              description="谁在什么时候做了什么。"
+              title="最近操作"
+              description="查看最近的管理操作。"
               action={
                 <button type="button" className={textLink} onClick={() => onNavigate("audit")}>
-                  全部审计 <Icon name="arrowRight" size={15} />
+                  全部操作记录 <Icon name="arrowRight" size={15} />
                 </button>
               }
             />
           </div>
-          <AuditTable entries={recentAudit} compact caption="最近五条审计记录" />
+          <AuditTable entries={recentAudit} compact caption="最近五条操作记录" />
         </section>
       </div>
 
@@ -203,13 +203,12 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
           <Icon name="shield" size={24} />
         </span>
         <div className="relative z-10 flex-1">
-          <p className={cn(eyebrowLight, "mb-1 text-[8px]")}>TWO KEYS, TWO BOUNDARIES</p>
+          <p className={cn(eyebrowLight, "mb-1 text-[8px]")}>两种凭据，各司其职</p>
           <h2 id="boundary-title" className="font-display text-[22px] font-semibold tracking-[-0.02em] max-[560px]:text-xl">
-            账号登录只够查看，不够发送。
+            查看与发送使用不同权限。
           </h2>
           <p className="mt-1.5 max-w-[680px] text-xs leading-[1.65] text-paper/65 [&_code]:mx-0.5 [&_code]:rounded [&_code]:bg-paper/10 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[#efc59d]">
-            管理台登录只能解锁只读面板。要把内容送进 knot，浏览器还必须成为
-            <code>platform = web</code> 的成员，并持有由可信设备封装的 <code>knot_key</code>。
+            管理台登录只能查看管理数据。要发送内容，浏览器还必须配对为成员，并取得由可信设备授予的空间密钥。
           </p>
         </div>
         <button
@@ -217,7 +216,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
           className={cn(buttonLight, "relative z-10 flex-none max-[960px]:ml-[72px] max-[760px]:ml-0")}
           onClick={() => onNavigate("send")}
         >
-          查看发送边界 <Icon name="arrowRight" size={17} />
+          查看发送说明 <Icon name="arrowRight" size={17} />
         </button>
       </section>
     </>

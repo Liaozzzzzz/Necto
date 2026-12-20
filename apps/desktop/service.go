@@ -417,7 +417,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	}
 	syncNote := "尚未连接 NAS。完成配对后才会开始监听剪贴板并启动同步。"
 	if revoked {
-		syncNote = "这台设备已被移出 knot（已撤销）。请重新获取配对码后再连接。"
+		syncNote = "这台设备已从设备组中移除。请重新获取配对码后再连接。"
 	} else if syncInfo.paired {
 		syncNote = syncInfo.note
 	}
@@ -591,7 +591,7 @@ func (a *DesktopApp) DeleteEvent(id string) (bool, error) {
 func (a *DesktopApp) ShareEvent(id string) (HistoryEvent, error) {
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return HistoryEvent{}, errors.New("尚未连接同步服务，无法手动发送这条记录")
+		return HistoryEvent{}, errors.New("尚未连接同步服务，无法发送这条记录。")
 	}
 	if err := rt.service.RepublishEvent(context.Background(), id); err != nil {
 		return HistoryEvent{}, err
@@ -716,7 +716,7 @@ func (a *DesktopApp) SetPaused(paused bool) (DesktopStatus, error) {
 // PauseFor pauses local capture for minutes and auto-resumes on expiry.
 func (a *DesktopApp) PauseFor(minutes int) (DesktopStatus, error) {
 	if minutes <= 0 || minutes > 7*24*60 {
-		return DesktopStatus{}, errors.New("pause duration must be between 1 minute and 7 days")
+		return DesktopStatus{}, errors.New("暂停时长必须在 1 分钟到 7 天之间。")
 	}
 	until := a.now().Add(time.Duration(minutes) * time.Minute).UnixMilli()
 	a.clipMu.Lock()
@@ -784,23 +784,23 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		}
 	}
 	if input.PollIntervalMs < 300 || input.PollIntervalMs > 2000 {
-		return DesktopSettings{}, errors.New("剪贴板轮询间隔必须在 300 到 2000 毫秒之间")
+		return DesktopSettings{}, errors.New("剪贴板检查间隔必须在 300 到 2000 毫秒之间。")
 	}
 	downloadDir := strings.TrimSpace(input.DownloadDir)
 	if downloadDir == "" {
 		downloadDir = config.DefaultDownloadDir()
 	}
 	if downloadDir == "" || !filepath.IsAbs(downloadDir) {
-		return DesktopSettings{}, errors.New("下载目录必须是绝对路径")
+		return DesktopSettings{}, errors.New("接收文件保存位置必须是绝对路径。")
 	}
 	downloadDir = filepath.Clean(downloadDir)
 	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
-		return DesktopSettings{}, fmt.Errorf("无法创建下载目录: %w", err)
+		return DesktopSettings{}, fmt.Errorf("无法创建接收文件保存位置：%w", err)
 	}
 	if info, err := os.Stat(downloadDir); err != nil {
-		return DesktopSettings{}, fmt.Errorf("无法读取下载目录: %w", err)
+		return DesktopSettings{}, fmt.Errorf("无法读取接收文件保存位置：%w", err)
 	} else if !info.IsDir() {
-		return DesktopSettings{}, errors.New("下载路径不是文件夹")
+		return DesktopSettings{}, errors.New("接收文件保存位置不是文件夹。")
 	}
 
 	a.mu.RLock()
@@ -810,7 +810,7 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	autostartChanged := false
 	if input.AutostartEnabled != previousAutostart {
 		if input.AutostartEnabled && !autostartSupportedFn() {
-			return DesktopSettings{}, errors.New("当前平台暂不支持开机自启动设置")
+			return DesktopSettings{}, errors.New("当前平台暂不支持登录后自动启动设置。")
 		}
 		if err := setAutostartFn(input.AutostartEnabled); err != nil {
 			return DesktopSettings{}, err

@@ -15,7 +15,7 @@ test('renders correctly and cleans up its polling timer', async () => {
     });
     await ReactTestRenderer.act(async () => undefined);
     expect(JSON.stringify(renderer?.toJSON())).toContain(
-      '把这台手机系到 NAS 上',
+      '连接这台手机到 NAS',
     );
     expect(
       renderer?.root.findAll(node => node.props.accessibilityRole === 'tab'),

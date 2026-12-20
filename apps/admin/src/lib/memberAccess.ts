@@ -26,14 +26,14 @@ function sleep(ms: number): Promise<void> {
 
 /** Stable, human-readable name for this browser's member entry. */
 export function webMemberDeviceName(): string {
-  if (typeof navigator === "undefined") return "Web 管理台";
+  if (typeof navigator === "undefined") return "管理台浏览器";
   const ua = navigator.userAgent;
   let browser = "浏览器";
   if (/Edg\//.test(ua)) browser = "Edge";
   else if (/Firefox\//.test(ua)) browser = "Firefox";
   else if (/Chrome\//.test(ua)) browser = "Chrome";
   else if (/Safari\//.test(ua)) browser = "Safari";
-  return `Web 管理台 · ${browser}`;
+  return `管理台浏览器 · ${browser}`;
 }
 
 /** Open a normal member connection from a stored state. The hub must have

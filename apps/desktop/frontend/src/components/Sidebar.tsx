@@ -6,8 +6,8 @@ import { Icon, type IconName } from "./Icon";
 import { cn } from "../lib/cn";
 
 const navItems: Array<{ key: PageKey; label: string; description: string; icon: IconName }> = [
-  { key: "overview", label: "总览", description: "今日与最近捕获", icon: "overview" },
-  { key: "history", label: "历史", description: "剪贴板与文件投递", icon: "history" },
+  { key: "overview", label: "总览", description: "今日与最近收录", icon: "overview" },
+  { key: "history", label: "历史", description: "剪贴板与文件历史", icon: "history" },
   { key: "folders", label: "文件夹同步", description: "增量同步、版本与回收站", icon: "files" },
   { key: "devices", label: "设备", description: "身份、配对与在线状态", icon: "devices" },
   { key: "settings", label: "设置", description: "监听、启动与配置文件", icon: "settings" },
@@ -39,7 +39,7 @@ function watchState(status: DesktopStatus | null): { label: string; dot: string;
   return {
     label: "正在监听",
     dot: "bg-moss",
-    text: status.online ? "加密同步到已配对设备" : "已配对，等待 hub 连接",
+    text: status.online ? "加密同步到已配对设备" : "已配对，正在等待连接 NAS",
   };
 }
 
@@ -55,7 +55,7 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
       <div className="relative px-6 pb-7 pt-2">
         <Brand />
         <p className="mt-5 max-w-[150px] font-display text-[13px] italic leading-relaxed text-paper/45">
-          Tie your devices into one knot.
+          把设备系成一个结。
         </p>
       </div>
 
@@ -115,8 +115,8 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
         <p className="mt-3 px-1 text-[10px] leading-relaxed text-paper/25">
           {status?.paired
             ? status.online
-              ? "已连接 hub，新的剪贴板与文件会端到端加密同步。"
-              : "已配对但暂时离线，恢复连接后 outbox 会自动补发。"
+              ? "已连接 NAS，新的剪贴板与文件会端到端加密同步。"
+              : "已配对但暂时离线，恢复连接后会自动发送待发送内容。"
             : "尚未连接 NAS，完成配对前不会监听或同步。"}
         </p>
       </div>

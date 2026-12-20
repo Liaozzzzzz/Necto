@@ -76,6 +76,6 @@ export const quicBridge: QuicBridgePort | null = NativeModules.QuicBridge
   : null;
 
 export function requireNectoNative(): NectoNativeModule {
-  if (!nectoNative) throw new Error('Necto 原生模块不可用');
+  if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
   return nectoNative;
 }

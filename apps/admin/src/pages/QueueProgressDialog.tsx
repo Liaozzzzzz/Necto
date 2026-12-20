@@ -76,7 +76,7 @@ function FileOperation({
               : `入队于 ${formatDateTime(step.sent_at_ms)}`}
         </p>
       ) : (
-        <p className="mt-2 text-[10px] leading-[1.5] text-faint">等待接收设备回传这一步。</p>
+        <p className="mt-2 text-[10px] leading-[1.5] text-faint">正在等待接收设备确认。</p>
       )}
     </div>
   );
@@ -214,7 +214,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
         <header className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.15em] text-muted">
-              DELIVERY · 收件进度
+              DELIVERY · 投递进度
             </p>
             <h2
               id="queue-progress-title"
@@ -234,7 +234,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
             ref={closeRef}
             type="button"
             className={iconButton}
-            aria-label="关闭收件进度"
+            aria-label="关闭投递进度窗口"
             onClick={onClose}
           >
             <Icon name="close" size={17} />
@@ -243,7 +243,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
 
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper px-4 py-3">
           <div>
-            <p className="text-[10px] text-muted">收件进度</p>
+            <p className="text-[10px] text-muted">投递进度</p>
             <p className="mt-0.5 font-display text-[20px] font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums text-ink">
               {presentation.received} / {displayed.recipient_count} 已送达
             </p>
@@ -254,7 +254,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
         {load.status === "loading" && (
           <div className="flex items-center gap-2 py-8 text-xs text-muted" role="status">
             <Icon name="spinner" size={16} className="animate-spin" />
-            正在读取各设备的收件进度…
+            正在读取各设备的投递进度…
           </div>
         )}
 
@@ -277,7 +277,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
             </h3>
             {load.detail.recipients.length === 0 ? (
               <p className="rounded-xl border border-dashed border-line px-4 py-5 text-center text-xs leading-[1.7] text-muted">
-                没有收件设备明细。该信封可能没有其他收件成员。
+                没有接收设备明细。这条消息没有接收成员。
               </p>
             ) : (
               <ul className="divide-y divide-line/65">
@@ -301,7 +301,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
               >
                 <span className="inline-flex items-center gap-2">
                   <Icon name="audit" size={15} />
-                  详细日志
+                  投递记录
                 </span>
                 <Icon
                   name="chevronDown"
@@ -312,7 +312,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
               {showLog && (
                 <ol id="queue-progress-log" className="mt-3 space-y-3">
                   {load.detail.events.length === 0 ? (
-                    <li className="text-xs text-muted">暂无日志记录。</li>
+                    <li className="text-xs text-muted">暂无投递记录。</li>
                   ) : (
                     load.detail.events.map((event, index) => {
                       const meta = presentQueueEvent(event.kind);

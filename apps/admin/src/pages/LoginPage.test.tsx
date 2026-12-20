@@ -66,6 +66,6 @@ describe("LoginPage", () => {
   it("explains that login unlocks only the read-only panel", () => {
     render(<LoginPage onAuthenticated={vi.fn()} notice="会话已过期，请重新登录。" />);
     expect(screen.getByRole("status")).toHaveTextContent("会话已过期");
-    expect(screen.getByText(/登录只解锁只读面板/)).toBeInTheDocument();
+    expect(screen.getByText("登录后可查看管理数据。")).toBeInTheDocument();
   });
 });

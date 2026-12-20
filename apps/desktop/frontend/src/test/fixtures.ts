@@ -38,7 +38,7 @@ export function makeStatus(overrides: Partial<DesktopStatus> = {}): DesktopStatu
     hub_url: "",
     hub_enabled: true,
     last_error: "",
-    sync_note: "跨端同步引擎尚未接入。当前仅在本机采集并保存剪贴板历史。",
+    sync_note: "跨端同步服务尚未接入。当前仅在本机保存剪贴板历史。",
     ...overrides,
   };
 }

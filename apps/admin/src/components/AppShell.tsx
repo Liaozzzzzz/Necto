@@ -138,7 +138,7 @@ export function AppShell({
             );
           })}
           <p className="mx-3 mb-2 mt-6 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-paper/35 max-[960px]:my-3 max-[960px]:h-px max-[960px]:w-[18px] max-[960px]:bg-paper/15 max-[960px]:text-transparent max-[760px]:hidden">
-            写入通道
+            发送内容
           </p>
           <button
             type="button"
@@ -157,7 +157,7 @@ export function AppShell({
             <span className="max-[960px]:hidden">发送</span>
             <span
               className="ml-auto inline-grid place-items-center text-[#c5a161] max-[960px]:absolute max-[960px]:right-0.5 max-[960px]:top-0.5"
-              title="需要成员解锁"
+              title="需先配对浏览器成员"
             >
               <Icon name="lock" size={13} />
             </span>
@@ -168,7 +168,7 @@ export function AppShell({
         <div className="relative mt-auto max-[960px]:w-full max-[760px]:mt-0 max-[760px]:w-auto">
           <div className="flex items-center gap-1.5 px-3 pb-3 text-[10px] text-paper/55 max-[960px]:justify-center max-[960px]:px-0 max-[760px]:hidden">
             <span className="size-1.5 rounded-full bg-[#6bb98a] animate-pulse-dot" aria-hidden="true" />
-            <span className="max-[960px]:hidden">NAS 常驻节点</span>
+            <span className="max-[960px]:hidden">NAS 在线</span>
             <small className="ml-auto font-mono text-[9px] text-paper/30 max-[960px]:hidden">
               v{APP_VERSION}
             </small>
@@ -240,9 +240,9 @@ export function AppShell({
           tabIndex={-1}
         >
           <div className="mx-auto w-full max-w-[1380px] animate-fade-up">{children}</div>
-          <footer className="mx-auto flex max-w-[1380px] justify-between gap-4 px-[clamp(20px,3.2vw,46px)] pb-6 text-[9px] uppercase tracking-[0.08em] text-faint max-[760px]:px-4 max-[760px]:pb-5">
+          <footer className="mx-auto flex max-w-[1380px] justify-between gap-4 px-[clamp(20px,3.2vw,46px)] pb-6 text-[9px] tracking-[0.08em] text-faint max-[760px]:px-4 max-[760px]:pb-5">
             <span>Necto · 结绳</span>
-            <span className="max-[760px]:hidden">Tie your devices into one knot.</span>
+            <span className="max-[760px]:hidden">把设备系成一个结。</span>
           </footer>
         </main>
       </div>

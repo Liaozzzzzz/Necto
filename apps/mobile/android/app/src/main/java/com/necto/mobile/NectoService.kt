@@ -40,7 +40,7 @@ class NectoService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
-                CHANNEL_ID, "Necto 后台同步", NotificationManager.IMPORTANCE_LOW,
+                CHANNEL_ID, "后台同步", NotificationManager.IMPORTANCE_LOW,
             ).apply { setShowBadge(false) }
             manager.createNotificationChannel(channel)
         }

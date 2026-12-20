@@ -93,8 +93,8 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
     <>
       <PageHeading
         eyebrow="DEVICES · 设备"
-        title="这根绳上，不止你一个。"
-        description="当前手机、同一 knot 的已配对设备，以及各自是否在线。"
+        title="设备"
+        description="查看当前手机、同一设备组的其他设备及在线状态。"
       />
 
       <Panel>
@@ -127,8 +127,14 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
             value={onlinePeers > 0 ? `${onlinePeers} 台` : '仅本机'}
           />
           <Detail
-            label="传输方式"
-            value={snapshot.transport ? snapshot.transport.toUpperCase() : '—'}
+            label="连接方式"
+            value={
+              snapshot.transport === 'quic'
+                ? '局域网直连'
+                : snapshot.transport
+                ? '备用线路'
+                : '—'
+            }
           />
           <Detail
             label="同步状态"
@@ -137,7 +143,9 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
                 ? '已连接'
                 : snapshot.phase === 'paused'
                 ? '已暂停'
-                : '等待连接'
+                : snapshot.phase === 'connecting' || snapshot.phase === 'loading'
+                ? '正在连接'
+                : '已离线'
             }
           />
         </View>
@@ -154,7 +162,7 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
         />
         {snapshot.phase === 'paused' ? (
           <Text style={ui.footnote}>
-            同步已暂停。请先到“总览”或“设置”恢复同步，再重新连接。
+            同步已暂停。请到“总览”或“设置”恢复同步。
           </Text>
         ) : null}
       </Panel>
@@ -163,7 +171,7 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
         <View style={styles.peerHead}>
           <View style={styles.flex}>
             <Text style={ui.eyebrow}>PEERS · 已配对设备</Text>
-            <Text style={ui.sectionTitle}>同一根绳上的其他设备</Text>
+            <Text style={ui.sectionTitle}>同一设备组的其他设备</Text>
           </View>
           <Text style={styles.peerCount}>{snapshot.devices.length} 台</Text>
         </View>
@@ -171,7 +179,7 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
           <View style={styles.peerEmpty}>
             <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
             <Text style={styles.peerEmptyText}>
-              连接 NAS 后，这里会出现已加入同一 knot 的其他设备。
+              连接 NAS 后，这里会显示同一设备组的其他设备。
             </Text>
           </View>
         ) : (
@@ -187,10 +195,10 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
 
       <Panel>
         <Text style={ui.eyebrow}>ADD DEVICE · 加入新设备</Text>
-        <Text style={ui.sectionTitle}>在另一台设备上扫码加入。</Text>
+        <Text style={ui.sectionTitle}>让新设备加入设备组</Text>
         <Text style={ui.body}>
-          在已配对的桌面端「设备」页生成配对二维码，再用新设备扫码并核对 6 位
-          SAS。手机端不生成邀请码，只负责作为成员加入已有的 knot。
+          在已配对的桌面设备上打开“设备”页生成配对码，再让新设备扫码并核对
+          6 位验证码。手机不能生成配对码，只能加入已有的设备组。
         </Text>
         <Text style={ui.footnote}>
           新设备加入后，会自动出现在上面的已配对设备列表里。

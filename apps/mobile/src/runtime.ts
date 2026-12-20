@@ -42,7 +42,7 @@ const HISTORY_KEY = 'necto.history.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
 const REVOKED_KEY = 'necto.revoked.v1';
-const REVOKED_MESSAGE = '这台设备已被移出 knot（已撤销）。请向管理员重新获取配对码后再连接。';
+const REVOKED_MESSAGE = '这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。';
 const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
@@ -224,7 +224,7 @@ export class MobileRuntime {
   private statusLabel(): string {
     switch (this.phase) {
       case 'online':
-        return `已连接 · ${(this.transportKind ?? 'wss').toUpperCase()}`;
+        return '已连接';
       case 'connecting':
         return '正在连接…';
       case 'paused':
@@ -232,7 +232,7 @@ export class MobileRuntime {
       case 'unpaired':
         return '未配对';
       default:
-        return '离线 · 点击重连';
+        return '已离线';
     }
   }
 
@@ -241,7 +241,7 @@ export class MobileRuntime {
     this.initialized = true;
     this.bindServiceLifecycle();
     try {
-      if (!nectoNative) throw new Error('Necto 原生模块不可用');
+      if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
       this.model = await nectoNative.getDeviceModel().catch(() => 'Android');
       this.settings = parseSettings(await AsyncStorage.getItem(SETTINGS_KEY)) ?? {
         deviceName: `Android · ${this.model}`, paused: false,
@@ -335,8 +335,8 @@ export class MobileRuntime {
 
   /** Pair by scanning/pasting a necto://pair URI. confirmSAS runs before confirm_C. */
   async pair(uriText: string, confirmSAS: (sas: string) => boolean | Promise<boolean>): Promise<void> {
-    if (!nectoNative) throw new Error('Necto 原生模块不可用');
-    if (!this.identity) throw new Error('设备身份尚未初始化');
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
+    if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
     if (this.session) await this.stopSession();
     await this.stopDirectServer();
     this.clearReconnectTimer();
@@ -418,13 +418,13 @@ export class MobileRuntime {
         try {
           await nectoNative.advertiseQuic(toHex(this.identity.deviceId), port, fingerprint);
         } catch (error) {
-          this.error = `mDNS 广播失败：${errorText(error)}`;
+          this.error = '本地网络发现失败，请检查 Wi-Fi 后重试。';
           this.emit();
         }
       }
       void this.acceptDirectConnections(server);
     } catch (error) {
-      this.error = `LAN 监听失败：${errorText(error)}`;
+      this.error = '本地直连监听失败，请检查网络后重试。';
       this.emit();
     } finally {
       if (generation === this.directGeneration) this.directStarting = false;
@@ -540,14 +540,14 @@ export class MobileRuntime {
         transport = await server.accept();
       } catch (error) {
         if (this.directServer !== server) return;
-        this.error = `LAN 接入失败：${errorText(error)}`;
+        this.error = '本地直连接入失败，请检查网络后重试。';
         this.emit();
         await new Promise((resolve) => setTimeout(resolve, 250));
         continue;
       }
       if (this.directServer !== server) { transport.close(); return; }
-      void this.attachDirectTransport(transport).catch((error) => {
-        this.error = `LAN 对等会话失败：${errorText(error)}`;
+      void this.attachDirectTransport(transport).catch(() => {
+        this.error = '本地直连会话失败，请稍后重试。';
         this.emit();
         transport.close();
       });
@@ -557,7 +557,7 @@ export class MobileRuntime {
   private async attachDirectTransport(transport: MemberTransport): Promise<DeviceSession> {
     if (!this.identity || !this.binding || !this.state) {
       transport.close();
-      throw new Error('设备尚未配对或 runtime 尚未初始化');
+      throw new Error('请先完成配对，或等待 Necto 完成初始化。');
     }
     let session: DeviceSession | null = null;
     session = await DeviceSession.connect({
@@ -578,8 +578,8 @@ export class MobileRuntime {
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
       onStateChange: (state) => this.handleDirectStateChange(state),
-      onError: (error) => {
-        this.error = `LAN 对等连接错误：${errorText(error)}`;
+      onError: () => {
+        this.error = '本地直连出错，请稍后重试。';
         this.emit();
         if (session) {
           this.directSessions.delete(session);
@@ -610,7 +610,7 @@ export class MobileRuntime {
   }
 
   private async openTransport(): Promise<{kind: TransportKind; client: MemberTransport}> {
-    if (!this.identity || !this.binding) throw new Error('尚未配对');
+    if (!this.identity || !this.binding) throw new Error('请先完成配对。');
     const hub = storedToHub(this.binding);
     const peerLookup = (id: Uint8Array) =>
       sameBytes(id, hub.deviceId) ? hub.ed25519Public : undefined;
@@ -886,15 +886,15 @@ export class MobileRuntime {
     let clipKind: HistoryEntry['clipKind'] = 'text';
     let payloadBase64: string | undefined;
     if (record.kind === ClipKind.HTML || record.kind === ClipKind.RTF || record.kind === ClipKind.ImagePNG) {
-      if (!record.inline || record.inline.length === 0) throw new Error('富剪贴板内容为空');
+      if (!record.inline || record.inline.length === 0) throw new Error('剪贴板内容为空。');
       if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
-        throw new Error('Necto 原生模块不支持富剪贴板');
+        throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
       }
       const kind = record.kind === ClipKind.HTML ? 'html' : record.kind === ClipKind.RTF ? 'rtf' : 'png';
       const written = await nectoNative.writeClipboardRich(
         kind, encodeBase64(record.inline), record.preview ?? null,
       );
-      if (!written) throw new Error(`写入 ${kind} 剪贴板失败`);
+      if (!written) throw new Error('写入剪贴板失败。');
       historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : kind === 'rtf' ? 'RTF 剪贴板' : 'PNG 图片');
       clipKind = kind;
       payloadBase64 = encodeBase64(record.inline);
@@ -902,7 +902,7 @@ export class MobileRuntime {
       try {
         await nectoNative?.writeClipboard(record.text);
       } catch (error) {
-        this.error = `写入剪贴板失败：${errorText(error)}`;
+        this.error = '写入系统剪贴板失败，请稍后重试。';
       }
     }
     this.appendHistory({
@@ -913,7 +913,7 @@ export class MobileRuntime {
   }
 
   private async handleIncomingFile(record: DeviceFileRecord): Promise<void> {
-    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const path = await nectoNative.saveReceivedFile(
       record.name, encodeBase64(record.data), record.mime ?? null,
     );
@@ -942,7 +942,7 @@ export class MobileRuntime {
   }
 
   async sendText(text: string): Promise<void> {
-    if (!this.session || this.phase !== 'online') throw new Error('尚未连接，请稍候重试');
+    if (!this.session || this.phase !== 'online') throw new Error('尚未连接 NAS，请稍候重试。');
     const result = await this.session.sendText(text, {timeoutMs: 15_000});
     this.appendHistory({
       id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
@@ -956,10 +956,10 @@ export class MobileRuntime {
    * fallback when no direct path is reachable.
    */
   async sendTextToPeer(deviceIdHex: string, text: string, directEndpoint?: string): Promise<AddressOrigin | 'hub'> {
-    if (!this.binding || !this.identity || !this.state) throw new Error('尚未配对');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     const peer = this.state.peers.find((candidate) => toHex(candidate.deviceId) === deviceIdHex);
-    if (!peer || !peer.idPub) throw new Error('设备公钥尚未同步，稍后重试');
-    if (!quicBridge || !nectoNative) throw new Error('QUIC 桥不可用');
+    if (!peer || !peer.idPub) throw new Error('设备信息尚未同步完成，请稍后重试。');
+    if (!quicBridge || !nectoNative) throw new Error('当前设备不支持此连接方式，请更新 Necto。');
     const bridge = quicBridge;
     const native = nectoNative;
     const binding = this.binding;
@@ -977,7 +977,7 @@ export class MobileRuntime {
         tryCandidate: async (candidate) => {
           if (candidate.origin === 'lan') {
             const found = await native.discoverHubQuic(deviceIdHex, 2000);
-            if (!found) throw new Error('mDNS 未发现该设备');
+            if (!found) throw new Error('本地网络中没有找到该设备。');
             return QuicClient.connect(bridge, `quic://${found.address}`, {
               identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
               expectedServerId: peer.deviceId, allowUnpaired: false,
@@ -991,7 +991,7 @@ export class MobileRuntime {
               handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
             });
           }
-          if (!binding.quicUrl) throw new Error('未配置 NAS QUIC 地址');
+          if (!binding.quicUrl) throw new Error('未配置 NAS 的本地直连地址。');
           return RelayClient.connect(bridge, binding.quicUrl, {
             identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
             serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
@@ -1025,13 +1025,13 @@ export class MobileRuntime {
 
   /** Send the current clipboard in its richest inline form (falls back to text). */
   async sendClipboardRich(): Promise<void> {
-    if (!this.session || this.phase !== 'online') throw new Error('尚未连接，请稍候重试');
-    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    if (!this.session || this.phase !== 'online') throw new Error('尚未连接 NAS，请稍候重试。');
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const clip = await nectoNative.readClipboard();
-    if (!clip) throw new Error('剪贴板为空');
-    if (clip.sensitive) throw new Error('系统把这个剪贴板条目标记为敏感，已跳过');
+    if (!clip) throw new Error('剪贴板为空。');
+    if (clip.sensitive) throw new Error('系统将这条剪贴板内容标记为敏感，已跳过。');
     const choice = chooseClipboardContent(clip);
-    if (!choice) throw new Error('剪贴板里没有可发送的内联内容');
+    if (!choice) throw new Error('剪贴板中没有可发送的内容。');
     if (choice.kind === ClipKind.Text) {
       await this.sendText(clip.text ?? '');
       return;
@@ -1050,21 +1050,21 @@ export class MobileRuntime {
 
   /** Put a locally stored history entry back on the system clipboard. */
   async copyToClipboard(text: string): Promise<void> {
-    if (!text) throw new Error('没有可复制的文本');
-    if (!nectoNative) throw new Error('Necto 原生模块不可用');
+    if (!text) throw new Error('没有可复制的文本。');
+    if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const written = await nectoNative.writeClipboard(text);
-    if (!written) throw new Error('写入系统剪贴板失败');
+    if (!written) throw new Error('写入系统剪贴板失败，请稍后重试。');
   }
 
   /** Copy a rich history row back to the OS clipboard using its saved payload. */
   async copyHistoryEntry(entry: HistoryEntry): Promise<void> {
-    if (entry.kind === 'file') throw new Error('文件记录请到文件页处理');
+    if (entry.kind === 'file') throw new Error('文件记录请在文件历史页查看。');
     if (entry.clipKind && entry.clipKind !== 'text' && entry.payloadBase64) {
       if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
-        throw new Error('Necto 原生模块不支持富剪贴板');
+        throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
       }
       const written = await nectoNative.writeClipboardRich(entry.clipKind, entry.payloadBase64, entry.text ?? null);
-      if (!written) throw new Error('写入系统剪贴板失败');
+      if (!written) throw new Error('写入系统剪贴板失败，请稍后重试。');
       return;
     }
     await this.copyToClipboard(entry.text ?? '');
@@ -1079,8 +1079,8 @@ export class MobileRuntime {
     await this.persistHistory();
     this.emit();
     if (this.session && this.phase === 'online') {
-      void this.session.sendClipPin(fromHex(id), entry.pinned, {timeoutMs: 15_000}).catch(error => {
-        this.error = `置顶已保存在本机，但发送给其他设备失败：${errorText(error)}`;
+      void this.session.sendClipPin(fromHex(id), entry.pinned, {timeoutMs: 15_000}).catch(() => {
+        this.error = '置顶已保存在本机，但未能同步到其他设备。';
         this.emit();
       });
     }
@@ -1094,8 +1094,8 @@ export class MobileRuntime {
     await this.persistHistory();
     this.emit();
     if (this.session && this.phase === 'online') {
-      void this.session.sendClipDelete(fromHex(id), {timeoutMs: 15_000}).catch(error => {
-        this.error = `已在本机删除，但发送删除通知失败：${errorText(error)}`;
+      void this.session.sendClipDelete(fromHex(id), {timeoutMs: 15_000}).catch(() => {
+        this.error = '已在本机删除，但未能通知其他设备。';
         this.emit();
       });
     }
@@ -1135,7 +1135,7 @@ export class MobileRuntime {
           }
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
         } catch (error) {
-          this.error = `分享发送失败：${errorText(error)}`;
+          this.error = '分享发送失败，请稍后重试。';
           this.emit();
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
         }
@@ -1152,11 +1152,11 @@ export class MobileRuntime {
     try {
       const delivered = await nectoNative?.replyNotification(toHex(record.notificationId), record.text);
       if (delivered === false) {
-        this.error = '无法回复此通知：原通知已消失或不支持直接回复';
+        this.error = '无法回复此通知：原通知已消失，或不支持直接回复。';
         this.emit();
       }
     } catch (error) {
-      this.error = `注入通知回复失败：${errorText(error)}`;
+      this.error = '无法发送通知回复，请稍后重试。';
       this.emit();
     }
   }
@@ -1178,7 +1178,7 @@ export class MobileRuntime {
             postedAtMs: Math.max(0, Math.round(item.postedAtMs)), replyable: item.replyable,
           }, {timeoutMs: 15_000});
         } catch (error) {
-          this.error = `通知镜像发送失败：${errorText(error)}`;
+          this.error = '通知同步失败，请稍后重试。';
           this.emit();
         }
       }

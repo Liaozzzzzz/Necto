@@ -19,7 +19,7 @@ describe("desktop formatting helpers", () => {
   });
 
   it("formats relative times without future or invalid dates", () => {
-    expect(formatRelativeTime(0, now)).toBe("尚未捕获");
+    expect(formatRelativeTime(0, now)).toBe("尚未收录");
     expect(formatRelativeTime(now - 10_000, now)).toBe("刚刚");
     expect(formatRelativeTime(now - 5 * 60_000, now)).toBe("5 分钟前");
     expect(formatRelativeTime(now - 2 * 60 * 60_000, now)).toBe("2 小时前");

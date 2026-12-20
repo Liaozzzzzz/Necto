@@ -19,10 +19,10 @@ import (
 func (a *DesktopApp) securitySyncService() (*service.Service, error) {
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return nil, errors.New("尚未配对，无法管理密钥")
+		return nil, errors.New("请先完成配对，再管理密钥。")
 	}
 	if !rt.service.Status().Connected {
-		return nil, errors.New("尚未连接到 hub，无法管理密钥")
+		return nil, errors.New("尚未连接到 NAS，无法管理密钥。")
 	}
 	return rt.service, nil
 }
@@ -38,7 +38,7 @@ func waitForMembersSynced(ctx context.Context, svc *service.Service) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return errors.New("成员列表尚未同步，请稍后重试")
+			return errors.New("设备列表尚未同步，请稍后重试。")
 		case <-ticker.C:
 			if svc.MembersSynced() {
 				return nil
@@ -63,9 +63,9 @@ func (a *DesktopApp) RotateKey() (uint32, error) {
 	epoch, err := svc.Rotate(ctx, service.RotateOptions{Reason: rotation.ReasonManual})
 	if err != nil {
 		if errors.Is(err, service.ErrMembersNotSynced) {
-			return 0, errors.New("成员列表尚未同步，请稍后重试")
+			return 0, errors.New("设备列表尚未同步，请稍后重试。")
 		}
-		return 0, fmt.Errorf("轮换密钥失败: %w", err)
+		return 0, fmt.Errorf("更新安全密钥失败：%w", err)
 	}
 	a.emit(eventDevicesChanged, nil)
 	a.notifyStatus()
@@ -100,9 +100,9 @@ func (a *DesktopApp) RevokeDevice(deviceID string) (uint32, error) {
 		case errors.Is(err, service.ErrUnknownMember):
 			return 0, errors.New("该设备不在成员列表中或已被移除")
 		case errors.Is(err, service.ErrMembersNotSynced):
-			return 0, errors.New("成员列表尚未同步，请稍后重试")
+			return 0, errors.New("设备列表尚未同步，请稍后重试。")
 		}
-		return 0, fmt.Errorf("移除设备失败: %w", err)
+		return 0, fmt.Errorf("移除设备失败：%w", err)
 	}
 	a.emit(eventDevicesChanged, nil)
 	a.notifyStatus()

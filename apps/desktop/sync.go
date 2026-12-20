@@ -125,7 +125,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	id, err = ks.LoadIdentity(ctx)
 	if err != nil {
 		if errors.Is(err, keystore.ErrIdentityNotFound) {
-			return errors.New("hub binding exists but no device identity exists in keys.db; pair this device again")
+			return errors.New("缺少本机设备身份，请重新配对这台设备。")
 		}
 		return fmt.Errorf("load desktop identity: %w", err)
 	}
@@ -134,10 +134,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	}
 	entries, err := ks.LoadKnotKeys(ctx, binding.KnotID)
 	if err != nil {
-		return fmt.Errorf("load desktop knot keys: %w", err)
+		return fmt.Errorf("读取本机设备组密钥失败：%w", err)
 	}
 	if len(entries) == 0 {
-		return errors.New("hub binding exists but keys.db has no key for its knot")
+		return errors.New("找不到该设备组的密钥，请重新配对这台设备。")
 	}
 	keys := make(service.MapKeyRing, len(entries))
 	var epoch uint32
@@ -156,7 +156,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		downloadDir = config.DefaultDownloadDir()
 	}
 	if downloadDir == "" {
-		return errors.New("resolve desktop download dir: system Downloads directory is unavailable")
+		return errors.New("无法确定系统默认的接收文件保存位置，请在设置中指定。")
 	}
 	folderOpts, err := service.FoldersFromConfig(a.cfg.Folders)
 	if err != nil {
@@ -333,7 +333,7 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64, 
 			Kind: protocol.KindText, Payload: []byte(text), Preview: &preview,
 			Sensitive: flags.Sensitive,
 		}); err != nil {
-			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
+			return ev, fmt.Errorf("已保存到本机历史，但未能加入同步队列：%w", err)
 		}
 		go a.forwardClipboardEventToLAN(ev.ID)
 	}
@@ -371,7 +371,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 			Kind: kind, Payload: payload, Preview: previewPtr, Mime: mimePtr,
 			Sensitive: flags.Sensitive,
 		}); err != nil {
-			return ev, fmt.Errorf("local event stored but sync enqueue failed: %w", err)
+			return ev, fmt.Errorf("已保存到本机历史，但未能加入同步队列：%w", err)
 		}
 		go a.forwardClipboardEventToLAN(ev.ID)
 	}
@@ -472,7 +472,7 @@ func (a *DesktopApp) applyLazyFileList(ctx context.Context, eventID string, entr
 	}
 	rt := a.syncRT
 	if rt == nil || rt.service == nil {
-		return errors.New("同步服务尚未就绪，无法设置惰性文件剪贴板")
+		return errors.New("同步服务尚未就绪，无法设置文件列表剪贴板。")
 	}
 	files := make([]platform.LazyFile, len(entries))
 	for i, entry := range entries {
@@ -531,11 +531,11 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 		epoch: st.Epoch, lastError: st.LastError, hubURL: rt.binding.URL,
 	}
 	if st.Connected {
-		out.note = "已连接 Hub：本机剪贴板会加密同步到 knot 成员，已复制内容不会发送到其他位置。"
+		out.note = "已连接 NAS：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
 	} else if st.LastError != "" {
-		out.note = "同步引擎已就绪，正在连接 Hub：" + st.LastError
+		out.note = "同步服务已就绪，正在连接 NAS：" + st.LastError
 	} else {
-		out.note = "同步引擎已就绪，正在连接 Hub…"
+		out.note = "同步服务已就绪，正在连接 NAS…"
 	}
 	return out
 }

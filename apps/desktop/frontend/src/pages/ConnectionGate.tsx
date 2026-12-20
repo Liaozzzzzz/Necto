@@ -42,13 +42,13 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
     try {
       const text = await navigator.clipboard?.readText?.();
       if (!text || !text.trim()) {
-        setError("剪贴板中没有文本。请先在可信设备上复制 necto://pair 配对码。");
+        setError("剪贴板中没有文本。请先在已配对的设备上复制配对码。");
         return;
       }
       setUri(text.trim());
       setError(null);
     } catch {
-      setError("无法读取系统剪贴板，请直接在框中粘贴 necto://pair 配对码。");
+      setError("无法读取系统剪贴板，请直接在框中粘贴配对码。");
     }
   }
 
@@ -60,7 +60,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
         <div className="relative">
           <Brand />
           <p className="mt-7 max-w-[190px] font-display text-[22px] font-medium leading-snug tracking-[-0.02em] text-paper/90">
-            先把这台电脑，系到 NAS 上。
+            连接这台电脑到 NAS。
           </p>
         </div>
         <div className="relative space-y-2.5 text-[11px] leading-relaxed text-paper/45">
@@ -80,13 +80,13 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             >
               <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
               <span>
-                这台设备已被移出 knot（已撤销），与 NAS 的连接已断开。请向管理员重新获取配对码后再连接。
+                这台设备已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。
               </span>
             </div>
           )}
           <div className="mb-5 flex items-center gap-2 text-[11px] text-muted">
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
-            {status.revoked ? "已被撤销 · 等待重新配对" : "未连接 NAS · 未开始监听"}
+            {status.revoked ? "已移除 · 等待重新配对" : "未连接 NAS · 未开始监听"}
           </div>
 
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
@@ -95,11 +95,11 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               id="connect-title"
               className="mt-1.5 font-display text-[30px] font-semibold tracking-[-0.035em] text-ink"
             >
-              把这台电脑系到 NAS 上
+              连接这台电脑到 NAS
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
-              在一台已经配对的设备上打开「设备 → 配对新设备」，复制以 <code className="rounded bg-paper-deep px-1.5 py-0.5 font-mono text-[10.5px]">necto://pair</code> 开头的配对码，粘贴到下面。
-              配对成功前 Necto 只显示这个连接入口，不会监听剪贴板、启动同步或扫描局域网。
+              在一台已经配对的设备上打开 Necto，在“设备”页生成并复制配对码，再粘贴到下方。
+              完成配对前，Necto 不会监听剪贴板、启动同步或扫描局域网。
             </p>
 
             <label htmlFor="connect-uri" className="mt-5 block text-xs font-semibold text-ink-soft">
@@ -112,7 +112,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                 setUri(event.target.value);
                 if (error) setError(null);
               }}
-              placeholder="necto://pair?v=1&knot=..."
+              placeholder="粘贴配对码"
               className={cn(inputClass, "mt-2 min-h-[112px] resize-y font-mono text-[11px] leading-[1.7]")}
               disabled={joining}
               spellCheck={false}

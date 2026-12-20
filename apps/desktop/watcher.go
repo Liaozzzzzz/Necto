@@ -281,7 +281,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 	}
 	if err != nil {
 		a.setLastError(err)
-		return CaptureResult{}, fmt.Errorf("save clipboard history: %w", err)
+		return CaptureResult{}, fmt.Errorf("保存剪贴板历史失败：%w", err)
 	}
 	a.mu.Lock()
 	a.captures++

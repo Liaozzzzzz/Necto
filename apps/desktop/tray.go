@@ -100,7 +100,7 @@ func (t *trayManager) onReady() {
 	t.mu.Lock()
 	t.statusItem = systray.AddMenuItem("正在读取状态…", "本机剪贴板监听与历史状态")
 	t.statusItem.Disable()
-	t.toggleItem = systray.AddMenuItem("暂停剪贴板捕获", "暂停或恢复本机剪贴板监听")
+	t.toggleItem = systray.AddMenuItem("暂停剪贴板监听", "暂停或恢复本机剪贴板监听")
 	t.pause60Item = systray.AddMenuItem("暂停 60 分钟", "暂停 60 分钟后自动恢复")
 	t.mu.Unlock()
 	systray.AddSeparator()
@@ -161,23 +161,23 @@ func (t *trayManager) refresh() {
 	toggleLabel := ""
 	switch {
 	case !status.Paired && status.Revoked:
-		label = "已被撤销 · 等待重新配对"
+		label = "已移除 · 等待重新配对"
 		toggleLabel = "重新配对后才可监听"
 	case !status.Paired:
 		label = "未连接 NAS · 等待配对"
 		toggleLabel = "连接 NAS 后才可监听"
 	case status.Paused && status.PausedUntilMs > 0:
 		label = fmt.Sprintf("已暂停 · %s 后恢复", humanRemaining(status.PausedUntilMs))
-		toggleLabel = "立即恢复剪贴板捕获"
+		toggleLabel = "立即恢复剪贴板监听"
 	case status.Paused:
-		label = "已暂停剪贴板捕获"
-		toggleLabel = "恢复剪贴板捕获"
+		label = "剪贴板监听已暂停"
+		toggleLabel = "恢复剪贴板监听"
 	case status.LastError != "":
-		label = "剪贴板后端不可用"
-		toggleLabel = "暂停剪贴板捕获"
+		label = "无法读取剪贴板"
+		toggleLabel = "暂停剪贴板监听"
 	default:
 		label = fmt.Sprintf("正在监听剪贴板 · %d 条历史", status.HistoryCount)
-		toggleLabel = "暂停剪贴板捕获"
+		toggleLabel = "暂停剪贴板监听"
 	}
 	t.mu.Lock()
 	statusItem, toggleItem, pause60 := t.statusItem, t.toggleItem, t.pause60Item

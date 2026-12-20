@@ -116,7 +116,7 @@ describe("FileHistoryPage", () => {
     );
     await screen.findByText("季度报告.pdf");
 
-    await user.click(screen.getByRole("button", { name: "文件方向" }));
+    await user.click(screen.getByRole("button", { name: "发送方向" }));
     await user.click(await screen.findByRole("option", { name: "我收到的" }));
     await waitFor(() =>
       expect(GetFileHistory).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -160,7 +160,7 @@ describe("FileHistoryPage", () => {
         onToast={vi.fn()}
       />,
     );
-    expect(await screen.findByText("还没有文件投递记录。")).toBeInTheDocument();
+    expect(await screen.findByText("还没有文件记录。")).toBeInTheDocument();
     expect(screen.getByText("配对后才能发送文件")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "选择文件" })).toBeDisabled();
   });
@@ -185,7 +185,7 @@ describe("FileHistoryPage", () => {
     await user.click(screen.getByRole("button", { name: "选择文件" }));
     await waitFor(() => expect(bindings.ChooseFilesToSend).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(onToast).toHaveBeenCalledWith("已开始投递 1 个文件，进度会出现在下方。", "success"),
+      expect(onToast).toHaveBeenCalledWith("已开始发送 1 个文件，进度会出现在下方。", "success"),
     );
 
     await waitFor(() => expect(drop).toBeDefined());
