@@ -89,7 +89,13 @@ function SummaryTile({
   );
 }
 
-export function FilesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
+export function FilesTab({
+  snapshot,
+  embedded = false,
+}: {
+  snapshot: RuntimeSnapshot;
+  embedded?: boolean;
+}) {
   const [direction, setDirection] = useState<DirectionFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -120,11 +126,13 @@ export function FilesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
 
   return (
     <>
-      <PageHeading
-        eyebrow="FILES · 文件"
-        title="传过来的，都放好了。"
-        description="收到的文件保存在本机；从其他应用的分享菜单发给 Necto 的文件也会在这里留下记录。"
-      />
+      {!embedded ? (
+        <PageHeading
+          eyebrow="FILES · 文件"
+          title="传过来的，都放好了。"
+          description="收到的文件保存在本机；从其他应用的分享菜单发给 Necto 的文件也会在这里留下记录。"
+        />
+      ) : null}
 
       <View style={styles.summaryRow}>
         <SummaryTile label="收到" value={incoming} hint="已保存到本机历史" />

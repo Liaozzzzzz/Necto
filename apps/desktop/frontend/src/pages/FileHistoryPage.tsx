@@ -21,6 +21,7 @@ interface FileHistoryPageProps {
   canSend: boolean;
   refreshToken: number;
   onToast: (message: string, tone?: ToastTone) => void;
+  embedded?: boolean;
 }
 
 const directionOptions: Array<SelectOption<FileDirection>> = [
@@ -253,6 +254,7 @@ export function FileHistoryPage({
   canSend,
   refreshToken,
   onToast,
+  embedded = false,
 }: FileHistoryPageProps) {
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState<FileDirection>("all");
@@ -398,16 +400,18 @@ export function FileHistoryPage({
   const items = result?.items ?? [];
 
   return (
-    <div className="animate-fade-up">
-      <PageHeader
-        eyebrow="FILES · 文件历史"
-        title={
-          <>
-            发出去的，<em className="not-italic text-vermilion">收回来的。</em>
-          </>
-        }
-        description="这里只记录本机真实发生的文件投递：发送了什么、收到了什么、落在哪里，以及失败时对端返回的原因。"
-      />
+    <div className={embedded ? undefined : "animate-fade-up"}>
+      {!embedded && (
+        <PageHeader
+          eyebrow="FILES · 文件历史"
+          title={
+            <>
+              发出去的，<em className="not-italic text-vermilion">收回来的。</em>
+            </>
+          }
+          description="这里只记录本机真实发生的文件投递：发送了什么、收到了什么、落在哪里，以及失败时对端返回的原因。"
+        />
+      )}
 
       <section className="mb-4 grid grid-cols-2 gap-3.5 xl:grid-cols-4" aria-label="文件历史摘要">
         <SummaryItem label="我发送的文件" value={summary.sent} icon="upload" tone="pine" />

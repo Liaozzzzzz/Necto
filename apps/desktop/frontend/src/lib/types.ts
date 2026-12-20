@@ -193,7 +193,9 @@ export interface DesktopTransferResult {
   transfer_id: string;
 }
 
-export type PageKey = "overview" | "history" | "files" | "folders" | "devices" | "settings";
+export type HistorySection = "clipboard" | "files";
+
+export type PageKey = "overview" | "history" | "folders" | "devices" | "settings";
 
 export interface DesktopFolder {
   folder_id: string;

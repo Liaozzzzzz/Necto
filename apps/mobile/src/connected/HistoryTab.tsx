@@ -78,7 +78,13 @@ function HistoryRow({
   );
 }
 
-export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
+export function HistoryTab({
+  snapshot,
+  embedded = false,
+}: {
+  snapshot: RuntimeSnapshot;
+  embedded?: boolean;
+}) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -157,11 +163,13 @@ export function HistoryTab({snapshot}: {snapshot: RuntimeSnapshot}) {
 
   return (
     <>
-      <PageHeading
-        eyebrow="HISTORY · 剪贴板"
-        title="收发过的，都在这里。"
-        description="这台手机收到和发出的文本与富剪贴板记录会留在本机，可搜索、复制、置顶或删除；置顶条目不会被自动清理。"
-      />
+      {!embedded ? (
+        <PageHeading
+          eyebrow="HISTORY · 剪贴板"
+          title="收发过的，都在这里。"
+          description="这台手机收到和发出的文本与富剪贴板记录会留在本机，可搜索、复制、置顶或删除；置顶条目不会被自动清理。"
+        />
+      ) : null}
 
       <View style={styles.toolbar}>
         <TextInput

@@ -8,6 +8,7 @@ import type {
   DesktopStatus,
   HistoryDetail,
   HistoryEvent,
+  HistorySection,
   PageKey,
   SettingsUpdate,
   ToastTone,
@@ -19,8 +20,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toast, type ToastState } from "./components/Toast";
 import { WindowChromeOverlay, WindowControls } from "./components/WindowChrome";
 import { OverviewPage } from "./pages/OverviewPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { FileHistoryPage } from "./pages/FileHistoryPage";
+import { HistoryHubPage } from "./pages/HistoryHubPage";
 import { FoldersPage } from "./pages/FoldersPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -42,8 +42,7 @@ function historySinceMs(range: "all" | "today" | "7d" | "30d"): number {
 
 const pageTitles: Record<PageKey, string> = {
   overview: "本机总览",
-  history: "剪贴板历史",
-  files: "文件历史",
+  history: "历史",
   folders: "文件夹同步",
   devices: "设备",
   settings: "设置",
@@ -177,6 +176,7 @@ function FullScreenState({
 
 export default function App() {
   const [page, setPage] = useState<PageKey>("overview");
+  const [historySection, setHistorySection] = useState<HistorySection>("clipboard");
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [settings, setSettings] = useState<DesktopSettings | null>(null);
   const [recent, setRecent] = useState<HistoryEvent[]>([]);
@@ -231,7 +231,7 @@ export default function App() {
 
   useEffect(() => {
     mainRef.current?.scrollTo?.({ top: 0 });
-  }, [page]);
+  }, [page, historySection]);
 
   const refreshStatusOnly = useCallback(async () => {
     try {
@@ -553,7 +553,8 @@ export default function App() {
     reloadEverything();
   }
 
-  function navigate(next: PageKey) {
+  function navigate(next: PageKey, section?: HistorySection) {
+    if (next === "history" && section) setHistorySection(section);
     setPage(next);
   }
 
@@ -562,6 +563,7 @@ export default function App() {
     setPinnedOnly(false);
     setRecipientFilter(null);
     setSelectedId(id);
+    setHistorySection("clipboard");
     setPage("history");
   }
 
@@ -607,7 +609,7 @@ export default function App() {
       if (result.captured) {
         showToast("已把当前剪贴板收入本机历史。", "success");
         setGlobalError(null);
-        if (result.event && page === "history") setSelectedId(result.event.id);
+        if (result.event && page === "history" && historySection === "clipboard") setSelectedId(result.event.id);
         void refreshStatusOnly();
         void refreshRecentOnly();
         setHistoryVersion((value) => value + 1);
@@ -832,7 +834,7 @@ export default function App() {
           status={status}
           recent={recent}
           busy={busy}
-          onNavigate={navigate}
+          onNavigate={(next) => navigate(next, next === "history" ? "clipboard" : undefined)}
           onTogglePause={() => void togglePause()}
           onPauseFor={(minutes) => void pauseFor(minutes)}
           onCapture={() => void captureCurrent()}
@@ -841,51 +843,52 @@ export default function App() {
       );
     } else if (page === "history") {
       content = (
-        <HistoryPage
-          history={history}
-          selectedId={selectedId}
-          detail={detail}
-          deliveries={deliveries}
-          detailLoading={detailLoading}
-          loading={historyLoading}
-          query={query}
-          pinnedOnly={pinnedOnly}
-          busy={busy}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          onQueryChange={setQuery}
-          onPinnedOnlyChange={setPinnedOnly}
-          recipientFilterName={recipientFilter?.peerName ?? null}
-          onClearRecipientFilter={() => setRecipientFilter(null)}
-          onFilterRecipient={filterHistoryByRecipient}
-          onSelect={setSelectedId}
-          onApply={(id) => void applyEvent(id)}
-          onTogglePin={(event) => void togglePin(event)}
-          onDelete={(id) => void deleteEvent(id)}
-          onRetryDelivery={(eventID, peerID) => void retryDelivery(eventID, peerID)}
-          onShare={(id) => void shareEvent(id)}
-          kindFilter={kindFilter}
-          onKindFilterChange={setKindFilter}
-          originFilter={originFilter}
-          originOptions={Array.from(new Set([originFilter, ...knownOrigins].filter(Boolean)))}
-          originLabels={Object.fromEntries(devices.map((device) => [device.device_id, device.name]))}
-          localDeviceId={status.device_id}
-          onOriginFilterChange={setOriginFilter}
-          timeFilter={timeFilter}
-          onTimeFilterChange={setTimeFilter}
-          excludeSensitive={excludeSensitive}
-          onExcludeSensitiveChange={setExcludeSensitive}
-          onClear={clearHistory}
-          onCapture={() => void captureCurrent()}
-          onLoadMore={() => void loadMore()}
-        />
-      );
-    } else if (page === "files") {
-      content = (
-        <FileHistoryPage
-          canSend={status.paired}
-          refreshToken={refreshNonce}
-          onToast={showToast}
+        <HistoryHubPage
+          section={historySection}
+          onSectionChange={setHistorySection}
+          clipboard={{
+            history,
+            selectedId,
+            detail,
+            deliveries,
+            detailLoading,
+            loading: historyLoading,
+            query,
+            pinnedOnly,
+            busy,
+            hasMore,
+            loadingMore,
+            onQueryChange: setQuery,
+            onPinnedOnlyChange: setPinnedOnly,
+            recipientFilterName: recipientFilter?.peerName ?? null,
+            onClearRecipientFilter: () => setRecipientFilter(null),
+            onFilterRecipient: filterHistoryByRecipient,
+            onSelect: setSelectedId,
+            onApply: (id) => void applyEvent(id),
+            onTogglePin: (event) => void togglePin(event),
+            onDelete: (id) => void deleteEvent(id),
+            onRetryDelivery: (eventID, peerID) => void retryDelivery(eventID, peerID),
+            onShare: (id) => void shareEvent(id),
+            kindFilter,
+            onKindFilterChange: setKindFilter,
+            originFilter,
+            originOptions: Array.from(new Set([originFilter, ...knownOrigins].filter(Boolean))),
+            originLabels: Object.fromEntries(devices.map((device) => [device.device_id, device.name])),
+            localDeviceId: status.device_id,
+            onOriginFilterChange: setOriginFilter,
+            timeFilter,
+            onTimeFilterChange: setTimeFilter,
+            excludeSensitive,
+            onExcludeSensitiveChange: setExcludeSensitive,
+            onClear: clearHistory,
+            onCapture: () => void captureCurrent(),
+            onLoadMore: () => void loadMore(),
+          }}
+          files={{
+            canSend: status.paired,
+            refreshToken: refreshNonce,
+            onToast: showToast,
+          }}
         />
       );
     } else if (page === "folders") {

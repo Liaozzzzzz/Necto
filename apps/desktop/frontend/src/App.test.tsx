@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
@@ -248,7 +248,7 @@ describe("Necto desktop App", () => {
     await screen.findByText("剪贴板在听。");
     await waitFor(() => expect(bindings.GetDevices).toHaveBeenCalled());
 
-    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /历史/ }));
     expect(await screen.findByText("local old")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
     await user.click(await screen.findByRole("option", { name: /书房手机/ }));
@@ -290,8 +290,8 @@ describe("Necto desktop App", () => {
     await waitFor(() => expect(bindings.SetPaused).toHaveBeenLastCalledWith(false));
     expect(await screen.findByText("剪贴板在听。")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
-    expect(await screen.findByRole("heading", { name: /复制过的/ })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /历史/ }));
+    expect(await screen.findByRole("heading", { name: /剪贴板与文件/ })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /hello world/ }));
     expect(await screen.findByText("这一条内容")).toBeInTheDocument();
     expect(await screen.findByText("hello world", { selector: "pre" })).toBeInTheDocument();
@@ -307,7 +307,7 @@ describe("Necto desktop App", () => {
     render(<App />);
     await screen.findByText("剪贴板在听。");
 
-    await user.click(screen.getByRole("button", { name: /剪贴板历史/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /历史/ }));
     await user.type(screen.getByRole("searchbox", { name: "搜索剪贴板历史" }), "note");
     await waitFor(() => {
       expect(screen.getByText("pinned note")).toBeInTheDocument();
@@ -339,8 +339,11 @@ describe("Necto desktop App", () => {
     render(<App />);
     await screen.findByText("剪贴板在听。");
 
-    await user.click(screen.getByRole("button", { name: /文件历史/ }));
-    expect(await screen.findByRole("heading", { name: /发出去的/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "主导航" })).queryByRole("button", { name: /文件历史/ })).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /历史/ }));
+    await user.click(await screen.findByRole("tab", { name: "文件历史" }));
+    expect(screen.getByRole("tab", { name: "文件历史" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "剪贴板历史" })).toHaveAttribute("aria-selected", "false");
     expect(await screen.findByText("季度报告.pdf")).toBeInTheDocument();
     expect(screen.queryByText("更改保存位置")).not.toBeInTheDocument();
 

@@ -67,6 +67,27 @@ async function pressTab(
   });
 }
 
+function findHistorySection(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  key: string,
+) {
+  return renderer.root.findAll(
+    node =>
+      node.props.testID === `history-section-${key}` &&
+      node.props.accessibilityRole === 'tab' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+}
+
+async function pressHistorySection(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  key: string,
+) {
+  await act(async () => {
+    findHistorySection(renderer, key).props.onPress();
+  });
+}
+
 function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   return renderer.root.findAll(
     node =>
@@ -76,7 +97,7 @@ function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   )[0];
 }
 
-test('a connected phone gets five Wails-like bottom tabs', async () => {
+test('a connected phone gets four bottom tabs with a shared history area', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
@@ -93,10 +114,10 @@ test('a connected phone gets five Wails-like bottom tabs', async () => {
   expect([...new Set(tabs.map(tab => tab.props.accessibilityLabel))]).toEqual([
     '总览',
     '历史',
-    '文件',
     '设备',
     '设置',
   ]);
+  expect(findTab(renderer, 'files')).toBeUndefined();
   expect(findTab(renderer, 'overview').props.accessibilityState.selected).toBe(
     true,
   );
@@ -110,13 +131,26 @@ test('a connected phone gets five Wails-like bottom tabs', async () => {
   expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
     true,
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain('收发过的，都在这里。');
+  expect(JSON.stringify(renderer.toJSON())).toContain(
+    '剪贴板与文件，都在这里。',
+  );
+  expect(
+    findHistorySection(renderer, 'clipboard').props.accessibilityState
+      .selected,
+  ).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain('测试文字');
   expect(JSON.stringify(renderer.toJSON())).not.toContain('报告.pdf');
 
-  await pressTab(renderer, 'files');
-  expect(JSON.stringify(renderer.toJSON())).toContain('传过来的，都放好了。');
+  await pressHistorySection(renderer, 'files');
+  expect(
+    findHistorySection(renderer, 'files').props.accessibilityState.selected,
+  ).toBe(true);
+  expect(
+    findHistorySection(renderer, 'clipboard').props.accessibilityState
+      .selected,
+  ).toBe(false);
   expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('测试文字');
 
   await pressTab(renderer, 'devices');
   expect(JSON.stringify(renderer.toJSON())).toContain('这根绳上，不止你一个。');
@@ -130,6 +164,43 @@ test('a connected phone gets five Wails-like bottom tabs', async () => {
 
   await pressTab(renderer, 'overview');
   expect(findComposer(renderer).props.value).toBe('还没发送的草稿');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a recent file opens directly in the merged history file section', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const fileRow = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      typeof node.props.onPress === 'function' &&
+      node.findAll(
+        child =>
+          child.props.children === '📎 报告.pdf' &&
+          typeof child.props.onPress !== 'function',
+      ).length > 0,
+  )[0];
+  expect(fileRow).toBeTruthy();
+  await act(async () => {
+    fileRow.props.onPress();
+  });
+
+  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(
+    findHistorySection(renderer, 'files').props.accessibilityState.selected,
+  ).toBe(true);
+  expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
 
   await act(async () => {
     renderer?.unmount();

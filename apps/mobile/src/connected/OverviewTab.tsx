@@ -18,7 +18,7 @@ import {
   statusColor,
   ui,
 } from '../ui';
-import type {ConnectedTab} from './tabs';
+import type {ConnectedTab, HistorySection} from './tabs';
 
 function heroCopy(
   snapshot: RuntimeSnapshot,
@@ -138,7 +138,7 @@ export function OverviewTab({
   onDraftChange,
 }: {
   snapshot: RuntimeSnapshot;
-  onNavigate: (tab: ConnectedTab) => void;
+  onNavigate: (tab: ConnectedTab, historySection?: HistorySection) => void;
   draft: string;
   onDraftChange: (text: string) => void;
 }) {
@@ -366,7 +366,7 @@ export function OverviewTab({
             label="全部历史 ›"
             variant="ghost"
             compact
-            onPress={() => onNavigate('history')}
+            onPress={() => onNavigate('history', 'clipboard')}
           />
         </View>
         {recent.length === 0 ? (
@@ -382,7 +382,10 @@ export function OverviewTab({
               entry={entry}
               last={index === recent.length - 1}
               onPress={() =>
-                onNavigate(entry.kind === 'file' ? 'files' : 'history')
+                onNavigate(
+                  'history',
+                  entry.kind === 'file' ? 'files' : 'clipboard',
+                )
               }
             />
           ))

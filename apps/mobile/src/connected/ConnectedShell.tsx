@@ -10,19 +10,24 @@ import {
 import type {RuntimeSnapshot} from '../runtime';
 import {C} from '../theme';
 import {StatusBadge} from '../ui';
-import {CONNECTED_TABS, type ConnectedTab} from './tabs';
+import {
+  CONNECTED_TABS,
+  type ConnectedTab,
+  type HistorySection,
+} from './tabs';
 import {OverviewTab} from './OverviewTab';
-import {HistoryTab} from './HistoryTab';
-import {FilesTab} from './FilesTab';
+import {HistoryHubTab} from './HistoryHubTab';
 import {DevicesTab} from './DevicesTab';
 import {SettingsTab} from './SettingsTab';
 
 /**
  * The post-pairing chrome. Wails uses a left sidebar; on a phone the same
- * five areas become a bottom tab bar, one screen at a time.
+ * four areas become a bottom tab bar, one screen at a time.
  */
 export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [tab, setTab] = useState<ConnectedTab>('overview');
+  const [historySection, setHistorySection] =
+    useState<HistorySection>('clipboard');
   const [overviewDraft, setOverviewDraft] = useState('');
   const scrollRef = useRef<ScrollView>(null);
   const current =
@@ -30,9 +35,10 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({y: 0, animated: false});
-  }, [tab]);
+  }, [tab, historySection]);
 
-  const navigate = (next: ConnectedTab) => {
+  const navigate = (next: ConnectedTab, section?: HistorySection) => {
+    if (next === 'history' && section) setHistorySection(section);
     if (next === tab) return;
     Keyboard.dismiss();
     setTab(next);
@@ -68,9 +74,11 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
             onDraftChange={setOverviewDraft}
           />
         ) : tab === 'history' ? (
-          <HistoryTab snapshot={snapshot} />
-        ) : tab === 'files' ? (
-          <FilesTab snapshot={snapshot} />
+          <HistoryHubTab
+            snapshot={snapshot}
+            section={historySection}
+            onSectionChange={setHistorySection}
+          />
         ) : tab === 'devices' ? (
           <DevicesTab snapshot={snapshot} />
         ) : (

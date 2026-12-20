@@ -105,6 +105,7 @@ interface HistoryPageProps {
   onClear: () => Promise<void>;
   onCapture: () => void;
   onLoadMore: () => void;
+  embedded?: boolean;
 }
 
 function ListSkeleton() {
@@ -193,6 +194,7 @@ export function HistoryPage({
   onClear,
   onCapture,
   onLoadMore,
+  embedded = false,
 }: HistoryPageProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -243,26 +245,28 @@ export function HistoryPage({
   }
 
   return (
-    <div className="animate-fade-up">
-      <PageHeader
-        eyebrow="HISTORY · 剪贴板"
-        title={
-          <>
-            复制过的，<em className="not-italic text-vermilion">都在这里。</em>
-          </>
-        }
-        description="保存本机采集和同步来的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
-        actions={
-          <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
-            <Icon
-              name={busy === "capture" ? "spinner" : "copy"}
-              size={15}
-              className={busy === "capture" ? "animate-spin" : ""}
-            />
-            读取当前剪贴板
-          </button>
-        }
-      />
+    <div className={embedded ? undefined : "animate-fade-up"}>
+      {!embedded && (
+        <PageHeader
+          eyebrow="HISTORY · 剪贴板"
+          title={
+            <>
+              复制过的，<em className="not-italic text-vermilion">都在这里。</em>
+            </>
+          }
+          description="保存本机采集和同步来的剪贴板历史（文本与富内容）。搜索、筛选、放回或删除，都可以在这里完成。置顶条目可用 Ctrl/⌘ + 1…9 快速放回。"
+          actions={
+            <button type="button" className={buttonSecondary} disabled={busy === "capture"} onClick={onCapture}>
+              <Icon
+                name={busy === "capture" ? "spinner" : "copy"}
+                size={15}
+                className={busy === "capture" ? "animate-spin" : ""}
+              />
+              读取当前剪贴板
+            </button>
+          }
+        />
+      )}
 
       <section className={cn(panel, "mb-4 p-4")} aria-label="剪贴板历史筛选">
         <div className="flex flex-wrap items-center gap-2.5">

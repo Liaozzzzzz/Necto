@@ -345,7 +345,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         }
         description={
           status.paired
-            ? "在这里管理已加入的设备和配对邀请；需要发送或追踪文件时，请到“文件历史”页使用文件投递。"
+            ? "在这里管理已加入的设备和配对邀请；需要发送或追踪文件时，请到“历史”页的“文件历史”视图使用文件投递。"
             : "这台设备还没有加入 knot。从一台已配对的设备生成配对码，在下面粘贴即可完成 SAS/二维码配对。"
         }
       />
