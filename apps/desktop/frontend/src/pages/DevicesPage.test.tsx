@@ -41,27 +41,42 @@ describe("DevicesPage", () => {
     const user = userEvent.setup();
     const bindings = installBindings();
     const refresh = vi.fn(async () => undefined);
-    render(<DevicesPage status={makeStatus({ paired: false, online: false })} onRefreshStatus={refresh} />);
+    const onToast = vi.fn();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: false, online: false })}
+        onRefreshStatus={refresh}
+        onToast={onToast}
+      />,
+    );
 
     const input = await screen.findByLabelText("配对码");
     await user.type(input, "necto://pair?v=1&knot=abc");
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
     await waitFor(() => expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&knot=abc"));
-    expect(await screen.findByRole("dialog", { name: "配对成功" })).toHaveTextContent(/配对成功/);
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/配对成功/), "success"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
   });
 
   it("shows real devices and creates an invitation", async () => {
     const user = userEvent.setup();
     const bindings = installBindings();
-    render(<DevicesPage status={makeStatus({ paired: true, online: true, hub_url: "ws://nas:8080/ws/v1" })} onRefreshStatus={vi.fn()} />);
+    const onToast = vi.fn();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true, hub_url: "ws://nas:8080/ws/v1" })}
+        onRefreshStatus={vi.fn()}
+        onToast={onToast}
+      />,
+    );
 
     expect(await screen.findByText("2 台设备")).toBeInTheDocument();
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /测试 LAN 直连 客厅电脑/ }));
     await waitFor(() => expect(bindings.ProbeLanPeer).toHaveBeenCalledWith("remote-id"));
-    expect(await screen.findByRole("dialog", { name: "LAN 直连可用" })).toHaveTextContent(/LAN 直连握手成功/);
-    await user.click(screen.getByRole("button", { name: "确认" }));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/LAN 直连握手成功/), "success"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
@@ -80,7 +95,14 @@ describe("DevicesPage", () => {
       return poll === 1 ? [{ device_id: "candidate-id", sas: "123456" }] : [];
     });
     installBindings({ PendingPairings });
-    render(<DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} />);
+    const onToast = vi.fn();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true })}
+        onRefreshStatus={vi.fn()}
+        onToast={onToast}
+      />,
+    );
 
     await screen.findByText("2 台设备");
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
@@ -96,11 +118,13 @@ describe("DevicesPage", () => {
 
     await waitFor(
       () =>
-        expect(screen.getByRole("dialog", { name: "配对码已失效" })).toHaveTextContent(
-          /新设备未完成配对，这个配对码已失效/,
+        expect(onToast).toHaveBeenCalledWith(
+          expect.stringMatching(/新设备未完成配对，这个配对码已失效/),
+          "danger",
         ),
       { timeout: 8000 },
     );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("necto://pair?v=1&knot=test")).not.toBeInTheDocument();
   });
 
@@ -108,10 +132,12 @@ describe("DevicesPage", () => {
     const user = userEvent.setup();
     const bindings = installBindings();
     const refresh = vi.fn(async () => undefined);
+    const onToast = vi.fn();
     render(
       <DevicesPage
         status={makeStatus({ paired: true, online: true, epoch: 1 })}
         onRefreshStatus={refresh}
+        onToast={onToast}
       />,
     );
 
@@ -123,17 +149,20 @@ describe("DevicesPage", () => {
 
     await user.click(screen.getByRole("button", { name: "确认轮换" }));
     await waitFor(() => expect(bindings.RotateKey).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("dialog", { name: "密钥已轮换" })).toHaveTextContent(/epoch 2/);
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/epoch 2/), "success"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
   });
 
   it("revokes a remote device after confirmation", async () => {
     const user = userEvent.setup();
     const bindings = installBindings();
+    const onToast = vi.fn();
     render(
       <DevicesPage
         status={makeStatus({ paired: true, online: true, epoch: 2 })}
         onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={onToast}
       />,
     );
 
@@ -143,8 +172,9 @@ describe("DevicesPage", () => {
 
     await user.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));
-    expect(await screen.findByRole("dialog", { name: "设备已移除" })).toHaveTextContent(
-      /已移除 客厅电脑 并轮换到 epoch 3/,
+    await waitFor(() =>
+      expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/已移除 客厅电脑 并轮换到 epoch 3/), "success"),
     );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

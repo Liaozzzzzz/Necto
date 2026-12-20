@@ -18,12 +18,7 @@ import { MessageDialog } from "../components/MessageDialog";
 interface DevicesPageProps {
   status: DesktopStatus;
   onRefreshStatus: () => void | Promise<void>;
-}
-
-interface Notice {
-  title: string;
-  text: string;
-  tone: ToastTone;
+  onToast: (message: string, tone?: ToastTone) => void;
 }
 
 type PendingSecurityAction =
@@ -130,7 +125,7 @@ function DeviceRow({
   );
 }
 
-export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
+export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPageProps) {
   const [devices, setDevices] = useState<DesktopDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [uri, setUri] = useState("");
@@ -139,7 +134,6 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   const [inviteBusy, setInviteBusy] = useState(false);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
   const [acknowledgedSasIds, setAcknowledgedSasIds] = useState<string[]>([]);
-  const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
@@ -153,11 +147,11 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       const next = await desktop.getDevices();
       setDevices(next);
     } catch (caught) {
-      setNotice({ title: "读取设备失败", text: errorText(caught), tone: "danger" });
+      onToast(errorText(caught), "danger");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onToast]);
 
   useEffect(() => {
     void loadDevices();
@@ -168,19 +162,18 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     setLanProbing(device.device_id);
     try {
       const reachable = await desktop.probeLanPeer(device.device_id);
-      setNotice({
-        title: reachable ? "LAN 直连可用" : "LAN 直连未通过",
-        text: reachable
+      onToast(
+        reachable
           ? `LAN 直连握手成功：${device.name || "未命名设备"}`
           : `LAN 直连握手未通过：${device.name || "未命名设备"}`,
-        tone: reachable ? "success" : "danger",
-      });
+        reachable ? "success" : "danger",
+      );
     } catch (caught) {
-      setNotice({ title: "LAN 检测失败", text: `LAN 直连失败：${errorText(caught)}`, tone: "danger" });
+      onToast(`LAN 直连失败：${errorText(caught)}`, "danger");
     } finally {
       setLanProbing(null);
     }
-  }, []);
+  }, [onToast]);
 
   useEffect(() => {
     const offDevices = desktop.onDevicesChanged(() => {
@@ -207,11 +200,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
             emptyPendingPolls.current = 0;
             setInvite(null);
             setPending([]);
-            setNotice({
-              title: "新设备已加入",
-              text: "新设备已加入并完成配对，现在可以给它发送剪贴板和文件。",
-              tone: "success",
-            });
+            onToast("新设备已加入并完成配对，现在可以给它发送剪贴板和文件。", "success");
             await onRefreshStatus();
           } else if (pendingSeen.current && nextPending.length === 0) {
             emptyPendingPolls.current += 1;
@@ -223,11 +212,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
               emptyPendingPolls.current = 0;
               setInvite(null);
               setPending([]);
-              setNotice({
-                title: "配对码已失效",
-                text: "新设备未完成配对，这个配对码已失效。请重新生成配对码。",
-                tone: "danger",
-              });
+              onToast("新设备未完成配对，这个配对码已失效。请重新生成配对码。", "danger");
             } else {
               setPending(nextPending);
             }
@@ -245,7 +230,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       window.clearInterval(ticker);
       window.clearInterval(poller);
     };
-  }, [invite, onRefreshStatus]);
+  }, [invite, onRefreshStatus, onToast]);
 
   useEffect(() => {
     setAcknowledgedSasIds((current) => {
@@ -259,19 +244,17 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     const candidate = uri.trim();
     if (!candidate || joining) return;
     setJoining(true);
-    setNotice(null);
     try {
       const result = await desktop.joinHub(candidate);
       setUri("");
-      setNotice({
-        title: "配对成功",
-        text: `配对成功。已连接到 ${result.hub_url}，SAS ${result.sas}，epoch ${result.epoch}。同步引擎正在启动。`,
-        tone: "success",
-      });
+      onToast(
+        `配对成功。已连接到 ${result.hub_url}，SAS ${result.sas}，epoch ${result.epoch}。同步引擎正在启动。`,
+        "success",
+      );
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
-      setNotice({ title: "配对失败", text: errorText(caught), tone: "danger" });
+      onToast(errorText(caught), "danger");
     } finally {
       setJoining(false);
     }
@@ -280,7 +263,6 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
   async function handleInvite() {
     if (inviteBusy) return;
     setInviteBusy(true);
-    setNotice(null);
     try {
       const next = await desktop.createPairingInvitation();
       baselineCount.current = devices.length;
@@ -291,7 +273,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       setInvite(next);
       setNow(Date.now());
     } catch (caught) {
-      setNotice({ title: "生成配对码失败", text: errorText(caught), tone: "danger" });
+      onToast(errorText(caught), "danger");
     } finally {
       setInviteBusy(false);
     }
@@ -301,38 +283,29 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
     if (!invite) return;
     try {
       await navigator.clipboard.writeText(invite.uri);
-      setNotice({
-        title: "配对码已复制",
-        text: "请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。",
-        tone: "success",
-      });
+      onToast("配对码已复制。请在另一台设备上打开 Necto，选择“加入现有 knot”并粘贴。", "success");
     } catch {
-      setNotice({ title: "无法复制配对码", text: "无法访问剪贴板，请手动选中配对码后复制。", tone: "info" });
+      onToast("无法访问剪贴板，请手动选中配对码后复制。", "info");
     }
   }
 
   async function confirmSecurityAction() {
     if (!securityAction || securityBusy) return;
     setSecurityBusy(true);
-    setNotice(null);
     try {
       if (securityAction.kind === "rotate") {
         const epoch = await desktop.rotateKey();
-        setNotice({
-          title: "密钥已轮换",
-          text: `密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`,
-          tone: "success",
-        });
+        onToast(`密钥已轮换到 epoch ${epoch}，新 KeyGrant 已发送给成员。`, "success");
       } else {
         const name = securityAction.device.name || "未命名设备";
         const epoch = await desktop.revokeDevice(securityAction.device.device_id);
-        setNotice({ title: "设备已移除", text: `已移除 ${name} 并轮换到 epoch ${epoch}。`, tone: "success" });
+        onToast(`已移除 ${name} 并轮换到 epoch ${epoch}。`, "success");
       }
       setSecurityAction(null);
       await loadDevices();
       await onRefreshStatus();
     } catch (caught) {
-      setNotice({ title: "操作未完成", text: errorText(caught), tone: "danger" });
+      onToast(errorText(caught), "danger");
       setSecurityAction(null);
     } finally {
       setSecurityBusy(false);
@@ -631,15 +604,7 @@ export function DevicesPage({ status, onRefreshStatus }: DevicesPageProps) {
       </section>
 
       <MessageDialog
-        open={notice !== null && securityAction === null}
-        title={notice?.title ?? ""}
-        description={notice?.text}
-        tone={notice?.tone ?? "info"}
-        onConfirm={() => setNotice(null)}
-      />
-
-      <MessageDialog
-        open={activeSas !== null && notice === null && securityAction === null}
+        open={activeSas !== null && securityAction === null}
         title="请核对新设备的验证码"
         description={
           activeSas

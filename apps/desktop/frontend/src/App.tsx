@@ -891,7 +891,7 @@ export default function App() {
     } else if (page === "folders") {
       content = <FoldersPage onToast={showToast} />;
     } else if (page === "devices") {
-      content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} />;
+      content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} onToast={showToast} />;
     } else {
       content = (
         <SettingsPage
