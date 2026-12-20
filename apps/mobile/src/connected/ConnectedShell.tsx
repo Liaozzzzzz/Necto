@@ -19,6 +19,7 @@ import {OverviewTab} from './OverviewTab';
 import {HistoryHubTab} from './HistoryHubTab';
 import {DevicesTab} from './DevicesTab';
 import {SettingsTab} from './SettingsTab';
+import {TabIcon} from './TabIcon';
 
 /**
  * The post-pairing chrome. Wails uses a left sidebar; on a phone the same
@@ -102,14 +103,13 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
               onPress={() => navigate(item.key)}
               style={({pressed}) => [styles.tab, pressed && styles.tabPressed]}>
               <View
-                style={[
-                  styles.tabGlyphWrap,
-                  active && styles.tabGlyphWrapActive,
-                ]}>
-                <Text
-                  style={[styles.tabGlyph, active && styles.tabGlyphActive]}>
-                  {item.glyph}
-                </Text>
+                testID={`tab-icon-surface-${item.key}`}
+                style={styles.tabGlyphWrap}>
+                <TabIcon
+                  name={item.key}
+                  active={active}
+                  color={active ? C.accent : C.muted}
+                />
               </View>
               <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
                 {item.label}
@@ -159,15 +159,11 @@ const styles = StyleSheet.create({
   tab: {flex: 1, alignItems: 'center', paddingVertical: 2},
   tabPressed: {opacity: 0.65},
   tabGlyphWrap: {
-    width: 37,
-    height: 27,
-    borderRadius: 10,
+    width: 32,
+    height: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabGlyphWrapActive: {backgroundColor: C.accentSoft},
-  tabGlyph: {fontSize: 18, lineHeight: 22, color: C.faint},
-  tabGlyphActive: {color: C.accent},
   tabLabel: {
     fontSize: 10,
     lineHeight: 15,

@@ -3,6 +3,7 @@ import {StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {ConnectedShell} from '../src/connected/ConnectedShell';
 import {OverviewTab} from '../src/connected/OverviewTab';
+import {TabIcon} from '../src/connected/TabIcon';
 import type {RuntimeSnapshot} from '../src/runtime';
 
 function snapshot(): RuntimeSnapshot {
@@ -174,6 +175,51 @@ test('a connected phone gets four bottom tabs with a shared history area', async
   });
 });
 
+test('bottom tab icons share one canvas and have no tinted active background', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  for (const key of ['overview', 'history', 'devices', 'settings']) {
+    const icon = renderer.root.findAll(
+      node => node.props.testID === `tab-icon-${key}`,
+    )[0];
+    expect(StyleSheet.flatten(icon.props.style)).toMatchObject({
+      width: 24,
+      height: 24,
+    });
+    const surface = renderer.root.findAll(
+      node => node.props.testID === `tab-icon-surface-${key}`,
+    )[0];
+    expect(
+      StyleSheet.flatten(surface.props.style).backgroundColor,
+    ).toBeUndefined();
+  }
+
+  const tabs = renderer.root.findAllByType(TabIcon);
+  expect(tabs.map(icon => [icon.props.name, icon.props.active])).toEqual([
+    ['overview', true],
+    ['history', false],
+    ['devices', false],
+    ['settings', false],
+  ]);
+
+  await pressTab(renderer, 'history');
+  expect(
+    renderer.root
+      .findAllByType(TabIcon)
+      .find(icon => icon.props.name === 'history')?.props.active,
+  ).toBe(true);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
 test('a recent file opens directly in the merged history file section', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
@@ -229,6 +275,13 @@ test('a connection error keeps breathing room above the stat cards', async () =>
     node => node.props.accessibilityRole === 'alert',
   )[0];
   expect(StyleSheet.flatten(alert.props.style).marginBottom).toBe(14);
+  const mark = alert.findAll(node => node.props.children === '!')[0];
+  const message = alert.findAll(
+    node => node.props.children === '同步连接中断',
+  )[0];
+  expect(StyleSheet.flatten(mark.props.style).lineHeight).toBe(
+    StyleSheet.flatten(message.props.style).lineHeight,
+  );
   await act(async () => {
     renderer?.unmount();
   });

@@ -342,8 +342,8 @@ const styles = StyleSheet.create({
     color: C.danger,
     fontWeight: '800',
     fontSize: 12,
+    lineHeight: 17,
     marginRight: 7,
-    marginTop: 1,
   },
   errorText: {flex: 1, color: C.danger, fontSize: 12, lineHeight: 17},
   emptyState: {

@@ -24,6 +24,21 @@ export class QuicError extends Error {
 }
 
 /**
+ * A graceful peer-initiated close. This is expected at the end of a one-shot
+ * probe or a direct session and should not be surfaced as a connection error.
+ */
+export class PeerClosedError extends QuicError {
+  constructor(message = "quic: peer closed the session") {
+    super(message);
+    this.name = "PeerClosedError";
+  }
+}
+
+export function isPeerClosedError(value: unknown): value is PeerClosedError {
+  return value instanceof PeerClosedError;
+}
+
+/**
  * The native QUIC bridge boundary. A Kotlin/JNI implementation wraps
  * cmd/quicbridge on Android; tests use an in-memory pair. Handles are opaque
  * numbers. read() returns an empty array at EOF and must reject if the handle
@@ -108,7 +123,7 @@ export class QuicFrameReader {
         }
       }
       const chunk = await this.bridge.read(this.stream, QUIC_FRAME_READ_SIZE);
-      if (chunk.length === 0) throw new QuicError("quic: stream closed before a complete frame");
+      if (chunk.length === 0) throw new PeerClosedError("quic: stream closed by peer");
       const next = new Uint8Array(this.buffer.length + chunk.length);
       next.set(this.buffer, 0);
       next.set(chunk, this.buffer.length);
@@ -265,7 +280,7 @@ export class QuicClient {
         case FrameType.Pong:
           continue;
         case FrameType.Close:
-          throw new QuicError("quic: peer closed the session");
+          throw new PeerClosedError();
         case FrameType.Sealed: {
           const message = this.session.openMessage(frame);
           checkPairingPolicy(message, this.result.needsPairing);

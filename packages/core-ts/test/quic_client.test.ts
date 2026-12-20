@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  BindingMethod, FrameType, HandshakeKind, MessageTypes, QUIC_EXPORTER_LABEL, QuicClient, QuicServer,
-  SealedKind, Session, decodeControl, decodeFrame, decodeHandshakeMessage, deriveSessionKeys,
-  encodeFrame, encodeHandshakeMessage, encodeHelloAckBody, parseQuicEndpoint, signEd25519,
-  transcriptHash, verifyEd25519,
+  BindingMethod, FrameType, HandshakeKind, MessageTypes, PeerClosedError, QUIC_EXPORTER_LABEL, QuicClient,
+  QuicError, QuicFrameReader, QuicServer, SealedKind, Session, decodeControl, decodeFrame,
+  decodeHandshakeMessage, deriveSessionKeys, encodeFrame, encodeHandshakeMessage, encodeHelloAckBody,
+  isPeerClosedError, parseQuicEndpoint, signEd25519, transcriptHash, verifyEd25519,
   type Frame, type Hello, type HelloAck, type QuicBridgePort,
 } from "../src";
 import { generateIdentity, type DeviceIdentity } from "../src/identity";
@@ -333,8 +333,26 @@ describe("QuicClient over the native bridge boundary", () => {
     expect(afterChunk.kind).toBe(SealedKind.Control);
     expect(chunks).toEqual([chunk]);
 
+    // A graceful close ends a direct session normally. Callers distinguish it
+    // from a real transport failure via PeerClosedError.
+    await bridge.write(server.serverStream, record({ type: FrameType.Close, flags: 0, payload: new Uint8Array() }));
+    const closed = await client.receiveMessage().catch((error) => error);
+    expect(closed).toBeInstanceOf(PeerClosedError);
+    expect(isPeerClosedError(closed)).toBe(true);
+    expect(isPeerClosedError(new QuicError("quic: actual failure"))).toBe(false);
+
     client.close();
     await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+
+  it("marks a closed inbound stream as a peer close", async () => {
+    const bridge = {
+      read: async () => new Uint8Array(0),
+    } as unknown as QuicBridgePort;
+    const reader = new QuicFrameReader(bridge, 1);
+    const closed = await reader.nextFrame().catch((error) => error);
+    expect(closed).toBeInstanceOf(PeerClosedError);
+    expect(isPeerClosedError(closed)).toBe(true);
   });
 
   it("rejects a server that is not in the pinned peer lookup", async () => {

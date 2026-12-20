@@ -13,6 +13,7 @@ import {
   decodeBase64,
   encodeBase64,
   generateIdentity,
+  isPeerClosedError,
   joinPairingViaWss,
   type DeviceClipRecord,
   type DeviceFileRecord,
@@ -578,12 +579,18 @@ export class MobileRuntime {
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
       onStateChange: (state) => this.handleDirectStateChange(state),
-      onError: () => {
-        this.error = '本地直连出错，请稍后重试。';
-        this.emit();
+      onError: (error) => {
         if (session) {
           this.directSessions.delete(session);
           void session.stop().catch(() => undefined);
+        }
+        // A peer closing a direct session is routine: the desktop connection
+        // probe, for example, closes right after its Ping/Pong check. The hub
+        // session is unaffected, so only real direct-session errors belong in
+        // the global error banner.
+        if (!isPeerClosedError(error)) {
+          this.error = '本地直连出错，请稍后重试。';
+          this.emit();
         }
       },
     });

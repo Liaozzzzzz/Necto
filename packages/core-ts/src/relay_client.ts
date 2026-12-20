@@ -3,7 +3,7 @@ import { FRAME_MAX_PAYLOAD, FrameType, decodeFrame, encodeFrame, type Frame } fr
 import { HandshakeClient, type HandshakeResult } from "./handshake_messages";
 import { BindingMethod } from "./handshake";
 import { HandshakeServer } from "./handshake_server";
-import { QuicError, QuicFrameReader, writeFrame, withTimeout, parseQuicEndpoint, QUIC_EXPORTER_LABEL, type QuicBridgePort } from "./quic_client";
+import { PeerClosedError, QuicError, QuicFrameReader, writeFrame, withTimeout, parseQuicEndpoint, QUIC_EXPORTER_LABEL, type QuicBridgePort } from "./quic_client";
 import { Session, checkPairingPolicy } from "./session";
 import { MessageTypes, SealedKind, encodeControl, type Control, type SealedMessage } from "./message";
 import { decodeRelayOpen, decodeRelayOpened, encodeRelayOpen, encodeRelayOpened } from "./relay_frame";
@@ -107,7 +107,7 @@ class RelayEdge {
     for (;;) {
       const outer = await this.nextFrame();
       if (outer.type === FrameType.RelayData) return decodeFrame(outer.payload);
-      if (outer.type === FrameType.Close) throw new QuicError("relay: peer closed the relay stream");
+      if (outer.type === FrameType.Close) throw new PeerClosedError("relay: peer closed the relay stream");
       // PING/PONG and future control frames are not part of the inner stream.
     }
   }
@@ -264,7 +264,7 @@ export class RelayClient implements MemberTransport {
         case FrameType.Pong:
           continue;
         case FrameType.Close:
-          throw new QuicError("relay: peer closed the session");
+          throw new PeerClosedError("relay: peer closed the session");
         case FrameType.Sealed: {
           const message = this.session.openMessage(frame);
           checkPairingPolicy(message, this.result.needsPairing);
