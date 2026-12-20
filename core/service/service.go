@@ -397,7 +397,7 @@ type ConnectionEvent struct {
 type inboundQueue struct {
 	mu     sync.Mutex
 	cond   *sync.Cond
-	items  []frame.Message
+	items  []func() error
 	closed bool
 }
 
@@ -407,28 +407,28 @@ func newInboundQueue() *inboundQueue {
 	return q
 }
 
-func (q *inboundQueue) push(m frame.Message) {
+func (q *inboundQueue) push(fn func() error) {
 	q.mu.Lock()
 	if !q.closed {
-		q.items = append(q.items, m)
+		q.items = append(q.items, fn)
 		q.cond.Signal()
 	}
 	q.mu.Unlock()
 }
 
-func (q *inboundQueue) pop() (frame.Message, bool) {
+func (q *inboundQueue) pop() (func() error, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for len(q.items) == 0 && !q.closed {
 		q.cond.Wait()
 	}
 	if len(q.items) == 0 {
-		return frame.Message{}, false
+		return nil, false
 	}
-	m := q.items[0]
-	q.items[0] = frame.Message{}
+	fn := q.items[0]
+	q.items[0] = nil
 	q.items = q.items[1:]
-	return m, true
+	return fn, true
 }
 
 func (q *inboundQueue) close() {
@@ -1055,9 +1055,6 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 		s.notifyPeersChanged()
 		_ = client.Close()
 	}()
-	client.SetChunkHandler(func(payload []byte) error {
-		return s.handleChunkFrame(ctx, payload)
-	})
 	// Start the reader before the post-connect sends. A device reconnecting
 	// with a large outbox writes dozens of envelopes before it enters its read
 	// loop. If this side also fills its stream flow-control window while
@@ -1080,18 +1077,25 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	handlerDone := make(chan error, 1)
 	go func() {
 		for {
-			m, ok := inbound.pop()
+			job, ok := inbound.pop()
 			if !ok {
 				handlerDone <- nil
 				return
 			}
-			if err := s.handleMessage(ctx, client, m); err != nil {
+			if err := job(); err != nil {
 				handlerDone <- err
 				go func() { _ = client.Close() }()
 				return
 			}
 		}
 	}()
+	// Chunk frames can finish a file or blob and then synchronously send a
+	// FileDone/ClipAck. Run them through the same ordered worker instead of
+	// invoking the handler inside the transport reader.
+	client.SetChunkHandler(func(payload []byte) error {
+		inbound.push(func() error { return s.handleChunkFrame(ctx, payload) })
+		return nil
+	})
 	var readErr error
 	for {
 		m, err := client.ReadMessage()
@@ -1099,7 +1103,8 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 			readErr = err
 			break
 		}
-		inbound.push(m)
+		msg := m
+		inbound.push(func() error { return s.handleMessage(ctx, client, msg) })
 	}
 	inbound.close()
 	_ = client.Close()

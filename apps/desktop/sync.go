@@ -109,7 +109,8 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	}
 	root := a.cfg.Storage.Root
 	diag := openSyncDiagnosticLog(root)
-	diag.write("event=start version=%s hub=%q quic=%q", version.Version, binding.URL, binding.QUICURL)
+	diag.write("event=start version=%s revision=%s hub=%q quic=%q",
+		version.Version, localBuildRevision(), binding.URL, binding.QUICURL)
 	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
 		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
 	if err != nil {
