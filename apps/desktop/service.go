@@ -154,6 +154,10 @@ type DesktopApp struct {
 	// can leave the displayed state behind while the receiver is already done.
 	transferNotifyMu    sync.Mutex
 	transferNotifyTimer *time.Timer
+	// deliveryNotifyMu coalesces ClipAck-driven UI refreshes so a burst of
+	// receipts is rendered as one reload instead of many WebView events.
+	deliveryNotifyMu    sync.Mutex
+	deliveryNotifyTimer *time.Timer
 
 	closeOnce sync.Once
 	closeErr  error
@@ -370,6 +374,21 @@ func (a *DesktopApp) notifyTransferChanged() {
 func (a *DesktopApp) notifyHistory() {
 	a.emit(eventHistoryChanged, nil)
 	a.notifyStatus()
+}
+
+func (a *DesktopApp) notifyDeliveryChanged() {
+	a.deliveryNotifyMu.Lock()
+	if a.deliveryNotifyTimer != nil {
+		a.deliveryNotifyMu.Unlock()
+		return
+	}
+	a.deliveryNotifyTimer = time.AfterFunc(100*time.Millisecond, func() {
+		a.deliveryNotifyMu.Lock()
+		a.deliveryNotifyTimer = nil
+		a.deliveryNotifyMu.Unlock()
+		a.notifyHistory()
+	})
+	a.deliveryNotifyMu.Unlock()
 }
 
 func (a *DesktopApp) setLastError(err error) {

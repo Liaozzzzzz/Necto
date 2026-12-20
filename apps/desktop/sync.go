@@ -194,9 +194,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnEvent: func(localstore.Event) {
 			a.notifyHistory()
 		},
-		OnDeliveryChanged: func() {
-			a.notifyHistory()
-		},
+		OnDeliveryChanged: a.notifyDeliveryChanged,
 		OnClipControl: func() {
 			a.notifyHistory()
 		},
