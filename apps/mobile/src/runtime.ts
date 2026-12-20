@@ -431,8 +431,12 @@ export class MobileRuntime {
       if (nectoNative?.historyLoad) {
         try {
           const stored = await nectoNative.historyLoad();
-          if (stored.length > 0) {
-            this.history = parseHistory(JSON.stringify(stored));
+          // historyLoad returns one serialized HistoryEntry per row, not a
+          // JSON array; wrapping each row keeps a malformed row from wiping
+          // the rest of the restored history.
+          const restored = stored.flatMap(row => parseHistory(`[${row}]`));
+          if (restored.length > 0) {
+            this.history = restored;
           } else if (this.history.length > 0 && nectoNative.historyReplaceAll) {
             await nectoNative.historyReplaceAll(JSON.stringify(this.history));
           }
