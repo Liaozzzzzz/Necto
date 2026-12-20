@@ -171,6 +171,25 @@ describe("HistoryPage history details", () => {
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
 
+  it("keeps sensitive detail action labels intact and groups secondary actions", () => {
+    const detail = makeDetail({ sensitive: true, text: "password = hidden" });
+    renderDetail(detail, [], undefined, undefined, null, { onShare: vi.fn() });
+    const apply = screen.getByRole("button", { name: "放回剪贴板" });
+    const actionRow = apply.parentElement!;
+    const share = within(actionRow).getByRole("button", { name: "确认发送" });
+    const pin = within(actionRow).getByRole("button", { name: "置顶" });
+    const remove = within(actionRow).getByRole("button", { name: "删除这条记录" });
+
+    for (const button of [apply, share, pin]) {
+      expect(button).toHaveClass("whitespace-nowrap");
+    }
+    expect(share.parentElement).toBe(pin.parentElement);
+    expect(pin.parentElement).toBe(remove.parentElement);
+    const secondaryActions = share.parentElement!;
+    expect(secondaryActions).toHaveClass("ml-auto", "shrink-0");
+    expect(actionRow).toBe(secondaryActions.parentElement);
+  });
+
   it("emits type, time and exclude-sensitive filter changes", async () => {
     const user = userEvent.setup();
     const event = makeEvent();
