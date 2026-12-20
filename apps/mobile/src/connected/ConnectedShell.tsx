@@ -1,5 +1,6 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
+  AppState,
   Keyboard,
   Pressable,
   ScrollView,
@@ -9,8 +10,14 @@ import {
 } from 'react-native';
 import type {PairingOutcome, RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
+import {nectoNative, type ClipboardRead} from '../native';
+import {
+  clipboardSyncCandidate,
+  type ClipboardSyncCandidate,
+} from '../clipboard_prompt';
+import {ClipboardSyncDialog} from '../ClipboardSyncDialog';
 import {C} from '../theme';
-import {StatusBadge, formatBytes} from '../ui';
+import {StatusBadge, errorText, formatBytes} from '../ui';
 import {
   CONNECTED_TABS,
   type ConnectedTab,
@@ -33,8 +40,16 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
     useState<HistorySection>('clipboard');
   const [sendDraft, setSendDraft] = useState('');
   const [toast, setToast] = useState<PairingOutcome | null>(null);
+  const [clipboardCandidate, setClipboardCandidate] =
+    useState<ClipboardSyncCandidate | null>(null);
+  const [clipboardSyncing, setClipboardSyncing] = useState(false);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
   const seenOutcome = useRef<number | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const clipboardCheckSeq = useRef(0);
+  const clipboardSyncingRef = useRef(false);
   const current =
     CONNECTED_TABS.find(item => item.key === tab) ?? CONNECTED_TABS[0];
   const shareTransfer = snapshot.shareTransfer ?? null;
@@ -56,6 +71,77 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
     scrollRef.current?.scrollTo({y: 0, animated: false});
   }, [tab, historySection]);
 
+  const checkClipboard = useCallback(async () => {
+    const seq = ++clipboardCheckSeq.current;
+    const currentSnapshot = snapshotRef.current;
+    if (
+      !currentSnapshot.paired ||
+      currentSnapshot.revoked ||
+      currentSnapshot.phase === 'paused' ||
+      currentSnapshot.phase === 'loading' ||
+      clipboardSyncingRef.current
+    ) {
+      return;
+    }
+    const native = nectoNative;
+    if (!native || typeof native.readClipboard !== 'function') return;
+    let clip: ClipboardRead | null;
+    try {
+      clip = await native.readClipboard();
+    } catch {
+      // Not focused yet, or a transient native failure. The next foreground
+      // transition retries instead of interrupting the page with an error.
+      return;
+    }
+    if (seq !== clipboardCheckSeq.current) return;
+    setClipboardError(null);
+    setClipboardCandidate(
+      clipboardSyncCandidate(clip, snapshotRef.current.history),
+    );
+  }, []);
+
+  useEffect(() => {
+    // ConnectedShell only mounts in the foreground, so this covers opening an
+    // already-paired app. Android 10+ permits clipboard reads only while the
+    // app is focused; returning from the background re-runs the same check.
+    void checkClipboard();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        void checkClipboard();
+      } else {
+        // Ignore a read that started before the app lost focus.
+        clipboardCheckSeq.current += 1;
+      }
+    });
+    return () => {
+      subscription.remove();
+      clipboardCheckSeq.current += 1;
+    };
+  }, [checkClipboard]);
+
+  useEffect(() => {
+    if (
+      !snapshot.paired ||
+      snapshot.revoked ||
+      snapshot.phase === 'paused'
+    ) {
+      setClipboardCandidate(null);
+      setClipboardError(null);
+    }
+  }, [snapshot.paired, snapshot.revoked, snapshot.phase]);
+
+  useEffect(() => {
+    if (!clipboardCandidate) return;
+    // Another path may sync this content while the dialog is open (for
+    // example a pending quick-tile share). Close the offer once it appears
+    // in history instead of presenting a duplicate.
+    if (clipboardSyncCandidate(clipboardCandidate.clip, snapshot.history)) {
+      return;
+    }
+    setClipboardCandidate(null);
+    setClipboardError(null);
+  }, [clipboardCandidate, snapshot.history]);
+
   useEffect(() => {
     const outcome = snapshot.pairingOutcome;
     if (!outcome || outcome.id === seenOutcome.current) return;
@@ -74,6 +160,34 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
     if (next === tab) return;
     Keyboard.dismiss();
     setTab(next);
+  };
+
+  const syncClipboard = async () => {
+    const candidate = clipboardCandidate;
+    if (!candidate || clipboardSyncingRef.current) return;
+    clipboardSyncingRef.current = true;
+    setClipboardSyncing(true);
+    setClipboardError(null);
+    try {
+      await runtime.sendClipboardSnapshot(candidate.clip);
+      setClipboardCandidate(null);
+      setToast({
+        id: Date.now(),
+        tone: 'success',
+        message: '已同步当前剪贴板内容。',
+      });
+    } catch (caught) {
+      setClipboardError(errorText(caught));
+    } finally {
+      clipboardSyncingRef.current = false;
+      setClipboardSyncing(false);
+    }
+  };
+
+  const dismissClipboard = () => {
+    if (clipboardSyncingRef.current) return;
+    setClipboardCandidate(null);
+    setClipboardError(null);
   };
 
   return (
@@ -264,6 +378,14 @@ export function ConnectedShell({snapshot}: {snapshot: RuntimeSnapshot}) {
           </Pressable>
         </View>
       ) : null}
+
+      <ClipboardSyncDialog
+        candidate={clipboardCandidate}
+        syncing={clipboardSyncing}
+        error={clipboardError}
+        onSync={() => void syncClipboard()}
+        onDismiss={dismissClipboard}
+      />
     </View>
   );
 }

@@ -44,7 +44,7 @@ import {
   type SendFileResult,
 } from '@necto/core-ts';
 import {selectAddress} from '@necto/core-ts';
-import {nectoNative, quicBridge, type PendingShare} from './native';
+import {nectoNative, quicBridge, type ClipboardRead, type PendingShare} from './native';
 import {chooseClipboardContent} from './clipboard_choice';
 import {
   bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState,
@@ -1658,6 +1658,17 @@ export class MobileRuntime {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const clip = await nectoNative.readClipboard();
     if (!clip) throw new Error('剪贴板为空。');
+    await this.sendClipboardSnapshot(clip);
+  }
+
+  /**
+   * Send a clipboard snapshot the user confirmed. The foreground prompt uses
+   * this so the exact previewed payload is sent even if the clipboard changes
+   * while the dialog is open.
+   */
+  async sendClipboardSnapshot(clip: ClipboardRead): Promise<void> {
+    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     if (clip.sensitive) throw new Error('系统将这条剪贴板内容标记为敏感，已跳过。');
     const choice = chooseClipboardContent(clip);
     if (!choice) throw new Error('剪贴板中没有可发送的内容。');

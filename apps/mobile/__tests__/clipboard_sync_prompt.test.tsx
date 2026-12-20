@@ -1,0 +1,254 @@
+import React from 'react';
+import {AppState} from 'react-native';
+import ReactTestRenderer, {act} from 'react-test-renderer';
+import {ConnectedShell} from '../src/connected/ConnectedShell';
+import {mobileRuntime as runtime} from '../src/appRuntime';
+import {nectoNative} from '../src/native';
+import type {RuntimeSnapshot} from '../src/runtime';
+
+jest.mock('../src/native', () => ({
+  nectoNative: {readClipboard: jest.fn()},
+  quicBridge: null,
+}));
+
+const readClipboard = nectoNative!.readClipboard as jest.Mock;
+
+function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
+  return {
+    phase: 'online',
+    paired: true,
+    revoked: false,
+    transport: 'quic',
+    error: null,
+    deviceId: 'a'.repeat(32),
+    model: 'vivo V2509A',
+    deviceName: 'Android · vivo V2509A',
+    devices: [],
+    history: [],
+    batteryIgnored: false,
+    notificationListenerEnabled: true,
+    pairingInviteExpiresAtMs: null,
+    pairingSas: null,
+    pairingCandidateId: null,
+    pairingOutcome: null,
+    ...overrides,
+  };
+}
+
+function clip(text: string) {
+  return {hasText: true, sensitive: false, text};
+}
+
+function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
+  return renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === label &&
+      typeof node.props.onPress === 'function',
+  )[0];
+}
+
+async function flush(): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+function changeHandler(): (state: string) => void {
+  const calls = (AppState.addEventListener as jest.Mock).mock.calls.filter(
+    ([event]) => event === 'change',
+  );
+  return calls[calls.length - 1][1];
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  readClipboard.mockReset();
+  readClipboard.mockResolvedValue(null);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+test('offers new clipboard text, sends the confirmed snapshot and reports success', async () => {
+  const copy = clip('刚复制的一段文字');
+  readClipboard.mockResolvedValue(copy);
+  const sendClipboardSnapshot = jest
+    .spyOn(runtime, 'sendClipboardSnapshot')
+    .mockResolvedValue();
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+  let rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('同步当前剪贴板？');
+  expect(rendered).toContain('刚复制的一段文字');
+
+  await act(async () => {
+    button(renderer!, '同步到其他设备').props.onPress();
+    await flush();
+  });
+
+  expect(sendClipboardSnapshot).toHaveBeenCalledWith(copy);
+  rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).not.toContain('同步当前剪贴板？');
+  expect(rendered).toContain('已同步当前剪贴板内容。');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('stays quiet when the clipboard is already in recent history or is sensitive', async () => {
+  const alreadySynced = clip('这台设备已经同步过');
+  readClipboard.mockResolvedValue(alreadySynced);
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell
+        snapshot={snapshot({
+          history: [
+            {
+              id: 'row-1',
+              direction: 'out',
+              kind: 'text',
+              text: '这台设备已经同步过',
+              atMs: Date.now(),
+            },
+          ],
+        })}
+      />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+  await act(async () => {
+    renderer?.unmount();
+  });
+
+  readClipboard.mockResolvedValue({
+    hasText: true,
+    sensitive: true,
+    text: '密码不能读',
+  });
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  const rendered = JSON.stringify(renderer!.toJSON());
+  expect(rendered).not.toContain('同步当前剪贴板？');
+  expect(rendered).not.toContain('密码不能读');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('checks again when the paired app returns to the foreground', async () => {
+  readClipboard
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(clip('后台复制的新内容'));
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    changeHandler()('background');
+    await flush();
+  });
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    changeHandler()('active');
+    await flush();
+  });
+  expect(readClipboard).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(renderer.toJSON())).toContain('后台复制的新内容');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('closes the offer if the content reaches history while it is open', async () => {
+  readClipboard.mockResolvedValue(clip('稍后从另一条路径同步'));
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(JSON.stringify(renderer.toJSON())).toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    renderer!.update(
+      <ConnectedShell
+        snapshot={snapshot({
+          history: [
+            {
+              id: 'row-2',
+              direction: 'out',
+              kind: 'text',
+              text: '稍后从另一条路径同步',
+              atMs: Date.now(),
+            },
+          ],
+        })}
+      />,
+    );
+    await flush();
+  });
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('keeps the dialog open with an error when syncing fails and allows dismissal', async () => {
+  readClipboard.mockResolvedValue(clip('暂时发不出去'));
+  jest
+    .spyOn(runtime, 'sendClipboardSnapshot')
+    .mockRejectedValue(new Error('未连接服务器，且没有可用的局域网设备。'));
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ConnectedShell snapshot={snapshot()} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await act(async () => {
+    button(renderer!, '同步到其他设备').props.onPress();
+    await flush();
+  });
+  let rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('未连接服务器，且没有可用的局域网设备。');
+  expect(rendered).toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    button(renderer!, '暂不同步').props.onPress();
+    await flush();
+  });
+  rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).not.toContain('同步当前剪贴板？');
+  expect(rendered).not.toContain('未连接服务器，且没有可用的局域网设备。');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
