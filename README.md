@@ -257,6 +257,17 @@ pnpm test:admin
 
 `tests/vectors/` 中的 golden vectors 是 Go 核心与 `core-ts` 共用的字节级契约：两边都必须能解码并逐字节重编码（规范 CBOR、握手、信封、ClipPut、ClipAck、KeyGrant、配对、通知等）。改动协议或编码时，请同步更新向量与两边实现。
 
+### 发布
+
+版本号在 `core/version/version.go` 中维护，发布 tag 必须为 `v<version>`（例如当前版本对应 `v0.1.0-dev`）。推送 tag 会触发 GitHub Actions 的 Release 工作流：
+
+```sh
+git tag v0.1.0-dev
+git push origin v0.1.0-dev
+```
+
+工作流会分别在 macOS / Ubuntu 上构建桌面端、Android、Linux 服务器与 Docker 镜像，合并产物并生成 `manifest.json`、`SHA256SUMS` 和 `README.md`，然后在 GitHub Releases 发布。带 `-` 的版本号会自动作为预发布；重复运行会用新附件更新已有 release。发布说明的模板在 [`.github/RELEASE_NOTES.md`](.github/RELEASE_NOTES.md)，自动生成的分组规则在 [`.github/release.yml`](.github/release.yml)。
+
 ### 界面文案
 
 当前界面只有简体中文：面向用户统一称「服务器」（不写 NAS / hub），用「设备组」「6 位验证码」「密钥版本」「配对码」「剪贴板历史」「通知同步」等词，不把协议字段、库名或原始英文错误暴露给普通用户。错误文案优先写「无法……。请……。」；按钮用具体动词，危险操作写清后果与「此操作无法撤销」。无障碍名称要包含操作对象。

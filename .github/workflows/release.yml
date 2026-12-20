@@ -1,0 +1,266 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+
+jobs:
+  prepare:
+    name: Check version and tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check that the tag matches core/version/version.go
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^const Version = "\([^"]*\)".*/\1/p' core/version/version.go | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::could not read Version from core/version/version.go"
+            exit 1
+          fi
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match core/version/version.go (${version}); bump the version or use tag v${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  desktop:
+    name: Build Windows and macOS desktop apps
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      NECTO_MACOS_ARCH: arm64
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build desktop deliverables
+        shell: bash
+        run: scripts/build-release.sh --targets windows,macos --out dist/release
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: desktop
+          path: |
+            dist/release/necto-desktop-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  android:
+    name: Build Android APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;26.1.10909125"
+
+      - name: Select the project Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -d "$sdk/ndk/26.1.10909125"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/26.1.10909125" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build Android deliverables
+        shell: bash
+        run: scripts/build-release.sh --targets android --out dist/release
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android
+          path: |
+            dist/release/necto-mobile-*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  server:
+    name: Build server packages and Docker images
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build server deliverables
+        shell: bash
+        run: scripts/build-release.sh --targets nas,docker --out dist/release
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: server
+          path: |
+            dist/release/necto-nas-*.tar.gz
+            dist/release/necto-nectod-*.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, desktop, android, server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: desktop
+          path: artifacts/desktop
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: android
+          path: artifacts/android
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: server
+          path: artifacts/server
+
+      - name: Assemble release artifacts and finalize manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find artifacts -type f -name 'necto-*' -exec cp -v {} release/ \;
+          node scripts/finalize-release.mjs release "$VERSION" "$GITHUB_WORKSPACE"
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          changelog="$RUNNER_TEMP/changelog.md"
+          if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" --jq .body > "$changelog"; then
+            echo "::warning::Could not generate release notes from GitHub; continuing with the template only."
+            : > "$changelog"
+          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          template = Path(".github/RELEASE_NOTES.md").read_text(encoding="utf-8")
+          artifacts = Path("release/README.md").read_text(encoding="utf-8")
+          # Drop the generated heading; the template already has the release title.
+          artifacts = artifacts.split("\n", 1)[1].lstrip("\n")
+          changelog = Path(os.environ["RUNNER_TEMP"], "changelog.md").read_text(encoding="utf-8").strip()
+          notes = (template
+                   .replace("{{VERSION}}", os.environ["VERSION"])
+                   .replace("{{TAG}}", os.environ["GITHUB_REF_NAME"])
+                   .replace("{{REPOSITORY}}", os.environ["GITHUB_REPOSITORY"])
+                   .replace("{{ARTIFACTS}}", artifacts.strip())
+                   .replace("{{CHANGELOG}}", changelog or "暂无自动生成的更新记录。"))
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+
+      - name: Publish release and upload assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Necto ${VERSION}"
+          flags=(--title "$title")
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Re-running the workflow after a partial failure: replace the assets
+            # and notes instead of failing because the release already exists.
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release edit "$GITHUB_REF_NAME" "${flags[@]}" --notes-file release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" release/* \
+              "${flags[@]}" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
