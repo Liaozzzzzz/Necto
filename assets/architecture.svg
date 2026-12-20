@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Necto 架构图</title>
+  <desc id="arch-desc">Windows 和 macOS 桌面端、Android 手机与浏览器管理台通过 QUIC 或 WSS 连接到服务器 nectod；同一局域网内的设备也可以通过 mDNS 发现并 QUIC 直连。服务器只保存和转发端到端加密的信封与文件块。</desc>
+  <defs>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c35f3d"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2f6653"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+      .card { fill: #fffdf8; stroke: #ddd2bc; stroke-width: 1.5; }
+      .muted { fill: #7d786b; }
+      .ink { fill: #1f3d33; }
+      .pill { fill: #f0e8d7; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="600" rx="28" fill="#f7f2e8"/>
+
+  <!-- Desktop -->
+  <rect class="card" x="56" y="56" width="260" height="238" rx="22"/>
+  <circle cx="92" cy="98" r="17" fill="#e8efe9"/>
+  <rect x="82" y="90" width="20" height="13" rx="2" fill="none" stroke="#2f6653" stroke-width="2"/>
+  <path d="M88 108h8M92 103v5" fill="none" stroke="#2f6653" stroke-width="2" stroke-linecap="round"/>
+  <text x="120" y="100" font-size="22" font-weight="700" class="ink">桌面端</text>
+  <text x="120" y="123" font-size="13" class="muted">Windows · macOS</text>
+  <line x1="80" y1="146" x2="292" y2="146" stroke="#e5dccb"/>
+  <text x="82" y="175" font-size="14" font-weight="600" class="ink">Wails 2 · Go core</text>
+  <text x="82" y="202" font-size="13" class="muted">剪贴板 · 文件投递 · 文件夹同步</text>
+  <text x="82" y="225" font-size="13" class="muted">托盘 · 历史 · 主动发送</text>
+  <rect x="82" y="247" width="112" height="28" rx="14" class="pill"/>
+  <text x="138" y="266" font-size="12" fill="#5f5a4d" text-anchor="middle">mDNS 发现</text>
+
+  <!-- Server -->
+  <rect x="400" y="56" width="400" height="238" rx="22" fill="#173e33"/>
+  <g transform="translate(430 88) scale(0.72)">
+    <ellipse cx="23.5" cy="32" rx="11" ry="11" fill="none" stroke="#f4f0e7" stroke-width="4.3"/>
+    <ellipse cx="40.5" cy="32" rx="11" ry="11" fill="none" stroke="#f4f0e7" stroke-width="4.3"/>
+    <circle cx="32" cy="32" r="5" fill="#d65a3a"/>
+  </g>
+  <text x="496" y="104" font-size="24" font-weight="700" fill="#f4f0e7">服务器 nectod</text>
+  <text x="496" y="128" font-size="12" fill="#b9cdbf">Linux · Docker · 常驻节点</text>
+  <line x1="432" y1="151" x2="768" y2="151" stroke="#3d6153"/>
+  <text x="432" y="180" font-size="14" fill="#e5dfcf">会合 · 中继 · 密文队列 · CAS</text>
+  <text x="432" y="204" font-size="13" fill="#a8c1b3">管理台 · /ws/v1 · 设备注册</text>
+  <rect x="432" y="224" width="154" height="30" rx="15" fill="#244d40"/>
+  <text x="509" y="244" font-size="12" fill="#d9e6dc" text-anchor="middle">只看得到密文</text>
+  <rect x="598" y="224" width="168" height="30" rx="15" fill="#244d40"/>
+  <text x="682" y="244" font-size="12" fill="#d9e6dc" text-anchor="middle">端到端加密信封</text>
+
+  <!-- Android -->
+  <rect class="card" x="884" y="56" width="260" height="238" rx="22"/>
+  <circle cx="920" cy="98" r="17" fill="#e8efe9"/>
+  <rect x="911" y="87" width="18" height="24" rx="3" fill="none" stroke="#2f6653" stroke-width="2"/>
+  <path d="M916 111h8" stroke="#2f6653" stroke-width="2" stroke-linecap="round"/>
+  <text x="948" y="100" font-size="22" font-weight="700" class="ink">Android</text>
+  <text x="948" y="123" font-size="13" class="muted">React Native · core-ts</text>
+  <line x1="908" y1="146" x2="1120" y2="146" stroke="#e5dccb"/>
+  <text x="910" y="175" font-size="14" font-weight="600" class="ink">分享菜单 · 快捷磁贴</text>
+  <text x="910" y="202" font-size="13" class="muted">通知同步 · 主动发送</text>
+  <text x="910" y="225" font-size="13" class="muted">QUIC 原生桥 · WSS 回退</text>
+  <rect x="910" y="247" width="128" height="28" rx="14" class="pill"/>
+  <text x="974" y="266" font-size="12" fill="#5f5a4d" text-anchor="middle">QUIC 直连</text>
+
+  <!-- Arrows to server -->
+  <line x1="318" y1="145" x2="394" y2="145" stroke="#c35f3d" stroke-width="2.6" marker-start="url(#arrow-red)" marker-end="url(#arrow-red)"/>
+  <text x="356" y="131" font-size="11" fill="#9c4a2e" text-anchor="middle">QUIC / WSS</text>
+  <line x1="806" y1="145" x2="878" y2="145" stroke="#c35f3d" stroke-width="2.6" marker-start="url(#arrow-red)" marker-end="url(#arrow-red)"/>
+  <text x="842" y="131" font-size="11" fill="#9c4a2e" text-anchor="middle">QUIC / WSS</text>
+
+  <!-- Browser / admin -->
+  <rect class="card" x="400" y="326" width="400" height="88" rx="18"/>
+  <circle cx="436" cy="370" r="16" fill="#e8efe9"/>
+  <path d="M427 362h18v16h-18zM430 368h12M430 372h8" fill="none" stroke="#2f6653" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="464" y="365" font-size="15" font-weight="600" class="ink">浏览器管理台 / 浏览器成员</text>
+  <text x="464" y="388" font-size="12" class="muted">发送 · 队列 · 存储 · 审计 · 6 位验证码配对</text>
+
+  <!-- LAN direct -->
+  <rect x="56" y="326" width="296" height="88" rx="18" fill="#eef1e6" stroke="#c9d4bf" stroke-dasharray="6 5"/>
+  <text x="80" y="357" font-size="14" font-weight="700" class="ink">同一局域网 · 直接通道</text>
+  <text x="80" y="380" font-size="12" class="muted">mDNS 发现 · QUIC 握手</text>
+  <text x="80" y="399" font-size="12" class="muted">服务器离线也能收发</text>
+
+  <!-- Security baseline -->
+  <rect x="56" y="450" width="1088" height="72" rx="18" fill="#fffdf8" stroke="#e0d6c2"/>
+  <text x="84" y="479" font-size="13" font-weight="700" class="ink">传输与身份</text>
+  <text x="84" y="503" font-size="12.5" class="muted">QUIC/TLS 1.3 + TLS exporter 绑定　·　Ed25519 / X25519 设备身份　·　XChaCha20-Poly1305 端到端加密　·　一次性配对码 + 6 位验证码</text>
+
+  <!-- Footer -->
+  <text x="600" y="562" font-size="12" fill="#908a7b" text-anchor="middle">necto/1 protocol　·　FastCDC 分块 + 内容寻址存储　·　同一设备组按密钥版本去重</text>
+</svg>
