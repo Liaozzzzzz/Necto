@@ -74,7 +74,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
       <PageHeader
         eyebrow="OVERVIEW · 总览"
         title="系统运行概览"
-        description="查看 NAS 的队列、存储和设备概况。这里仅展示元数据，内容正文始终加密。"
+        description="查看服务器的队列、存储和设备概况。这里仅展示元数据，内容正文始终加密。"
         actions={
           <div className="flex flex-col items-end gap-1.5 text-[11px] text-muted max-[760px]:flex-row max-[760px]:items-center">
             <StatusBadge tone="success">服务运行中</StatusBadge>

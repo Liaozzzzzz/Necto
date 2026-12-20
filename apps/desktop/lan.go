@@ -54,7 +54,7 @@ type lanAdvertisement interface {
 // are exposed by mDNS.
 func (a *DesktopApp) startLanDiscovery(parent context.Context) {
 	// LAN discovery is a paired-mode operation. An unpaired client must not
-	// create any listeners or browse for peers before it has joined a NAS.
+	// create any listeners or browse for peers before it has joined a server.
 	if a.syncRT == nil {
 		return
 	}
@@ -93,7 +93,7 @@ func (a *DesktopApp) stopLanDiscovery() {
 }
 
 // startLanPeerServer makes this desktop reachable by its paired phones without
-// going through the NAS. It is a paired-only listener: the handshake still
+// going through the server. It is a paired-only listener: the handshake still
 // pins an active member identity and never allows pairing or unknown devices.
 func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 	rt := a.syncRT
@@ -519,7 +519,7 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 // forwardClipboardEventToLAN is the LAN fallback for a just-published event
 // when the hub connection is down. It reuses the exact sealed outbox envelope
 // (same msg_id), sends it to each LAN-reachable intended peer, and leaves the
-// hub outbox/deliveries accounting untouched so the NAS still receives the
+// hub outbox/deliveries accounting untouched so the server still receives the
 // event once it reconnects.
 func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
 	rt := a.syncRT
@@ -579,7 +579,7 @@ func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
 	}
 	// LAN and user-overlay direct candidates have been exhausted. Relay is the
 	// final NAT-traversal path: it still carries the end-to-end sealed envelope
-	// (the NAS only sees RELAY_DATA wrapping the inner necto session).
+	// (the server only sees RELAY_DATA wrapping the inner necto session).
 	if rt.service != nil && len(relayWanted) > 0 {
 		for idHex := range relayWanted {
 			peerID, err := hex.DecodeString(idHex)
@@ -682,7 +682,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		targets = append(targets, target{peer: peer, address: address})
 		lanConfigured[strings.ToLower(idHex)] = true
 	}
-	// Every other active peer is also reachable through the NAS relay when both
+	// Every other active peer is also reachable through the server relay when both
 	// sides registered a listener. Relay entries are tried after the LAN
 	// candidates, preserving the LAN -> direct -> relay preference.
 	if peers, err := a.store.ListPeers(context.Background(), false); err == nil {
@@ -695,7 +695,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		}
 	}
 	if len(targets) == 0 {
-		return nil, errors.New("尚未连接到 NAS，也没有可用的局域网或中继连接。")
+		return nil, errors.New("尚未连接到服务器，也没有可用的局域网或中继连接。")
 	}
 	results := make([]desktopTransferResult, 0, len(paths))
 	for _, path := range paths {

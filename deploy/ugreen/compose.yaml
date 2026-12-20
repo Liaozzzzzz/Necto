@@ -1,4 +1,4 @@
-# Necto NAS for UGREEN UGOS Pro Docker > Project > Create.
+# Necto server for UGREEN UGOS Pro Docker > Project > Create.
 # Import the matching necto-nectod:0.1.0-dev Docker image first:
 #   nas/necto-nectod-0.1.0-dev-linux-amd64.tar  (x86_64 DXP models)
 #   nas/necto-nectod-0.1.0-dev-linux-arm64.tar  (ARM models)

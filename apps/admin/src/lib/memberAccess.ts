@@ -6,7 +6,7 @@ import {
   type StoredMemberState,
 } from "./member";
 
-/** The admin web talks to its own NAS port; both development proxy and the
+/** The admin web talks to its own server port; both development proxy and the
  * production same-origin deployment expose /ws/v1 on this origin. */
 export function currentAdminHubUrl(): string {
   if (typeof window === "undefined") return "ws://127.0.0.1:8080/ws/v1";

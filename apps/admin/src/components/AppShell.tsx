@@ -106,7 +106,7 @@ export function AppShell({
             <Brand inverted size={38} wordmarkClassName="max-[960px]:hidden" />
           </button>
           <span className="ml-auto rounded-full border border-paper/15 px-2 py-[3px] text-[9px] tracking-[0.05em] whitespace-nowrap text-paper/50 max-[960px]:hidden">
-            NAS 管理台
+            服务器管理台
           </span>
         </div>
 
@@ -168,7 +168,7 @@ export function AppShell({
         <div className="relative mt-auto max-[960px]:w-full max-[760px]:mt-0 max-[760px]:w-auto">
           <div className="flex items-center gap-1.5 px-3 pb-3 text-[10px] text-paper/55 max-[960px]:justify-center max-[960px]:px-0 max-[760px]:hidden">
             <span className="size-1.5 rounded-full bg-[#6bb98a] animate-pulse-dot" aria-hidden="true" />
-            <span className="max-[960px]:hidden">NAS 在线</span>
+            <span className="max-[960px]:hidden">服务器在线</span>
             <small className="ml-auto font-mono text-[9px] text-paper/30 max-[960px]:hidden">
               v{APP_VERSION}
             </small>
@@ -210,7 +210,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex min-h-[62px] items-center justify-between gap-4 border-b border-line/75 bg-paper/85 px-[clamp(20px,3.2vw,46px)] backdrop-blur-xl max-[760px]:top-[52px] max-[760px]:min-h-[51px] max-[760px]:px-4">
           <div className="flex items-center gap-2.5 text-xs text-muted" aria-label="当前位置">
-            <span className="font-mono text-[10px] tracking-[0.1em]">NAS</span>
+            <span className="font-mono text-[10px] tracking-[0.1em]">服务器</span>
             <i className="not-italic text-faint" aria-hidden="true">/</i>
             <strong className="font-semibold text-ink-soft">{routeLabels[page]}</strong>
           </div>

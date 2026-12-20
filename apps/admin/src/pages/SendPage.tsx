@@ -108,7 +108,7 @@ export function SendPage() {
       setSession(opened);
       setPhase("ready");
     } catch (caught) {
-      setError("连接 NAS 失败，请检查网络后重试。");
+      setError("连接服务器失败，请检查网络后重试。");
       setPhase("locked");
     } finally {
       setBusy(false);
@@ -280,7 +280,7 @@ export function SendPage() {
               <button type="submit" className={buttonPrimary} disabled={busy || !uri.trim()}>
                 {busy ? "正在配对…" : "配对并连接"} <Icon name="lock" size={16} />
               </button>
-              <span className="text-[11px] leading-[1.6] text-muted">配对通过当前 NAS 连接完成。请核对浏览器与可信设备显示的 6 位验证码，再继续。</span>
+              <span className="text-[11px] leading-[1.6] text-muted">配对通过当前服务器连接完成。请核对浏览器与可信设备显示的 6 位验证码，再继续。</span>
             </div>
           </form>
         </section>
@@ -294,11 +294,11 @@ export function SendPage() {
             />
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
               <div><dt className="text-muted">成员 ID</dt><dd className="mt-1 break-all font-mono text-[10.5px] text-ink-soft">{deviceIdHex}</dd></div>
-              <div><dt className="text-muted">NAS 地址</dt><dd className="mt-1 break-all text-ink-soft">{member.hub.url}</dd></div>
+              <div><dt className="text-muted">服务器地址</dt><dd className="mt-1 break-all text-ink-soft">{member.hub.url}</dd></div>
               <div><dt className="text-muted">密钥版本</dt><dd className="mt-1 text-ink-soft">{session ? session.currentEpoch() : "—"}</dd></div>
               <div><dt className="text-muted">下一条消息序号</dt><dd className="mt-1 text-ink-soft">{session ? session.nextSequence : member.nextSeq}</dd></div>
             </dl>
-            {phase === "connecting" && <p className="mt-4 text-xs text-muted">正在连接 NAS…</p>}
+            {phase === "connecting" && <p className="mt-4 text-xs text-muted">正在连接服务器…</p>}
             {phase === "locked" && (
               <div className="mt-4 flex items-center gap-3">
                 <button type="button" className={buttonPrimary} onClick={() => void retryStored()} disabled={busy}>重试连接</button>
@@ -310,7 +310,7 @@ export function SendPage() {
           <section className={panel} aria-labelledby="send-composer-title">
             <PanelHeading
               title="发送剪贴板"
-              description="输入文本后，内容会先在浏览器中加密，再通过 NAS 发送给所选成员。"
+              description="输入文本后，内容会先在浏览器中加密，再通过服务器发送给所选成员。"
               action={<span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted"><Icon name={ready ? "check" : "lock"} size={14} /> {ready ? "已连接" : "未连接"}</span>}
             />
             <form onSubmit={handleSend}>
@@ -342,7 +342,7 @@ export function SendPage() {
                   ))}
                 </div>
                 <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                  不选择任何成员时，将发送给全部可用成员；离线成员的消息会由 NAS 暂存。{selectedRecipients.length > 0 ? `当前：${recipientSummary()}` : ""}
+                  不选择任何成员时，将发送给全部可用成员；离线成员的消息会由服务器暂存。{selectedRecipients.length > 0 ? `当前：${recipientSummary()}` : ""}
                 </p>
               </fieldset>
               <label htmlFor="send-text" className="mb-2 block text-[11px] font-semibold text-muted">文本内容</label>
@@ -363,14 +363,14 @@ export function SendPage() {
             </form>
             <p className="mt-4 flex items-start gap-[7px] text-[11px] leading-[1.6] text-muted">
               <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
-              文本只在浏览器中加密后发送；NAS 只保存签名后的密文。管理员登录凭据不会用于发送内容。
+              文本只在浏览器中加密后发送；服务器只保存签名后的密文。管理员登录凭据不会用于发送内容。
             </p>
           </section>
 
           <section className={cn(panel, "mt-5")} aria-labelledby="send-file-title">
             <PanelHeading
               title="发送文件"
-              description="文件会先在浏览器中加密并分块，再通过 NAS 发送给接收成员；对方确认接收后，本次发送才会完成。"
+              description="文件会先在浏览器中加密并分块，再通过服务器发送给接收成员；对方确认接收后，本次发送才会完成。"
             />
             <form onSubmit={handleSendFile} className="flex flex-col gap-3">
               <label htmlFor="send-file" className="text-xs font-semibold text-ink-soft">选择文件</label>

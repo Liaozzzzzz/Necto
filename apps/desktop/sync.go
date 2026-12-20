@@ -528,11 +528,11 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 		epoch: st.Epoch, hubURL: rt.binding.URL,
 	}
 	if st.Connected {
-		out.note = "已连接 NAS：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
+		out.note = "已连接服务器：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
 	} else if st.LastError != "" {
 		out.note = friendlySyncConnectionError(st.LastError)
 	} else {
-		out.note = "正在连接 NAS；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
+		out.note = "正在连接服务器；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
 	}
 	return out
 }
@@ -542,17 +542,17 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 // and diagnostics and must never be rendered as a clipboard-listener error.
 func friendlySyncConnectionError(raw string) string {
 	lower := strings.ToLower(raw)
-	detail := "暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。"
+	detail := "暂时无法连接服务器。请确认服务器已开机并正在运行 Necto 服务。"
 	switch {
 	case strings.Contains(lower, "timeout"), strings.Contains(lower, "timed out"),
 		strings.Contains(lower, "deadline exceeded"):
-		detail = "连接 NAS 超时。请确认 NAS 是否正常运行，并检查当前网络。"
+		detail = "连接服务器超时。请确认服务器是否正常运行，并检查当前网络。"
 	case strings.Contains(lower, "no such host"), strings.Contains(lower, "no route to host"),
 		strings.Contains(lower, "network is unreachable"):
-		detail = "无法访问 NAS。请检查 NAS 地址和当前网络连接。"
+		detail = "无法访问服务器。请检查服务器地址和当前网络连接。"
 	case strings.Contains(lower, "unknown server"), strings.Contains(lower, "expected server"),
 		strings.Contains(lower, "bad signature"), strings.Contains(lower, "identity"):
-		detail = "无法验证 NAS 身份。请确认连接的是已配对的 NAS。"
+		detail = "无法验证服务器身份。请确认连接的是已配对的服务器。"
 	}
 	return detail + "Necto 会自动重试；同一局域网内的已配对设备仍可直接收发。"
 }

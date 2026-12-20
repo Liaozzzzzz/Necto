@@ -84,7 +84,7 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
     note: status.paired
       ? status.online
         ? "每次复制都会留在本机，并加密同步给同一设备组中已配对的设备。到期或超出上限后，未置顶的记录会被自动清理。"
-        : "每次复制仍会留在本机；NAS 离线时可尝试经局域网同步给已配对设备。到期或超出上限后，未置顶的记录会被自动清理。"
+        : "每次复制仍会留在本机；服务器离线时可尝试经局域网同步给已配对设备。到期或超出上限后，未置顶的记录会被自动清理。"
       : "每次复制都会保存在这台电脑上。到期或超出上限后，未置顶的记录会被自动清理。",
     label: "本机 · 正在监听",
     dot: "bg-moss",
@@ -109,8 +109,8 @@ export function OverviewPage({
         title="本机总览"
         description={
           status.paired
-            ? "Necto 在本机保存剪贴板历史；连接 NAS 后，内容会端到端加密同步到同一设备组的其他设备。"
-            : "Necto 在本机保存剪贴板历史。当前尚未连接 NAS，历史只保存在这台电脑上。"
+            ? "Necto 在本机保存剪贴板历史；连接服务器后，内容会端到端加密同步到同一设备组的其他设备。"
+            : "Necto 在本机保存剪贴板历史。当前尚未连接服务器，历史只保存在这台电脑上。"
         }
       />
 
@@ -293,7 +293,7 @@ export function OverviewPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-[10.5px] text-faint">NAS 地址</dt>
+                <dt className="text-[10.5px] text-faint">服务器地址</dt>
                 <dd className="mt-0.5 break-all font-mono text-[11px] text-ink-soft">
                   {status.hub_url ? status.hub_url : status.hub_enabled ? "未配置（仅局域网直连）" : "已禁用"}
                 </dd>

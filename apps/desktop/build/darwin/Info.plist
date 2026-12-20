@@ -24,7 +24,7 @@
         <key>NSHumanReadableCopyright</key>
         <string>{{.Info.Copyright}}</string>
         <key>NSLocalNetworkUsageDescription</key>
-        <string>Necto 会在本地网络中查找并连接你的 NAS，用于端到端加密的剪贴板与文件同步。</string>
+        <string>Necto 会在本地网络中查找并连接你的服务器，用于端到端加密的剪贴板与文件同步。</string>
         <key>NSBonjourServices</key>
         <array>
             <string>_necto._udp</string>

@@ -22,7 +22,7 @@ func (a *DesktopApp) securitySyncService() (*service.Service, error) {
 		return nil, errors.New("请先完成配对，再管理密钥。")
 	}
 	if !rt.service.Status().Connected {
-		return nil, errors.New("尚未连接到 NAS，无法管理密钥。")
+		return nil, errors.New("尚未连接到服务器，无法管理密钥。")
 	}
 	return rt.service, nil
 }

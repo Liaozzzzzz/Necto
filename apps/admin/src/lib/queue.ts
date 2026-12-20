@@ -15,7 +15,7 @@ export function isFileMessageType(type: number): boolean {
 }
 
 /**
- * One logical queue row for a file thread, even though the NAS stores the
+ * One logical queue row for a file thread, even though the server stores the
  * FileOffer/FileAccept/FileDone protocol messages separately.
  */
 export function queueItemLabel(item: Pick<QueueItem, "body_type">): string {

@@ -281,7 +281,7 @@ func (a *DesktopApp) setTrayAvailable(available bool) {
 
 // onStartup is the Wails startup callback. Without a hub binding the desktop
 // is only a connection entry: it must not read the clipboard, browse the LAN,
-// or start the sync engine before the user joins a NAS.
+// or start the sync engine before the user joins a server.
 func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.mu.Lock()
 	a.wailsCtx = ctx
@@ -290,7 +290,7 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 }
 
 // startPairedRuntime starts the background work that only makes sense once
-// this device has joined a NAS hub. onStartup uses it at launch and JoinHub
+// this device has joined a server hub. onStartup uses it at launch and JoinHub
 // uses it after a live pairing, so an unpaired client stays completely quiet.
 func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 	a.mu.RLock()
@@ -452,7 +452,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	if syncInfo.hubURL != "" {
 		hubURL = syncInfo.hubURL
 	}
-	syncNote := "尚未连接 NAS。完成配对后才会开始监听剪贴板并启动同步。"
+	syncNote := "尚未连接服务器。完成配对后才会开始监听剪贴板并启动同步。"
 	if revoked {
 		syncNote = "这台设备已从设备组中移除。请重新获取配对码后再连接。"
 	} else if syncInfo.paired {

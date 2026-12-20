@@ -728,3 +728,7 @@ necto/
 *实现备注（2026-12-20，续）：Android QUIC 上行文件发送再下沉一层。`QuicBridgeModule.uploadPreparedFile` 让 Go core 在同一次调用内完成 FastCDC、分块加密、会话层 BLOB_CHUNK 加密和 4 字节长度前缀的整帧写入；JS 不再逐块经过 React Native 桥（不再逐块 JSON/base64 往返、JS XChaCha20 或帧编码）。每条 QUIC stream 的原生写锁保证文件帧与普通控制帧不会在字节层交错。上传进度按原子字节/块计数供 JS 每 500ms 轮询刷新顶部进度条；取消通过原子标记在下一块边界停止，再由会话层发送 FileCancel 并清理句柄。WSS、旧原生库或没有原生上传能力的传输仍回退到 `sendPreparedFile` 的 JS 帧循环/`sendFileStream` 路径。*
 
 *实现备注（2026-12-20，续）：文件进度到达总大小时不再受 500ms 节流影响——立即刷新为 100% 并进入「等待对方确认」状态；此前最后一次进度更新常被节流丢弃，界面会停在旧百分比直到 FileDone 返回，看起来像发送完成后又卡了一会儿。*
+
+*实现备注（2026-12-20，续）：界面文案不再把常驻服务节点写作「NAS」，桌面端、移动端与 admin 管理台统一称「服务器」（地址写「服务器地址」）；服务可部署在 NAS、电脑、VPS 或 Docker 等任意位置。同步更新本地网络权限说明、托盘与错误提示、服务器队列详情、CLI 提示、示例配置默认名称和 docs/copy.md 的术语约定。*
+
+*实现备注（2026-12-20，续）：平台值 4 的 Go 常量由 PlatformNAS 改名为 PlatformServer，并由 `necto pair bootstrap` 的临时 Hub bootstrap 成员使用；数值 4 保持不变，正常服务器进程仍按宿主系统上报 Windows、macOS 或 Linux。*

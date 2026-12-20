@@ -63,7 +63,7 @@ const platformLabels: Record<number, string> = {
   1: "macOS",
   2: "Linux",
   3: "Android",
-  4: "NAS",
+  4: "服务器",
   5: "浏览器",
 };
 

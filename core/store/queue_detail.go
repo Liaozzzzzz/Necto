@@ -142,7 +142,7 @@ func fileQueueEvents(items []QueueItem, rowsByEnvelope map[int64][]queueRecipien
 	}
 	events = append(events, QueueEvent{
 		AtMs: root.ReceivedAtMs, Kind: "queued", MessageType: root.BodyType,
-		Detail: "已写入 NAS 持久队列，等待接收设备领取",
+		Detail: "已写入服务器持久队列，等待接收设备领取",
 	})
 
 	expiresAt := int64(0)
@@ -379,7 +379,7 @@ func queueEvents(item QueueItem, rows []queueRecipientRow) []QueueEvent {
 	events := make([]QueueEvent, 0, 1+len(rows)*2)
 	events = append(events, QueueEvent{
 		AtMs: item.ReceivedAtMs, Kind: "queued", MessageType: item.BodyType,
-		Detail: "已写入 NAS 持久队列，等待收件设备领取",
+		Detail: "已写入服务器持久队列，等待收件设备领取",
 	})
 	expiresAt := int64(0)
 	if item.ExpiresAtMs != nil {

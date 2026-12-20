@@ -1,5 +1,5 @@
 [Unit]
-Description=Necto NAS daemon
+Description=Necto server daemon
 Wants=network-online.target
 After=network-online.target
 

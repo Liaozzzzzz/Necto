@@ -123,5 +123,5 @@ test('an offline share is requeued instead of being lost when LAN is unavailable
   expect(native.requeuePendingShare).toHaveBeenCalledWith(item);
   expect(native.deleteSharedFile).not.toHaveBeenCalled();
   expect(runtime.getSnapshot().error).toBeNull();
-  expect(runtime.getSnapshot().pairingOutcome?.message).toContain('NAS 离线');
+  expect(runtime.getSnapshot().pairingOutcome?.message).toContain('服务器离线');
 });

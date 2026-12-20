@@ -89,7 +89,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	viaLAN := false
 	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil {
 		// Prefer a LAN inviter when one answers mDNS. This is the only path
-		// that works while the NAS is unreachable, and it also avoids a hub
+		// that works while the server is unreachable, and it also avoids a hub
 		// round-trip when both devices happen to share a network.
 		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 1100*time.Millisecond)
 		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(parsed.InviterDeviceID), 1100*time.Millisecond)
@@ -232,9 +232,9 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	if rt == nil || rt.service == nil {
 		return out, errors.New("请先完成配对，再生成配对码。")
 	}
-	// Invitations work while the NAS is unreachable too: on the same LAN the
+	// Invitations work while the server is unreachable too: on the same LAN the
 	// new device pairs directly with this one and is admitted to the hub when
-	// the NAS returns.
+	// the server returns.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	view, err := rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})

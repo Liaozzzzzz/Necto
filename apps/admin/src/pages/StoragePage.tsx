@@ -67,7 +67,7 @@ export function StoragePage({ data }: { data: DashboardData }) {
       <PageHeader
         eyebrow="STORAGE · 存储"
         title="存储用量与清理规则"
-        description="存储由密文数据块与消息信封构成。配额用完时 NAS 会拒绝新的写入，但不会自动删除已有数据。"
+        description="存储由密文数据块与消息信封构成。配额用完时服务器会拒绝新的写入，但不会自动删除已有数据。"
         actions={
           <StatusBadge tone={warning ? "danger" : "success"}>
             {warning ? "接近配额上限" : "配额正常"}
@@ -83,7 +83,7 @@ export function StoragePage({ data }: { data: DashboardData }) {
           <Icon name="alert" size={20} className="mt-0.5 shrink-0" />
           <p>
             <strong className="mr-1">存储使用率已达到 90%。</strong>
-            请清理过期消息或扩容；NAS 不会自动删除你的数据。
+            请清理过期消息或扩容；服务器不会自动删除你的数据。
           </p>
         </div>
       )}
@@ -203,7 +203,7 @@ export function StoragePage({ data }: { data: DashboardData }) {
             <span className="mb-2 mt-[11px] block font-mono text-[10px] tracking-[0.1em] text-vermilion">02</span>
             <h3 className="text-[13px] font-semibold">存储不足时，只提醒不删除</h3>
             <p className="mt-[5px] text-[11px] leading-[1.8] text-muted">
-              剩余空间低于阈值时，NAS 只会提醒管理员。是否清理、清理什么，由你决定。
+              剩余空间低于阈值时，服务器只会提醒管理员。是否清理、清理什么，由你决定。
             </p>
           </div>
           <div className="border-t border-line pt-0.5">

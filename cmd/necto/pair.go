@@ -23,6 +23,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
 	"github.com/liaozzzzzz/necto/core/store"
 )
@@ -501,7 +502,7 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 	maxEpoch := rt.Epoch()
 	if err := st.CreateMember(ctx, store.Member{
 		DeviceID: append([]byte(nil), bootstrapID.DeviceID...), KnotID: rt.KnotID(),
-		Name: "Hub bootstrap", Platform: 4,
+		Name: "Hub bootstrap", Platform: uint8(protocol.PlatformServer),
 		IDPub: append([]byte(nil), bootstrapID.Ed25519Public...),
 		XPub:  append([]byte(nil), bootstrapID.X25519Public...), JoinedAtMs: nowMs,
 	}); err != nil {

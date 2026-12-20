@@ -181,7 +181,7 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
           <View style={styles.peerEmpty}>
             <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
             <Text style={styles.peerEmptyText}>
-              连接 NAS 后，这里会显示同一设备组的其他设备。
+              连接服务器后，这里会显示同一设备组的其他设备。
             </Text>
           </View>
         ) : (
@@ -202,7 +202,7 @@ export function DevicesTab({snapshot}: {snapshot: RuntimeSnapshot}) {
 
 /**
  * Phone-side inviter. The one-time code is short-lived and only kept in
- * memory; a new computer on the same Wi-Fi can pair without the NAS.
+ * memory; a new computer on the same Wi-Fi can pair without the server.
  */
 function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [invite, setInvite] = useState<{uri: string; expiresAtMs: number; png: string | null} | null>(null);
@@ -282,7 +282,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
       <Text style={ui.eyebrow}>ADD DEVICE · 添加设备</Text>
       <Text style={ui.sectionTitle}>让新电脑加入设备组</Text>
       <Text style={ui.body}>
-        新电脑与这台手机连接同一个 Wi-Fi 时，即使连不上 NAS 也能完成配对。
+        新电脑与这台手机连接同一个 Wi-Fi 时，即使连不上服务器也能完成配对。
         让新电脑打开 Necto 的“加入设备组”，粘贴下方配对码，再核对 6 位验证码。
       </Text>
       {snapshot.phase === 'paused' ? (
@@ -349,7 +349,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
         </View>
       ) : null}
       <Text style={ui.footnote}>
-        配对码只在本机保留 5 分钟、只能使用一次。配对成功后，新电脑会出现在已配对设备列表里，NAS 恢复后会自动登记。
+        配对码只在本机保留 5 分钟、只能使用一次。配对成功后，新电脑会出现在已配对设备列表里，服务器恢复后会自动登记。
       </Text>
       <SasDialog
         mode="invite"

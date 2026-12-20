@@ -164,8 +164,8 @@ func (t *trayManager) refresh() {
 		label = "已移除 · 等待重新配对"
 		toggleLabel = "重新配对后才可监听"
 	case !status.Paired:
-		label = "未连接 NAS · 等待配对"
-		toggleLabel = "连接 NAS 后才可监听"
+		label = "未连接服务器 · 等待配对"
+		toggleLabel = "连接服务器后才可监听"
 	case status.Paused && status.PausedUntilMs > 0:
 		label = fmt.Sprintf("已暂停 · %s 后恢复", humanRemaining(status.PausedUntilMs))
 		toggleLabel = "立即恢复剪贴板监听"

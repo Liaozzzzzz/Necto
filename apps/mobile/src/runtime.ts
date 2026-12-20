@@ -63,10 +63,10 @@ const PENDING_ADMITS_KEY = 'necto.pendingAdmits.v1';
 const PAIRING_INVITE_TTL_MS = 5 * 60 * 1000;
 const PAIRING_INVITE_SUCCESS = '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。';
 const PAIRING_INVITE_FAILED = '新设备未完成配对，这个配对码已失效。请重新生成配对码。';
-const REVOKED_MESSAGE = '这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。';
+const REVOKED_MESSAGE = '这台手机已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。';
 const SHARE_FAILED_MESSAGE = '分享发送失败，请稍后重试。';
 const SHARE_OFFLINE_MESSAGE =
-  'NAS 离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+  '服务器离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
 const SHARED_FILE_CHUNK_BYTES = 256 * 1024;
 const SHARED_FILE_TIMEOUT_MS = 10 * 60_000;
 const HISTORY_LIMIT = 2000;
@@ -78,7 +78,7 @@ const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | Dev
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 const REMOTE_ERR_REVOKED = 0x0006;
 const LAN_UNAVAILABLE_MESSAGE =
-  '未连接 NAS，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+  '未连接服务器，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -155,18 +155,18 @@ function errorText(value: unknown): string {
 export function friendlyConnectionError(value: unknown): string {
   const raw = errorText(value).toLowerCase();
   if (/unknown server|expected server|bad signature|identity mismatch|peer identity/.test(raw)) {
-    return '无法验证 NAS 身份。请确认连接的是已配对的 NAS。';
+    return '无法验证服务器身份。请确认连接的是已配对的服务器。';
   }
   if (/timeout|timed out|deadline exceeded/.test(raw)) {
-    return '连接 NAS 超时。请确认 NAS 是否正常运行，并检查当前网络。Necto 会自动重试。';
+    return '连接服务器超时。请确认服务器是否正常运行，并检查当前网络。Necto 会自动重试。';
   }
   if (/no such host|no route to host|network is unreachable/.test(raw)) {
-    return '无法访问 NAS。请检查 NAS 地址和当前网络连接。Necto 会自动重试。';
+    return '无法访问服务器。请检查服务器地址和当前网络连接。Necto 会自动重试。';
   }
   if (/connection refused|websocket transport error|websocket closed|dial tcp|connectex|peer closed|stream closed|session stopped|connection is closed/.test(raw)) {
-    return '暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。Necto 会自动重试。';
+    return '暂时无法连接服务器。请确认服务器已开机并正在运行 Necto 服务。Necto 会自动重试。';
   }
-  return 'NAS 连接中断，Necto 会自动重试。已保存的历史仍在本机。';
+  return '服务器连接中断，Necto 会自动重试。已保存的历史仍在本机。';
 }
 
 function isRevokedError(value: unknown): boolean {
@@ -520,7 +520,7 @@ export class MobileRuntime {
           throw hubError;
         }
         // The inviter may still be reachable directly on the LAN while the
-        // NAS is offline. Its mDNS record is only an address hint; the
+        // server is offline. Its mDNS record is only an address hint; the
         // handshake still pins the inviter device id from the QR.
         if (!quicBridge || typeof nectoNative?.discoverHubQuic !== 'function') throw hubError;
         let parsed;
@@ -579,7 +579,7 @@ export class MobileRuntime {
 
   /**
    * Generate a one-time LAN pairing invitation (shown as a QR / copied code).
-   * It works while the NAS is unreachable: a new computer discovers this
+   * It works while the server is unreachable: a new computer discovers this
    * device over mDNS, completes the same PairHello/Accept/Confirm exchange
    * over QUIC, and checks the six-digit SAS before joining. The new member is
    * admitted to the hub on the next hub connection.
@@ -644,7 +644,7 @@ export class MobileRuntime {
   /**
    * Listen for desktop-initiated direct QUIC connections while paired. The
    * listener is independent of the hub connection: LAN sync can continue when
-   * the NAS is offline. mDNS advertises only the bound port and identity hint;
+   * the server is offline. mDNS advertises only the bound port and identity hint;
    * every accepted connection is authenticated by HandshakeServer.
    */
   private async startDirectServer(): Promise<void> {
@@ -729,7 +729,7 @@ export class MobileRuntime {
   }
 
   /**
-   * Stay reachable through the NAS relay. Each listener accepts one circuit;
+   * Stay reachable through the server relay. Each listener accepts one circuit;
    * after accept the runtime immediately registers a fresh listener, so a
    * single lost/denied peer never disables the fallback path.
    */
@@ -1497,7 +1497,7 @@ export class MobileRuntime {
 
   /**
    * Send one clipboard event directly to a device. Tries LAN (mDNS), the
-   * optional direct (user-overlay) address, then NAS relay, with the last
+   * optional direct (user-overlay) address, then server relay, with the last
    * successful origin remembered per device. The hub session remains the
    * fallback when no direct path is reachable.
    */
@@ -1517,7 +1517,7 @@ export class MobileRuntime {
       this.appendSentClip(sent.eventId, ClipKind.Text, payload, text);
       return sent.origin;
     } catch (error) {
-      // Last-resort path: the authenticated NAS session already provides
+      // Last-resort path: the authenticated server session already provides
       // store-and-forward even when LAN/direct/relay are all unreachable.
       if (this.session && this.phase === 'online') {
         await this.sendText(text);
@@ -1565,7 +1565,7 @@ export class MobileRuntime {
             handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
           });
         }
-        if (!binding.quicUrl) throw new Error('未配置 NAS 的本地直连地址。');
+        if (!binding.quicUrl) throw new Error('未配置服务器的本地直连地址。');
         return RelayClient.connect(bridge, binding.quicUrl, {
           identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
           serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
@@ -1937,7 +1937,7 @@ export class MobileRuntime {
     });
   }
 
-  /** Push pending ACTION_SEND / quick-tile items via NAS or the LAN fallback. */
+  /** Push pending ACTION_SEND / quick-tile items via server or the LAN fallback. */
   async drainPendingShares(): Promise<void> {
     if (this.drainingShares || !nectoNative || !this.binding || this.paused) return;
     const online = Boolean(this.session && this.phase === 'online');

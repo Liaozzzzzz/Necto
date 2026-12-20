@@ -22,6 +22,7 @@ func TestAutoRotateLeaderOnlyAmongGoDesktopMembers(t *testing.T) {
 	peers := []localstore.Peer{
 		{DeviceID: phone, Platform: uint8(protocol.PlatformAndroid)},
 		{DeviceID: web, Platform: uint8(protocol.PlatformWeb)},
+		{DeviceID: bytes.Repeat([]byte{0x02}, 16), Platform: uint8(protocol.PlatformServer)},
 		{DeviceID: otherDesktop, Platform: uint8(protocol.PlatformLinux)},
 	}
 	if !autoRotateLeader(self, uint8(protocol.PlatformMacOS), peers) {
@@ -33,6 +34,9 @@ func TestAutoRotateLeaderOnlyAmongGoDesktopMembers(t *testing.T) {
 	}
 	if autoRotateLeader(self, uint8(protocol.PlatformAndroid), nil) {
 		t.Fatal("non-Go platform was allowed to become auto-rotation leader")
+	}
+	if autoRotateLeader(bytes.Repeat([]byte{0x00}, 16), uint8(protocol.PlatformServer), nil) {
+		t.Fatal("server bootstrap platform was allowed to become auto-rotation leader")
 	}
 }
 

@@ -18,16 +18,16 @@ test('mobile connection errors do not expose WebSocket or dial details', () => {
     friendlyConnectionError(new Error('websocket closed (1006)')),
   ];
   for (const message of messages) {
-    expect(message).toContain('无法连接 NAS');
+    expect(message).toContain('无法连接服务器');
     expect(message).not.toMatch(/websocket|wss:|dial tcp|1006/i);
   }
 });
 
-test('mobile connection timeouts suggest checking the NAS and network', () => {
+test('mobile connection timeouts suggest checking the server and network', () => {
   const message = friendlyConnectionError(
     new Error('quic: timeout waiting for HelloAck'),
   );
-  expect(message).toContain('连接 NAS 超时');
+  expect(message).toContain('连接服务器超时');
   expect(message).toContain('检查当前网络');
   expect(message).not.toContain('HelloAck');
 });
@@ -65,7 +65,7 @@ test('the mobile reconnect loop publishes a friendly error instead of the WSS me
   await internal.connect();
 
   expect(runtime.getSnapshot().error).toBe(
-    '暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。Necto 会自动重试。',
+    '暂时无法连接服务器。请确认服务器已开机并正在运行 Necto 服务。Necto 会自动重试。',
   );
   expect(runtime.getSnapshot().phase).toBe('offline');
   internal.clearReconnectTimer();

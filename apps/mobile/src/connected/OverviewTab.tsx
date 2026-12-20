@@ -42,7 +42,7 @@ function heroCopy(
     case 'connecting':
       return {
         title: '正在连接…',
-        note: '正在连接 NAS；同一局域网内的已配对设备仍可直连收发。',
+        note: '正在连接服务器；同一局域网内的已配对设备仍可直连收发。',
         pill: '正在连接',
       };
     case 'error':
@@ -54,8 +54,8 @@ function heroCopy(
     default:
       return {
         title: '已离线',
-        note: '当前无法连接 NAS，Necto 会自动重试；同一局域网内的已配对设备无需 NAS 也可直接收发。',
-        pill: 'NAS 离线 · 可局域网直连',
+        note: '当前无法连接服务器，Necto 会自动重试；同一局域网内的已配对设备无需服务器也可直接收发。',
+        pill: '服务器离线 · 可局域网直连',
       };
   }
 }

@@ -1,9 +1,9 @@
-# Necto NAS example configuration.
+# Necto server example configuration.
 # Copy to /etc/necto/necto.toml on Linux, or pass `--config <path>`.
 # Change storage.root to a writable, private data directory for your host.
 
 [device]
-name = "Necto NAS"
+name = "Necto 服务器"
 
 [hub]
 url = ""
@@ -54,7 +54,7 @@ envelope_batch = 64
 retry_backoff = [1, 2, 4, 8, 16, 30, 60]
 
 [storage]
-# Linux NAS default is /var/lib/necto; NAS daemon data lives here.
+# Linux server default is /var/lib/necto; server daemon data lives here.
 root = "/var/lib/necto"
 quota_bytes = 21474836480
 gc_grace_hours = 24

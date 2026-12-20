@@ -1,5 +1,5 @@
 // Command necto is the local Necto operator CLI. It owns admin-account
-// management on the NAS and file-based device pairing commands.
+// management on the server and file-based device pairing commands.
 package main
 
 import (
@@ -38,7 +38,7 @@ Usage:
   necto [--config path] [--keyfile path] revoke <device_id_hex> [--yes]
   necto --version
 
-Only the local NAS operator can manage admin-console accounts. Passwords are
+Only the local server operator can manage admin-console accounts. Passwords are
 read from the terminal (or stdin when piped) and never accepted as arguments.
 They must contain at least 10 characters.
 
@@ -151,7 +151,7 @@ func runAdmin(configPath string, explicit bool, args []string) int {
 			fmt.Fprintln(os.Stderr, "necto:", err)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "Admin %q created. Sign in at the NAS admin page; no default account exists.\n", username)
+		fmt.Fprintf(os.Stderr, "Admin %q created. Sign in at the server admin page; no default account exists.\n", username)
 		return 0
 	case "passwd":
 		if len(args) != 2 {

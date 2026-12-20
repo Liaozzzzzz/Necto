@@ -122,8 +122,7 @@ export function SettingsTab({snapshot}: {snapshot: RuntimeSnapshot}) {
           <StatusBadge snapshot={snapshot} />
         </View>
         <Text style={ui.body}>
-          暂停后不会再连接
-          NAS，也不会收发新内容；手机里已有的历史不会受影响。恢复后会继续补收离线期间的内容。
+          暂停后不会再连接服务器，也不会收发新内容；手机里已有的历史不会受影响。恢复后会继续补收离线期间的内容。
         </Text>
         <View style={styles.buttonRow}>
           <Button
@@ -162,8 +161,7 @@ export function SettingsTab({snapshot}: {snapshot: RuntimeSnapshot}) {
             : '通知同步未开启'}
         </Text>
         <Text style={ui.body}>
-          开启后，手机收到的通知会加密同步到其他已配对设备；支持直接回复的通知可在桌面回复。通知正文不会写入
-          NAS 日志。
+          开启后，手机收到的通知会加密同步到其他已配对设备；支持直接回复的通知可在桌面回复。通知正文不会写入服务器日志。
         </Text>
         <Button
           label={notificationsOn ? '管理通知使用权' : '开启通知使用权'}
@@ -198,8 +196,7 @@ export function SettingsTab({snapshot}: {snapshot: RuntimeSnapshot}) {
           />
         </View>
         <Text style={ui.footnote}>
-          即使被系统休眠，NAS
-          也会保留发来的文本与文件；下次连上时会补收。通知栏会显示同步状态。
+          即使被系统休眠，服务器也会保留发来的文本与文件；下次连上时会补收。通知栏会显示同步状态。
         </Text>
       </Panel>
 

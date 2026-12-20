@@ -328,7 +328,7 @@ export function SettingsPage({
                 <ReadonlyPath label="配置文件" value={settings.config_path} />
                 <ReadonlyPath label="数据目录" value={settings.data_dir} />
                 <ReadonlyPath
-                  label="NAS 地址"
+                  label="服务器地址"
                   value={settings.hub_url || (settings.hub_enabled ? "未配置（仅局域网直连）" : "已禁用")}
                 />
               </dl>

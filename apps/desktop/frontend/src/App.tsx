@@ -254,7 +254,7 @@ export default function App() {
         if (cancelled) return;
         setStatus(nextStatus);
         // An unpaired desktop is only a connection entry. Do not read settings,
-        // history or subscribe to anything else until the NAS is connected.
+        // history or subscribe to anything else until the server is connected.
         if (!nextStatus.paired) {
           setSettings(null);
           setRecent([]);

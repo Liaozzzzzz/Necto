@@ -158,10 +158,10 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
   return (
     <View style={styles.card}>
       <Text style={ui.eyebrow}>PAIR · 配对</Text>
-      <Text style={styles.cardTitle}>连接这台手机到 NAS</Text>
+      <Text style={styles.cardTitle}>连接这台手机到服务器</Text>
       <Text style={styles.body}>
         在已配对的手机或电脑上打开 Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。同一
-        Wi-Fi 内即使 NAS 暂时离线也能配对，配对时需要核对 6 位验证码。
+        Wi-Fi 内即使服务器暂时离线也能配对，配对时需要核对 6 位验证码。
       </Text>
       <TextInput
         style={[ui.input, styles.mono]}
@@ -268,7 +268,7 @@ export default function App(): React.JSX.Element {
                   <Text style={styles.cardTitle}>这台设备已被移除</Text>
                   <View style={styles.errorBox}>
                     <Text style={styles.errorText}>
-                      这台手机已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。
+                      这台手机已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
                     </Text>
                   </View>
                 </View>

@@ -15,7 +15,7 @@ interface ConnectionGateProps {
 
 /**
  * The desktop mirror of the mobile app's pre-pairing screen. Until this device
- * has joined a NAS it is only a connection entry: the full shell (and with it
+ * has joined a server it is only a connection entry: the full shell (and with it
  * clipboard capture, history, devices and settings) stays out of reach.
  */
 export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
@@ -88,7 +88,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
         <div className="relative">
           <Brand />
           <p className="mt-7 max-w-[190px] font-display text-[22px] font-medium leading-snug tracking-[-0.02em] text-paper/90">
-            连接这台电脑到 NAS。
+            连接这台电脑到服务器。
           </p>
         </div>
         <div className="relative space-y-2.5 text-[11px] leading-relaxed text-paper/45">
@@ -108,13 +108,13 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             >
               <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
               <span>
-                这台设备已从设备组中移除，与 NAS 的连接已断开。请联系管理员重新获取配对码后再连接。
+                这台设备已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
               </span>
             </div>
           )}
           <div className="mb-5 flex items-center gap-2 text-[11px] text-muted">
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
-            {status.revoked ? "已移除 · 等待重新配对" : "未连接 NAS · 未开始监听"}
+            {status.revoked ? "已移除 · 等待重新配对" : "未连接服务器 · 未开始监听"}
           </div>
 
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
@@ -123,7 +123,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               id="connect-title"
               className="mt-1.5 font-display text-[30px] font-semibold tracking-[-0.035em] text-ink"
             >
-              连接这台电脑到 NAS
+              连接这台电脑到服务器
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
               在一台已经配对的设备上打开 Necto，在“设备”页生成并复制配对码，再粘贴到下方。

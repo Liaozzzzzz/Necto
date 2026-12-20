@@ -1,5 +1,5 @@
 [device]
-name = "Necto NAS"
+name = "Necto 服务器"
 
 # The container listens on all interfaces; compose maps it to host loopback.
 [web]

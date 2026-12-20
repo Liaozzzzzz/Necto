@@ -43,6 +43,7 @@ describe("format helpers", () => {
   });
 
   it("maps protocol labels without inventing names", () => {
+    expect(platformLabel(4)).toBe("服务器");
     expect(platformLabel(5)).toBe("浏览器");
     expect(platformLabel(99)).toBe("未知平台");
     expect(bodyTypeLabel(0x10)).toBe("剪贴板片段");

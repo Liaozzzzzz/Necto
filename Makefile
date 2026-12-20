@@ -33,12 +33,12 @@ clean:
 help:
 	@printf '%s\n' \
 		'用法:' \
-		'  make                  构建四端（Windows、macOS、Android、NAS；含 NAS Docker 镜像）' \
+		'  make                  构建四端（Windows、macOS、Android、服务器；含服务器 Docker 镜像）' \
 		'  make windows         仅构建 Windows 桌面 zip' \
 		'  make macos           仅构建 macOS 桌面 zip（只能在 macOS 上执行）' \
 		'  make android         仅构建 Android 通用 APK' \
-		'  make nas             构建 NAS 裸包（linux/amd64 + arm64）与 Docker 镜像' \
-		'  make docker           仅构建 NAS Docker 镜像 tar（linux/amd64 + arm64）' \
+		'  make nas             构建服务器包（linux/amd64 + arm64）与 Docker 镜像' \
+		'  make docker           仅构建服务器 Docker 镜像 tar（linux/amd64 + arm64）' \
 		'  make clean           删除 $(OUT)' \
 		'' \
 		'变量:' \

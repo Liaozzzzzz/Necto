@@ -156,7 +156,7 @@ describe("QueuePage", () => {
       events: [
         {
           at_ms: 1, kind: "queued", message_type: 0x20,
-          detail: "已写入 NAS 持久队列，等待接收设备领取",
+          detail: "已写入服务器持久队列，等待接收设备领取",
         },
         {
           at_ms: 2, kind: "delivered", message_type: 0x20,
@@ -191,11 +191,11 @@ describe("QueuePage", () => {
     expect(within(dialog).queryByText("文件完成")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: /投递记录/ }));
-    expect(within(dialog).getByText("已写入 NAS 持久队列，等待接收设备领取")).toBeInTheDocument();
+    expect(within(dialog).getByText("已写入服务器持久队列，等待接收设备领取")).toBeInTheDocument();
     expect(within(dialog).getByText("设备已收到文件投递")).toBeInTheDocument();
     expect(within(dialog).getByText("设备已受理文件投递")).toBeInTheDocument();
     expect(within(dialog).getByText("设备已完成文件接收")).toBeInTheDocument();
-    expect(within(dialog).getAllByText(/已写入 NAS 持久队列/)).toHaveLength(1);
+    expect(within(dialog).getAllByText(/已写入服务器持久队列/)).toHaveLength(1);
   });
 
   it("opens per-device progress and its detailed log from the progress cell", async () => {
@@ -244,7 +244,7 @@ describe("QueuePage", () => {
           at_ms: 1_766_000_000_000,
           kind: "queued",
           message_type: 0x10,
-          detail: "已写入 NAS 持久队列，等待收件设备领取",
+          detail: "已写入服务器持久队列，等待收件设备领取",
         },
         {
           at_ms: 1_766_000_001_000,

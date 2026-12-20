@@ -301,7 +301,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 // and never sends anything over the network.
 func (a *DesktopApp) CaptureCurrentClipboard() (CaptureResult, error) {
 	if a.syncRT == nil {
-		return CaptureResult{}, errors.New("尚未连接 NAS，请先完成配对")
+		return CaptureResult{}, errors.New("尚未连接服务器，请先完成配对")
 	}
 	return a.pollClipboard(true)
 }

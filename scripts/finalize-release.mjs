@@ -73,8 +73,8 @@ const labels = {
   windows: 'Windows 桌面',
   macos: 'macOS 桌面',
   android: 'Android',
-  nas: 'NAS',
-  docker: 'NAS Docker 镜像',
+  nas: 'Linux 服务器',
+  docker: 'Linux 服务器 Docker 镜像',
 };
 const table = artifacts
   .map((a) => `| ${labels[a.target] || a.target} | ${a.platform} | \`${a.path}\` |`)
@@ -93,8 +93,8 @@ const readme = [
   `- **Windows 桌面**：解压 \`necto-desktop-${version}-windows-amd64.zip\`，运行 \`necto-desktop.exe\`；\`necto.exe\` 是 CLI。需要 WebView2 Runtime。`,
   `- **macOS 桌面**：解压 \`necto-desktop-${version}-macos-*.zip\`，打开 \`Necto.app\`；\`necto\` 是 CLI。应用为 ad-hoc 签名，首次打开需右键 → 打开。`,
   `- **Android**：\`adb install -r necto-mobile-${version}-android-universal.apk\`，或拷到手机安装。这是 debug keystore 签名的 release 包（非商店发布签名），minSdk 24，含 arm64-v8a / armeabi-v7a / x86_64 / x86 四个 ABI。`,
-  `- **NAS**：\`tar -xzf necto-nas-${version}-linux-<amd64|arm64>.tar.gz\`。包内平铺 \`nectod\`、\`necto\`、\`necto.example.toml\`、\`necto.service\`；按机器架构选用。`,
-  `- **NAS Docker 镜像**：\`docker load -i necto-nectod-${version}-linux-<amd64|arm64>.tar\`，然后使用 \`deploy/ugreen/compose.yaml\`（镜像名 \`necto-nectod:${version}\`）。镜像基于 scratch，入口为 \`/nectod\`、CLI 为 \`/necto\`、健康检查为 \`/usr/local/bin/necto-health\`，容器内没有 shell。`,
+  `- **Linux 服务器**：\`tar -xzf necto-nas-${version}-linux-<amd64|arm64>.tar.gz\`。包内平铺 \`nectod\`、\`necto\`、\`necto.example.toml\`、\`necto.service\`；按机器架构选用。`,
+  `- **Linux 服务器 Docker 镜像**：\`docker load -i necto-nectod-${version}-linux-<amd64|arm64>.tar\`，然后使用 \`deploy/ugreen/compose.yaml\`（镜像名 \`necto-nectod:${version}\`）。镜像基于 scratch，入口为 \`/nectod\`、CLI 为 \`/necto\`、健康检查为 \`/usr/local/bin/necto-health\`，容器内没有 shell。`,
   '',
   '## 校验',
   '',

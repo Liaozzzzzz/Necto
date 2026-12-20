@@ -24,15 +24,15 @@ function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return "用户名或密码不正确。";
     if (error.status === 429) return "尝试次数过多，请稍后再试。";
-    if (error.code === "network_error") return "无法连接到 NAS，请检查服务或网络。";
+    if (error.code === "network_error") return "无法连接到服务器，请检查服务或网络。";
   }
   return "登录失败，请稍后再试。";
 }
 
 const features: { icon: IconName; title: string; detail: string }[] = [
-  { icon: "shield", title: "端到端加密", detail: "只有设备持有密钥，NAS 只负责投递" },
-  { icon: "queue", title: "离线先暂存", detail: "NAS 暂存待发送内容，设备上线后继续投递" },
-  { icon: "server", title: "NAS 由你掌控", detail: "自行部署 NAS，连接你的设备" },
+  { icon: "shield", title: "端到端加密", detail: "只有设备持有密钥，服务器只负责投递" },
+  { icon: "queue", title: "离线先暂存", detail: "服务器暂存待发送内容，设备上线后继续投递" },
+  { icon: "server", title: "服务器由你掌控", detail: "自行部署服务器，连接你的设备" },
 ];
 
 export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
@@ -101,7 +101,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
         <div className="relative z-10 flex items-center justify-between">
           <Brand inverted size={44} />
           <span className="rounded-full border border-paper/20 px-2.5 py-1 font-mono text-[10px] tracking-[0.14em] text-paper/65">
-            NAS / 结绳
+            服务器 / 结绳
           </span>
         </div>
 
@@ -156,7 +156,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
             <em className="block not-italic text-[#e98962]">从这里开始。</em>
           </h1>
           <p className="mt-[22px] max-w-[440px] text-[15px] leading-[1.9] text-paper/65 max-[560px]:text-[13px]">
-            你的剪贴板与文件，只在你信任的设备之间流动。NAS 常驻在线，替离线的人守住队列。
+            你的剪贴板与文件，只在你信任的设备之间流动。服务器常驻在线，替离线的人守住队列。
           </p>
         </div>
 
@@ -199,7 +199,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               登录管理台
             </h2>
             <p className="mt-2.5 text-[13px] leading-[1.75] text-muted">
-              使用在 NAS 本机创建的账号登录，查看设备、队列与操作记录。
+              使用在服务器上创建的账号登录，查看设备、队列与操作记录。
             </p>
 
             {notice && (
@@ -290,14 +290,14 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
             </div>
 
             <p className="mt-[17px] text-[11px] leading-[1.7] text-muted">
-              还没有账号？在 NAS 终端运行
+              还没有账号？在服务器终端运行
               <code className="ml-1 inline-block whitespace-nowrap rounded-[5px] border border-line bg-paper px-[7px] py-0.5 text-ink-soft">
                 necto admin add &lt;username&gt;
               </code>
             </p>
           </div>
           <p className="mt-[23px] text-center font-mono text-[9px] tracking-[0.13em] text-faint">
-            Necto {APP_VERSION} · NAS 管理台
+            Necto {APP_VERSION} · 服务器管理台
           </p>
         </div>
       </section>

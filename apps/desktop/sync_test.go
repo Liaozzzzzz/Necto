@@ -145,12 +145,12 @@ func TestFriendlySyncConnectionErrorCoversTransportFailures(t *testing.T) {
 	}{
 		{
 			raw:  "wss: dial ws://192.168.31.65:8080/ws/v1: dial tcp 192.168.31.65:8080: connect: connection refused",
-			want: "暂时无法连接 NAS。请确认 NAS 已开机并正在运行 Necto 服务。",
+			want: "暂时无法连接服务器。请确认服务器已开机并正在运行 Necto 服务。",
 		},
-		{raw: "quic: timeout waiting for HelloAck", want: "连接 NAS 超时。"},
-		{raw: "dial tcp: lookup necto.lan: no such host", want: "无法访问 NAS。"},
-		{raw: "handshake: unknown server", want: "无法验证 NAS 身份。"},
-		{raw: "quic: stream reset", want: "暂时无法连接 NAS。"},
+		{raw: "quic: timeout waiting for HelloAck", want: "连接服务器超时。"},
+		{raw: "dial tcp: lookup necto.lan: no such host", want: "无法访问服务器。"},
+		{raw: "handshake: unknown server", want: "无法验证服务器身份。"},
+		{raw: "quic: stream reset", want: "暂时无法连接服务器。"},
 	}
 	for _, tc := range cases {
 		got := friendlySyncConnectionError(tc.raw)

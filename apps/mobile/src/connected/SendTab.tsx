@@ -131,7 +131,7 @@ export function SendTab({
               ? '同步已暂停，恢复后可发送'
               : online
                 ? '输入要发送的文字…'
-                : 'NAS 未连接，将尝试通过局域网发送…'
+                : '服务器未连接，将尝试通过局域网发送…'
           }
           placeholderTextColor={C.faint}
           multiline
@@ -194,8 +194,7 @@ export function SendTab({
         <Text style={ui.eyebrow}>FILES · 文件</Text>
         <Text style={ui.sectionTitle}>从分享菜单发送文件</Text>
         <Text style={ui.body}>
-          在相册、文件管理或其他应用里点“分享”，选择 Necto，即可加密发送文档、图片、压缩包等任意格式的文件。NAS
-          离线时也会尝试发送给同一局域网内的已配对设备；收到的文件会显示在文件历史中。
+          在相册、文件管理或其他应用里点“分享”，选择 Necto，即可加密发送文档、图片、压缩包等任意格式的文件。服务器离线时也会尝试发送给同一局域网内的已配对设备；收到的文件会显示在文件历史中。
         </Text>
         <Text style={ui.footnote}>
           文件会通过加密文件通道发送，不写入剪贴板历史。

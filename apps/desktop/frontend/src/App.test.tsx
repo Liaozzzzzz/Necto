@@ -170,7 +170,7 @@ afterEach(() => {
 });
 
 describe("Necto desktop App", () => {
-  it("shows the NAS pairing entry without running runtime reads while unpaired", async () => {
+  it("shows the server pairing entry without running runtime reads while unpaired", async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails({
       initialStatus: { paired: false, online: false, sync_available: false, hub_url: "" },
@@ -178,7 +178,7 @@ describe("Necto desktop App", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: /连接这台电脑到 NAS/ }),
+      await screen.findByRole("heading", { name: /连接这台电脑到服务器/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
     expect(screen.queryByText("剪贴板监听已开启")).not.toBeInTheDocument();
@@ -205,12 +205,12 @@ describe("Necto desktop App", () => {
     bindings.JoinHub.mockRejectedValueOnce(new Error("配对码已过期"));
     render(<App />);
 
-    await screen.findByRole("heading", { name: /连接这台电脑到 NAS/ });
+    await screen.findByRole("heading", { name: /连接这台电脑到服务器/ });
     await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&knot=expired");
     await user.click(screen.getByRole("button", { name: "配对并连接" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("配对码已过期");
-    expect(screen.getByRole("heading", { name: /连接这台电脑到 NAS/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /连接这台电脑到服务器/ })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
   });
 

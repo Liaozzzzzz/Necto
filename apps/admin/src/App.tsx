@@ -179,7 +179,7 @@ export default function App() {
     try {
       await logout();
     } catch {
-      // Clearing local state is still the safe action when the NAS is
+      // Clearing local state is still the safe action when the server is
       // unreachable. The server-side token expires or can be revoked locally.
     } finally {
       clearSession();

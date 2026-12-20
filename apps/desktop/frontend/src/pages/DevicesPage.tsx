@@ -31,7 +31,7 @@ const platformNames: Record<number, string> = {
   1: "macOS",
   2: "Linux",
   3: "Android",
-  4: "NAS",
+  4: "服务器",
   5: "浏览器",
 };
 
@@ -438,11 +438,11 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         <section className={cn(panel, "p-6")}>
           <p className={eyebrow}>LINK · 连接</p>
           <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-            {status.paired ? status.online ? "已连接到 NAS" : "正在连接 NAS…" : "从其他设备加入"}
+            {status.paired ? status.online ? "已连接到服务器" : "正在连接服务器…" : "从其他设备加入"}
           </h2>
           <dl className="mt-5 space-y-3">
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
-              <dt className="text-muted">NAS 地址</dt>
+              <dt className="text-muted">服务器地址</dt>
               <dd className="max-w-[240px] truncate font-mono text-[11px] text-ink-soft" title={status.hub_url || undefined}>
                 {status.hub_url || (status.hub_enabled ? "未配置" : "已禁用")}
               </dd>
@@ -474,7 +474,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             粘贴可信设备给出的配对码
           </h2>
           <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-            在已配对的手机或电脑上打开“设备”页，生成并复制配对码，粘贴到下方。同一 Wi-Fi 内即使 NAS 暂时离线也可以配对。配对码有效期 5 分钟，只能使用一次。
+            在已配对的手机或电脑上打开“设备”页，生成并复制配对码，粘贴到下方。同一 Wi-Fi 内即使服务器暂时离线也可以配对。配对码有效期 5 分钟，只能使用一次。
           </p>
           <div className="mt-4 flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
@@ -508,7 +508,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 让新设备加入设备组
               </h2>
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
-                生成后将配对码交给新设备。同一局域网内的设备即使 NAS 离线也能直接配对；新成员会在 NAS 恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
+                生成后将配对码交给新设备。同一局域网内的设备即使服务器离线也能直接配对；新成员会在服务器恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
               </p>
             </div>
             <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={inviteBusy}>
@@ -666,7 +666,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         }
         description={
           securityAction?.kind === "rotate"
-            ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备组密钥，并发送给所有设备、通知 NAS。旧版密钥将在保留期内继续保存。`
+            ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备组密钥，并发送给所有设备、通知服务器。旧版密钥将在保留期内继续保存。`
             : `该设备会立即被移出设备组，尚未发送的内容会被清除；设备组密钥会更新为第 ${status.epoch + 1} 版，该设备将无法解密之后的内容。此操作无法撤销。`
         }
         confirmLabel={securityAction?.kind === "rotate" ? "确认更新" : "确认移除"}

@@ -90,7 +90,7 @@ for t in $TARGET_LIST; do
   if [ "$t" = "docker" ]; then
     if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
       if [ "$TARGET_COUNT" -gt 1 ]; then
-        printf 'build-release: 跳过 NAS Docker 镜像（Docker 不可用）\n' >&2
+        printf 'build-release: 跳过服务器 Docker 镜像（Docker 不可用）\n' >&2
         continue
       fi
       die "Docker 不可用（docker info 失败）；请启动 Docker 后重试"
@@ -187,7 +187,7 @@ install_web_deps() {
 ADMIN_BUILT=0
 ensure_admin_web() {
   [ "$ADMIN_BUILT" = "1" ] && return 0
-  say "构建 NAS 内嵌管理页 (pnpm build:admin)"
+  say "构建服务器内嵌管理页 (pnpm build:admin)"
   pnpm build:admin
   ADMIN_BUILT=1
 }
@@ -289,7 +289,7 @@ build_android() {
 }
 
 build_nas() {
-  say "构建 NAS 服务端 (linux/amd64、linux/arm64)"
+  say "构建服务器端 (linux/amd64、linux/arm64)"
   ensure_admin_web
 
   local arch stage name
@@ -310,7 +310,7 @@ build_nas() {
 }
 
 build_docker() {
-  say "构建 NAS Docker 镜像 tar (linux/amd64、linux/arm64)"
+  say "构建服务器 Docker 镜像 tar (linux/amd64、linux/arm64)"
   ensure_admin_web
 
   local arch stage name

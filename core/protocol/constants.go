@@ -289,8 +289,10 @@ const (
 	PlatformMacOS   Platform = 1
 	PlatformLinux   Platform = 2
 	PlatformAndroid Platform = 3
-	PlatformNAS     Platform = 4
-	PlatformWeb     Platform = 5
+	// PlatformServer is the server's temporary bootstrap member. Normal
+	// server processes report their host OS (Windows, macOS, or Linux) instead.
+	PlatformServer Platform = 4
+	PlatformWeb    Platform = 5
 )
 
 // ClipKind is ClipPut.kind (protocol.md §7.1).

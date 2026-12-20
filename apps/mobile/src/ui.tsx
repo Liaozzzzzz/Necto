@@ -78,7 +78,7 @@ export function platformLabel(platform: number): string {
     case 3:
       return 'Android';
     case 4:
-      return 'NAS';
+      return '服务器';
     case 5:
       return '浏览器';
     default:

@@ -9,7 +9,7 @@ import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Browses the NAS's `_necto._udp` mDNS record through Android NsdManager,
+ * Browses the server's `_necto._udp` mDNS record through Android NsdManager,
  * matches the TXT `id` to the pinned hub device_id, and returns the resolved
  * QUIC host:port. Discovery is only an address hint: QuicClient still pins the
  * expected server device_id during the necto handshake.

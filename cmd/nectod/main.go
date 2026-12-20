@@ -1,4 +1,4 @@
-// Command nectod is the Necto NAS daemon: SQLite hub, admin API, embedded
+// Command nectod is the Necto server daemon: SQLite hub, admin API, embedded
 // Vite React admin console, and (in later milestones) the device transport.
 package main
 
@@ -121,7 +121,7 @@ func run(args []string) error {
 	for _, warning := range warnings {
 		logger.Warn(warning)
 	}
-	logger.Info("starting necto NAS", "version", version.Version, "root", cfg.Storage.Root)
+	logger.Info("starting necto server", "version", version.Version, "root", cfg.Storage.Root)
 
 	lock, err := instance.Acquire(filepath.Join(cfg.Storage.Root, "nectod.lock"))
 	if err != nil {
@@ -168,7 +168,7 @@ func run(args []string) error {
 			logger.Error("close runtime keys failed", "error", err)
 		}
 	}()
-	logger.Info("NAS identity loaded",
+	logger.Info("server identity loaded",
 		"device_id", hex.EncodeToString(rt.DeviceID()),
 		"knot_id", hex.EncodeToString(rt.KnotID()),
 		"epoch", rt.Epoch())

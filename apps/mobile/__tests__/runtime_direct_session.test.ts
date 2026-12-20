@@ -89,7 +89,7 @@ test('an actual direct session failure still shows a readable error', async () =
   await session.stop();
 });
 
-test('sending text while the NAS is offline tries paired LAN peers', async () => {
+test('sending text while the server is offline tries paired LAN peers', async () => {
   const peer = generateIdentity();
   const {runtime} = runtimeWithDirectPeer(peer);
   const internal = runtime as unknown as {
@@ -132,7 +132,7 @@ test('sending text while the NAS is offline tries paired LAN peers', async () =>
   sendToPeer.mockRestore();
 });
 
-test('sending while both the NAS and LAN are unavailable explains what to check', async () => {
+test('sending while both the server and LAN are unavailable explains what to check', async () => {
   const peer = generateIdentity();
   const {runtime} = runtimeWithDirectPeer(peer);
   const internal = runtime as unknown as {phase: string; session: DeviceSession | null};
@@ -140,6 +140,6 @@ test('sending while both the NAS and LAN are unavailable explains what to check'
   internal.session = null;
 
   await expect(runtime.sendText('nowhere to send')).rejects.toThrow(
-    '未连接 NAS，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。',
+    '未连接服务器，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。',
   );
 });

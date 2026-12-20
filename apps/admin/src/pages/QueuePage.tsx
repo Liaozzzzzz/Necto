@@ -34,7 +34,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
       <PageHeader
         eyebrow="QUEUE · 队列"
         title="消息投递队列"
-        description="NAS 会暂存待投递消息。正文是端到端密文，只有设备组成员能够解密。"
+        description="服务器会暂存待投递消息。正文是端到端密文，只有设备组成员能够解密。"
       />
 
       <section
@@ -62,7 +62,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
           <EmptyState
             icon="inbox"
             title="队列中没有消息"
-            description="设备发送剪贴板或文件后，消息会先保存到 NAS 的队列。即使接收设备离线，也会留在队列中等待投递。"
+            description="设备发送剪贴板或文件后，消息会先保存到服务器的队列。即使接收设备离线，也会留在队列中等待投递。"
           />
         ) : (
           <div className="w-full overflow-x-auto">

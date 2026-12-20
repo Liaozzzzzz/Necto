@@ -94,7 +94,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, "network_error", "无法连接到 NAS，请检查服务和网络。");
+    throw new ApiError(0, "network_error", "无法连接到服务器，请检查服务和网络。");
   }
 
   if (!response.ok) {

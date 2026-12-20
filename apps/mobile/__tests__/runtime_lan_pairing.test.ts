@@ -126,7 +126,7 @@ describe('phone as LAN pairing inviter', () => {
     expect(internal.pendingAdmits[0].deviceId).toBe(
       [...candidate.deviceId].map((byte) => byte.toString(16).padStart(2, '0')).join(''));
     expect(internal.state.peers).toHaveLength(1);
-    // The peer is immediately usable for direct sends while the NAS is gone.
+    // The peer is immediately usable for direct sends while the server is gone.
     expect(runtime.getSnapshot().devices).toMatchObject([{online: true}]);
     // Persisting the derived state is what survives an app restart.
     expect(JSON.parse(serializeSyncState(internal.state)).peers).toHaveLength(1);

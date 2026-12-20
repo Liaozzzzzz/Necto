@@ -101,7 +101,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
           <EmptyState
             icon="devices"
             title="还没有设备加入设备组"
-            description="在可信设备上完成配对后，新设备会出现在这里。NAS 不会预置设备或密钥。"
+            description="在可信设备上完成配对后，新设备会出现在这里。服务器不会预置设备或密钥。"
             action={
               <button
                 type="button"

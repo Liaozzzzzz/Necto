@@ -222,7 +222,7 @@ export interface DeviceSessionConfig {
   peers?: DevicePeerRecord[];
   capabilities?: number | bigint;
   deviceName?: string;
-  /** Protocol platform id (0 win, 1 mac, 2 linux, 3 android, 4 nas, 5 web). */
+  /** Protocol platform id (0 win, 1 mac, 2 linux, 3 android, 4 server, 5 web). */
   platform?: number;
   random?: RandomBytes;
   nowMs?: () => number;
