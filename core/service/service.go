@@ -390,6 +390,55 @@ type ConnectionEvent struct {
 	Error     string
 }
 
+// inboundQueue lets the transport reader run independently from frame
+// handling. A handler may block while acknowledging a frame (for example when
+// the peer's read loop is itself blocked on a large queued write). Dropping
+// the reader in that case stalls both flow-control windows permanently.
+type inboundQueue struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	items  []frame.Message
+	closed bool
+}
+
+func newInboundQueue() *inboundQueue {
+	q := &inboundQueue{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
+
+func (q *inboundQueue) push(m frame.Message) {
+	q.mu.Lock()
+	if !q.closed {
+		q.items = append(q.items, m)
+		q.cond.Signal()
+	}
+	q.mu.Unlock()
+}
+
+func (q *inboundQueue) pop() (frame.Message, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == 0 && !q.closed {
+		q.cond.Wait()
+	}
+	if len(q.items) == 0 {
+		return frame.Message{}, false
+	}
+	m := q.items[0]
+	q.items[0] = frame.Message{}
+	q.items = q.items[1:]
+	return m, true
+}
+
+func (q *inboundQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.items = nil
+	q.cond.Broadcast()
+	q.mu.Unlock()
+}
+
 // New validates options, binds the derived device id into localstore and
 // constructs the durable loop guard. It does not connect until Run is called.
 func New(ctx context.Context, opts Options) (*Service, error) {
@@ -1006,6 +1055,90 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 		s.notifyPeersChanged()
 		_ = client.Close()
 	}()
+	client.SetChunkHandler(func(payload []byte) error {
+		return s.handleChunkFrame(ctx, payload)
+	})
+	// Start the reader before the post-connect sends. A device reconnecting
+	// with a large outbox writes dozens of envelopes before it enters its read
+	// loop. If this side also fills its stream flow-control window while
+	// pushing the hub's queued backlog, neither side can drain the other and
+	// both fail at the 10s write deadline.
+	startupCtx, cancelStartup := context.WithCancel(ctx)
+	defer cancelStartup()
+	startupDone := make(chan error, 1)
+	go func() {
+		err := s.syncAfterConnect(startupCtx, client)
+		startupDone <- err
+		if err != nil {
+			_ = client.Close()
+		}
+	}()
+	// Handling a frame can synchronously acknowledge it. If that write blocks
+	// on QUIC flow control, the reader must keep draining the other direction
+	// instead of stalling, otherwise both peers can block on their writes.
+	inbound := newInboundQueue()
+	handlerDone := make(chan error, 1)
+	go func() {
+		for {
+			m, ok := inbound.pop()
+			if !ok {
+				handlerDone <- nil
+				return
+			}
+			if err := s.handleMessage(ctx, client, m); err != nil {
+				handlerDone <- err
+				go func() { _ = client.Close() }()
+				return
+			}
+		}
+	}()
+	var readErr error
+	for {
+		m, err := client.ReadMessage()
+		if err != nil {
+			readErr = err
+			break
+		}
+		inbound.push(m)
+	}
+	inbound.close()
+	_ = client.Close()
+	handlerErr := <-handlerDone
+	var startupErr error
+	select {
+	case startupErr = <-startupDone:
+	default:
+		cancelStartup()
+		_ = client.Close()
+		startupErr = <-startupDone
+	}
+	if handlerErr != nil {
+		return handlerErr
+	}
+	if startupErr != nil {
+		return startupErr
+	}
+	return readErr
+}
+
+// announceProfile tells the hub the authenticated device's self-reported
+// display metadata. Hubs that predate MemberProfile ignore the unknown control
+// type, so this is safe to send on every connection.
+func (s *Service) announceProfile(client hubClient) error {
+	s.mu.Lock()
+	name, platform, capabilities := s.deviceName, s.platform, s.capabilities
+	s.mu.Unlock()
+	if name == "" {
+		return nil
+	}
+	return client.SendControl(protocol.MsgMemberProfile, map[uint8]any{
+		1: name, 2: platform, 3: capabilities,
+	})
+}
+
+// syncAfterConnect runs on its own goroutine so the hub connection always has
+// a reader while the outbox and receipt retry sweeps write their frames.
+func (s *Service) syncAfterConnect(ctx context.Context, client hubClient) error {
 	if err := s.announceProfile(client); err != nil {
 		return err
 	}
@@ -1023,33 +1156,7 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	if err := s.resumeTransfers(ctx); err != nil {
 		s.logger.Debug("resume transfers after connect failed", "error", err)
 	}
-	client.SetChunkHandler(func(payload []byte) error {
-		return s.handleChunkFrame(ctx, payload)
-	})
-	for {
-		m, err := client.ReadMessage()
-		if err != nil {
-			return err
-		}
-		if err := s.handleMessage(ctx, client, m); err != nil {
-			return err
-		}
-	}
-}
-
-// announceProfile tells the hub the authenticated device's self-reported
-// display metadata. Hubs that predate MemberProfile ignore the unknown control
-// type, so this is safe to send on every connection.
-func (s *Service) announceProfile(client hubClient) error {
-	s.mu.Lock()
-	name, platform, capabilities := s.deviceName, s.platform, s.capabilities
-	s.mu.Unlock()
-	if name == "" {
-		return nil
-	}
-	return client.SendControl(protocol.MsgMemberProfile, map[uint8]any{
-		1: name, 2: platform, 3: capabilities,
-	})
+	return nil
 }
 
 // SetDeviceName changes the display name announced to the hub. An already
