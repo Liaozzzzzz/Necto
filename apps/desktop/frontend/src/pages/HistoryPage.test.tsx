@@ -171,7 +171,7 @@ describe("HistoryPage history details", () => {
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
 
-  it("keeps sensitive detail action labels intact and groups secondary actions", () => {
+  it("keeps sensitive detail action labels intact in an adaptive grid", () => {
     const detail = makeDetail({ sensitive: true, text: "password = hidden" });
     renderDetail(detail, [], undefined, undefined, null, { onShare: vi.fn() });
     const apply = screen.getByRole("button", { name: "放回剪贴板" });
@@ -183,11 +183,13 @@ describe("HistoryPage history details", () => {
     for (const button of [apply, share, pin]) {
       expect(button).toHaveClass("whitespace-nowrap");
     }
-    expect(share.parentElement).toBe(pin.parentElement);
-    expect(pin.parentElement).toBe(remove.parentElement);
-    const secondaryActions = share.parentElement!;
-    expect(secondaryActions).toHaveClass("ml-auto", "shrink-0");
-    expect(actionRow).toBe(secondaryActions.parentElement);
+    expect(actionRow).toHaveClass(
+      "grid",
+      "grid-cols-[repeat(auto-fit,minmax(132px,1fr))]",
+    );
+    for (const button of [apply, share, pin, remove]) {
+      expect(button.parentElement).toBe(actionRow);
+    }
   });
 
   it("emits type, time and exclude-sensitive filter changes", async () => {

@@ -233,6 +233,9 @@ export function HistoryPage({
   const rtfContent = detail && detail.kind === 2 && detail.content_base64
     ? decodeBase64Text(detail.content_base64)
     : "";
+  const showSensitiveShare = Boolean(
+    detail && onShare && detail.sensitive && detail.apply_state !== 2,
+  );
 
   async function clearUnpinned() {
     setClearing(true);
@@ -677,7 +680,14 @@ export function HistoryPage({
                   {formatDateTime(detail.applied_at_ms)} 已放回系统剪贴板
                 </p>
               )}
-              <div className="mt-5 flex flex-wrap items-center gap-2">
+              <div
+                className={cn(
+                  "mt-5 gap-2",
+                  showSensitiveShare
+                    ? "grid grid-cols-[repeat(auto-fit,minmax(132px,1fr))]"
+                    : "flex flex-wrap",
+                )}
+              >
                 <button
                   type="button"
                   className={cn(buttonPrimary, "flex-1 whitespace-nowrap")}
@@ -691,38 +701,36 @@ export function HistoryPage({
                   />
                   放回剪贴板
                 </button>
-                <div className="ml-auto flex shrink-0 items-center gap-2">
-                  {onShare && detail.sensitive && detail.apply_state !== 2 && (
-                    <button
-                      type="button"
-                      className={cn(buttonSecondary, "whitespace-nowrap")}
-                      disabled={busy === `share:${detail.id}`}
-                      onClick={() => onShare(detail.id)}
-                    >
-                      <Icon name="upload" size={14} />
-                      {busy === `share:${detail.id}` ? "发送中…" : "确认发送"}
-                    </button>
-                  )}
+                {showSensitiveShare && (
                   <button
                     type="button"
                     className={cn(buttonSecondary, "whitespace-nowrap")}
-                    disabled={busy === `pin:${detail.id}`}
-                    onClick={() => onTogglePin(detail)}
+                    disabled={busy === `share:${detail.id}`}
+                    onClick={() => onShare?.(detail.id)}
                   >
-                    <Icon name={detail.pinned ? "pinFilled" : "pin"} size={14} className={detail.pinned ? "text-gold" : ""} />
-                    {detail.pinned ? "取消置顶" : "置顶"}
+                    <Icon name="upload" size={14} />
+                    {busy === `share:${detail.id}` ? "发送中…" : "确认发送"}
                   </button>
-                  <button
-                    type="button"
-                    aria-label="删除这条记录"
-                    title="删除这条记录"
-                    className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
-                    disabled={busy === `delete:${detail.id}`}
-                    onClick={() => onDelete(detail.id)}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  className={cn(buttonSecondary, "whitespace-nowrap")}
+                  disabled={busy === `pin:${detail.id}`}
+                  onClick={() => onTogglePin(detail)}
+                >
+                  <Icon name={detail.pinned ? "pinFilled" : "pin"} size={14} className={detail.pinned ? "text-gold" : ""} />
+                  {detail.pinned ? "取消置顶" : "置顶"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="删除这条记录"
+                  title="删除这条记录"
+                  className={cn(buttonGhost, "text-danger hover:bg-danger-soft hover:text-danger")}
+                  disabled={busy === `delete:${detail.id}`}
+                  onClick={() => onDelete(detail.id)}
+                >
+                  <Icon name="trash" size={14} />
+                </button>
               </div>
               <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
                 「放回」只会写入系统剪贴板，不会自动粘贴到其他应用，也不会发送到其他设备。
