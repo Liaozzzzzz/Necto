@@ -4,10 +4,14 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"testing"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/discovery"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/service"
 )
 
 func (f *fakeClipboard) snapshotCount() int {
@@ -110,5 +114,60 @@ func TestPairedStartupStartsWatcherAndLANDiscovery(t *testing.T) {
 	}
 	if !status.Paired || !status.ClipboardWatching {
 		t.Fatalf("paired status = %+v", status)
+	}
+}
+
+type fakeLanAdvertisement struct {
+	stopped chan struct{}
+}
+
+func (a *fakeLanAdvertisement) Shutdown() { close(a.stopped) }
+
+func TestPairedRuntimeStartsAndStopsLANPeerListener(t *testing.T) {
+	env := newAppTestEnv(t)
+	id, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.app.syncRT = &desktopSync{
+		identity: id,
+		service:  &service.Service{},
+		binding:  localstore.HubBinding{KnotID: make([]byte, 16)},
+	}
+	oldAdvertise := lanAdvertise
+	t.Cleanup(func() { lanAdvertise = oldAdvertise })
+	advertisement := &fakeLanAdvertisement{stopped: make(chan struct{})}
+	advertised := make(chan discovery.AdvertiseOptions, 1)
+	lanAdvertise = func(options discovery.AdvertiseOptions) (lanAdvertisement, error) {
+		advertised <- options
+		return advertisement, nil
+	}
+
+	env.app.startLanPeerServer(context.Background())
+	select {
+	case options := <-advertised:
+		if options.Port <= 0 || len(options.DeviceID) != 16 || len(options.Fingerprint) != 8 {
+			t.Fatalf("LAN advertisement = %+v", options)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("paired runtime did not advertise its LAN peer listener")
+	}
+	env.app.lanMu.RLock()
+	running := env.app.lanPeerCancel != nil && env.app.lanPeerDone != nil
+	env.app.lanMu.RUnlock()
+	if !running {
+		t.Fatal("paired runtime did not keep the LAN peer listener running")
+	}
+	env.app.stopLanPeerServer()
+	select {
+	case <-advertisement.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("stopping the LAN peer listener did not withdraw its advertisement")
+	}
+	env.app.lanMu.RLock()
+	running = env.app.lanPeerCancel != nil || env.app.lanPeerDone != nil
+	env.app.lanMu.RUnlock()
+	if running {
+		t.Fatal("LAN peer listener remained registered after stop")
 	}
 }

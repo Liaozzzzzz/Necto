@@ -50,6 +50,7 @@ export interface NectoNativeModule {
   historyLoad?(): Promise<string[]>;
   historyReplaceAll?(entriesJson: string): Promise<number>;
   takePendingShare(): Promise<PendingShare | null>;
+  requeuePendingShare?(item: PendingShare): Promise<void>;
   readSharedFile(id: string): Promise<string>;
   deleteSharedFile(id: string): Promise<void>;
   startService(): Promise<boolean>;

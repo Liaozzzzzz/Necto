@@ -39,7 +39,7 @@ function watchState(status: DesktopStatus | null): { label: string; dot: string;
   return {
     label: "正在监听",
     dot: "bg-moss",
-    text: status.online ? "加密同步到已配对设备" : "已配对，正在等待连接 NAS",
+    text: status.online ? "加密同步到已配对设备" : "NAS 离线，可尝试局域网直连",
   };
 }
 
@@ -116,7 +116,7 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
           {status?.paired
             ? status.online
               ? "已连接 NAS，新的剪贴板与文件会端到端加密同步。"
-              : "已配对但暂时离线，恢复连接后会自动发送待发送内容。"
+              : "NAS 离线时，同一局域网内的已配对设备仍可直接收发；恢复后会自动补发待发送内容。"
             : "尚未连接 NAS，完成配对前不会监听或同步。"}
         </p>
       </div>

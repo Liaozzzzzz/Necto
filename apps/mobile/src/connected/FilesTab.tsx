@@ -205,7 +205,7 @@ export function FilesTab({
         <Text style={styles.tipEyebrow}>SEND FILES · 发送文件</Text>
         <Text style={styles.tipText}>
           在相册、文件管理或其他应用里点“分享”，选择 Necto
-          即可加密发送。收到的文件会自动保存到系统下载文件夹中的 Necto 文件夹。
+          即可加密发送；NAS 离线时也会尝试发送给同一局域网内的已配对设备。收到的文件会自动保存到系统下载文件夹中的 Necto 文件夹。
         </Text>
       </View>
     </>

@@ -255,6 +255,7 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	ctx := context.Background()
 	a.stopWatcher()
 	a.stopLanDiscovery()
+	a.stopLanPeerServer()
 	if err := a.store.DeleteHubBinding(ctx); err != nil {
 		log.Printf("necto: clear revoked hub binding: %v", err)
 	}
@@ -533,9 +534,9 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	if st.Connected {
 		out.note = "已连接 NAS：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
 	} else if st.LastError != "" {
-		out.note = "同步服务已就绪，正在连接 NAS：" + st.LastError
+		out.note = "NAS 暂时不可用：" + st.LastError + "。同一局域网内的已配对设备仍可直接收发；Necto 会自动重连。"
 	} else {
-		out.note = "同步服务已就绪，正在连接 NAS…"
+		out.note = "正在连接 NAS；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
 	}
 	return out
 }

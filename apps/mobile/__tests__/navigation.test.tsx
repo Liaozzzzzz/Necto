@@ -286,3 +286,39 @@ test('a connection error keeps breathing room above the stat cards', async () =>
     renderer?.unmount();
   });
 });
+
+test('an offline overview keeps LAN sending and clipboard fill available', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <OverviewTab
+        snapshot={{...snapshot(), phase: 'offline', transport: null}}
+        onNavigate={() => undefined}
+        draft=""
+        onDraftChange={() => undefined}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const input = renderer.root.findAll(
+    node => typeof node.props.onChangeText === 'function',
+  )[0];
+  expect(input.props.editable).toBe(true);
+  expect(input.props.placeholder).toContain('局域网发送');
+
+  const labels = renderer.root
+    .findAll(
+      node =>
+        node.props.accessibilityRole === 'button' &&
+        typeof node.props.onPress === 'function',
+    )
+    .map(node => node.props.accessibilityLabel);
+  expect(labels).toContain('局域网发送');
+  expect(labels).toContain('填入剪贴板文本');
+  expect(labels).toContain('发送当前剪贴板');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});

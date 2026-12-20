@@ -23,6 +23,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.google.zxing.integration.android.IntentIntegrator
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -214,6 +215,21 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
             if (item.mime != null) putString("mime", item.mime)
             putDouble("size", item.size.toDouble())
         }
+    }
+
+    @ReactMethod
+    fun requeuePendingShare(item: ReadableMap, promise: Promise) = onIo(promise) {
+        val id = item.getString("id") ?: throw IllegalArgumentException("分享记录缺少标识。")
+        val kind = item.getString("kind") ?: "text"
+        ShareInbox.requeue(reactApplicationContext, ShareInbox.Item(
+            id = id,
+            kind = kind,
+            text = if (item.hasKey("text") && !item.isNull("text")) item.getString("text") else null,
+            name = if (item.hasKey("name") && !item.isNull("name")) item.getString("name") else null,
+            mime = if (item.hasKey("mime") && !item.isNull("mime")) item.getString("mime") else null,
+            size = if (item.hasKey("size") && !item.isNull("size")) item.getDouble("size").toLong() else 0L,
+        ))
+        null
     }
 
     @ReactMethod

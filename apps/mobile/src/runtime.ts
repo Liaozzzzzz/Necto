@@ -52,6 +52,8 @@ const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | Dev
   DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 const REMOTE_ERR_REVOKED = 0x0006;
+const LAN_UNAVAILABLE_MESSAGE =
+  '未连接 NAS，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -184,6 +186,7 @@ export class MobileRuntime {
   private initialized = false;
   private serviceEventsBound = false;
   private drainingShares = false;
+  private shareRetryAt = 0;
   private lastStatusLabel = '';
   private revoked = false;
   private current: RuntimeSnapshot = {
@@ -948,12 +951,54 @@ export class MobileRuntime {
     this.emit();
   }
 
-  async sendText(text: string): Promise<void> {
-    if (!this.session || this.phase !== 'online') throw new Error('尚未连接 NAS，请稍候重试。');
-    const result = await this.session.sendText(text, {timeoutMs: 15_000});
-    this.appendHistory({
-      id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
-    });
+  async sendText(text: string): Promise<AddressOrigin | 'hub'> {
+    if (this.session && this.phase === 'online') {
+      const result = await this.session.sendText(text, {timeoutMs: 15_000});
+      this.appendHistory({
+        id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
+      });
+      return 'hub';
+    }
+    return this.sendTextToLANPeers(text);
+  }
+
+  private directSendPeers(): DevicePeerRecord[] {
+    const identity = this.identity;
+    const state = this.state;
+    if (!identity || !state) return [];
+    return state.peers.filter(
+      peer => !sameBytes(peer.deviceId, identity.deviceId) && peer.idPub !== undefined,
+    );
+  }
+
+  private async sendTextToLANPeers(text: string): Promise<AddressOrigin | 'hub'> {
+    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    const peers = this.directSendPeers();
+    if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    let delivered: AddressOrigin | null = null;
+    let deliveredId: string | null = null;
+    let lastError: unknown;
+    const payload = new TextEncoder().encode(text);
+    for (const peer of peers) {
+      try {
+        const sent = await this.sendClipToPeer(toHex(peer.deviceId), ClipKind.Text, payload, {
+          mime: 'text/plain',
+          preview: [...text].slice(0, 200).join(''),
+        });
+        delivered = sent.origin;
+        if (!deliveredId) deliveredId = sent.eventId;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (delivered) {
+      this.appendSentClip(deliveredId ?? '', ClipKind.Text, payload, text);
+      return delivered;
+    }
+    if (this.session && this.phase === 'online') return this.sendText(text);
+    console.warn('[necto] no LAN peer accepted the text', lastError);
+    throw new Error(LAN_UNAVAILABLE_MESSAGE);
   }
 
   /**
@@ -963,6 +1008,35 @@ export class MobileRuntime {
    * fallback when no direct path is reachable.
    */
   async sendTextToPeer(deviceIdHex: string, text: string, directEndpoint?: string): Promise<AddressOrigin | 'hub'> {
+    const payload = new TextEncoder().encode(text);
+    try {
+      const sent = await this.sendClipToPeer(
+        deviceIdHex,
+        ClipKind.Text,
+        payload,
+        {
+          mime: 'text/plain',
+          preview: [...text].slice(0, 200).join(''),
+        },
+        directEndpoint,
+      );
+      this.appendSentClip(sent.eventId, ClipKind.Text, payload, text);
+      return sent.origin;
+    } catch (error) {
+      // Last-resort path: the authenticated NAS session already provides
+      // store-and-forward even when LAN/direct/relay are all unreachable.
+      if (this.session && this.phase === 'online') {
+        await this.sendText(text);
+        return 'hub';
+      }
+      throw error;
+    }
+  }
+
+  private async connectPeer(
+    deviceIdHex: string,
+    directEndpoint?: string,
+  ): Promise<{session: DeviceSession; origin: AddressOrigin}> {
     if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     const peer = this.state.peers.find((candidate) => toHex(candidate.deviceId) === deviceIdHex);
     if (!peer || !peer.idPub) throw new Error('设备信息尚未同步完成，请稍后重试。');
@@ -977,62 +1051,104 @@ export class MobileRuntime {
       {origin: 'relay', endpoint: binding.quicUrl ?? ''},
     ];
     if (directEndpoint) candidates.push({origin: 'direct', endpoint: directEndpoint});
-    try {
-      const selected = await selectAddress<MemberTransport>(candidates, {
-        preferred: this.routeMemory[deviceIdHex],
-        timeoutMs: 2000,
-        tryCandidate: async (candidate) => {
-          if (candidate.origin === 'lan') {
-            const found = await native.discoverHubQuic(deviceIdHex, 2000);
-            if (!found) throw new Error('本地网络中没有找到该设备。');
-            return QuicClient.connect(bridge, `quic://${found.address}`, {
-              identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
-              expectedServerId: peer.deviceId, allowUnpaired: false,
-              handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
-            });
-          }
-          if (candidate.origin === 'direct') {
-            return QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
-              identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
-              expectedServerId: peer.deviceId, allowUnpaired: false,
-              handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
-            });
-          }
-          if (!binding.quicUrl) throw new Error('未配置 NAS 的本地直连地址。');
-          return RelayClient.connect(bridge, binding.quicUrl, {
+    const selected = await selectAddress<MemberTransport>(candidates, {
+      preferred: this.routeMemory[deviceIdHex],
+      timeoutMs: 2000,
+      tryCandidate: async (candidate) => {
+        if (candidate.origin === 'lan') {
+          const found = await native.discoverHubQuic(deviceIdHex, 2000);
+          if (!found) throw new Error('本地网络中没有找到该设备。');
+          return QuicClient.connect(bridge, `quic://${found.address}`, {
             identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
-            serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
-            targetDeviceId: peer.deviceId, handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+            expectedServerId: peer.deviceId, allowUnpaired: false,
+            handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
           });
-        },
-        onSelected: (candidate) => {
-          this.routeMemory[deviceIdHex] = candidate.origin;
-          void AsyncStorage.setItem(ROUTE_MEMORY_KEY, JSON.stringify(this.routeMemory)).catch(() => undefined);
-        },
-        onAttemptFailed: (attempt) => {
-          console.warn('[necto] peer route failed', attempt);
-        },
-      });
-      const session = await this.attachDirectTransport(selected.value);
-      const result = await session.sendText(text, {timeoutMs: 15_000});
-      this.appendHistory({
-        id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
-      });
-      return selected.origin;
-    } catch (error) {
-      // Last-resort path: the authenticated NAS session already provides
-      // store-and-forward even when LAN/direct/relay are all unreachable.
-      if (this.session && this.phase === 'online') {
-        await this.sendText(text);
-        return 'hub';
-      }
-      throw error;
+        }
+        if (candidate.origin === 'direct') {
+          return QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
+            identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+            expectedServerId: peer.deviceId, allowUnpaired: false,
+            handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+          });
+        }
+        if (!binding.quicUrl) throw new Error('未配置 NAS 的本地直连地址。');
+        return RelayClient.connect(bridge, binding.quicUrl, {
+          identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+          serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
+          targetDeviceId: peer.deviceId, handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+        });
+      },
+      onSelected: (candidate) => {
+        this.routeMemory[deviceIdHex] = candidate.origin;
+        void AsyncStorage.setItem(ROUTE_MEMORY_KEY, JSON.stringify(this.routeMemory)).catch(() => undefined);
+      },
+      onAttemptFailed: (attempt) => {
+        console.warn('[necto] peer route failed', attempt);
+      },
+    });
+    const session = await this.attachDirectTransport(selected.value);
+    return {session, origin: selected.origin};
+  }
+
+  private async sendClipToPeer(
+    deviceIdHex: string,
+    kind: number,
+    payload: Uint8Array,
+    options: {mime?: string; preview?: string; timeoutMs?: number},
+    directEndpoint?: string,
+  ): Promise<{origin: AddressOrigin; eventId: string}> {
+    const {session, origin} = await this.connectPeer(deviceIdHex, directEndpoint);
+    const result = await session.sendClip(kind, payload, {
+      mime: options.mime, preview: options.preview,
+      timeoutMs: options.timeoutMs ?? 15_000,
+    });
+    return {origin, eventId: toHex(result.eventId)};
+  }
+
+  private appendSentClip(eventId: string, kind: number, payload: Uint8Array, text: string): void {
+    const history: HistoryEntry = {
+      id: eventId, direction: 'out', kind: 'text', text, atMs: Date.now(),
+    };
+    if (kind !== ClipKind.Text) {
+      history.clipKind =
+        kind === ClipKind.HTML ? 'html' : kind === ClipKind.RTF ? 'rtf' : kind === ClipKind.ImagePNG ? 'png' : 'text';
+      history.payloadBase64 = encodeBase64(payload);
     }
+    this.appendHistory(history);
+  }
+
+  private async sendFileToLANPeers(data: Uint8Array, name: string, mime?: string): Promise<AddressOrigin> {
+    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    const peers = this.directSendPeers();
+    if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    let delivered: AddressOrigin | null = null;
+    let deliveredId: string | null = null;
+    let lastError: unknown;
+    for (const peer of peers) {
+      try {
+        const {session, origin} = await this.connectPeer(toHex(peer.deviceId));
+        const result = await session.sendFile(data, name, {mime, timeoutMs: 120_000});
+        delivered = origin;
+        if (!deliveredId) deliveredId = toHex(result.msgId);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (delivered) {
+      this.appendHistory({
+        id: deliveredId ?? '', direction: 'out', kind: 'file', name, size: data.length, atMs: Date.now(),
+      });
+      return delivered;
+    }
+    console.warn('[necto] no LAN peer accepted the file', lastError);
+    throw new Error(LAN_UNAVAILABLE_MESSAGE);
   }
 
   /** Send the current clipboard in its richest inline form (falls back to text). */
   async sendClipboardRich(): Promise<void> {
-    if (!this.session || this.phase !== 'online') throw new Error('尚未连接 NAS，请稍候重试。');
+    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const clip = await nectoNative.readClipboard();
     if (!clip) throw new Error('剪贴板为空。');
@@ -1044,15 +1160,34 @@ export class MobileRuntime {
       return;
     }
     const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
-    const result = await this.session.sendClip(choice.kind, choice.payload, {
-      mime: choice.mime, preview, timeoutMs: 15_000,
-    });
-    this.appendHistory({
-      id: toHex(result.eventId), direction: 'out', kind: 'text',
-      clipKind: choice.kind === ClipKind.HTML ? 'html' : choice.kind === ClipKind.RTF ? 'rtf' : choice.kind === ClipKind.ImagePNG ? 'png' : 'text',
-      payloadBase64: choice.kind === ClipKind.Text ? undefined : encodeBase64(choice.payload),
-      text: choice.historyText, atMs: Date.now(),
-    });
+    if (this.session && this.phase === 'online') {
+      const result = await this.session.sendClip(choice.kind, choice.payload, {
+        mime: choice.mime, preview, timeoutMs: 15_000,
+      });
+      this.appendSentClip(toHex(result.eventId), choice.kind, choice.payload, choice.historyText);
+      return;
+    }
+    const peers = this.directSendPeers();
+    if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    let delivered = false;
+    let deliveredId: string | null = null;
+    let lastError: unknown;
+    for (const peer of peers) {
+      try {
+        const sent = await this.sendClipToPeer(toHex(peer.deviceId), choice.kind, choice.payload, {
+          mime: choice.mime, preview,
+        });
+        delivered = true;
+        if (!deliveredId) deliveredId = sent.eventId;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!delivered) {
+      console.warn('[necto] no LAN peer accepted the clipboard', lastError);
+      throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    }
+    this.appendSentClip(deliveredId ?? '', choice.kind, choice.payload, choice.historyText);
   }
 
   /** Put a locally stored history entry back on the system clipboard. */
@@ -1118,9 +1253,11 @@ export class MobileRuntime {
     return removed;
   }
 
-  /** Push any pending ACTION_SEND / quick-tile text or files while connected. */
+  /** Push pending ACTION_SEND / quick-tile items via NAS or the LAN fallback. */
   async drainPendingShares(): Promise<void> {
-    if (this.drainingShares || !nectoNative || !this.session || this.phase !== 'online') return;
+    if (this.drainingShares || !nectoNative || !this.binding || this.paused) return;
+    const online = Boolean(this.session && this.phase === 'online');
+    if (!online && Date.now() < this.shareRetryAt) return;
     this.drainingShares = true;
     try {
       for (;;) {
@@ -1132,16 +1269,30 @@ export class MobileRuntime {
           } else if (item.kind === 'file') {
             const base64 = await nectoNative.readSharedFile(item.id);
             const bytes = decodeBase64(base64);
-            const result = await this.session.sendFile(bytes, item.name || 'shared-file', {
-              mime: item.mime, timeoutMs: 120_000,
-            });
-            this.appendHistory({
-              id: toHex(result.msgId), direction: 'out', kind: 'file',
-              name: item.name, size: item.size, atMs: Date.now(),
-            });
+            if (this.session && this.phase === 'online') {
+              const result = await this.session.sendFile(bytes, item.name || 'shared-file', {
+                mime: item.mime, timeoutMs: 120_000,
+              });
+              this.appendHistory({
+                id: toHex(result.msgId), direction: 'out', kind: 'file',
+                name: item.name, size: item.size, atMs: Date.now(),
+              });
+            } else {
+              await this.sendFileToLANPeers(bytes, item.name || 'shared-file', item.mime);
+            }
           }
+          this.shareRetryAt = 0;
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
         } catch (error) {
+          const offlineNow = !(this.session && this.phase === 'online');
+          if (offlineNow && nectoNative.requeuePendingShare) {
+            await nectoNative.requeuePendingShare(item).catch(() => undefined);
+            this.shareRetryAt = Date.now() + 30_000;
+            this.error =
+              'NAS 离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+            this.emit();
+            break;
+          }
           this.error = '分享发送失败，请稍后重试。';
           this.emit();
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
@@ -1220,8 +1371,10 @@ export class MobileRuntime {
   onAppBecameActive(): void {
     void this.refreshBatteryStatus();
     void this.refreshNotificationSetting();
-    if (this.phase === 'online') {
+    if (this.binding && !this.paused) {
       void this.drainPendingShares();
+    }
+    if (this.phase === 'online') {
       void this.drainPendingNotifications();
     } else if (this.binding && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
       void this.connect();

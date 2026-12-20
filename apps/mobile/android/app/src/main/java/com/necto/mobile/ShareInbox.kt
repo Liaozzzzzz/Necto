@@ -104,6 +104,16 @@ object ShareInbox {
         return first
     }
 
+    /** Put a failed hand-off back at the front so a later connection can retry it. */
+    @Synchronized
+    fun requeue(context: Context, item: Item) {
+        val items = read(context)
+        if (items.none { it.id == item.id }) {
+            items.add(0, item)
+            write(context, items)
+        }
+    }
+
     fun fileFor(context: Context, id: String): File {
         val directory = File(context.applicationContext.filesDir, "share-inbox")
         directory.mkdirs()

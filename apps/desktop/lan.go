@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -38,7 +39,14 @@ var (
 	lanScanWindow   = 1800 * time.Millisecond
 	lanScanInterval = 6 * time.Second
 	lanBrowse       = discovery.Browse
+	lanAdvertise    = func(options discovery.AdvertiseOptions) (lanAdvertisement, error) {
+		return discovery.Advertise(options)
+	}
 )
+
+type lanAdvertisement interface {
+	Shutdown()
+}
 
 // startLanDiscovery starts a background browse for _necto._udp nodes. The
 // advertised address is only a candidate hint; a future direct dial must still
@@ -84,14 +92,144 @@ func (a *DesktopApp) stopLanDiscovery() {
 	<-done
 }
 
+// startLanPeerServer makes this desktop reachable by its paired phones without
+// going through the NAS. It is a paired-only listener: the handshake still
+// pins an active member identity and never allows pairing or unknown devices.
+func (a *DesktopApp) startLanPeerServer(parent context.Context) {
+	rt := a.syncRT
+	if parent == nil || rt == nil || rt.identity == nil || rt.service == nil {
+		return
+	}
+	a.mu.RLock()
+	enabled := a.cfg.Network.MDNS
+	revoked := a.revoked
+	a.mu.RUnlock()
+	if !enabled || revoked {
+		return
+	}
+	rt.mu.Lock()
+	closed := rt.closed
+	rt.mu.Unlock()
+	if closed {
+		return
+	}
+	capabilities := rt.service.Capabilities()
+	epoch := rt.service.Status().Epoch
+
+	a.lanMu.Lock()
+	if a.lanPeerCancel != nil {
+		a.lanMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	server, _, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
+		ListenAddr:   "0.0.0.0:0",
+		Identity:     rt.identity,
+		Capabilities: capabilities,
+		KnotID:       append([]byte(nil), rt.binding.KnotID...),
+		KeyEpoch:     epoch,
+		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
+			peer, err := a.store.GetPeer(context.Background(), deviceID)
+			if err != nil || peer.State != localstore.PeerActive || len(peer.IDPub) != ed25519.PublicKeySize {
+				return nil, handshake.ErrUnknownPeer
+			}
+			return ed25519.PublicKey(append([]byte(nil), peer.IDPub...)), nil
+		},
+	})
+	if err != nil {
+		a.lanMu.Unlock()
+		cancel()
+		log.Printf("necto: LAN peer listener unavailable: %v", err)
+		return
+	}
+	udpAddr, ok := server.Addr().(*net.UDPAddr)
+	if !ok || udpAddr.Port <= 0 || udpAddr.Port > 65535 {
+		a.lanMu.Unlock()
+		cancel()
+		_ = server.Close()
+		log.Printf("necto: LAN peer listener has an invalid address %q", server.Addr())
+		return
+	}
+	advertisement, err := lanAdvertise(discovery.AdvertiseOptions{
+		Port: udpAddr.Port, DeviceID: rt.identity.DeviceID, Fingerprint: rt.identity.Fingerprint(),
+	})
+	if err != nil {
+		a.lanMu.Unlock()
+		cancel()
+		_ = server.Close()
+		log.Printf("necto: LAN peer advertisement failed: %v", err)
+		return
+	}
+	done := make(chan struct{})
+	a.lanPeerCancel, a.lanPeerDone = cancel, done
+	a.lanMu.Unlock()
+	go func() {
+		defer close(done)
+		defer advertisement.Shutdown()
+		defer server.Close()
+		a.runLanPeerServer(ctx, server, rt.service)
+	}()
+}
+
+func (a *DesktopApp) runLanPeerServer(ctx context.Context, server *quictransport.PeerServer, svc *service.Service) {
+	var sessions sync.WaitGroup
+	defer sessions.Wait()
+	for {
+		client, err := server.Accept(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("necto: LAN peer accept failed: %v", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
+		a.markLanSuccess(hexID(client.Result().PeerDeviceID), time.Now().UnixMilli())
+		done := make(chan struct{})
+		sessions.Add(1)
+		go func() {
+			defer sessions.Done()
+			defer close(done)
+			svc.ServeLANPeer(ctx, client)
+		}()
+		go func() {
+			select {
+			case <-ctx.Done():
+				_ = client.Close()
+			case <-done:
+			}
+		}()
+	}
+}
+
+func (a *DesktopApp) stopLanPeerServer() {
+	a.lanMu.Lock()
+	cancel, done := a.lanPeerCancel, a.lanPeerDone
+	a.lanPeerCancel, a.lanPeerDone = nil, nil
+	a.lanMu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	<-done
+}
+
 func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
+	selfID := ""
+	if rt := a.syncRT; rt != nil && rt.identity != nil {
+		selfID = hexID(rt.identity.DeviceID)
+	}
 	for {
 		found := make(map[string]string)
 		var foundMu sync.Mutex
 		scanCtx, cancel := context.WithCancel(ctx)
 		err := lanBrowse(scanCtx, func(entry discovery.Entry) {
 			id := strings.ToLower(strings.TrimSpace(entry.DeviceID))
-			if len(id) != 32 || strings.TrimSpace(entry.Address) == "" {
+			if len(id) != 32 || strings.TrimSpace(entry.Address) == "" || id == selfID {
 				return
 			}
 			foundMu.Lock()

@@ -43,20 +43,20 @@ function heroCopy(
     case 'connecting':
       return {
         title: '正在连接…',
-        note: '正在连接 NAS，请稍候。',
+        note: '正在连接 NAS；同一局域网内的已配对设备仍可直连收发。',
         pill: '正在连接',
       };
     case 'error':
       return {
         title: '连接遇到问题',
-        note: 'Necto 会继续重试，也可以手动立即重连。已保存的历史仍然在本机。',
+        note: 'Necto 会继续重试，也可以手动立即重连；同一局域网内的已配对设备仍可直连收发。',
         pill: '连接异常',
       };
     default:
       return {
         title: '已离线',
-        note: '当前无法连接 NAS，Necto 会自动重试；恢复连接后会补收离线期间的内容。',
-        pill: '已离线 · 自动重试',
+        note: '当前无法连接 NAS，Necto 会自动重试；同一局域网内的已配对设备无需 NAS 也可直接收发。',
+        pill: 'NAS 离线 · 可局域网直连',
       };
   }
 }
@@ -149,6 +149,11 @@ export function OverviewTab({
     null,
   );
   const online = snapshot.phase === 'online';
+  const canSend =
+    snapshot.paired &&
+    !snapshot.revoked &&
+    snapshot.phase !== 'paused' &&
+    snapshot.phase !== 'loading';
   const onlinePeers = snapshot.devices.filter(device => device.online).length;
   const todayEntries = snapshot.history.filter(
     entry => entry.atMs >= todayStartMs(),
@@ -158,14 +163,22 @@ export function OverviewTab({
   const copy = heroCopy(snapshot, onlinePeers);
 
   const send = async () => {
-    if (!draft.trim() || sending || !online) return;
+    if (!draft.trim() || sending || !canSend) return;
     setSending(true);
     setComposerError(null);
     setComposerNotice(null);
     try {
-      await runtime.sendText(draft);
+      const via = await runtime.sendText(draft);
       onDraftChange('');
-      setComposerNotice('已发送给其他设备。');
+      setComposerNotice(
+        via === 'hub'
+          ? '已发送给其他设备。'
+          : via === 'lan'
+            ? '已通过局域网发送。'
+            : via === 'relay'
+              ? '已通过备用线路发送。'
+              : '已通过直连发送。',
+      );
     } catch (caught) {
       setComposerError(errorText(caught));
     } finally {
@@ -174,7 +187,7 @@ export function OverviewTab({
   };
 
   const sendClipboardRich = async () => {
-    if (!online || sendingClipboard) return;
+    if (!canSend || sendingClipboard) return;
     setSendingClipboard(true);
     setComposerError(null);
     setComposerNotice(null);
@@ -189,7 +202,7 @@ export function OverviewTab({
   };
 
   const fillFromClipboard = async () => {
-    if (!online) return;
+    if (!canSend) return;
     setComposerError(null);
     setComposerNotice(null);
     try {
@@ -312,12 +325,16 @@ export function OverviewTab({
             setComposerNotice(null);
           }}
           placeholder={
-            online ? '输入要发送的文字…' : '离线，连接恢复后可发送'
+            snapshot.phase === 'paused'
+              ? '同步已暂停，恢复后可发送'
+              : online
+                ? '输入要发送的文字…'
+                : 'NAS 未连接，将尝试通过局域网发送…'
           }
           placeholderTextColor={C.faint}
           multiline
           textAlignVertical="top"
-          editable={online}
+          editable={canSend}
         />
         {composerError ? <ErrorBanner message={composerError} /> : null}
         {composerNotice ? (
@@ -327,14 +344,22 @@ export function OverviewTab({
           <Button
             label="填入剪贴板文本"
             variant="secondary"
-            disabled={!online || sending}
+            disabled={!canSend || sending}
             onPress={() => void fillFromClipboard()}
             style={styles.flexButton}
           />
           <Button
-            label={sending ? '发送中…' : online ? '发送' : '离线，暂不能发送'}
+            label={
+              sending
+                ? '发送中…'
+                : snapshot.phase === 'paused'
+                  ? '同步已暂停'
+                  : online
+                    ? '发送'
+                    : '局域网发送'
+            }
             variant="primary"
-            disabled={!online || !draft.trim() || sending}
+            disabled={!canSend || !draft.trim() || sending}
             onPress={() => void send()}
             style={styles.flexButton}
           />
@@ -342,7 +367,7 @@ export function OverviewTab({
         <Button
           label={sendingClipboard ? '正在发送剪贴板…' : '发送当前剪贴板'}
           variant="ghost"
-          disabled={!online || sending || sendingClipboard}
+          disabled={!canSend || sending || sendingClipboard}
           onPress={() => void sendClipboardRich()}
           style={styles.flexButton}
         />

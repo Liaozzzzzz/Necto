@@ -134,6 +134,8 @@ type DesktopApp struct {
 	lanLastSuccess map[string]int64
 	lanCancel      context.CancelFunc
 	lanDone        chan struct{}
+	lanPeerCancel  context.CancelFunc
+	lanPeerDone    chan struct{}
 
 	// pendingNotifications holds mirrored phone notifications in memory only
 	// until the WebView drains them through GetPendingNotifications.
@@ -288,6 +290,7 @@ func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 	a.startSync()
 	if ctx != nil {
 		a.startLanDiscovery(ctx)
+		a.startLanPeerServer(ctx)
 	}
 }
 
@@ -300,6 +303,7 @@ func (a *DesktopApp) onShutdown(context.Context) {
 func (a *DesktopApp) close() error {
 	a.closeOnce.Do(func() {
 		a.stopLanDiscovery()
+		a.stopLanPeerServer()
 		a.stopWatcher()
 		a.stopSync()
 		a.closeErr = a.store.Close()

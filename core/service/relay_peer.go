@@ -58,7 +58,7 @@ func (s *Service) serveRelayPeers(ctx context.Context) {
 			}
 			continue
 		}
-		go s.serveRelayedPeer(ctx, client)
+		go s.serveDirectPeer(ctx, client)
 	}
 }
 
@@ -87,19 +87,27 @@ func (s *Service) relayPeerLookup() handshake.PeerLookup {
 	}
 }
 
-// serveRelayedPeer validates and applies inbound messages from one relayed
-// peer. The inner handshake has already authenticated the peer; this loop adds
-// the direct-peer EnvelopeAck that a NAS hub session normally sends.
-func (s *Service) serveRelayedPeer(ctx context.Context, client *quictransport.Client) {
+// ServeLANPeer validates and applies inbound messages from one authenticated
+// LAN peer. The listener has already pinned the peer through the direct
+// handshake; this loop adds the direct-peer EnvelopeAck that a NAS hub session
+// would normally send.
+func (s *Service) ServeLANPeer(ctx context.Context, client *quictransport.Client) {
+	s.serveDirectPeer(ctx, client)
+}
+
+// serveDirectPeer is shared by LAN listeners and the relay listener: both
+// produce an end-to-end direct session that bypasses the hub's queue.
+func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Client) {
 	defer func() { _ = client.Close() }()
+	peerCtx := withDirectPeerReply(ctx, client)
 	client.SetChunkHandler(func(payload []byte) error {
-		return s.handleChunkFrame(ctx, payload)
+		return s.handleChunkFrame(peerCtx, payload)
 	})
 	for {
 		m, err := client.ReadMessage()
 		if err != nil {
 			if ctx.Err() == nil {
-				s.logger.Debug("relayed peer session ended", "error", err)
+				s.logger.Debug("direct peer session ended", "error", err)
 			}
 			return
 		}
@@ -108,8 +116,8 @@ func (s *Service) serveRelayedPeer(ctx context.Context, client *quictransport.Cl
 			if decodeErr != nil {
 				continue
 			}
-			if handleErr := s.handleEnvelope(ctx, client, m.Payload); handleErr != nil {
-				s.logger.Debug("relayed envelope rejected", "error", handleErr)
+			if handleErr := s.handleEnvelope(peerCtx, client, m.Payload); handleErr != nil {
+				s.logger.Debug("direct peer envelope rejected", "error", handleErr)
 				continue
 			}
 			_ = client.SendControl(protocol.MsgEnvelopeAck, map[uint8]any{
@@ -117,8 +125,8 @@ func (s *Service) serveRelayedPeer(ctx context.Context, client *quictransport.Cl
 			})
 			continue
 		}
-		if handleErr := s.handleMessage(ctx, client, m); handleErr != nil {
-			s.logger.Debug("relayed control failed", "error", handleErr)
+		if handleErr := s.handleMessage(peerCtx, client, m); handleErr != nil {
+			s.logger.Debug("direct peer control failed", "error", handleErr)
 			return
 		}
 	}

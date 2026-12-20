@@ -1,4 +1,5 @@
 import {
+  ClipKind,
   PeerClosedError,
   encodeBase64,
   generateIdentity,
@@ -8,7 +9,7 @@ import {
   type MemberTransport,
 } from '@necto/core-ts';
 import {MobileRuntime} from '../src/runtime';
-import type {StoredBinding} from '../src/serialization';
+import {toHex, type StoredBinding} from '../src/serialization';
 
 function directTransport(
   peer: DeviceIdentity,
@@ -86,4 +87,59 @@ test('an actual direct session failure still shows a readable error', async () =
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(runtime.getSnapshot().error).toBe('本地直连出错，请稍后重试。');
   await session.stop();
+});
+
+test('sending text while the NAS is offline tries paired LAN peers', async () => {
+  const peer = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(peer);
+  const internal = runtime as unknown as {
+    phase: string;
+    session: DeviceSession | null;
+    state: DeviceSessionState;
+  };
+  internal.phase = 'offline';
+  internal.session = null;
+  internal.state = {
+    ...internal.state,
+    peers: [{
+      deviceId: peer.deviceId,
+      name: 'Office PC',
+      online: true,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    }],
+  };
+  const internal_ = runtime as unknown as {
+    sendClipToPeer(
+      deviceIdHex: string,
+      kind: number,
+      payload: Uint8Array,
+      options: {historyText: string},
+      directEndpoint?: string,
+    ): Promise<{origin: 'lan'; eventId: string}>;
+  };
+  const sendToPeer = jest
+    .spyOn(internal_, 'sendClipToPeer')
+    .mockResolvedValue({origin: 'lan', eventId: 'a'.repeat(32)});
+
+  await expect(runtime.sendText('send over the LAN')).resolves.toBe('lan');
+  expect(sendToPeer).toHaveBeenCalledTimes(1);
+  expect(sendToPeer.mock.calls[0][0]).toBe(toHex(peer.deviceId));
+  expect(sendToPeer.mock.calls[0][1]).toBe(ClipKind.Text);
+  expect(new TextDecoder().decode(sendToPeer.mock.calls[0][2])).toBe('send over the LAN');
+  sendToPeer.mockRestore();
+});
+
+test('sending while both the NAS and LAN are unavailable explains what to check', async () => {
+  const peer = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(peer);
+  const internal = runtime as unknown as {phase: string; session: DeviceSession | null};
+  internal.phase = 'offline';
+  internal.session = null;
+
+  await expect(runtime.sendText('nowhere to send')).rejects.toThrow(
+    '未连接 NAS，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。',
+  );
 });

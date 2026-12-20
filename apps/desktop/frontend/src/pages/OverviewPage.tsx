@@ -85,7 +85,7 @@ function heroCopy(status: DesktopStatus): { title: string; note: string; label: 
     note: status.paired
       ? status.online
         ? "每次复制都会留在本机，并加密同步给同一设备组中已配对的设备。到期或超出上限后，未置顶的记录会被自动清理。"
-        : "每次复制仍会留在本机；当前已配对，正在等待连接 NAS。到期或超出上限后，未置顶的记录会被自动清理。"
+        : "每次复制仍会留在本机；NAS 离线时可尝试经局域网同步给已配对设备。到期或超出上限后，未置顶的记录会被自动清理。"
       : "每次复制都会保存在这台电脑上。到期或超出上限后，未置顶的记录会被自动清理。",
     label: "本机 · 正在监听",
     dot: "bg-moss",

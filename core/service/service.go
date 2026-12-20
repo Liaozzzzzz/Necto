@@ -498,6 +498,14 @@ func (s *Service) Status() Status {
 	}
 }
 
+// Capabilities returns the local direct-peer capability bits advertised in a
+// LAN handshake.
+func (s *Service) Capabilities() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.capabilities
+}
+
 // DeviceID returns a copy of this device's protocol DeviceId.
 func (s *Service) DeviceID() []byte { return append([]byte(nil), s.identity.DeviceID...) }
 

@@ -159,11 +159,48 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 }
 
 func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
+	if client := directPeerReply(ctx); client != nil {
+		return s.sendFileEnvelopeDirect(ctx, client, recipient, typ, body, threadID)
+	}
 	var recipients [][]byte
 	if len(recipient) > 0 {
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
 	return s.sendFileEnvelopeTo(ctx, recipients, typ, body, kind, threadID)
+}
+
+// sendFileEnvelopeDirect answers an authenticated peer session without writing
+// to the NAS outbox. The peer is waiting for this reply on the same transport,
+// so a durable hub queue entry would be both pointless and unavailable when
+// the NAS is offline.
+func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, recipient []byte, typ protocol.MessageType, body []byte, threadID []byte) error {
+	epoch, key, err := s.keyForSend()
+	if err != nil {
+		return err
+	}
+	defer corecrypto.Wipe(key)
+	now := s.now().UnixMilli()
+	msgID, err := ids.NewMsgID(now)
+	if err != nil {
+		return err
+	}
+	var recipients [][]byte
+	if len(recipient) > 0 {
+		recipients = [][]byte{append([]byte(nil), recipient...)}
+	}
+	env, err := envelope.SealCBOR(envelope.Header{
+		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
+		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
+	}, key, s.identity.Ed25519Private, body, s.random)
+	if err != nil {
+		return err
+	}
+	payload, err := env.Encode()
+	if err != nil {
+		return err
+	}
+	return client.SendEnvelope(payload)
 }
 
 func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
@@ -421,6 +458,9 @@ func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, s
 		s.mu.Lock()
 		client := s.client
 		s.mu.Unlock()
+		if peer := directPeerReply(ctx); peer != nil {
+			client = peer
+		}
 		if client == nil {
 			return ErrNotConnected
 		}
