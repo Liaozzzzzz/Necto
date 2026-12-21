@@ -1,7 +1,7 @@
 import React, {type PropsWithChildren} from 'react';
 import {View} from 'react-native';
 import {C} from '@/constants/theme';
-import {Button, Chevron, PageHeading} from '@/components';
+import {Button, Chevron, PageHeading, Panel} from '@/components';
 import styles from './styles';
 
 /** Shared back header for the settings sub-pages opened from the menu. */
@@ -10,12 +10,15 @@ export function SettingsSectionShell({
   title,
   description,
   onBack,
+  card = false,
   children,
 }: PropsWithChildren<{
   eyebrow: string;
   title: string;
   description: string;
   onBack: () => void;
+  /** Wrap the heading and content together in one outer card. */
+  card?: boolean;
 }>) {
   return (
     <>
@@ -29,8 +32,25 @@ export function SettingsSectionShell({
           onPress={onBack}
         />
       </View>
-      <PageHeading eyebrow={eyebrow} title={title} description={description} />
-      {children}
+      {card ? (
+        <Panel testID="settings-section-card">
+          <PageHeading
+            eyebrow={eyebrow}
+            title={title}
+            description={description}
+          />
+          {children}
+        </Panel>
+      ) : (
+        <>
+          <PageHeading
+            eyebrow={eyebrow}
+            title={title}
+            description={description}
+          />
+          {children}
+        </>
+      )}
     </>
   );
 }

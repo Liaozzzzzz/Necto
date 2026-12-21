@@ -405,3 +405,72 @@ test('settings is a compact menu whose categories open focused sub-pages', async
     renderer.unmount();
   });
 });
+
+test('device and about settings wrap their heading and content in one outer card', async () => {
+  const renderer = await renderShell();
+  await pressTab(renderer, 'settings');
+
+  const openSection = async (testID: string) => {
+    const row = renderer.root.findAll(
+      node =>
+        node.props.testID === testID &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    expect(row).toBeTruthy();
+    await act(async () => {
+      row.props.onPress();
+    });
+  };
+
+  await openSection('settings-open-device');
+  let cards = renderer.root.findAll(
+    node =>
+      typeof node.type === 'string' &&
+      isVisible(node) &&
+      node.props.testID === 'settings-section-card',
+  );
+  expect(cards).toHaveLength(1);
+  expect(
+    cards[0].findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.props.children === '查看设备名称、型号和设备 ID。',
+    ),
+  ).toHaveLength(1);
+  expect(
+    cards[0].findAll(
+      node =>
+        typeof node.type === 'string' && node.props.children === '设备名称',
+    ),
+  ).toHaveLength(1);
+
+  await act(async () => {
+    findButton(renderer, '返回设置').props.onPress();
+  });
+  await openSection('settings-open-about');
+  cards = renderer.root.findAll(
+    node =>
+      typeof node.type === 'string' &&
+      isVisible(node) &&
+      node.props.testID === 'settings-section-card',
+  );
+  expect(cards).toHaveLength(1);
+  expect(
+    cards[0].findAll(
+      node =>
+        typeof node.type === 'string' && node.props.children === 'Necto 手机版',
+    ),
+  ).toHaveLength(1);
+  expect(
+    cards[0].findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.props.children ===
+          '本地优先，端到端加密。同步剪贴板、文件和通知。',
+    ),
+  ).toHaveLength(1);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
