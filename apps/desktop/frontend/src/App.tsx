@@ -830,7 +830,7 @@ export default function App() {
             onSelect: setSelectedId,
             onApply: (id) => void applyEvent(id),
             onTogglePin: (event) => void togglePin(event),
-            onDelete: (id) => void deleteEvent(id),
+            onDelete: deleteEvent,
             onRetryDelivery: (eventID, peerID) => void retryDelivery(eventID, peerID),
             onShare: (id) => void shareEvent(id),
             kindFilter,

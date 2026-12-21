@@ -102,7 +102,6 @@ describe("HistoryPage filter layout", () => {
   });
 });
 
-
 describe("HistoryPage delivery ledger", () => {
   it("shows per-recipient ClipAck state, attempts and failure reason", () => {
     const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a6", preview: "synced" });
@@ -269,5 +268,58 @@ describe("HistoryPage history details", () => {
       localDeviceId: local,
     });
     expect(screen.getByText(`本机 · ${local.slice(0, 8)}…${local.slice(-4)}`)).toBeInTheDocument();
+  });
+});
+
+describe("HistoryPage delete confirmation", () => {
+  it("asks before deleting a clipboard history row", async () => {
+    const user = userEvent.setup();
+    const event = makeEvent({
+      id: "019b3dc0-0000-7000-8000-0000000000b1",
+      preview: "delete me",
+    });
+    const onDelete = vi.fn();
+    renderDetail(makeDetail({ ...event, text: "delete me" }), [], undefined, undefined, null, {
+      history: [event],
+      selectedId: null,
+      detail: null,
+      onDelete,
+    });
+
+    await user.click(screen.getByRole("button", { name: "删除这条记录" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "删除这条记录？" });
+
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "删除这条记录？" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "删除这条记录" }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: "删除这条记录？" })).getByRole("button", {
+        name: "确认删除",
+      }),
+    );
+    expect(onDelete).toHaveBeenCalledWith(event.id);
+    expect(screen.queryByRole("dialog", { name: "删除这条记录？" })).not.toBeInTheDocument();
+  });
+
+  it("asks before deleting the selected clipboard record from its detail pane", async () => {
+    const user = userEvent.setup();
+    const event = makeEvent({
+      id: "019b3dc0-0000-7000-8000-0000000000b2",
+      preview: "delete detail",
+    });
+    const detail = makeDetail({ ...event, text: "delete detail" });
+    const onDelete = vi.fn();
+    renderDetail(detail, [], undefined, undefined, null, { onDelete });
+
+    const actionRow = screen.getByRole("button", { name: "放回剪贴板" }).parentElement!;
+    await user.click(within(actionRow).getByRole("button", { name: "删除这条记录" }));
+    expect(onDelete).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog", { name: "删除这条记录？" });
+    await user.click(within(dialog).getByRole("button", { name: "确认删除" }));
+    expect(onDelete).toHaveBeenCalledWith(event.id);
   });
 });

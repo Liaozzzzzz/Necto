@@ -90,7 +90,7 @@ interface HistoryPageProps {
   onSelect: (id: string) => void;
   onApply: (id: string) => void;
   onTogglePin: (event: HistoryEvent) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => void | Promise<void>;
   onRetryDelivery: (eventID: string, peerID: string) => void;
   onShare?: (id: string) => void;
   kindFilter?: number | null;
@@ -190,6 +190,8 @@ export function HistoryPage({
 }: HistoryPageProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const searching = query.trim().length > 0;
   const filtering = searching || pinnedOnly || kindFilter !== null || originFilter !== "" || timeFilter !== "all" || excludeSensitive;
   const selectedEvent = history.find((item) => item.id === selectedId);
@@ -236,6 +238,17 @@ export function HistoryPage({
     } finally {
       setClearing(false);
       setConfirmClear(false);
+    }
+  }
+
+  async function deleteConfirmed() {
+    if (!pendingDeleteId || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(pendingDeleteId);
+    } finally {
+      setDeleting(false);
+      setPendingDeleteId(null);
     }
   }
 
@@ -475,7 +488,7 @@ export function HistoryPage({
                           aria-label="删除这条记录"
                           title="删除这条记录"
                           disabled={busy === `delete:${event.id}`}
-                          onClick={() => onDelete(event.id)}
+                          onClick={() => setPendingDeleteId(event.id)}
                           className="grid size-7 place-items-center rounded-lg text-faint transition hover:bg-danger-soft hover:text-danger"
                         >
                           <Icon name="trash" size={14} />
@@ -713,7 +726,7 @@ export function HistoryPage({
                   title="删除这条记录"
                   className={cn(buttonGhost, "shrink-0 text-danger hover:bg-danger-soft hover:text-danger")}
                   disabled={busy === `delete:${detail.id}`}
-                  onClick={() => onDelete(detail.id)}
+                  onClick={() => setPendingDeleteId(detail.id)}
                 >
                   <Icon name="trash" size={14} />
                 </button>
@@ -739,6 +752,16 @@ export function HistoryPage({
         busy={clearing}
         onConfirm={() => void clearUnpinned()}
         onCancel={() => setConfirmClear(false)}
+      />
+      <ConfirmDialog
+        open={pendingDeleteId !== null}
+        title="删除这条记录？"
+        description="删除后将从本机剪贴板历史中移除，且无法恢复。"
+        confirmLabel="确认删除"
+        danger
+        busy={deleting}
+        onConfirm={() => void deleteConfirmed()}
+        onCancel={() => setPendingDeleteId(null)}
       />
     </div>
   );
