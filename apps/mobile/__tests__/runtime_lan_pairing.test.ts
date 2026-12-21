@@ -10,8 +10,8 @@ import {
   type PairingTransport,
   type SealedMessage,
 } from '@necto/core-ts';
-import {MobileRuntime} from '../src/runtime';
-import {serializeSyncState, type StoredBinding} from '../src/serialization';
+import {MobileRuntime} from '@/services/runtime';
+import {serializeSyncState, type StoredBinding} from '@/services/serialization';
 
 class Mailbox<T> {
   private items: T[] = [];
@@ -43,7 +43,7 @@ describe('phone as LAN pairing inviter', () => {
       identity: inviter, knotId, keyEntries: keys, epoch: 1,
       nowMs: Date.now() - 1000, ttlMs: 300_000,
     });
-    const uri = invitation.uri(token, {
+    invitation.uri(token, {
       hubUrl: 'ws://nas.local:8080/ws/v1', hubQuicUrl: 'quic://nas.local:4433',
       hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
     });

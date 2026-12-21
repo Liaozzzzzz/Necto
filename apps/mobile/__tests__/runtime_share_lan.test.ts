@@ -5,9 +5,9 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import type {StoredBinding} from '../src/serialization';
+import type {StoredBinding} from '@/services/serialization';
 
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {
     updateStatus: jest.fn(() => Promise.resolve()),
     takePendingShare: jest.fn(),
@@ -18,8 +18,8 @@ jest.mock('../src/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '../src/native';
-import {MobileRuntime} from '../src/runtime';
+import {nectoNative} from '@/services/native';
+import {MobileRuntime} from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   takePendingShare: jest.Mock;

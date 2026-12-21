@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {RemoteHandshakeError} from '@necto/core-ts';
-import {MobileRuntime} from '../src/runtime';
+import {MobileRuntime} from '@/services/runtime';
 
 beforeEach(async () => {
   await AsyncStorage.clear();

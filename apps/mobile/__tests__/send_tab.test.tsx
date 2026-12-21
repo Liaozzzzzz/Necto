@@ -1,9 +1,9 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {SendTab} from '../src/connected/SendTab';
-import {mobileRuntime as runtime} from '../src/appRuntime';
-import {AppToastProvider} from '../src/components/AppToast';
-import type {RuntimeSnapshot} from '../src/runtime';
+import {SendPage} from '@/pages/send';
+import {mobileRuntime as runtime} from '@/services/app-runtime';
+import {AppToastProvider} from '@/components';
+import type {RuntimeSnapshot} from '@/services/runtime';
 
 function snapshot(): RuntimeSnapshot {
   return {
@@ -49,7 +49,7 @@ test('the proactive send tab sends composed text and clears the draft', async ()
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <AppToastProvider>
-        <SendTab
+        <SendPage
           snapshot={snapshot()}
           draft="hello phone"
           onDraftChange={onDraftChange}
@@ -80,7 +80,7 @@ test('the clipboard action uses the existing rich-format sender', async () => {
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <AppToastProvider>
-        <SendTab
+        <SendPage
           snapshot={snapshot()}
           draft=""
           onDraftChange={() => undefined}
@@ -108,7 +108,7 @@ test('send errors use the toast host instead of a top-of-page banner', async () 
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <AppToastProvider>
-        <SendTab
+        <SendPage
           snapshot={snapshot()}
           draft="hello phone"
           onDraftChange={jest.fn()}

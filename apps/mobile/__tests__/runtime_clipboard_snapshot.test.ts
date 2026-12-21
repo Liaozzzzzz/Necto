@@ -6,9 +6,9 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import type {StoredBinding} from '../src/serialization';
+import type {StoredBinding} from '@/services/serialization';
 
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {
     readClipboard: jest.fn(),
     updateStatus: jest.fn(async () => undefined),
@@ -16,8 +16,8 @@ jest.mock('../src/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '../src/native';
-import {MobileRuntime} from '../src/runtime';
+import {nectoNative} from '@/services/native';
+import {MobileRuntime} from '@/services/runtime';
 
 const readClipboard = nectoNative!.readClipboard as jest.Mock;
 

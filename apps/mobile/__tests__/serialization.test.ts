@@ -1,7 +1,4 @@
-import {
-  bindingFromJoinResult, deserializeIdentity, deserializeSyncState, parseHistory, parseBinding,
-  serializeIdentity, serializeSyncState, storedToHub, toHex,
-} from '../src/serialization';
+import {bindingFromJoinResult, deserializeIdentity, deserializeSyncState, parseHistory, parseBinding, serializeIdentity, serializeSyncState, storedToHub, toHex} from '@/services/serialization';
 import {
   encodeBase64, generateIdentity, type DeviceSessionState, type PairingJoinResult,
 } from '@necto/core-ts';

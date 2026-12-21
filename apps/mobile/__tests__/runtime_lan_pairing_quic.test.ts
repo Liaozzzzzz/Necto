@@ -7,7 +7,7 @@ import {
   type DeviceSessionState,
 } from '@necto/core-ts';
 import { FakeQuicBridge } from '../../../packages/core-ts/test/fake_quic_bridge';
-import { serializeSyncState, type StoredBinding } from '../src/serialization';
+import {serializeSyncState, type StoredBinding} from '@/services/serialization';
 
 it('completes LAN pairing through the real QUIC server/accept loop', async () => {
   jest.resetModules();
@@ -20,10 +20,10 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
     stopService: jest.fn(async () => true),
     encodeQr: jest.fn(async () => ''),
   };
-  jest.doMock('../src/native', () => ({
+  jest.doMock('@/services/native', () => ({
     nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
   }));
-  const { MobileRuntime } = require('../src/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
 
   const inviter = generateIdentity();
   const candidate = generateIdentity();

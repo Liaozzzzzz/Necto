@@ -1,0 +1,76 @@
+import {StyleSheet} from 'react-native';
+import {C} from '@/constants/theme';
+
+const styles = StyleSheet.create({
+  backRow: {alignItems: 'flex-start', marginLeft: -8, marginBottom: 2},
+  badgeRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  kindBadge: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.paperQuiet,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    minWidth: 48,
+    minHeight: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kindBadgeText: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: C.muted,
+    includeFontPadding: false,
+  },
+  pinnedBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: C.gold,
+    marginLeft: 'auto',
+  },
+  sensitiveBox: {
+    backgroundColor: C.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(164,70,54,0.18)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginTop: 12,
+  },
+  sensitiveText: {fontSize: 11, lineHeight: 17, color: C.danger},
+  content: {
+    fontSize: 14,
+    lineHeight: 22,
+    color: C.ink,
+    marginTop: 14,
+    marginBottom: 4,
+  },
+  metaBox: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: C.divider,
+    marginTop: 12,
+    paddingVertical: 4,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 16,
+    paddingVertical: 6,
+  },
+  metaLabel: {fontSize: 10.5, color: C.faint},
+  metaValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: C.ink,
+  },
+  primaryAction: {flexDirection: 'row', marginTop: 14},
+  secondaryActions: {flexDirection: 'row', gap: 10, marginTop: 10},
+  flexButton: {flex: 1},
+});
+export default styles;

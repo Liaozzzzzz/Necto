@@ -1,8 +1,8 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {ConnectedShell} from '../src/connected/ConnectedShell';
-import {DevicesTab} from '../src/connected/DevicesTab';
-import type {RuntimeSnapshot} from '../src/runtime';
+import Layout from '@/Layout';
+import {DevicesPage} from '@/pages/devices';
+import type {RuntimeSnapshot} from '@/services/runtime';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
   uri: 'necto://pair?knot=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
@@ -10,14 +10,14 @@ const mockCreatePairingInvitation = jest.fn(async () => ({
 }));
 const mockCancelPairingInvitation = jest.fn();
 
-jest.mock('../src/appRuntime', () => ({
+jest.mock('@/services/app-runtime', () => ({
   mobileRuntime: {
     createPairingInvitation: () => mockCreatePairingInvitation(),
     cancelPairingInvitation: () => mockCancelPairingInvitation(),
     reconnectNow: jest.fn(async () => undefined),
   },
 }));
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {encodeQr: jest.fn(async () => '')},
 }));
 
@@ -63,7 +63,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <DevicesTab snapshot={snapshot()} />,
+      <DevicesPage snapshot={snapshot()} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -81,7 +81,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
     pairingInviteExpiresAtMs: Date.now() + 300_000,
   });
   await act(async () => {
-    renderer!.update(<DevicesTab snapshot={pending} />);
+    renderer!.update(<DevicesPage snapshot={pending} />);
   });
   expect(JSON.stringify(renderer.toJSON())).toContain('请核对新设备的验证码');
   expect(JSON.stringify(renderer.toJSON())).toContain('123456');
@@ -101,7 +101,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
 
   await act(async () => {
     renderer!.update(
-      <DevicesTab
+      <DevicesPage
         snapshot={snapshot({
           pairingOutcome: {
             id: 1,
@@ -127,7 +127,7 @@ test('closing the pairing code cancels the runtime invitation', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <DevicesTab snapshot={snapshot()} />,
+      <DevicesPage snapshot={snapshot()} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -153,7 +153,7 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell
+      <Layout
         snapshot={snapshot({
           pairingOutcome: {
             id: 3,

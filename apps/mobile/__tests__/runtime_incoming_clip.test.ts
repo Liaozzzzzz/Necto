@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {ClipKind, type DeviceClipRecord} from '@necto/core-ts';
 
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {
     writeClipboard: jest.fn(async () => true),
     writeClipboardRich: jest.fn(async () => true),
@@ -11,8 +11,8 @@ jest.mock('../src/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '../src/native';
-import {MobileRuntime} from '../src/runtime';
+import {nectoNative} from '@/services/native';
+import {MobileRuntime} from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   writeClipboard: jest.Mock;

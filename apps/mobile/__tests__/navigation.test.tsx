@@ -1,12 +1,19 @@
 import React from 'react';
-import {StyleSheet} from 'react-native';
+import {BackHandler, StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {ConnectedShell} from '../src/connected/ConnectedShell';
-import {OverviewTab} from '../src/connected/OverviewTab';
-import {SendTab} from '../src/connected/SendTab';
-import {TabIcon} from '../src/connected/TabIcon';
-import {mobileRuntime as runtime} from '../src/appRuntime';
-import type {RuntimeSnapshot} from '../src/runtime';
+import Layout from '@/Layout';
+import {OverviewPage} from '@/pages/overview';
+import {SendPage} from '@/pages/send';
+import {TabIcon} from '@/components/tab-icon';
+import {mobileRuntime as runtime} from '@/services/app-runtime';
+import type {RuntimeSnapshot} from '@/services/runtime';
+import {isVisible, visibleText} from '../test-utils/visibility';
+
+// Jest resolves the iOS no-op BackHandler by default; use RN's test mock so
+// the Android hardware-back path can be exercised.
+jest.mock('react-native/Libraries/Utilities/BackHandler.ios', () =>
+  require('react-native/Libraries/Utilities/__mocks__/BackHandler'),
+);
 
 function snapshot(): RuntimeSnapshot {
   return {
@@ -98,18 +105,30 @@ async function pressHistorySection(
 function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   return renderer.root.findAll(
     node =>
+      isVisible(node) &&
       typeof node.props.onChangeText === 'function' &&
       typeof node.props.placeholder === 'string' &&
       node.props.placeholder.includes('输入要发送'),
   )[0];
 }
 
+function findButton(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  label: string,
+) {
+  return renderer.root.findAll(
+    node =>
+      isVisible(node) &&
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === label &&
+      typeof node.props.onPress === 'function',
+  )[0];
+}
+
 test('a connected phone gets five bottom tabs with a proactive send area', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -129,19 +148,17 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
   expect(findTab(renderer, 'overview').props.accessibilityState.selected).toBe(
     true,
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    '查看连接状态、今日概况和最近记录。',
-  );
+  expect(visibleText(renderer)).toContain('查看连接状态、今日概况和最近记录。');
   expect(findComposer(renderer)).toBeUndefined();
 
   await pressTab(renderer, 'send');
   expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
     true,
   );
-  expect(JSON.stringify(renderer.toJSON())).not.toContain('查看连接状态、今日概况');
-  expect(JSON.stringify(renderer.toJSON())).toContain('发送当前剪贴板');
-  expect(JSON.stringify(renderer.toJSON())).toContain('从分享菜单发送文件');
-  expect(JSON.stringify(renderer.toJSON())).toContain('HTML');
+  expect(visibleText(renderer)).not.toContain('查看连接状态、今日概况');
+  expect(visibleText(renderer)).toContain('发送当前剪贴板');
+  expect(visibleText(renderer)).toContain('从分享菜单发送文件');
+  expect(visibleText(renderer)).toContain('HTML');
   const composer = findComposer(renderer);
   expect(composer).toBeTruthy();
   await act(async () => {
@@ -152,38 +169,36 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
   expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
     true,
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain(
+  expect(visibleText(renderer)).toContain(
     '查看、搜索和管理本机保存的剪贴板历史。置顶条目不会被自动清理。',
   );
   expect(
-    findHistorySection(renderer, 'clipboard').props.accessibilityState
-      .selected,
+    findHistorySection(renderer, 'clipboard').props.accessibilityState.selected,
   ).toBe(true);
-  expect(JSON.stringify(renderer.toJSON())).toContain('测试文字');
-  expect(JSON.stringify(renderer.toJSON())).not.toContain('报告.pdf');
+  expect(visibleText(renderer)).toContain('测试文字');
+  expect(visibleText(renderer)).not.toContain('报告.pdf');
 
   await pressHistorySection(renderer, 'files');
   expect(
     findHistorySection(renderer, 'files').props.accessibilityState.selected,
   ).toBe(true);
   expect(
-    findHistorySection(renderer, 'clipboard').props.accessibilityState
-      .selected,
+    findHistorySection(renderer, 'clipboard').props.accessibilityState.selected,
   ).toBe(false);
-  expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
-  expect(JSON.stringify(renderer.toJSON())).not.toContain('测试文字');
+  expect(visibleText(renderer)).toContain('报告.pdf');
+  expect(visibleText(renderer)).not.toContain('测试文字');
 
   await pressTab(renderer, 'devices');
-  expect(JSON.stringify(renderer.toJSON())).toContain(
+  expect(visibleText(renderer)).toContain(
     '查看当前手机、同一设备组的其他设备及在线状态。',
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain('MacBookPro');
+  expect(visibleText(renderer)).toContain('MacBookPro');
 
   await pressTab(renderer, 'settings');
-  expect(JSON.stringify(renderer.toJSON())).toContain(
+  expect(visibleText(renderer)).toContain(
     '管理本机信息、同步、通知同步和后台运行权限。',
   );
-  expect(JSON.stringify(renderer.toJSON())).toContain('通知同步已开启');
+  expect(visibleText(renderer)).toContain('通知同步已开启');
 
   await pressTab(renderer, 'send');
   expect(findComposer(renderer).props.value).toBe('还没发送的草稿');
@@ -196,12 +211,85 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
   });
 });
 
+test('system back pops a settings sub-page instead of exiting the app', async () => {
+  const exitApp = BackHandler.exitApp as unknown as jest.Mock;
+  exitApp.mockClear();
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await pressTab(renderer, 'settings');
+  const limitsRow = renderer.root.findAll(
+    node =>
+      node.props.testID === 'settings-open-limits' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    limitsRow.props.onPress();
+  });
+  expect(visibleText(renderer)).toContain('同时接收的文件数量');
+  expect(visibleText(renderer)).not.toContain('关于 Necto');
+
+  const hardwareBack = BackHandler as typeof BackHandler & {
+    mockPressBack: () => void;
+  };
+  await act(async () => {
+    hardwareBack.mockPressBack();
+  });
+
+  expect(visibleText(renderer)).toContain('关于 Necto');
+  expect(visibleText(renderer)).not.toContain('同时接收的文件数量');
+  expect(findTab(renderer, 'settings').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(exitApp).not.toHaveBeenCalled();
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('system back returns from clipboard detail without closing the app', async () => {
+  const exitApp = BackHandler.exitApp as unknown as jest.Mock;
+  exitApp.mockClear();
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await pressTab(renderer, 'history');
+  const detailButton = findButton(renderer, '查看剪贴板记录详情');
+  await act(async () => {
+    detailButton.props.onPress();
+  });
+  expect(visibleText(renderer)).toContain('剪贴板详情');
+
+  const hardwareBack = BackHandler as typeof BackHandler & {
+    mockPressBack: () => void;
+  };
+  await act(async () => {
+    hardwareBack.mockPressBack();
+  });
+
+  expect(visibleText(renderer)).toContain('搜索剪贴板历史');
+  expect(visibleText(renderer)).not.toContain('剪贴板详情');
+  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(exitApp).not.toHaveBeenCalled();
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
 test('bottom tab icons share one canvas and have no tinted active background', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -245,9 +333,7 @@ test('bottom tab icons share one canvas and have no tinted active background', a
 test('a recent file opens directly in the merged history file section', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -272,7 +358,48 @@ test('a recent file opens directly in the merged history file section', async ()
   expect(
     findHistorySection(renderer, 'files').props.accessibilityState.selected,
   ).toBe(true);
-  expect(JSON.stringify(renderer.toJSON())).toContain('报告.pdf');
+  expect(visibleText(renderer)).toContain('报告.pdf');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a recent clipboard row opens on the clipboard section even from files', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await pressTab(renderer, 'history');
+  await pressHistorySection(renderer, 'files');
+  expect(
+    findHistorySection(renderer, 'files').props.accessibilityState.selected,
+  ).toBe(true);
+
+  await pressTab(renderer, 'overview');
+  const recentClipboardRow = renderer.root.findAll(
+    node =>
+      isVisible(node) &&
+      node.props.accessibilityRole === 'button' &&
+      typeof node.props.onPress === 'function' &&
+      node.findAll(
+        child => child.props.children === '测试文字' && isVisible(child),
+      ).length > 0,
+  )[0];
+  expect(recentClipboardRow).toBeTruthy();
+  await act(async () => {
+    recentClipboardRow.props.onPress();
+  });
+
+  expect(visibleText(renderer)).toContain('剪贴板详情');
+  await act(async () => {
+    findButton(renderer!, '返回剪贴板历史').props.onPress();
+  });
+  expect(
+    findHistorySection(renderer, 'clipboard').props.accessibilityState.selected,
+  ).toBe(true);
 
   await act(async () => {
     renderer?.unmount();
@@ -283,7 +410,7 @@ test('an active file share shows progress above every tab', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell
+      <Layout
         snapshot={{
           ...snapshot(),
           shareTransfer: {
@@ -307,9 +434,9 @@ test('an active file share shows progress above every tab', async () => {
     max: 100,
     now: 42,
   });
-  expect(JSON.stringify(renderer.toJSON())).toContain('分享发送中');
-  expect(JSON.stringify(renderer.toJSON())).toContain('90 分钟视频.mp4');
-  expect(JSON.stringify(renderer.toJSON())).toContain('42%');
+  expect(visibleText(renderer)).toContain('分享发送中');
+  expect(visibleText(renderer)).toContain('90 分钟视频.mp4');
+  expect(visibleText(renderer)).toContain('42%');
   const cancel = jest
     .spyOn(runtime, 'cancelShareTransfer')
     .mockImplementation(() => undefined);
@@ -341,7 +468,7 @@ test('a connection error keeps breathing room above the stat cards', async () =>
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <OverviewTab
+      <OverviewPage
         snapshot={{...snapshot(), error: '同步连接中断'}}
         onNavigate={() => undefined}
       />,
@@ -369,7 +496,7 @@ test('an offline send tab keeps LAN sending and clipboard fill available', async
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <SendTab
+      <SendPage
         snapshot={{...snapshot(), phase: 'offline', transport: null}}
         draft=""
         onDraftChange={() => undefined}

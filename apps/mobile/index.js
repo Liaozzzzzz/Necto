@@ -8,8 +8,8 @@ import {
   TextEncoder as TextEncoderPolyfill,
 } from 'text-encoding';
 import {AppRegistry} from 'react-native';
-import App from './App';
-import {nectoHeadlessTask} from './src/headless';
+import App from './src/App';
+import {nectoHeadlessTask} from './src/services/headless';
 import {name as appName} from './app.json';
 
 if (typeof global.TextDecoder === 'undefined') {

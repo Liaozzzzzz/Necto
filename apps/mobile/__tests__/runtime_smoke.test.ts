@@ -1,4 +1,4 @@
-import {MobileRuntime} from '../src/runtime';
+import {MobileRuntime} from '@/services/runtime';
 
 test('runtime reports a readable error when the native module is absent', async () => {
   const runtime = new MobileRuntime();

@@ -8,8 +8,8 @@ import {
   type DeviceSessionState,
   type MemberTransport,
 } from '@necto/core-ts';
-import {MobileRuntime} from '../src/runtime';
-import {toHex, type StoredBinding} from '../src/serialization';
+import {MobileRuntime} from '@/services/runtime';
+import {toHex, type StoredBinding} from '@/services/serialization';
 
 function directTransport(
   peer: DeviceIdentity,

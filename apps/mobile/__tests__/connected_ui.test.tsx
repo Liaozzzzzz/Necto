@@ -1,8 +1,11 @@
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {ConnectedShell} from '../src/connected/ConnectedShell';
-import {mobileRuntime as runtime} from '../src/appRuntime';
-import type {RuntimeSnapshot} from '../src/runtime';
+import Layout from '@/Layout';
+import {C} from '@/constants/theme';
+import {mobileRuntime as runtime} from '@/services/app-runtime';
+import type {RuntimeSnapshot} from '@/services/runtime';
+import {isVisible, visibleText} from '../test-utils/visibility';
 
 const PEER_ID = Uint8Array.from({length: 16}, (_, index) => index + 1);
 
@@ -81,6 +84,7 @@ function findButton(
 ) {
   return renderer.root.findAll(
     node =>
+      isVisible(node) &&
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
@@ -88,14 +92,14 @@ function findButton(
 }
 
 function textOf(renderer: ReactTestRenderer.ReactTestRenderer): string {
-  return JSON.stringify(renderer.toJSON());
+  return visibleText(renderer);
 }
 
 async function renderShell(overrides: Partial<RuntimeSnapshot> = {}) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot(overrides)} />,
+      <Layout snapshot={snapshot(overrides)} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -151,10 +155,14 @@ test('history rows show device names and open a clipboard detail page with toast
   const copyHistoryEntry = jest
     .spyOn(runtime, 'copyHistoryEntry')
     .mockResolvedValue(undefined);
+  const history = snapshot().history;
   const toggleHistoryPin = jest
     .spyOn(runtime, 'toggleHistoryPin')
-    .mockResolvedValue(undefined);
-  const renderer = await renderShell();
+    .mockImplementation(async id => {
+      const target = history.find(entry => entry.id === id);
+      if (target) target.pinned = !target.pinned;
+    });
+  const renderer = await renderShell({history});
 
   await pressTab(renderer, 'history');
   expect(textOf(renderer)).toContain('来自 MacBookPro');
@@ -190,6 +198,13 @@ test('history rows show device names and open a clipboard detail page with toast
   });
   expect(toggleHistoryPin).toHaveBeenCalledWith('text-1');
   expect(textOf(renderer)).toContain('已置顶。');
+  expect(textOf(renderer)).not.toContain('已取消置顶。');
+
+  await act(async () => {
+    findButton(renderer, '取消置顶这条记录').props.onPress();
+  });
+  expect(textOf(renderer)).toContain('已取消置顶。');
+  expect(textOf(renderer)).not.toContain('已置顶。');
 
   await act(async () => {
     renderer.unmount();
@@ -215,11 +230,114 @@ test('deleting from the clipboard detail page returns to the history list', asyn
   await act(async () => {
     findButton(renderer, '删除这条记录').props.onPress();
   });
+  expect(removeHistoryEntry).not.toHaveBeenCalled();
+  expect(textOf(renderer)).toContain('删除这条记录？');
+
+  await act(async () => {
+    findButton(renderer, '取消').props.onPress();
+  });
+  expect(removeHistoryEntry).not.toHaveBeenCalled();
+  expect(textOf(renderer)).not.toContain('删除这条记录？');
+
+  await act(async () => {
+    findButton(renderer, '删除这条记录').props.onPress();
+  });
+  await act(async () => {
+    findButton(renderer, '确认删除').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
 
   expect(removeHistoryEntry).toHaveBeenCalledWith('text-1');
   expect(textOf(renderer)).toContain('已删除这条剪贴板记录。');
   expect(textOf(renderer)).toContain('搜索剪贴板历史');
   expect(textOf(renderer)).not.toContain('剪贴板详情');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('deleting a clipboard history row asks for confirmation first', async () => {
+  const removeHistoryEntry = jest
+    .spyOn(runtime, 'removeHistoryEntry')
+    .mockResolvedValue(undefined);
+  const renderer = await renderShell();
+
+  await pressTab(renderer, 'history');
+  await act(async () => {
+    findButton(renderer, '删除这条记录').props.onPress();
+  });
+  expect(removeHistoryEntry).not.toHaveBeenCalled();
+  expect(textOf(renderer)).toContain('删除这条记录？');
+
+  await act(async () => {
+    findButton(renderer, '确认删除').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(removeHistoryEntry).toHaveBeenCalledWith('text-1');
+  expect(textOf(renderer)).toContain('已删除这条剪贴板记录。');
+  expect(textOf(renderer)).not.toContain('删除这条记录？');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('clipboard row copy uses the detail accent while every row action keeps a border', async () => {
+  const renderer = await renderShell();
+  await pressTab(renderer, 'history');
+
+  const labels = ['复制这条记录到剪贴板', '置顶这条记录', '删除这条记录'];
+  const actions = labels.map(label => {
+    const button = renderer.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.props.accessibilityRole === 'button' &&
+        node.props.accessibilityLabel === label,
+    )[0];
+    return StyleSheet.flatten(button.props.style);
+  });
+
+  expect(new Set(actions.map(style => style.borderWidth ?? 0)).size).toBe(1);
+  expect(actions.every(style => (style.borderWidth ?? 0) > 0)).toBe(true);
+  expect(new Set(actions.map(style => style.borderRadius)).size).toBe(1);
+  expect(actions[0].backgroundColor).toBe(C.accent);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('clearing clipboard history opens a confirmation dialog', async () => {
+  const clearTextHistory = jest
+    .spyOn(runtime, 'clearTextHistory')
+    .mockResolvedValue(1);
+  const renderer = await renderShell();
+
+  await pressTab(renderer, 'history');
+  await act(async () => {
+    findButton(renderer, '清空剪贴板历史').props.onPress();
+  });
+  expect(clearTextHistory).not.toHaveBeenCalled();
+  expect(textOf(renderer)).toContain('清空剪贴板历史？');
+
+  await act(async () => {
+    findButton(renderer, '取消').props.onPress();
+  });
+  expect(clearTextHistory).not.toHaveBeenCalled();
+  expect(textOf(renderer)).not.toContain('清空剪贴板历史？');
+
+  await act(async () => {
+    findButton(renderer, '清空剪贴板历史').props.onPress();
+  });
+  await act(async () => {
+    findButton(renderer, '确认清空').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(clearTextHistory).toHaveBeenCalledTimes(1);
+  expect(textOf(renderer)).toContain(
+    '已清空 1 条剪贴板记录；文件历史不受影响。',
+  );
 
   await act(async () => {
     renderer.unmount();

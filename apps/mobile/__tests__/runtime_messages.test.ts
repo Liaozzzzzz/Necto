@@ -4,8 +4,8 @@ import {
   type DeviceIdentity,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import {MobileRuntime, friendlyConnectionError} from '../src/runtime';
-import type {StoredBinding} from '../src/serialization';
+import {MobileRuntime, friendlyConnectionError} from '@/services/runtime';
+import type {StoredBinding} from '@/services/serialization';
 
 test('mobile connection errors do not expose WebSocket or dial details', () => {
   const messages = [

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {
     getDeviceModel: jest.fn(async () => 'Test phone'),
     sealSecret: jest.fn(async (plain: string) => `sealed:${plain}`),
@@ -14,8 +14,8 @@ jest.mock('../src/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '../src/native';
-import {MobileRuntime} from '../src/runtime';
+import {nectoNative} from '@/services/native';
+import {MobileRuntime} from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   historyLoad: jest.Mock;

@@ -1,5 +1,5 @@
 import {ClipKind} from '@necto/core-ts';
-import {chooseClipboardContent, INLINE_CLIPBOARD_LIMIT} from '../src/clipboard_choice';
+import {chooseClipboardContent, INLINE_CLIPBOARD_LIMIT} from '@/services/clipboard-choice';
 
 test('prefers inline HTML over plain text and keeps the MIME hint', () => {
   const choice = chooseClipboardContent({text: 'plain', html: '<b>rich</b>'});

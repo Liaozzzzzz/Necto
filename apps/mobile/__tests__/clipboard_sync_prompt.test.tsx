@@ -2,13 +2,13 @@ import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {AppState} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {ConnectedShell} from '../src/connected/ConnectedShell';
-import {mobileRuntime as runtime} from '../src/appRuntime';
-import {loadDismissedClipboardSignatures} from '../src/clipboard_dismissals';
-import {nectoNative} from '../src/native';
-import type {RuntimeSnapshot} from '../src/runtime';
+import Layout from '@/Layout';
+import {mobileRuntime as runtime} from '@/services/app-runtime';
+import {loadDismissedClipboardSignatures} from '@/services/clipboard-dismissals';
+import {nectoNative} from '@/services/native';
+import type {RuntimeSnapshot} from '@/services/runtime';
 
-jest.mock('../src/native', () => ({
+jest.mock('@/services/native', () => ({
   nectoNative: {readClipboard: jest.fn()},
   quicBridge: null,
 }));
@@ -81,7 +81,7 @@ test('offers new clipboard text, sends the confirmed snapshot and reports succes
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -113,7 +113,7 @@ test('stays quiet when the clipboard is already in recent history or is sensitiv
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell
+      <Layout
         snapshot={snapshot({
           history: [
             {
@@ -142,7 +142,7 @@ test('stays quiet when the clipboard is already in recent history or is sensitiv
   });
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -161,7 +161,7 @@ test('checks again when the paired app returns to the foreground', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -191,7 +191,7 @@ test('closes the offer if the content reaches history while it is open', async (
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -200,7 +200,7 @@ test('closes the offer if the content reaches history while it is open', async (
 
   await act(async () => {
     renderer!.update(
-      <ConnectedShell
+      <Layout
         snapshot={snapshot({
           history: [
             {
@@ -230,7 +230,7 @@ test('keeps the dialog open with an error when syncing fails and allows dismissa
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -263,7 +263,7 @@ test('a dismissed clipboard is remembered across re-entry and app restart', asyn
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });
@@ -291,7 +291,7 @@ test('a dismissed clipboard is remembered across re-entry and app restart', asyn
   });
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <ConnectedShell snapshot={snapshot()} />,
+      <Layout snapshot={snapshot()} />,
     );
     await flush();
   });

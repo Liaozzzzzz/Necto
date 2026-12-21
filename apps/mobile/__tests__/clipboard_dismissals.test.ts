@@ -1,10 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  DISMISSED_CLIPBOARD_KEY,
-  DISMISSED_CLIPBOARD_LIMIT,
-  loadDismissedClipboardSignatures,
-  rememberDismissedClipboard,
-} from '../src/clipboard_dismissals';
+import {DISMISSED_CLIPBOARD_KEY, DISMISSED_CLIPBOARD_LIMIT, loadDismissedClipboardSignatures, rememberDismissedClipboard} from '@/services/clipboard-dismissals';
 
 beforeEach(async () => {
   await AsyncStorage.clear();

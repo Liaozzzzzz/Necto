@@ -1,0 +1,73 @@
+import {StyleSheet} from 'react-native';
+import {C} from '@/constants/theme';
+
+const styles = StyleSheet.create({
+  summaryRow: {flexDirection: 'row', gap: 10, marginBottom: 12},
+  summaryTile: {
+    flex: 1,
+    backgroundColor: C.card,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: C.line,
+    padding: 13,
+  },
+  summaryLabel: {fontSize: 10.5, color: C.muted, fontWeight: '600'},
+  summaryValue: {
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: '800',
+    color: C.ink,
+    marginTop: 2,
+  },
+  summaryHint: {fontSize: 9, color: C.faint, marginTop: 2},
+  filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 4,
+  },
+  filter: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.paperQuiet,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+  },
+  filterActive: {backgroundColor: C.accentSoft, borderColor: C.accent},
+  filterText: {fontSize: 11, fontWeight: '600', color: C.muted},
+  filterTextActive: {color: C.accent},
+  filterCount: {flex: 1, textAlign: 'right', fontSize: 10, color: C.faint},
+  notice: {fontSize: 11, lineHeight: 16, color: C.accent, marginTop: 9},
+  listPanel: {padding: 0, marginTop: 12, overflow: 'hidden'},
+  entry: {paddingHorizontal: 16, paddingVertical: 14},
+  entryBorder: {borderTopWidth: 1, borderTopColor: C.divider},
+  entryTop: {flexDirection: 'row', alignItems: 'flex-start', gap: 8},
+  fileName: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  meta: {fontSize: 10, lineHeight: 15, color: C.faint, marginTop: 5},
+  pathBox: {
+    backgroundColor: C.paperInput,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.divider,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 9,
+  },
+  pathLabel: {fontSize: 9.5, color: C.faint},
+  path: {
+    fontFamily: 'monospace',
+    fontSize: 10.5,
+    lineHeight: 16,
+    color: C.muted,
+    marginTop: 2,
+  },
+  entryActions: {flexDirection: 'row', marginTop: 9, marginLeft: -4},
+});
+export default styles;

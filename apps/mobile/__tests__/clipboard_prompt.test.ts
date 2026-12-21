@@ -1,7 +1,7 @@
 import {ClipKind, encodeBase64, encodePairingURI} from '@necto/core-ts';
-import {clipboardSyncCandidate} from '../src/clipboard_prompt';
-import type {ClipboardRead} from '../src/native';
-import type {HistoryEntry} from '../src/serialization';
+import {clipboardSyncCandidate} from '@/services/clipboard-prompt';
+import type {ClipboardRead} from '@/services/native';
+import type {HistoryEntry} from '@/services/serialization';
 
 function read(overrides: Partial<ClipboardRead> = {}): ClipboardRead {
   return {hasText: true, sensitive: false, text: 'hello', ...overrides};
