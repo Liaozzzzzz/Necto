@@ -3,6 +3,7 @@ import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {HistoryEntry} from '../serialization';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
+import {historySourceText} from '../deviceNames';
 import {C} from '../theme';
 import {
   Button,
@@ -26,10 +27,12 @@ const FILTERS: Array<{key: DirectionFilter; label: string}> = [
 
 function FileRow({
   entry,
+  source,
   busy,
   onCopyPath,
 }: {
   entry: HistoryEntry;
+  source: string;
   busy: boolean;
   onCopyPath: () => void;
 }) {
@@ -45,7 +48,7 @@ function FileRow({
       <Text style={styles.meta}>
         {formatWhen(entry.atMs)}
         {entry.size ? ` · ${formatBytes(entry.size)}` : ''}
-        {entry.from ? ` · 来自 ${entry.from}` : ' · 发送给其他设备'}
+        {` · ${source}`}
       </Text>
       {entry.path ? (
         <View style={styles.pathBox}>
@@ -193,6 +196,7 @@ export function FilesTab({
               style={index > 0 ? styles.entryBorder : undefined}>
               <FileRow
                 entry={entry}
+                source={historySourceText(snapshot, entry)}
                 busy={busyId !== null}
                 onCopyPath={() => void copyPath(entry)}
               />

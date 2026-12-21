@@ -2,6 +2,7 @@ import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {SendTab} from '../src/connected/SendTab';
 import {mobileRuntime as runtime} from '../src/appRuntime';
+import {AppToastProvider} from '../src/components/AppToast';
 import type {RuntimeSnapshot} from '../src/runtime';
 
 function snapshot(): RuntimeSnapshot {
@@ -47,11 +48,13 @@ test('the proactive send tab sends composed text and clears the draft', async ()
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <SendTab
-        snapshot={snapshot()}
-        draft="hello phone"
-        onDraftChange={onDraftChange}
-      />,
+      <AppToastProvider>
+        <SendTab
+          snapshot={snapshot()}
+          draft="hello phone"
+          onDraftChange={onDraftChange}
+        />
+      </AppToastProvider>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -76,7 +79,13 @@ test('the clipboard action uses the existing rich-format sender', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <SendTab snapshot={snapshot()} draft="" onDraftChange={() => undefined} />,
+      <AppToastProvider>
+        <SendTab
+          snapshot={snapshot()}
+          draft=""
+          onDraftChange={() => undefined}
+        />
+      </AppToastProvider>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -88,6 +97,38 @@ test('the clipboard action uses the existing rich-format sender', async () => {
 
   expect(sendClipboardRich).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(view.toJSON())).toContain('已发送当前剪贴板内容。');
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('send errors use the toast host instead of a top-of-page banner', async () => {
+  jest.spyOn(runtime, 'sendText').mockRejectedValue(new Error('网络不可用'));
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <AppToastProvider>
+        <SendTab
+          snapshot={snapshot()}
+          draft="hello phone"
+          onDraftChange={jest.fn()}
+        />
+      </AppToastProvider>,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  const view = renderer;
+
+  await act(async () => {
+    await findButton(view, '发送').props.onPress();
+  });
+
+  const serialized = JSON.stringify(view.toJSON());
+  expect(serialized.match(/"accessibilityRole":"alert"/g) ?? []).toHaveLength(
+    1,
+  );
+  expect(serialized).toContain('网络不可用');
+
   await act(async () => {
     renderer?.unmount();
   });

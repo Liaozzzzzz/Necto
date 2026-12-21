@@ -1,10 +1,11 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '../runtime';
 import {C} from '../theme';
 import {PageHeading} from '../ui';
 import {FilesTab} from './FilesTab';
 import {HistoryTab} from './HistoryTab';
+import {ClipboardDetail} from './clipboard/ClipboardDetail';
 import type {HistorySection} from './tabs';
 
 const SECTIONS: Array<{
@@ -20,12 +21,31 @@ export function HistoryHubTab({
   snapshot,
   section,
   onSectionChange,
+  selectedEntryId,
+  onSelectEntry,
 }: {
   snapshot: RuntimeSnapshot;
   section: HistorySection;
   onSectionChange: (section: HistorySection) => void;
+  selectedEntryId?: string | null;
+  onSelectEntry?: (entryId: string | null) => void;
 }) {
+  const [localEntryId, setLocalEntryId] = useState<string | null>(null);
+  const entryId = onSelectEntry ? selectedEntryId ?? null : localEntryId;
+  const selectEntry = onSelectEntry ?? setLocalEntryId;
   const clipboardView = section === 'clipboard';
+
+  if (clipboardView && entryId) {
+    return (
+      <ClipboardDetail
+        snapshot={snapshot}
+        entryId={entryId}
+        onBack={() => selectEntry(null)}
+        onDeleted={() => selectEntry(null)}
+      />
+    );
+  }
+
   return (
     <>
       <PageHeading
@@ -66,7 +86,11 @@ export function HistoryHubTab({
       </View>
 
       {clipboardView ? (
-        <HistoryTab snapshot={snapshot} embedded />
+        <HistoryTab
+          snapshot={snapshot}
+          embedded
+          onOpenEntry={nextEntryId => selectEntry(nextEntryId)}
+        />
       ) : (
         <FilesTab snapshot={snapshot} embedded />
       )}

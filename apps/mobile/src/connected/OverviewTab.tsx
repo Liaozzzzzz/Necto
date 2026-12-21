@@ -3,6 +3,7 @@ import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {HistoryEntry} from '../serialization';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
+import {historySourceText} from '../deviceNames';
 import {C} from '../theme';
 import {
   Button,
@@ -86,10 +87,12 @@ function StatTile({
 
 function RecentRow({
   entry,
+  source,
   last,
   onPress,
 }: {
   entry: HistoryEntry;
+  source: string;
   last: boolean;
   onPress: () => void;
 }) {
@@ -97,7 +100,7 @@ function RecentRow({
   const secondary = [
     formatWhen(entry.atMs),
     entry.kind === 'file' && entry.size ? formatBytes(entry.size) : null,
-    entry.from ? `来自 ${entry.from}` : null,
+    source,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -133,7 +136,11 @@ export function OverviewTab({
   onNavigate,
 }: {
   snapshot: RuntimeSnapshot;
-  onNavigate: (tab: ConnectedTab, historySection?: HistorySection) => void;
+  onNavigate: (
+    tab: ConnectedTab,
+    historySection?: HistorySection,
+    entryId?: string,
+  ) => void;
 }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<'pause' | 'reconnect' | null>(
@@ -263,12 +270,12 @@ export function OverviewTab({
             <RecentRow
               key={`${entry.id}-${entry.atMs}`}
               entry={entry}
+              source={historySourceText(snapshot, entry)}
               last={index === recent.length - 1}
               onPress={() =>
-                onNavigate(
-                  'history',
-                  entry.kind === 'file' ? 'files' : 'clipboard',
-                )
+                entry.kind === 'file'
+                  ? onNavigate('history', 'files')
+                  : onNavigate('history', 'clipboard', entry.id)
               }
             />
           ))

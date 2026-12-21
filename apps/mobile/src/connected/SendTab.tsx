@@ -2,9 +2,10 @@ import React, {useState} from 'react';
 import {StyleSheet, Text, TextInput, View} from 'react-native';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
+import {useAppToast} from '../components/AppToast';
 import {nectoNative} from '../native';
 import {C} from '../theme';
-import {Button, ErrorBanner, PageHeading, Panel, errorText, ui} from '../ui';
+import {Button, PageHeading, Panel, errorText, ui} from '../ui';
 
 const FORMATS = ['文字', 'HTML', 'RTF', 'PNG 图片', '文件'];
 
@@ -17,10 +18,9 @@ export function SendTab({
   draft: string;
   onDraftChange: (text: string) => void;
 }) {
+  const {showToast} = useAppToast();
   const [sending, setSending] = useState(false);
   const [sendingClipboard, setSendingClipboard] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const online = snapshot.phase === 'online';
   const canSend =
     snapshot.paired &&
@@ -31,12 +31,10 @@ export function SendTab({
   const send = async () => {
     if (!draft.trim() || sending || !canSend) return;
     setSending(true);
-    setError(null);
-    setNotice(null);
     try {
       const via = await runtime.sendText(draft);
       onDraftChange('');
-      setNotice(
+      showToast(
         via === 'hub'
           ? '已发送给其他设备。'
           : via === 'lan'
@@ -46,7 +44,7 @@ export function SendTab({
               : '已通过直连发送。',
       );
     } catch (caught) {
-      setError(errorText(caught));
+      showToast(errorText(caught), 'danger');
     } finally {
       setSending(false);
     }
@@ -55,13 +53,11 @@ export function SendTab({
   const sendClipboard = async () => {
     if (!canSend || sendingClipboard) return;
     setSendingClipboard(true);
-    setError(null);
-    setNotice(null);
     try {
       await runtime.sendClipboardRich();
-      setNotice('已发送当前剪贴板内容。');
+      showToast('已发送当前剪贴板内容。');
     } catch (caught) {
-      setError(errorText(caught));
+      showToast(errorText(caught), 'danger');
     } finally {
       setSendingClipboard(false);
     }
@@ -69,22 +65,20 @@ export function SendTab({
 
   const fillFromClipboard = async () => {
     if (!canSend) return;
-    setError(null);
-    setNotice(null);
     try {
       const clip = await nectoNative?.readClipboard();
       if (!clip || !clip.hasText || !clip.text) {
-        setError('剪贴板中没有文本。');
+        showToast('剪贴板中没有文本。', 'danger');
         return;
       }
       if (clip.sensitive) {
-        setError('系统将这条剪贴板内容标记为敏感，已跳过。');
+        showToast('系统将这条剪贴板内容标记为敏感，已跳过。', 'danger');
         return;
       }
       onDraftChange(clip.text);
-      setNotice('已填入当前剪贴板内容，可以继续编辑。');
+      showToast('已填入当前剪贴板内容，可以继续编辑。');
     } catch (caught) {
-      setError(errorText(caught));
+      showToast(errorText(caught), 'danger');
     }
   };
 
@@ -96,21 +90,6 @@ export function SendTab({
         description="不用先复制。把文字、带格式的剪贴板内容、图片或文件直接发送给同一设备组的其他设备。"
       />
 
-      {snapshot.phase === 'paused' ? (
-        <Panel style={styles.pausedPanel}>
-          <Text style={styles.pausedText}>
-            同步已暂停，恢复后才能主动发送。已保存的历史不受影响。
-          </Text>
-        </Panel>
-      ) : null}
-
-      {error ? <ErrorBanner message={error} /> : null}
-      {notice ? (
-        <Text accessibilityRole="alert" style={styles.successText}>
-          {notice}
-        </Text>
-      ) : null}
-
       <Panel>
         <Text style={ui.eyebrow}>TEXT · 发送文字</Text>
         <Text style={ui.sectionTitle}>发送文字</Text>
@@ -121,11 +100,7 @@ export function SendTab({
           accessibilityLabel="要发送的文字"
           style={[ui.input, styles.composer]}
           value={draft}
-          onChangeText={value => {
-            onDraftChange(value);
-            setNotice(null);
-            setError(null);
-          }}
+          onChangeText={onDraftChange}
           placeholder={
             snapshot.phase === 'paused'
               ? '同步已暂停，恢复后可发送'
@@ -208,14 +183,6 @@ const styles = StyleSheet.create({
   flexButton: {flex: 1},
   composer: {minHeight: 120, textAlignVertical: 'top'},
   composerActions: {flexDirection: 'row', gap: 10, marginTop: 10},
-  successText: {
-    fontSize: 11.5,
-    lineHeight: 17,
-    color: C.accent,
-    marginBottom: 12,
-  },
-  pausedPanel: {backgroundColor: C.paperQuiet},
-  pausedText: {fontSize: 11.5, lineHeight: 17, color: C.muted},
   formats: {
     flexDirection: 'row',
     flexWrap: 'wrap',
