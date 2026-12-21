@@ -188,7 +188,9 @@ func (s *Store) ListOutbox(ctx context.Context, kind string, limit int) ([]Outbo
 }
 
 // AckOutbox marks one row as acknowledged so it is never resent after the
-// hub's durable EnvelopeAck.
+// hub's durable EnvelopeAck. Only a pending row can be acked: a duplicate or
+// unknown ack returns ErrOutboxNotFound, letting the caller tell it apart from
+// a state transition (which matters for driving the next send batch).
 func (s *Store) AckOutbox(ctx context.Context, msgID []byte) error {
 	if len(msgID) != ids.MsgIDSize {
 		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))
@@ -196,7 +198,8 @@ func (s *Store) AckOutbox(ctx context.Context, msgID []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE outbox SET state = 2, last_error = NULL WHERE msg_id = ?`, msgID)
+		`UPDATE outbox SET state = 2, next_try_ms = NULL, last_error = NULL
+		  WHERE msg_id = ? AND state IN (0, 1)`, msgID)
 	if err != nil {
 		return fmt.Errorf("localstore: ack outbox: %w", err)
 	}
@@ -207,9 +210,46 @@ func (s *Store) AckOutbox(ctx context.Context, msgID []byte) error {
 	return nil
 }
 
+// ResetOutboxSendLeases clears the retry lease on rows that were sent but not
+// acknowledged yet, so a fresh connection retries them immediately instead of
+// waiting out the previous connection's ack timeout. Rows deferred after a
+// send error keep their backoff.
+func (s *Store) ResetOutboxSendLeases(ctx context.Context) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox SET next_try_ms = NULL
+		 WHERE state = 0 AND last_error IS NULL AND next_try_ms IS NOT NULL`)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: reset outbox send leases: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// CountOutboxAwaitingAck returns how many rows are currently leased while
+// waiting for the hub's EnvelopeAck. The service uses it to bound the number of
+// envelopes it keeps in flight instead of dumping the whole outbox after each
+// ack.
+func (s *Store) CountOutboxAwaitingAck(ctx context.Context, nowMs int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM outbox
+		 WHERE state = 0 AND last_error IS NULL
+		   AND next_try_ms IS NOT NULL AND next_try_ms > ?`, nowMs).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: count outbox awaiting ack: %w", err)
+	}
+	return n, nil
+}
+
 // DeferOutbox increments attempts and schedules the next send attempt after a
-// send failure or an unacknowledged successful write. nextTryMs <= 0 makes the
-// row immediately eligible again.
+// send failure or an unacknowledged successful write. A successful send leases
+// the row until nextTryMs so re-querying the pending queue (for example after
+// another row's EnvelopeAck) does not immediately send it again. nextTryMs <= 0
+// makes the row eligible again immediately.
 func (s *Store) DeferOutbox(ctx context.Context, msgID []byte, nextTryMs int64, lastError string) error {
 	if len(msgID) != ids.MsgIDSize {
 		return fmt.Errorf("localstore: outbox msg_id is %d bytes", len(msgID))

@@ -88,6 +88,53 @@ func TestOutboxEnqueueDeferAndAck(t *testing.T) {
 	}
 }
 
+func TestOutboxSendLeaseAndDuplicateAck(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	first := OutboxEntry{
+		MsgID: outboxMsg(0x31), Kind: "clip", Payload: []byte("envelope one"),
+		CreatedAtMs: 1000, State: OutboxPending,
+	}
+	second := OutboxEntry{
+		MsgID: outboxMsg(0x32), Kind: "clip", Payload: []byte("envelope two"),
+		CreatedAtMs: 2000, State: OutboxPending,
+	}
+	if err := st.EnqueueOutbox(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnqueueOutbox(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	// A successful send leases the row until its ack timeout, so the next
+	// pending query for another row's ack does not send it again.
+	if err := st.DeferOutbox(ctx, first.MsgID, 5000, ""); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.CountOutboxAwaitingAck(ctx, 4999); err != nil || n != 1 {
+		t.Fatalf("CountOutboxAwaitingAck before expiry = %d, %v", n, err)
+	}
+	if n, err := st.CountOutboxAwaitingAck(ctx, 5000); err != nil || n != 0 {
+		t.Fatalf("CountOutboxAwaitingAck at expiry = %d, %v", n, err)
+	}
+	pending, err := st.PendingOutbox(ctx, 4999, 10)
+	if err != nil || len(pending) != 1 || !bytes.Equal(pending[0].MsgID, second.MsgID) {
+		t.Fatalf("pending before lease expiry = %+v, %v", pending, err)
+	}
+	if n, err := st.ResetOutboxSendLeases(ctx); err != nil || n != 1 {
+		t.Fatalf("ResetOutboxSendLeases = %d, %v", n, err)
+	}
+	pending, err = st.PendingOutbox(ctx, 1000, 10)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending after clearing send leases = %+v, %v", pending, err)
+	}
+	if err := st.AckOutbox(ctx, first.MsgID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AckOutbox(ctx, first.MsgID); !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("duplicate ack error = %v, want ErrOutboxNotFound", err)
+	}
+}
+
 func TestOutboxValidation(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
