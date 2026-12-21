@@ -58,6 +58,8 @@ export function makeSettings(overrides: Partial<DesktopSettings> = {}): DesktopS
     hub_enabled: true,
     retain_days: 30,
     retain_items: 5000,
+    auto_apply_max_age_minutes: 10,
+    max_concurrent_incoming: 3,
     ...overrides,
   };
 }

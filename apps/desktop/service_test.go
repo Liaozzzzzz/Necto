@@ -375,15 +375,18 @@ func TestSettingsUpdatePersistsConfigAndAutostart(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings, err := a.UpdateSettings(SettingsUpdate{
-		DeviceName:       "书桌电脑",
-		ClipboardEnabled: true,
-		PollIntervalMs:   500,
-		AutostartEnabled: true,
+		DeviceName:             "书桌电脑",
+		ClipboardEnabled:       true,
+		PollIntervalMs:         500,
+		AutostartEnabled:       true,
+		AutoApplyMaxAgeMinutes: 25,
+		MaxConcurrentIncoming:  5,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.DeviceName != "书桌电脑" || settings.PollIntervalMs != 500 || !settings.AutostartEnabled {
+	if settings.DeviceName != "书桌电脑" || settings.PollIntervalMs != 500 || !settings.AutostartEnabled ||
+		settings.AutoApplyMaxAgeMinutes != 25 || settings.MaxConcurrentIncoming != 5 {
 		t.Fatalf("settings = %+v", settings)
 	}
 	if !env.autostart {
@@ -397,8 +400,9 @@ func TestSettingsUpdatePersistsConfigAndAutostart(t *testing.T) {
 		}
 	}
 	cfg, _, err := config.Load(env.configPath, true)
-	if err != nil || cfg.Device.Name != "书桌电脑" || cfg.Clipboard.PollIntervalMs != 500 {
-		t.Fatalf("reloaded config = %+v, %v", cfg.Device, err)
+	if err != nil || cfg.Device.Name != "书桌电脑" || cfg.Clipboard.PollIntervalMs != 500 ||
+		cfg.Clipboard.AutoApplyMaxAgeMinutes != 25 || cfg.File.MaxConcurrentIncoming != 5 {
+		t.Fatalf("reloaded config = %+v, %v", cfg, err)
 	}
 	status, _ := a.GetStatus()
 	if status.DeviceName != "书桌电脑" || status.ClipboardPollMs != 500 {
@@ -418,6 +422,8 @@ func TestSettingsValidation(t *testing.T) {
 		{"control char", func(s *SettingsUpdate) { s.DeviceName = "a\nb" }},
 		{"poll too low", func(s *SettingsUpdate) { s.PollIntervalMs = 299 }},
 		{"poll too high", func(s *SettingsUpdate) { s.PollIntervalMs = 2001 }},
+		{"negative clip auto apply age", func(s *SettingsUpdate) { s.AutoApplyMaxAgeMinutes = -1 }},
+		{"too many concurrent files", func(s *SettingsUpdate) { s.MaxConcurrentIncoming = 33 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			update := good

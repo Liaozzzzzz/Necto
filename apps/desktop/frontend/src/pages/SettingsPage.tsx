@@ -21,6 +21,8 @@ interface SettingsDraft {
   poll_interval_ms: number;
   autostart_enabled: boolean;
   download_dir: string;
+  auto_apply_max_age_minutes: number;
+  max_concurrent_incoming: number;
 }
 
 const POLL_OPTIONS = [300, 500, 750, 1000, 1500, 2000];
@@ -32,6 +34,8 @@ function draftFrom(settings: DesktopSettings): SettingsDraft {
     poll_interval_ms: settings.poll_interval_ms,
     autostart_enabled: settings.autostart_enabled,
     download_dir: settings.download_dir,
+    auto_apply_max_age_minutes: settings.auto_apply_max_age_minutes,
+    max_concurrent_incoming: settings.max_concurrent_incoming,
   };
 }
 
@@ -85,7 +89,9 @@ export function SettingsPage({
     draft.clipboard_enabled !== settings.clipboard_enabled ||
     draft.poll_interval_ms !== settings.poll_interval_ms ||
     draft.autostart_enabled !== settings.autostart_enabled ||
-    draft.download_dir !== settings.download_dir;
+    draft.download_dir !== settings.download_dir ||
+    draft.auto_apply_max_age_minutes !== settings.auto_apply_max_age_minutes ||
+    draft.max_concurrent_incoming !== settings.max_concurrent_incoming;
 
   function reset() {
     setDraft(draftFrom(settings));
@@ -104,6 +110,8 @@ export function SettingsPage({
         poll_interval_ms: draft.poll_interval_ms,
         autostart_enabled: draft.autostart_enabled,
         download_dir: draft.download_dir,
+        auto_apply_max_age_minutes: draft.auto_apply_max_age_minutes,
+        max_concurrent_incoming: draft.max_concurrent_incoming,
       });
     } catch (caught) {
       setFormError(errorText(caught));
@@ -218,6 +226,28 @@ export function SettingsPage({
                     className="w-[150px]"
                   />
                 </SettingRow>
+                <SettingRow
+                  title="补同步只自动应用最近的剪贴板"
+                  description="设备重连补收消息时，早于这个时间的剪贴板内容仍会进入历史，但不会自动覆盖当前剪贴板。填 0 表示不限制（总是自动应用）。"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={10080}
+                      aria-label="剪贴板自动应用最近分钟数"
+                      value={draft.auto_apply_max_age_minutes}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          auto_apply_max_age_minutes: Math.max(0, Number(event.target.value) || 0),
+                        }))
+                      }
+                      className={cn(inputClass, "w-[110px]")}
+                    />
+                    <span className="text-[11px] text-muted">分钟</span>
+                  </div>
+                </SettingRow>
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-[11px] leading-relaxed text-pine-700">
                 <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
@@ -261,6 +291,27 @@ export function SettingsPage({
               <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
                 文件保存位置
               </h2>
+              <div className="mt-4">
+                <SettingRow
+                  title="同时接收的文件数量"
+                  description="同一时间最多下载多少个文件；超过数量的文件会进入队列，等前面的文件完成后再依次接收。填 0 表示不限制。"
+                >
+                  <input
+                    type="number"
+                    min={0}
+                    max={32}
+                    aria-label="同时接收的文件数量"
+                    value={draft.max_concurrent_incoming}
+                    onChange={(event) =>
+                      setDraft((current) => ({
+                        ...current,
+                        max_concurrent_incoming: Math.max(0, Number(event.target.value) || 0),
+                      }))
+                    }
+                    className={cn(inputClass, "w-[110px]")}
+                  />
+                </SettingRow>
+              </div>
               <div className="mt-4 border-b border-line/60 pb-5">
                 <label htmlFor="download-dir" className="text-[13px] font-medium text-ink-soft">
                   接收文件保存位置

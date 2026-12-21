@@ -334,6 +334,8 @@ describe("Necto desktop App", () => {
       poll_interval_ms: 750,
       autostart_enabled: false,
       download_dir: "C:/Users/test/Downloads",
+      auto_apply_max_age_minutes: 10,
+      max_concurrent_incoming: 3,
     });
   });
 

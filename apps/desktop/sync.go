@@ -174,10 +174,12 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	svc, err := service.New(ctx, service.Options{
 		Store: a.store, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
-		UploadPolicy:         a.cfg.File.UploadPolicy,
-		Folders:              folderOpts,
-		TrashDays:            a.cfg.Retention.TrashDays,
-		VersionRetentionDays: a.cfg.Retention.VersionDays,
+		AutoApplyMaxAge:            time.Duration(a.cfg.Clipboard.AutoApplyMaxAgeMinutes) * time.Minute,
+		MaxConcurrentIncomingFiles: a.cfg.File.MaxConcurrentIncoming,
+		UploadPolicy:               a.cfg.File.UploadPolicy,
+		Folders:                    folderOpts,
+		TrashDays:                  a.cfg.Retention.TrashDays,
+		VersionRetentionDays:       a.cfg.Retention.VersionDays,
 		OnFoldersChanged: func() {
 			a.emit("folders:changed", nil)
 		},

@@ -808,19 +808,21 @@ func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
 		downloadDir = defaultDownloadDir
 	}
 	return DesktopSettings{
-		DeviceName:         cfg.Device.Name,
-		ClipboardEnabled:   cfg.Clipboard.Enabled,
-		PollIntervalMs:     cfg.Clipboard.PollIntervalMs,
-		AutostartEnabled:   autostart,
-		AutostartSupported: autostartSupportedFn(),
-		DownloadDir:        downloadDir,
-		DefaultDownloadDir: defaultDownloadDir,
-		ConfigPath:         a.configPath,
-		DataDir:            cfg.Storage.Root,
-		HubURL:             cfg.Hub.URL,
-		HubEnabled:         cfg.Hub.Enabled,
-		RetainDays:         cfg.Retention.ClipMaxAgeDays,
-		RetainItems:        cfg.Retention.ClipMaxItems,
+		DeviceName:             cfg.Device.Name,
+		ClipboardEnabled:       cfg.Clipboard.Enabled,
+		PollIntervalMs:         cfg.Clipboard.PollIntervalMs,
+		AutostartEnabled:       autostart,
+		AutostartSupported:     autostartSupportedFn(),
+		DownloadDir:            downloadDir,
+		DefaultDownloadDir:     defaultDownloadDir,
+		ConfigPath:             a.configPath,
+		DataDir:                cfg.Storage.Root,
+		HubURL:                 cfg.Hub.URL,
+		HubEnabled:             cfg.Hub.Enabled,
+		RetainDays:             cfg.Retention.ClipMaxAgeDays,
+		RetainItems:            cfg.Retention.ClipMaxItems,
+		AutoApplyMaxAgeMinutes: cfg.Clipboard.AutoApplyMaxAgeMinutes,
+		MaxConcurrentIncoming:  cfg.File.MaxConcurrentIncoming,
 	}, nil
 }
 
@@ -841,6 +843,12 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	}
 	if input.PollIntervalMs < 300 || input.PollIntervalMs > 2000 {
 		return DesktopSettings{}, errors.New("剪贴板检查间隔必须在 300 到 2000 毫秒之间。")
+	}
+	if input.AutoApplyMaxAgeMinutes < 0 || input.AutoApplyMaxAgeMinutes > 7*24*60 {
+		return DesktopSettings{}, errors.New("剪贴板自动应用时长必须在 0 到 10080 分钟之间。")
+	}
+	if input.MaxConcurrentIncoming < 0 || input.MaxConcurrentIncoming > 32 {
+		return DesktopSettings{}, errors.New("同时接收文件数必须在 0 到 32 之间。")
 	}
 	downloadDir := strings.TrimSpace(input.DownloadDir)
 	if downloadDir == "" {
@@ -882,7 +890,9 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		config.Value{Section: "device", Key: "name", Value: config.QuoteTOML(name)},
 		config.Value{Section: "clipboard", Key: "enabled", Value: strconv.FormatBool(input.ClipboardEnabled)},
 		config.Value{Section: "clipboard", Key: "poll_interval_ms", Value: strconv.Itoa(input.PollIntervalMs)},
+		config.Value{Section: "clipboard", Key: "auto_apply_max_age_minutes", Value: strconv.Itoa(input.AutoApplyMaxAgeMinutes)},
 		config.Value{Section: "file", Key: "download_dir", Value: config.QuoteTOML(downloadDir)},
+		config.Value{Section: "file", Key: "max_concurrent_incoming", Value: strconv.Itoa(input.MaxConcurrentIncoming)},
 	)
 	if err != nil {
 		revertAutostart()
@@ -914,6 +924,14 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	if oldCfg.File.DownloadDir != newCfg.File.DownloadDir {
 		if rt := a.syncRT; rt != nil && rt.service != nil {
 			rt.service.SetDownloadDir(newCfg.File.DownloadDir)
+		}
+	}
+	if rt := a.syncRT; rt != nil && rt.service != nil {
+		if oldCfg.Clipboard.AutoApplyMaxAgeMinutes != newCfg.Clipboard.AutoApplyMaxAgeMinutes {
+			rt.service.SetAutoApplyMaxAge(time.Duration(newCfg.Clipboard.AutoApplyMaxAgeMinutes) * time.Minute)
+		}
+		if oldCfg.File.MaxConcurrentIncoming != newCfg.File.MaxConcurrentIncoming {
+			rt.service.SetMaxConcurrentIncomingFiles(newCfg.File.MaxConcurrentIncoming)
 		}
 	}
 	a.notifyStatus()

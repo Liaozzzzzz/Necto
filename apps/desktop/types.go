@@ -157,6 +157,10 @@ type DesktopSettings struct {
 	HubEnabled         bool   `json:"hub_enabled"`
 	RetainDays         int    `json:"retain_days"`
 	RetainItems        int    `json:"retain_items"`
+	// AutoApplyMaxAgeMinutes limits automatic remote-clipboard write-back.
+	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
+	// MaxConcurrentIncoming bounds simultaneous incoming file downloads.
+	MaxConcurrentIncoming int `json:"max_concurrent_incoming"`
 }
 
 type SettingsUpdate struct {
@@ -165,4 +169,7 @@ type SettingsUpdate struct {
 	PollIntervalMs   int    `json:"poll_interval_ms"`
 	AutostartEnabled bool   `json:"autostart_enabled"`
 	DownloadDir      string `json:"download_dir"`
+	// Zero disables the limit (always apply / unlimited concurrent files).
+	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
+	MaxConcurrentIncoming  int `json:"max_concurrent_incoming"`
 }

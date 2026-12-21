@@ -31,6 +31,8 @@ describe("SettingsPage", () => {
       poll_interval_ms: 750,
       autostart_enabled: true,
       download_dir: "C:/Users/test/Downloads",
+      auto_apply_max_age_minutes: 10,
+      max_concurrent_incoming: 3,
     });
     expect(screen.getAllByRole("button", { name: "正在保存…" }).every((button) => button.hasAttribute("disabled"))).toBe(true);
     resolveSave?.();
