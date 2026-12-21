@@ -102,6 +102,12 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
+	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckStored, staleClipReason, 0)
+	}
 	var applyErr error = ErrClipboardUnsupported
 	if s.applyClip != nil {
 		applyErr = s.applyClip(ctx, clip)

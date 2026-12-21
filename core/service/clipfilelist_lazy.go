@@ -216,12 +216,7 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 				return err
 			}
 		}
-		if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
-			return err
-		}
-		if err := s.finalizeIfComplete(ctx, keyID, state); err != nil {
-			return err
-		}
+		s.activateIncoming(ctx, keyID, state)
 	}
 	return nil
 }

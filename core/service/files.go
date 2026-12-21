@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/codec"
 	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
@@ -41,6 +43,15 @@ type incomingFile struct {
 	transferID []byte
 	record     localstore.Transfer
 	sync       *incomingSyncState
+
+	// The fields below are guarded by Service.filesMu.
+	// started is true once this transfer has consumed a concurrent-download
+	// slot. Transfers waiting for a slot stay in incomingQueue with started
+	// false and do not send ChunkFetch.
+	started               bool
+	lastChunkRequestAtMs  int64
+	lastChunkProgressAtMs int64
+	chunkRequestAttempts  int
 }
 
 func (s *Service) filesEnabled() bool {
@@ -285,6 +296,12 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 }
 
 func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, offer transfer.FileOffer) error {
+	if s.isStaleFileListTransfer(offer.TransferID) {
+		// The descriptor was a stale file-list clipboard item that was stored
+		// for history only. Reject its companion file offers so the sender's
+		// transfer does not stay pending forever.
+		return s.rejectFileOffer(ctx, env.Sender, offer, "stale clipboard backlog")
+	}
 	if !s.filesEnabled() {
 		return s.rejectFileOffer(ctx, env.Sender, offer, "unsupported")
 	}
@@ -390,12 +407,10 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	if accept.NeedManifest {
 		return nil
 	}
-	if err := s.requestMissingChunks(ctx, offer.TransferID, state); err != nil {
-		return err
-	}
-	// Empty files (and transfers whose chunks were already cached) have no
-	// missing chunk to trigger handleChunkFrame; finalize them right here.
-	return s.finalizeIfComplete(ctx, keyID, state)
+	// Start (or queue) the actual chunk download. Empty files and transfers
+	// whose chunks are already cached finalize immediately inside activate.
+	s.activateIncoming(ctx, keyID, state)
+	return nil
 }
 
 func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer transfer.FileOffer, reason string) error {
@@ -433,6 +448,7 @@ func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, s
 			ChunkLen: uint32(ref.Len) + uint32(corecrypto.TagSize),
 		})
 	}
+	requested := false
 	for len(wants) > 0 {
 		n := len(wants)
 		if n > 256 {
@@ -467,9 +483,136 @@ func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, s
 		if err := client.SendControl(protocol.MsgChunkFetch, msg); err != nil {
 			return err
 		}
+		requested = true
 		wants = wants[n:]
 	}
+	if requested {
+		keyID := hex.EncodeToString(transferID)
+		s.filesMu.Lock()
+		if s.incomingFiles[keyID] == state {
+			state.lastChunkRequestAtMs = s.now().UnixMilli()
+			state.chunkRequestAttempts++
+		}
+		s.filesMu.Unlock()
+	}
 	return nil
+}
+
+// incomingChunkStallRetry is the quiet period before a transfer that has
+// already received at least one chunk is asked again for its missing chunks.
+const incomingChunkStallRetry = 30 * time.Second
+
+func (s *Service) incomingActiveLocked() int {
+	active := 0
+	for _, st := range s.incomingFiles {
+		if st.started {
+			active++
+		}
+	}
+	return active
+}
+
+func (s *Service) incomingQueueContainsLocked(keyID string) bool {
+	for _, key := range s.incomingQueue {
+		if key == keyID {
+			return true
+		}
+	}
+	return false
+}
+
+// activateIncoming starts chunk fetching for a newly accepted file when a
+// concurrency slot is free, otherwise appends it to the FIFO queue.
+func (s *Service) activateIncoming(ctx context.Context, keyID string, state *incomingFile) {
+	s.filesMu.Lock()
+	if s.incomingFiles[keyID] != state {
+		s.filesMu.Unlock()
+		return
+	}
+	if state.started {
+		s.filesMu.Unlock()
+		return
+	}
+	if s.maxConcurrentIncoming > 0 && s.incomingActiveLocked() >= s.maxConcurrentIncoming {
+		if !s.incomingQueueContainsLocked(keyID) {
+			s.incomingQueue = append(s.incomingQueue, keyID)
+		}
+		s.filesMu.Unlock()
+		return
+	}
+	state.started = true
+	s.filesMu.Unlock()
+	if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
+		s.logger.Debug("start incoming file transfer failed", "error", err)
+	}
+	if err := s.finalizeIfComplete(ctx, keyID, state); err != nil {
+		s.logger.Warn("finalize incoming file after start failed", "error", err)
+	}
+}
+
+// pumpIncomingQueue starts queued incoming transfers until the concurrency
+// limit is reached again. A zero limit means unlimited.
+func (s *Service) pumpIncomingQueue(ctx context.Context) {
+	for {
+		s.filesMu.Lock()
+		if s.maxConcurrentIncoming > 0 && s.incomingActiveLocked() >= s.maxConcurrentIncoming {
+			s.filesMu.Unlock()
+			return
+		}
+		var nextKey string
+		var next *incomingFile
+		for len(s.incomingQueue) > 0 {
+			key := s.incomingQueue[0]
+			s.incomingQueue = s.incomingQueue[1:]
+			st := s.incomingFiles[key]
+			if st == nil || st.started {
+				continue
+			}
+			nextKey, next = key, st
+			break
+		}
+		if next == nil {
+			s.filesMu.Unlock()
+			return
+		}
+		next.started = true
+		s.filesMu.Unlock()
+		if err := s.requestMissingChunks(ctx, next.transferID, next); err != nil {
+			s.logger.Debug("start queued incoming file failed", "error", err)
+		}
+		if err := s.finalizeIfComplete(ctx, nextKey, next); err != nil {
+			s.logger.Warn("finalize queued incoming file failed", "error", err)
+		}
+	}
+}
+
+// incomingChunkRetryDue reports whether the periodic file sweep should ask
+// again for a started transfer's missing chunks. Before any progress the base
+// retry interval follows fileRetry with exponential backoff (fast recovery for
+// a lazy sender); after chunks began flowing it only retries after a long quiet
+// period, avoiding re-requests of chunks still in flight on a slow link.
+func (s *Service) incomingChunkRetryDue(state *incomingFile, nowMs int64) bool {
+	s.filesMu.Lock()
+	defer s.filesMu.Unlock()
+	if !state.started {
+		return false
+	}
+	last := state.lastChunkRequestAtMs
+	if state.lastChunkProgressAtMs > last {
+		last = state.lastChunkProgressAtMs
+	}
+	if last == 0 {
+		return true
+	}
+	attempts := state.chunkRequestAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	delay := keyGrantRetryDelay(s.fileRetry, attempts)
+	if state.lastChunkProgressAtMs > 0 && delay < incomingChunkStallRetry {
+		delay = incomingChunkStallRetry
+	}
+	return nowMs-last >= delay.Milliseconds()
 }
 
 func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, accept transfer.FileAccept) error {
@@ -570,18 +713,20 @@ func (s *Service) handleFileCancel(ctx context.Context, env envelope.Envelope, c
 	s.finishOutgoingTransfer(ctx, keyID, localstore.TransferCancelled, nil, nil,
 		fmt.Errorf("file transfer cancelled: %s", cancel.Reason))
 	s.filesMu.Lock()
-	if st := s.incomingFiles[keyID]; st != nil && bytesEqual(st.sender, env.Sender) {
-		delete(s.incomingFiles, keyID)
-		s.filesMu.Unlock()
+	var st *incomingFile
+	if candidate := s.incomingFiles[keyID]; candidate != nil && bytesEqual(candidate.sender, env.Sender) {
+		st = candidate
+	}
+	s.filesMu.Unlock()
+	if st != nil {
 		st.record.State = localstore.TransferCancelled
 		st.record.Error = "cancelled: " + cancel.Reason.String()
 		st.record.UpdatedAtMs = s.now().UnixMilli()
 		if err := s.saveTransfer(ctx, st.record); err != nil {
 			return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
 		}
-		return nil
+		s.dropIncoming(keyID, st)
 	}
-	s.filesMu.Unlock()
 	return nil
 }
 
@@ -602,6 +747,12 @@ func (s *Service) handleChunkFrame(ctx context.Context, payload []byte) error {
 		s.logger.Warn("received chunk failed validation", "error", err)
 		return s.cancelIncoming(ctx, state, state.sender, cf.TransferID, transfer.CancelReasonFor(err))
 	}
+	s.filesMu.Lock()
+	if s.incomingFiles[keyID] == state {
+		state.lastChunkProgressAtMs = s.now().UnixMilli()
+		state.chunkRequestAttempts = 0
+	}
+	s.filesMu.Unlock()
 	return s.finalizeIfComplete(ctx, keyID, state)
 }
 
@@ -753,11 +904,29 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 }
 
 func (s *Service) dropIncoming(keyID string, state *incomingFile) {
+	removed := false
 	s.filesMu.Lock()
 	if s.incomingFiles[keyID] == state {
 		delete(s.incomingFiles, keyID)
+		removed = true
+		if len(s.incomingQueue) > 0 {
+			kept := s.incomingQueue[:0]
+			for _, key := range s.incomingQueue {
+				if key != keyID {
+					kept = append(kept, key)
+				}
+			}
+			s.incomingQueue = kept
+		}
 	}
+	hasQueued := len(s.incomingQueue) > 0
 	s.filesMu.Unlock()
+	if removed && hasQueued {
+		// A download slot may have freed (or a queued transfer was cancelled).
+		// Pump asynchronously to avoid recursion when finalize is itself called
+		// from pumpIncomingQueue. With no queued waiters there is nothing to do.
+		go s.pumpIncomingQueue(context.Background())
+	}
 }
 
 func (s *Service) dropOutgoing(keyID string) {
@@ -869,23 +1038,26 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 		}
 	}
 
-	// Request missing chunks for every in-memory receiver, including ones that
-	// survived a temporary disconnect without a process restart.
+	// Requeue every in-memory incoming receiver through the concurrency limit.
+	// Previously active transfers are reset and pumped again (they only ask for
+	// blocks that are still missing); the rest wait in FIFO order. This covers
+	// both restored rows and transfers that survived a temporary disconnect.
 	s.filesMu.Lock()
-	states := make([]*incomingFile, 0, len(s.incomingFiles))
-	for _, state := range s.incomingFiles {
-		states = append(states, state)
+	keys := make([]string, 0, len(s.incomingFiles))
+	for keyID, state := range s.incomingFiles {
+		state.started = false
+		keys = append(keys, keyID)
 	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := s.incomingFiles[keys[i]], s.incomingFiles[keys[j]]
+		if a.record.CreatedAtMs != b.record.CreatedAtMs {
+			return a.record.CreatedAtMs < b.record.CreatedAtMs
+		}
+		return keys[i] < keys[j]
+	})
+	s.incomingQueue = append([]string(nil), keys...)
 	s.filesMu.Unlock()
-	for _, state := range states {
-		if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
-			s.logger.Debug("resume file chunk fetch failed", "error", err)
-			continue
-		}
-		if err := s.finalizeIfComplete(ctx, hex.EncodeToString(state.transferID), state); err != nil {
-			s.logger.Warn("resume file finalize failed", "error", err)
-		}
-	}
+	s.pumpIncomingQueue(ctx)
 	return nil
 }
 

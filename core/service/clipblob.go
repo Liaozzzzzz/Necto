@@ -29,6 +29,9 @@ type pendingBlobClip struct {
 	client   hubClient
 	entry    filelist.Entry
 	applying bool
+	// stale clips are downloaded into history but must not overwrite the
+	// system clipboard when a reconnect delivers an old backlog.
+	stale bool
 }
 
 func blobClipName(kind protocol.ClipKind) string {
@@ -194,7 +197,10 @@ func (s *Service) handleBlobRichClip(ctx context.Context, client hubClient, env 
 		return nil
 	}
 	s.fileListMu.Unlock()
-	p := &pendingBlobClip{eventKey: eventKey, clip: clip, env: env, key: append([]byte(nil), key...), client: client, entry: entry}
+	p := &pendingBlobClip{
+		eventKey: eventKey, clip: clip, env: env, key: append([]byte(nil), key...),
+		client: client, entry: entry, stale: !s.clipAutoApplyAllowed(clip.CreatedAtMs),
+	}
 	s.fileListMu.Lock()
 	if s.pendingBlobClips == nil {
 		s.pendingBlobClips = make(map[string]*pendingBlobClip)
@@ -239,12 +245,7 @@ func (s *Service) handleBlobRichClip(ctx context.Context, client hubClient, env 
 		if err := s.saveTransfer(ctx, state.record); err != nil {
 			return err
 		}
-		if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
-			return err
-		}
-		if err := s.finalizeIfComplete(ctx, keyID, state); err != nil {
-			return err
-		}
+		s.activateIncoming(ctx, keyID, state)
 	}
 	return s.tryApplyBlobClip(ctx, eventKey)
 }
@@ -300,6 +301,10 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 			return err
 		}
 		p.eventID = ev.ID
+		if p.stale {
+			s.finishStaleBlobClip(ctx, p, ev)
+			return nil
+		}
 		if s.apply == nil {
 			_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 			_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, "no clipboard applier configured", 0)
@@ -351,6 +356,10 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 		return err
 	}
 	p.eventID = ev.ID
+	if p.stale {
+		s.finishStaleBlobClip(ctx, p, ev)
+		return nil
+	}
 	applyClip := p.clip
 	// Rebuild an inline view for existing platform writers; localstore keeps
 	// the downloaded bytes as the normal content row.
@@ -385,6 +394,21 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 	delete(s.pendingBlobClips, eventKey)
 	s.fileListMu.Unlock()
 	return nil
+}
+
+func (s *Service) finishStaleBlobClip(ctx context.Context, p *pendingBlobClip, ev localstore.Event) {
+	client := s.currentHubClient()
+	if client == nil {
+		client = p.client
+	}
+	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.completeClipEnvelope(ctx, client, p.env, p.clip, p.key, clipboard.AckStored, staleClipReason, 0)
+	if s.onEvent != nil {
+		s.onEvent(ev)
+	}
+	s.fileListMu.Lock()
+	delete(s.pendingBlobClips, p.eventKey)
+	s.fileListMu.Unlock()
 }
 
 func (s *Service) notifyBlobClips(ctx context.Context) {

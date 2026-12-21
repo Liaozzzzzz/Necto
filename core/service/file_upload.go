@@ -191,7 +191,15 @@ func (s *Service) retryFileTransfers(ctx context.Context) {
 			s.logger.Debug("lazy file upload retry failed", "transfer_id", keyID, "error", err)
 		}
 	}
+	nowMs := s.now().UnixMilli()
 	for _, state := range states {
+		// Only started transfers are eligible; queued ones wait for a free
+		// concurrency slot (pumpIncomingQueue starts them). Retries also back
+		// off per transfer so a slow link or a lazy sender is not flooded with
+		// repeated ChunkFetch requests for the same missing chunks.
+		if !s.incomingChunkRetryDue(state, nowMs) {
+			continue
+		}
 		if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
 			s.logger.Debug("file chunk fetch retry failed", "error", err)
 		}

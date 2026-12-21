@@ -135,6 +135,9 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 	if err != nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "invalid file-list manifest", 0)
 	}
+	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
+		return s.completeStaleFileListClip(ctx, client, env, clip, key, nowMs, list)
+	}
 	if s.lazyFileClipboard && s.onLazyFileList != nil {
 		return s.handleLazyFileListClip(ctx, client, env, clip, key, nowMs, list)
 	}
@@ -216,15 +219,62 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 			if err := s.saveTransfer(ctx, state.record); err != nil {
 				return err
 			}
-			if err := s.requestMissingChunks(ctx, state.transferID, state); err != nil {
-				return err
-			}
-			if err := s.finalizeIfComplete(ctx, keyID, state); err != nil {
-				return err
-			}
+			s.activateIncoming(ctx, keyID, state)
 		}
 	}
 	return s.tryApplyFileList(ctx, eventKey)
+}
+
+// completeStaleFileListClip keeps the descriptor in history but neither writes
+// it to the clipboard nor starts downloading the old files. The companion
+// FileOffers for those transfer ids are ignored later in this connection's
+// backlog so stale file-list backlog does not pull file bytes.
+func (s *Service) completeStaleFileListClip(ctx context.Context, client hubClient, env envelope.Envelope,
+	clip clipboard.ClipPut, key []byte, nowMs int64, list filelist.List) error {
+	preview := ""
+	if clip.Preview != nil {
+		preview = *clip.Preview
+	}
+	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
+		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
+		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
+		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
+	})
+	if errors.Is(err, localstore.ErrDuplicateEvent) {
+		detail, getErr := s.store.GetEvent(ctx, uuid.MustParse(hexToUUID(clip.EventID)).String())
+		ev, err = detail.Event, getErr
+	}
+	if err != nil {
+		return err
+	}
+	s.ignoreStaleFileListTransfers(list)
+	_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+	if s.onEvent != nil {
+		s.onEvent(ev)
+	}
+	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckStored, staleClipReason, 0)
+}
+
+func (s *Service) ignoreStaleFileListTransfers(list filelist.List) {
+	nowMs := s.now().UnixMilli()
+	s.fileListMu.Lock()
+	defer s.fileListMu.Unlock()
+	for id, at := range s.staleFileListTransfers {
+		if nowMs-at > 7*24*60*60*1000 {
+			delete(s.staleFileListTransfers, id)
+		}
+	}
+	for _, entry := range list.Entries {
+		s.staleFileListTransfers[hex.EncodeToString(entry.TransferID)] = nowMs
+	}
+}
+
+func (s *Service) isStaleFileListTransfer(transferID []byte) bool {
+	s.fileListMu.Lock()
+	defer s.fileListMu.Unlock()
+	_, ok := s.staleFileListTransfers[hex.EncodeToString(transferID)]
+	return ok
 }
 
 func hexToUUID(id []byte) string {

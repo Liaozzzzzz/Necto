@@ -195,6 +195,14 @@ type Options struct {
 	// AutoAcceptFiles accepts FileOffers immediately. Desktop callers usually
 	// pass file.auto_accept from config.
 	AutoAcceptFiles bool
+	// AutoApplyMaxAge bounds automatic clipboard write-back for remote clips.
+	// Older backlog items are still stored in history and acked as stored but
+	// are not written to the system clipboard. Zero applies everything.
+	AutoApplyMaxAge time.Duration
+	// MaxConcurrentIncomingFiles bounds how many incoming file transfers may
+	// fetch chunks at once. Further transfers are accepted and wait in a FIFO
+	// queue until a slot frees. Zero means unlimited.
+	MaxConcurrentIncomingFiles int
 	// UploadPolicy selects when encrypted file chunks are uploaded: "eager"
 	// (before FileOffer) or "lazy" (after the receiver accepts). Empty selects
 	// eager.
@@ -369,6 +377,12 @@ type Service struct {
 	incomingFiles   map[string]*incomingFile
 	outgoingFiles   map[string]*outgoingFile
 	lanTransfers    map[string]*lanTransfer
+	// The incoming file queue bounds concurrent chunk downloads. Both fields
+	// are guarded by filesMu.
+	incomingQueue          []string
+	maxConcurrentIncoming  int
+	autoApplyMaxAge        time.Duration
+	staleFileListTransfers map[string]int64
 
 	flushMu sync.Mutex
 }
@@ -550,7 +564,9 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry,
-		incomingFiles: make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
+		autoApplyMaxAge: opts.AutoApplyMaxAge, maxConcurrentIncoming: opts.MaxConcurrentIncomingFiles,
+		staleFileListTransfers: make(map[string]int64),
+		incomingFiles:          make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
 		onDeliveryChanged: opts.OnDeliveryChanged, onClipControl: opts.OnClipControl,
 		applyClip:      opts.ApplyClip,
@@ -607,6 +623,44 @@ func (s *Service) currentDownloadDir() string {
 	s.filesMu.Lock()
 	defer s.filesMu.Unlock()
 	return s.downloadDir
+}
+
+// SetAutoApplyMaxAge changes the stale-clipboard threshold for future
+// envelopes. Zero restores always-apply behaviour.
+func (s *Service) SetAutoApplyMaxAge(age time.Duration) {
+	if age < 0 {
+		age = 0
+	}
+	s.mu.Lock()
+	s.autoApplyMaxAge = age
+	s.mu.Unlock()
+}
+
+func (s *Service) clipAutoApplyAllowed(createdAtMs int64) bool {
+	s.mu.Lock()
+	age := s.autoApplyMaxAge
+	s.mu.Unlock()
+	if age <= 0 || createdAtMs <= 0 {
+		return true
+	}
+	return s.now().UnixMilli()-createdAtMs <= age.Milliseconds()
+}
+
+const staleClipReason = "stale clipboard backlog; stored to history only"
+
+// SetMaxConcurrentIncomingFiles changes the simultaneous incoming-file limit
+// and immediately starts queued transfers when the new limit allows it.
+func (s *Service) SetMaxConcurrentIncomingFiles(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
+	s.filesMu.Lock()
+	s.maxConcurrentIncoming = limit
+	hasQueued := len(s.incomingQueue) > 0
+	s.filesMu.Unlock()
+	if hasQueued {
+		go s.pumpIncomingQueue(context.Background())
+	}
 }
 
 // Status returns a snapshot of the connection state.
@@ -773,8 +827,16 @@ func (s *Service) keyForSend() (uint32, []byte, error) {
 	return epoch, key, nil
 }
 
+// outboxSendWindow bounds how many envelopes this connection has sent but not
+// yet had acknowledged at the hub. A reconnect with a long offline backlog is
+// therefore drained at a steady pace instead of dumping every row at once.
+const outboxSendWindow = 64
+
 // flushOutbox serializes the pending sends. The row stays pending until the
-// hub's EnvelopeAck arrives; a reconnect can therefore safely resend it.
+// hub's EnvelopeAck arrives, but a successful send leases it until the ack
+// timeout (or a fresh connection) so re-querying the queue after another ack
+// does not resend the rows already in flight. Only as many rows as fit under
+// outboxSendWindow are offered.
 func (s *Service) flushOutbox(ctx context.Context) error {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
@@ -784,7 +846,16 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 	if client == nil {
 		return nil
 	}
-	items, err := s.store.PendingOutbox(ctx, s.now().UnixMilli(), 64)
+	nowMs := s.now().UnixMilli()
+	inFlight, err := s.store.CountOutboxAwaitingAck(ctx, nowMs)
+	if err != nil {
+		return err
+	}
+	room := outboxSendWindow - inFlight
+	if room <= 0 {
+		return nil
+	}
+	items, err := s.store.PendingOutbox(ctx, nowMs, room)
 	if err != nil {
 		return err
 	}
@@ -795,6 +866,14 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 		if err := client.SendEnvelope(entry.Payload); err != nil {
 			next := s.now().Add(s.retryMin).UnixMilli()
 			_ = s.store.DeferOutbox(context.Background(), entry.MsgID, next, err.Error())
+			return err
+		}
+		// Lease the row while its EnvelopeAck is in flight. Attempts is
+		// incremented by DeferOutbox so the retry backoff grows if the ack is
+		// lost. ErrOutboxNotFound means the ack already arrived; that is fine.
+		next := s.now().Add(keyGrantRetryDelay(s.deliveryRetry, entry.Attempts+1)).UnixMilli()
+		if err := s.store.DeferOutbox(ctx, entry.MsgID, next, ""); err != nil &&
+			!errors.Is(err, localstore.ErrOutboxNotFound) {
 			return err
 		}
 	}
@@ -1004,6 +1083,10 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 			case <-stopDeliveryRetry:
 				return
 			case <-ticker.C:
+				// Retry rows whose ack timeout expired without an EnvelopeAck.
+				if err := s.flushOutbox(ctx); err != nil {
+					s.logger.Debug("outbox retry sweep failed", "error", err)
+				}
 				s.retryPendingDeliveries(ctx, false)
 			}
 		}
@@ -1151,6 +1234,11 @@ func (s *Service) syncAfterConnect(ctx context.Context, client hubClient) error 
 	// before this device starts reading. Force one retry sweep anyway so a
 	// receipt that was lost before the reconnect is re-armed and replayed.
 	s.retryPendingKeyGrants(ctx, true)
+	// Retry every row the previous connection sent but never got acked; their
+	// old send leases must not delay them on the new connection.
+	if _, err := s.store.ResetOutboxSendLeases(ctx); err != nil {
+		s.logger.Debug("reset outbox send leases after connect failed", "error", err)
+	}
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("flush outbox after connect failed", "error", err)
 	}
@@ -1300,15 +1388,19 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		if err != nil {
 			return nil
 		}
-		if err := s.store.AckOutbox(ctx, msgID); err != nil && !errors.Is(err, localstore.ErrOutboxNotFound) {
-			return err
-		} else if err == nil {
-			if _, err := s.store.MarkDeliveriesSent(ctx, msgID, s.now().UnixMilli()); err != nil {
-				return err
+		if err := s.store.AckOutbox(ctx, msgID); err != nil {
+			if errors.Is(err, localstore.ErrOutboxNotFound) {
+				// Duplicate/unknown ack: no state changed. Flushing here would
+				// make every repeated ack re-send the pending window.
+				return nil
 			}
+			return err
 		}
-		// The ack frees space in the current batch; drain another batch if the
-		// outbox has more than 64 rows.
+		if _, err := s.store.MarkDeliveriesSent(ctx, msgID, s.now().UnixMilli()); err != nil {
+			return err
+		}
+		// The ack frees one window slot; flushOutbox offers at most that many
+		// next rows that are not already leased.
 		return s.flushOutbox(ctx)
 	case protocol.MsgEnvelopeReject:
 		msgID, err := codec.GetBytes(c.Msg, 1)
@@ -1577,6 +1669,14 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
+	}
+	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
+		// Keep the history entry but do not overwrite the current clipboard with
+		// an old backlog item during reconnect catch-up.
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckStored, staleClipReason, 0)
 	}
 	if s.apply == nil {
 		if s.onEvent != nil {
