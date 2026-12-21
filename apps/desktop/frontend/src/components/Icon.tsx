@@ -24,6 +24,8 @@ export type IconName =
   | "spark"
   | "chevronRight"
   | "chevronDown"
+  | "plus"
+  | "minus"
   | "folder"
   | "file"
   | "files"
@@ -151,6 +153,8 @@ const paths: Record<IconName, ReactNode> = {
   ),
   chevronRight: <path d="m9 5 7 7-7 7" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M5 12h14" />,
   folder: (
     <>
       <path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z" />

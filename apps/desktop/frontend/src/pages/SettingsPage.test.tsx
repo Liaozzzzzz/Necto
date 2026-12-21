@@ -102,4 +102,26 @@ describe("SettingsPage", () => {
       download_dir: "C:/Users/test/Downloads",
     })));
   });
+
+  it("edits the numeric limits with the shared NumberInput", async () => {
+    const user = userEvent.setup();
+    const settings = makeSettings();
+    const onSave = vi.fn(async (input: SettingsUpdate) => makeSettings({ ...settings, ...input }));
+    render(<SettingsPage settings={settings} onSave={onSave} />);
+
+    const clipAge = screen.getByRole("spinbutton", { name: "剪贴板自动应用最近分钟数" });
+    const fileLimit = screen.getByRole("spinbutton", { name: "同时接收的文件数量" });
+    await user.clear(clipAge);
+    await user.type(clipAge, "120");
+    await user.click(screen.getByRole("button", { name: "增加同时接收的文件数量" }));
+
+    expect(clipAge).toHaveValue(120);
+    expect(fileLimit).toHaveValue(4);
+
+    await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      auto_apply_max_age_minutes: 120,
+      max_concurrent_incoming: 4,
+    })));
+  });
 });

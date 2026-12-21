@@ -5,6 +5,7 @@ import type { DesktopSettings, SettingsUpdate } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { NumberInput } from "../components/NumberInput";
 import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 
@@ -231,19 +232,14 @@ export function SettingsPage({
                   description="设备重连补收消息时，早于这个时间的剪贴板内容仍会进入历史，但不会自动覆盖当前剪贴板。填 0 表示不限制（总是自动应用）。"
                 >
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
+                    <NumberInput
+                      label="剪贴板自动应用最近分钟数"
+                      value={draft.auto_apply_max_age_minutes}
                       min={0}
                       max={10080}
-                      aria-label="剪贴板自动应用最近分钟数"
-                      value={draft.auto_apply_max_age_minutes}
-                      onChange={(event) =>
-                        setDraft((current) => ({
-                          ...current,
-                          auto_apply_max_age_minutes: Math.max(0, Number(event.target.value) || 0),
-                        }))
+                      onChange={(value) =>
+                        setDraft((current) => ({ ...current, auto_apply_max_age_minutes: value }))
                       }
-                      className={cn(inputClass, "w-[110px]")}
                     />
                     <span className="text-[11px] text-muted">分钟</span>
                   </div>
@@ -296,19 +292,14 @@ export function SettingsPage({
                   title="同时接收的文件数量"
                   description="同一时间最多下载多少个文件；超过数量的文件会进入队列，等前面的文件完成后再依次接收。填 0 表示不限制。"
                 >
-                  <input
-                    type="number"
+                  <NumberInput
+                    label="同时接收的文件数量"
+                    value={draft.max_concurrent_incoming}
                     min={0}
                     max={32}
-                    aria-label="同时接收的文件数量"
-                    value={draft.max_concurrent_incoming}
-                    onChange={(event) =>
-                      setDraft((current) => ({
-                        ...current,
-                        max_concurrent_incoming: Math.max(0, Number(event.target.value) || 0),
-                      }))
+                    onChange={(value) =>
+                      setDraft((current) => ({ ...current, max_concurrent_incoming: value }))
                     }
-                    className={cn(inputClass, "w-[110px]")}
                   />
                 </SettingRow>
               </div>
