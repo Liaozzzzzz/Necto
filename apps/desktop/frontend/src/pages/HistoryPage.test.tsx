@@ -102,6 +102,19 @@ describe("HistoryPage filter layout", () => {
   });
 });
 
+describe("HistoryPage detail scrolling", () => {
+  it("scrolls with the page instead of pinning the detail pane", () => {
+    const detail = makeDetail({ text: "a tall detail" });
+    renderDetail(detail);
+    const pane = screen.getByRole("complementary");
+
+    expect(pane).not.toHaveClass("sticky");
+    expect(pane).not.toHaveClass("overflow-y-auto");
+    expect(pane).toHaveClass("overflow-hidden");
+  });
+});
+
+
 describe("HistoryPage delivery ledger", () => {
   it("shows per-recipient ClipAck state, attempts and failure reason", () => {
     const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a6", preview: "synced" });

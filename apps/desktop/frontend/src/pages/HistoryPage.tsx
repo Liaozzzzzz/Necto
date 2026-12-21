@@ -509,7 +509,7 @@ export function HistoryPage({
           )}
         </section>
 
-        <aside className={cn(panel, "sticky top-2 overflow-hidden")}>
+        <aside className={cn(panel, "overflow-hidden")}>
           <div className="border-b border-line/70 px-5 py-4">
             <p className={eyebrow}>DETAIL · 详情</p>
             <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
