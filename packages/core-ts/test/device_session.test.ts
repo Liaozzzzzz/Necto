@@ -3,7 +3,7 @@ import {
   ClipAckResult, ClipKind, DeviceCapabilities, DeviceSession, MessageTypes, SealedKind, decodeEnvelope,
   decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
-  encodeFileAccept, encodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
+  encodeFileAccept, encodeFileDone, decodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   encodeClipPin, decodeClipPin, encodeClipDelete,
   encodeChunkFrame, encodeManifest, decodeManifest, computeManifestId, sealChunk, fastCdcSplit,
   CHUNKER_FASTCDC, COMPRESS_NONE,
@@ -783,6 +783,112 @@ describe("DeviceSession inbound files", () => {
     expect(result.blobId).toEqual(received[0].blobId);
     await senderSession.stop();
     await receiverSession.stop();
+  });
+
+  it("queues extra incoming files behind the concurrent limit", async () => {
+    const senderA = generateIdentity();
+    const senderB = generateIdentity();
+    const receiver = generateIdentity();
+    const transportA = new FakeTransport();
+    const transportB = new FakeTransport();
+    const transportR = new FakeTransport();
+    const received: any[] = [];
+    const receiverSession = await baseSession(receiver, transportR, {
+      onFileReceived: (record) => { received.push(record); },
+      maxIncomingFileBytes: 4 * 1024 * 1024,
+      maxConcurrentIncomingFiles: 1,
+    });
+    const senderSessionA = await baseSession(senderA, transportA, {
+      random: (n) => new Uint8Array(n).fill(0xa1),
+    });
+    const senderSessionB = await baseSession(senderB, transportB, {
+      random: (n) => new Uint8Array(n).fill(0xb2),
+    });
+    for (const session of [receiverSession, senderSessionA, senderSessionB]) session.start();
+    transportR.push(devList([senderA, senderB]));
+    transportA.push(devList([receiver]));
+    transportB.push(devList([receiver]));
+    await waitFor(() => receiverSession.devices().length === 2 &&
+      senderSessionA.devices().length === 1 && senderSessionB.devices().length === 1, "DevLists");
+
+    const dataA = Uint8Array.from({ length: 500_000 }, (_, i) => (i * 7 + 1) & 0xff);
+    const dataB = Uint8Array.from({ length: 500_000 }, (_, i) => (i * 13 + 5) & 0xff);
+    const promiseA = senderSessionA.sendFile(dataA, "a.bin", { timeoutMs: 8000 });
+    await waitFor(() => transportA.sentEnvelopes.some(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "offer A");
+    const offerABytes = transportA.sentEnvelopes.find(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer)!;
+    const offerA = decodeFileOffer(openEnvelope(decodeEnvelope(offerABytes), k1, senderA.ed25519Public).msgBytes);
+    transportR.push({ kind: SealedKind.Envelope, payload: offerABytes });
+    await waitFor(() => transportR.controls.some(c => c.type === MessageTypes.ChunkFetch), "first ChunkFetch");
+
+    const promiseB = senderSessionB.sendFile(dataB, "b.bin", { timeoutMs: 8000 });
+    await waitFor(() => transportB.sentEnvelopes.some(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer), "offer B");
+    const offerBBytes = transportB.sentEnvelopes.find(bytes => decodeEnvelope(bytes).bodyType === MessageTypes.FileOffer)!;
+    const offerB = decodeFileOffer(openEnvelope(decodeEnvelope(offerBBytes), k1, senderB.ed25519Public).msgBytes);
+    transportR.push({ kind: SealedKind.Envelope, payload: offerBBytes });
+    await waitFor(() => transportR.sentEnvelopes.filter(bytes =>
+      decodeEnvelope(bytes).bodyType === MessageTypes.FileAccept).length === 2, "both FileAccept envelopes");
+    const fetches = () => transportR.controls.filter(c => c.type === MessageTypes.ChunkFetch)
+      .map(c => decodeChunkFetch(encodeCbor(c.msg as any)));
+    expect(fetches().some(f => hexId(f.transferId) === hexId(offerA.transferId))).toBe(true);
+    expect(fetches().some(f => hexId(f.transferId) === hexId(offerB.transferId))).toBe(false);
+
+    const deliver = async (senderTransport: FakeTransport, fetch: ReturnType<typeof decodeChunkFetch>) => {
+      const byIndex = new Map(senderTransport.chunks.map(encoded => {
+        const frame = decodeChunkFrame(encoded);
+        return [frame.index, encoded] as const;
+      }));
+      for (const want of fetch.want) await transportR.deliverChunk(byIndex.get(want.index)!);
+    };
+    const fetchA = fetches().find(f => hexId(f.transferId) === hexId(offerA.transferId))!;
+    await deliver(transportA, fetchA);
+    await waitFor(() => received.length === 1, "first file received");
+    await waitFor(() => fetches().some(f => hexId(f.transferId) === hexId(offerB.transferId)), "second ChunkFetch after slot frees");
+    const fetchB = fetches().find(f => hexId(f.transferId) === hexId(offerB.transferId))!;
+    await deliver(transportB, fetchB);
+    await waitFor(() => received.length === 2, "second file received");
+    expect(received.find(r => r.name === "a.bin")!.data).toEqual(dataA);
+    expect(received.find(r => r.name === "b.bin")!.data).toEqual(dataB);
+
+    for (const bytes of transportR.sentEnvelopes) {
+      const env = decodeEnvelope(bytes);
+      if (env.bodyType !== MessageTypes.FileDone) continue;
+      const done = decodeFileDone(openEnvelope(env, k1, receiver.ed25519Public).msgBytes);
+      if (hexId(done.transferId) === hexId(offerA.transferId)) {
+        transportA.push({ kind: SealedKind.Envelope, payload: bytes });
+      } else if (hexId(done.transferId) === hexId(offerB.transferId)) {
+        transportB.push({ kind: SealedKind.Envelope, payload: bytes });
+      }
+    }
+    await Promise.all([promiseA, promiseB]);
+    await receiverSession.stop();
+    await senderSessionA.stop();
+    await senderSessionB.stop();
+  });
+});
+
+describe("DeviceSession backlog limits", () => {
+  it("stores a stale ClipPut without applying and acknowledges Stored", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      onClip: (record) => { records.push(record); },
+      autoApplyMaxAgeMs: 60_000,
+      nowMs: () => 1_766_000_100_000,
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList");
+
+    const { env } = clipEnvelope(sender, "stale backlog", 7);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => records.length === 1, "stale clip callback");
+    await waitFor(() => transport.sentEnvelopes.length === 1, "stale ClipAck");
+    const ack = openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public);
+    expect(ack.result).toBe(ClipAckResult.Stored);
+    expect(ack.reason).toContain("stale");
+    await session.stop();
   });
 });
 

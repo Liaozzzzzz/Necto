@@ -93,7 +93,7 @@ test('a sensitive rich clip keeps its payload for later copying without being ap
 
 test('non-sensitive incoming text still writes the system clipboard', async () => {
   const runtime = new MobileRuntime();
-  await handle(runtime, incoming({text: 'normal text', sensitive: false}));
+  await handle(runtime, incoming({text: 'normal text', sensitive: false, createdAtMs: Date.now()}));
 
   expect(native.writeClipboard).toHaveBeenCalledWith('normal text');
   expect(runtime.getSnapshot().history[0]).toMatchObject({

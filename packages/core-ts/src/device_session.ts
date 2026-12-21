@@ -251,6 +251,10 @@ export interface DeviceSessionConfig {
   onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   /** Upper bound for one incoming file (default 128 MiB). */
   maxIncomingFileBytes?: number;
+  /** Max incoming files downloading concurrently; further offers queue. 0 = unlimited. */
+  maxConcurrentIncomingFiles?: number;
+  /** Remote clips older than this are stored but not written to the clipboard. 0 = always apply. */
+  autoApplyMaxAgeMs?: number;
   /** Optional persistence hook for direct-peer resume across connections. */
   fileResumeStore?: DeviceFileResumeStore;
   onStateChange?: (state: DeviceSessionState) => void;
@@ -282,6 +286,8 @@ interface IncomingFile {
   manifest?: Manifest;
   chunks: Map<number, Uint8Array>;
   finalizing: boolean;
+  /** True once this transfer has a concurrent-download slot and asked for chunks. */
+  started?: boolean;
 }
 
 const DEFAULT_MAX_INCOMING_FILE_BYTES = 128 * 1024 * 1024;
@@ -385,6 +391,9 @@ export class DeviceSession {
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   private readonly maxIncomingFileBytes: number;
+  private maxConcurrentIncomingFiles: number;
+  private autoApplyMaxAgeMs: number;
+  private readonly incomingQueue: string[] = [];
   private readonly fileResumeStore?: DeviceFileResumeStore;
   private readonly directPeer: boolean;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
@@ -429,6 +438,10 @@ export class DeviceSession {
     this.onNotificationReply = config.onNotificationReply;
     this.onFileReceived = config.onFileReceived;
     this.maxIncomingFileBytes = config.maxIncomingFileBytes ?? DEFAULT_MAX_INCOMING_FILE_BYTES;
+    const incomingLimit = Number(config.maxConcurrentIncomingFiles ?? 0);
+    this.maxConcurrentIncomingFiles = Number.isFinite(incomingLimit) && incomingLimit > 0 ? Math.floor(incomingLimit) : 0;
+    const maxAge = Number(config.autoApplyMaxAgeMs ?? 0);
+    this.autoApplyMaxAgeMs = Number.isFinite(maxAge) && maxAge > 0 ? Math.floor(maxAge) : 0;
     this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
     this.onStateChange = config.onStateChange;
@@ -1135,8 +1148,8 @@ export class DeviceSession {
     }
     const incoming = this.incomingFiles.get(key);
     if (incoming) {
-      this.incomingFiles.delete(key);
-      this.fileResumeStore?.remove(incoming.sender, transferId);
+      this.forgetIncoming(key);
+      this.pumpIncomingFiles();
       return true;
     }
     return false;
@@ -1326,10 +1339,14 @@ export class DeviceSession {
       kind: clip.kind, text, inline: clip.payload.inline.slice(),
       preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive, pinned: clip.pinned,
     };
+    const stale = this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 &&
+      this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
     try {
       await this.onClip(record);
       if (clip.sensitive) {
         sendOutcome(ClipAckResult.Stored, "sensitive: stored; manual confirmation required");
+      } else if (stale) {
+        sendOutcome(ClipAckResult.Stored, "stale clipboard backlog; stored to history only");
       } else {
         sendOutcome(ClipAckResult.Applied);
       }
@@ -1372,21 +1389,30 @@ export class DeviceSession {
     this.transport.sendEnvelope(encodeEnvelope(env));
   }
 
+  /** Remove an incoming transfer from the map and wait queue (caller pumps slots). */
+  private forgetIncoming(keyHex: string): void {
+    const state = this.incomingFiles.get(keyHex);
+    this.incomingFiles.delete(keyHex);
+    const queued = this.incomingQueue.indexOf(keyHex);
+    if (queued >= 0) this.incomingQueue.splice(queued, 1);
+    if (state) this.fileResumeStore?.remove(state.sender, state.transferId);
+  }
+
   private async rejectIncoming(state: IncomingFile, reason: string): Promise<void> {
-    this.incomingFiles.delete(hexBytes(state.transferId));
-    this.fileResumeStore?.remove(state.sender, state.transferId);
+    this.forgetIncoming(hexBytes(state.transferId));
     const accept: FileAccept = {
       transferId: state.transferId.slice(), accept: false, needManifest: false,
       have: [], reason, concurrency: 1,
     };
     await this.sendFileBody(state.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId);
+    this.pumpIncomingFiles();
   }
 
   private async failIncoming(state: IncomingFile, reason: CancelReason): Promise<void> {
-    this.incomingFiles.delete(hexBytes(state.transferId));
-    this.fileResumeStore?.remove(state.sender, state.transferId);
+    this.forgetIncoming(hexBytes(state.transferId));
     const cancel: FileCancel = {transferId: state.transferId.slice(), reason};
     await this.sendFileBody(state.sender, MessageTypes.FileCancel, encodeFileCancel(cancel), state.transferId);
+    this.pumpIncomingFiles();
   }
 
   private sendChunkFetch(fetch: ChunkFetch): void {
@@ -1447,20 +1473,87 @@ export class DeviceSession {
       have, concurrency: 4,
     };
     await this.sendFileBody(env.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId);
+    this.activateIncomingFile(keyHex);
+    await this.finalizeIncomingIfComplete(keyHex);
+  }
+
+  /** Send ChunkFetch batches for a started hub transfer's missing chunks. */
+  private sendMissingChunkRequests(state: IncomingFile): void {
+    if (this.directPeer || !state.manifest) return;
     const missing: ChunkWant[] = [];
-    manifest.chunks.forEach((ref, index) => {
-      if (!state!.chunks.has(index)) {
+    state.manifest.chunks.forEach((ref, index) => {
+      if (!state.chunks.has(index)) {
         missing.push({
           chunkId: ref.chunkId.slice(), index, offset: ref.offset, chunkLen: ref.len + 16,
         });
       }
     });
-    if (!this.directPeer) {
-      for (let i = 0; i < missing.length; i += 256) {
-        this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
-      }
+    for (let i = 0; i < missing.length; i += 256) {
+      this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
     }
-    await this.finalizeIncomingIfComplete(keyHex);
+  }
+
+  private activeIncomingCount(): number {
+    let active = 0;
+    for (const state of this.incomingFiles.values()) {
+      if (state.started) active += 1;
+    }
+    return active;
+  }
+
+  /**
+   * Start chunk fetching when a concurrency slot is free; otherwise park the
+   * offer in a FIFO queue. Already-started transfers keep their slot and are
+   * re-asked for missing chunks on a repeated offer.
+   */
+  private activateIncomingFile(keyHex: string): void {
+    const state = this.incomingFiles.get(keyHex);
+    if (!state || !state.manifest) return;
+    if (state.started) {
+      this.sendMissingChunkRequests(state);
+      return;
+    }
+    if (this.directPeer) {
+      // Direct peers stream chunks right after FileAccept, without ChunkFetch.
+      state.started = true;
+      return;
+    }
+    if (this.maxConcurrentIncomingFiles > 0 && this.activeIncomingCount() >= this.maxConcurrentIncomingFiles) {
+      if (!this.incomingQueue.includes(keyHex)) this.incomingQueue.push(keyHex);
+      return;
+    }
+    state.started = true;
+    this.sendMissingChunkRequests(state);
+  }
+
+  private pumpIncomingFiles(): void {
+    for (;;) {
+      if (this.maxConcurrentIncomingFiles > 0 && this.activeIncomingCount() >= this.maxConcurrentIncomingFiles) return;
+      let next: IncomingFile | undefined;
+      while (this.incomingQueue.length > 0) {
+        const key = this.incomingQueue.shift()!;
+        const state = this.incomingFiles.get(key);
+        if (!state || state.started || !state.manifest) continue;
+        next = state;
+        break;
+      }
+      if (!next) return;
+      next.started = true;
+      this.sendMissingChunkRequests(next);
+    }
+  }
+
+  /** Change the simultaneous incoming file limit; queued offers start immediately when room frees. */
+  setMaxConcurrentIncomingFiles(limit: number): void {
+    const n = Number(limit);
+    this.maxConcurrentIncomingFiles = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    this.pumpIncomingFiles();
+  }
+
+  /** Update the stale-clipboard threshold used by subsequent ClipPut messages. */
+  setAutoApplyMaxAgeMs(maxAgeMs: number): void {
+    const n = Number(maxAgeMs);
+    this.autoApplyMaxAgeMs = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
   }
 
   /** Transport callback for BLOB_CHUNK frames returned by ChunkFetch. */
@@ -1529,8 +1622,8 @@ export class DeviceSession {
         chunkCount: manifest.chunks.length, ok: true,
       };
       await this.sendFileBody(state.sender, MessageTypes.FileDone, encodeFileDone(done), state.transferId);
-      this.incomingFiles.delete(keyHex);
-      this.fileResumeStore?.remove(state.sender, state.transferId);
+      this.forgetIncoming(keyHex);
+      this.pumpIncomingFiles();
     } catch (err) {
       if (this.incomingFiles.has(keyHex)) {
         this.noteError(err);
@@ -1565,8 +1658,8 @@ export class DeviceSession {
     const key = hexBytes(cancel.transferId);
     const incoming = this.incomingFiles.get(key);
     if (incoming) {
-      this.incomingFiles.delete(key);
-      this.fileResumeStore?.remove(incoming.sender, cancel.transferId);
+      this.forgetIncoming(key);
+      this.pumpIncomingFiles();
     }
   }
 

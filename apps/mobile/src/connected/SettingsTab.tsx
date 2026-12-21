@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, Text, TextInput, View} from 'react-native';
 import type {RuntimeSnapshot} from '../runtime';
 import {mobileRuntime as runtime} from '../appRuntime';
 import {C} from '../theme';
@@ -33,10 +33,50 @@ function InfoRow({
 }
 
 export function SettingsTab({snapshot}: {snapshot: RuntimeSnapshot}) {
-  const [busy, setBusy] = useState<'pause' | 'reconnect' | null>(null);
+  const [busy, setBusy] = useState<'pause' | 'reconnect' | 'files' | 'clips' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fileLimit, setFileLimit] = useState(String(snapshot.maxConcurrentIncomingFiles ?? 3));
+  const [clipAge, setClipAge] = useState(String(snapshot.autoApplyMaxAgeMinutes ?? 10));
   const notificationsOn = snapshot.notificationListenerEnabled === true;
+
+  const saveFileLimit = async () => {
+    if (busy) return;
+    setBusy('files');
+    setError(null);
+    setNotice(null);
+    try {
+      const value = Number(fileLimit);
+      if (!Number.isInteger(value) || value < 0 || value > 32) {
+        throw new Error('同时接收的文件数量需要在 0 到 32 之间（0 表示不限制）。');
+      }
+      await runtime.setMaxConcurrentIncomingFiles(value);
+      setNotice('已保存同时接收的文件数量。');
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveClipAge = async () => {
+    if (busy) return;
+    setBusy('clips');
+    setError(null);
+    setNotice(null);
+    try {
+      const value = Number(clipAge);
+      if (!Number.isInteger(value) || value < 0 || value > 10080) {
+        throw new Error('剪贴板自动应用时长需要在 0 到 10080 分钟之间（0 表示不限制）。');
+      }
+      await runtime.setAutoApplyMaxAgeMinutes(value);
+      setNotice('已保存剪贴板自动应用时长。');
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const togglePause = async () => {
     if (busy) return;
@@ -152,6 +192,49 @@ export function SettingsTab({snapshot}: {snapshot: RuntimeSnapshot}) {
       </Panel>
 
       <Panel>
+        <Text style={ui.eyebrow}>FILES · 文件与剪贴板</Text>
+        <Text style={ui.sectionTitle}>同时接收的文件数量</Text>
+        <Text style={ui.body}>
+          同一时间最多接收多少个文件；超过数量的文件会排队，等前面的文件完成后再依次接收。0 表示不限制。
+        </Text>
+        <View style={styles.inputRow}>
+          <TextInput
+            accessibilityLabel="同时接收的文件数量"
+            style={styles.numberInput}
+            value={fileLimit}
+            onChangeText={setFileLimit}
+            keyboardType="number-pad"
+            maxLength={2}
+          />
+          <Button
+            label={busy === 'files' ? '保存中…' : '保存'}
+            variant="secondary"
+            disabled={busy !== null}
+            onPress={() => void saveFileLimit()}
+          />
+        </View>
+        <Text style={[ui.body, styles.subSection]}>
+          重连补同步时，超过下面分钟数的远端剪贴板只写入历史，不自动覆盖当前剪贴板。0 表示不限制。
+        </Text>
+        <View style={styles.inputRow}>
+          <TextInput
+            accessibilityLabel="补同步自动应用最近分钟数"
+            style={styles.numberInput}
+            value={clipAge}
+            onChangeText={setClipAge}
+            keyboardType="number-pad"
+            maxLength={5}
+          />
+          <Button
+            label={busy === 'clips' ? '保存中…' : '保存'}
+            variant="secondary"
+            disabled={busy !== null}
+            onPress={() => void saveClipAge()}
+          />
+        </View>
+      </Panel>
+
+      <Panel>
         <Text style={ui.eyebrow}>NOTIFY · 通知同步</Text>
         <Text style={ui.sectionTitle}>
           {snapshot.notificationListenerEnabled === null
@@ -241,6 +324,20 @@ const styles = StyleSheet.create({
   },
   mono: {fontFamily: 'monospace', fontSize: 10.5, lineHeight: 16},
   permissionRow: {marginTop: 4},
+  inputRow: {flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4},
+  numberInput: {
+    minWidth: 88,
+    borderWidth: 1,
+    borderColor: C.divider,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.ink,
+    backgroundColor: C.paperInput,
+  },
+  subSection: {marginTop: 16},
   permissionLabel: {fontSize: 12, fontWeight: '600', color: C.ink},
   permissionValue: {fontSize: 10.5, color: C.muted, marginTop: 2},
   aboutFooter: {

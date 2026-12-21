@@ -120,6 +120,10 @@ export interface RuntimeSnapshot {
   pairingOutcome: PairingOutcome | null;
   /** Bounded live progress for a shared file; null when nothing is sending. */
   shareTransfer?: ShareTransferProgress | null;
+  /** Max simultaneous incoming file downloads; 0 = unlimited. */
+  maxConcurrentIncomingFiles?: number;
+  /** Clips older than this are stored without writing the clipboard; 0 = always apply. */
+  autoApplyMaxAgeMinutes?: number;
 }
 
 export interface ShareTransferProgress {
@@ -145,7 +149,12 @@ interface PendingMemberAdmit {
 interface Settings {
   deviceName: string;
   paused: boolean;
+  maxConcurrentIncomingFiles: number;
+  autoApplyMaxAgeMinutes: number;
 }
+
+const DEFAULT_MAX_CONCURRENT_INCOMING = 3;
+const DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES = 10;
 
 function errorText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
@@ -181,7 +190,13 @@ function parseSettings(text: string | null): Settings | null {
   try {
     const raw = JSON.parse(text) as Partial<Settings>;
     if (typeof raw.deviceName !== 'string' || typeof raw.paused !== 'boolean') return null;
-    return {deviceName: raw.deviceName, paused: raw.paused};
+    const maxConcurrent = typeof raw.maxConcurrentIncomingFiles === 'number' ? raw.maxConcurrentIncomingFiles : DEFAULT_MAX_CONCURRENT_INCOMING;
+    const autoAge = typeof raw.autoApplyMaxAgeMinutes === 'number' ? raw.autoApplyMaxAgeMinutes : DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES;
+    return {
+      deviceName: raw.deviceName, paused: raw.paused,
+      maxConcurrentIncomingFiles: Math.max(0, Math.min(32, Math.floor(maxConcurrent) || 0)),
+      autoApplyMaxAgeMinutes: Math.max(0, Math.min(10080, Math.floor(autoAge) || 0)),
+    };
   } catch {
     return null;
   }
@@ -247,7 +262,11 @@ export class MobileRuntime {
   private identity: DeviceIdentity | null = null;
   private binding: StoredBinding | null = null;
   private state: DeviceSessionState | null = null;
-  private settings: Settings = {deviceName: 'Android', paused: false};
+  private settings: Settings = {
+    deviceName: 'Android', paused: false,
+    maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
+    autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
+  };
   private history: HistoryEntry[] = [];
 
   private session: DeviceSession | null = null;
@@ -343,6 +362,8 @@ export class MobileRuntime {
       pairingCandidateId: this.pairingCandidateId,
       pairingOutcome: this.pairingOutcome,
       shareTransfer: this.shareTransfer,
+      maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
+      autoApplyMaxAgeMinutes: this.settings.autoApplyMaxAgeMinutes,
     };
     const label = this.statusLabel();
     if (nectoNative && label !== this.lastStatusLabel) {
@@ -407,6 +428,8 @@ export class MobileRuntime {
       this.model = await nectoNative.getDeviceModel().catch(() => 'Android');
       this.settings = parseSettings(await AsyncStorage.getItem(SETTINGS_KEY)) ?? {
         deviceName: `Android · ${this.model}`, paused: false,
+        maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
+        autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
       };
       this.paused = this.settings.paused;
 
@@ -1053,6 +1076,8 @@ export class MobileRuntime {
       peers: this.state.peers, capabilities: CAPABILITIES,
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
+      maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
+      autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
       fileResumeStore: this.fileResumeStore,
       onClip: (record) => this.handleIncomingClip(record),
       onClipPin: (record) => this.handleRemoteClipPin(record),
@@ -1184,6 +1209,8 @@ export class MobileRuntime {
         platform: 3,
         transport: opened.client,
         acceptedClipKinds: ACCEPTED_CLIP_KINDS,
+        maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
+        autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
         onClipPin: (record) => this.handleRemoteClipPin(record),
         onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
@@ -1340,6 +1367,26 @@ export class MobileRuntime {
     void this.connect();
   }
 
+  /** Persist and apply the simultaneous incoming file limit to live sessions. */
+  async setMaxConcurrentIncomingFiles(limit: number): Promise<void> {
+    const value = Math.max(0, Math.min(32, Math.floor(limit) || 0));
+    this.settings = {...this.settings, maxConcurrentIncomingFiles: value};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.session?.setMaxConcurrentIncomingFiles(value);
+    for (const direct of this.directSessions) direct.setMaxConcurrentIncomingFiles(value);
+    this.emit();
+  }
+
+  /** Persist the stale-clipboard auto-apply threshold for future and live clips. */
+  async setAutoApplyMaxAgeMinutes(minutes: number): Promise<void> {
+    const value = Math.max(0, Math.min(10080, Math.floor(minutes) || 0));
+    this.settings = {...this.settings, autoApplyMaxAgeMinutes: value};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.session?.setAutoApplyMaxAgeMs(value * 60_000);
+    for (const direct of this.directSessions) direct.setAutoApplyMaxAgeMs(value * 60_000);
+    this.emit();
+  }
+
   async pause(): Promise<void> {
     if (this.paused) return;
     this.paused = true;
@@ -1392,6 +1439,8 @@ export class MobileRuntime {
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
     const id = toHex(record.eventId);
     if (this.history.some(entry => entry.kind === 'text' && entry.id === id)) return;
+    const maxAgeMs = this.settings.autoApplyMaxAgeMinutes * 60_000;
+    const stale = maxAgeMs > 0 && record.createdAtMs > 0 && Date.now() - record.createdAtMs > maxAgeMs;
     let historyText = record.text;
     let clipKind: HistoryEntry['clipKind'] = 'text';
     let payloadBase64: string | undefined;
@@ -1401,7 +1450,7 @@ export class MobileRuntime {
       historyText = record.preview ?? (kind === 'html' ? 'HTML 剪贴板' : kind === 'rtf' ? 'RTF 剪贴板' : 'PNG 图片');
       clipKind = kind;
       payloadBase64 = encodeBase64(record.inline);
-      if (!record.sensitive) {
+      if (!record.sensitive && !stale) {
         if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
           throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
         }
@@ -1410,7 +1459,7 @@ export class MobileRuntime {
         );
         if (!written) throw new Error('写入剪贴板失败。');
       }
-    } else if (!record.sensitive) {
+    } else if (!record.sensitive && !stale) {
       try {
         await nectoNative?.writeClipboard(record.text);
       } catch (error) {
