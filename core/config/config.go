@@ -71,6 +71,11 @@ type ClipboardConfig struct {
 	InlineThreshold int64    `toml:"inline_threshold"`
 	NotifyOnApply   bool     `toml:"notify_on_apply"`
 	BlockedApps     []string `toml:"blocked_apps"`
+	// AutoApplyMaxAgeMinutes bounds automatic clipboard write-back for remote
+	// clips. Older backlog items are still stored in history (and acknowledged
+	// as stored) but are not written to the system clipboard. Zero disables the
+	// limit and keeps the previous always-apply behaviour.
+	AutoApplyMaxAgeMinutes int `toml:"auto_apply_max_age_minutes"`
 }
 
 type RetentionConfig struct {
@@ -88,6 +93,10 @@ type FileConfig struct {
 	DownloadDir     string `toml:"download_dir"`
 	ChunkCacheBytes int64  `toml:"chunk_cache_bytes"`
 	MaxFileBytes    int64  `toml:"max_file_bytes"`
+	// MaxConcurrentIncoming is the number of incoming files that may download
+	// at the same time. Further offers are accepted but wait in a queue. Zero
+	// means unlimited.
+	MaxConcurrentIncoming int `toml:"max_concurrent_incoming"`
 }
 
 type SecurityConfig struct {
@@ -99,6 +108,14 @@ type QueueConfig struct {
 	DevicesOnlineTTLS int   `toml:"devices_online_ttl_s"`
 	EnvelopeBatch     int   `toml:"envelope_batch"`
 	RetryBackoff      []int `toml:"retry_backoff"`
+	// EnvelopeTTLHours is the default hub-side retention for envelopes whose
+	// header carries ttl_ms=0. It bounds how old an offline device's backlog
+	// can be when it comes back online. 0 is rejected to avoid infinite queues.
+	EnvelopeTTLHours int `toml:"envelope_ttl_hours"`
+	// MaxEnvelopesPerDevice caps queued (not yet delivered) envelopes per
+	// recipient device. When exceeded, the oldest queued envelopes are marked
+	// expired. Zero means unlimited.
+	MaxEnvelopesPerDevice int `toml:"max_envelopes_per_device"`
 }
 
 type StorageConfig struct {
@@ -208,7 +225,8 @@ func Default() Config {
 		Clipboard: ClipboardConfig{
 			Enabled: true, PollIntervalMs: 750, MaxCaptureBytes: 64 << 20,
 			InlineThreshold: 256 << 10, NotifyOnApply: true,
-			BlockedApps: []string{"keepass.exe", "1Password.exe", "KeePassXC.exe"},
+			BlockedApps:            []string{"keepass.exe", "1Password.exe", "KeePassXC.exe"},
+			AutoApplyMaxAgeMinutes: 10,
 		},
 		Retention: RetentionConfig{
 			ClipMaxAgeDays: 30, ClipMaxItems: 5000, TrashDays: 7,
@@ -216,12 +234,13 @@ func Default() Config {
 		},
 		File: FileConfig{
 			UploadPolicy: "eager", AutoAccept: true,
-			ChunkCacheBytes: 5 << 30, MaxFileBytes: 0,
+			ChunkCacheBytes: 5 << 30, MaxFileBytes: 0, MaxConcurrentIncoming: 3,
 		},
 		Security: SecurityConfig{RequirePairing: true, RotateIntervalDays: 90},
 		Queue: QueueConfig{
 			DevicesOnlineTTLS: 30, EnvelopeBatch: 64,
-			RetryBackoff: []int{1, 2, 4, 8, 16, 30, 60},
+			RetryBackoff:     []int{1, 2, 4, 8, 16, 30, 60},
+			EnvelopeTTLHours: 168, MaxEnvelopesPerDevice: 2000,
 		},
 		Storage: StorageConfig{
 			Root: DefaultRoot(), QuotaBytes: 20 << 30, GCGraceHours: 24,
@@ -346,6 +365,18 @@ func (c *Config) Validate() error {
 	}
 	if c.Queue.DevicesOnlineTTLS <= 0 {
 		return errors.New("queue.devices_online_ttl_s must be greater than zero")
+	}
+	if c.Queue.EnvelopeTTLHours <= 0 || c.Queue.EnvelopeTTLHours > 24*365 {
+		return fmt.Errorf("queue.envelope_ttl_hours must be between 1 and %d (got %d)", 24*365, c.Queue.EnvelopeTTLHours)
+	}
+	if c.Queue.MaxEnvelopesPerDevice < 0 {
+		return errors.New("queue.max_envelopes_per_device must not be negative")
+	}
+	if c.Clipboard.AutoApplyMaxAgeMinutes < 0 || c.Clipboard.AutoApplyMaxAgeMinutes > 7*24*60 {
+		return errors.New("clipboard.auto_apply_max_age_minutes must be between 0 and 10080")
+	}
+	if c.File.MaxConcurrentIncoming < 0 || c.File.MaxConcurrentIncoming > 32 {
+		return errors.New("file.max_concurrent_incoming must be between 0 and 32")
 	}
 	if c.Web.Admin == "" {
 		return errors.New("web.admin must be \"embed\", \"off\", or a directory")

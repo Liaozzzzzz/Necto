@@ -292,6 +292,121 @@ func (s *Store) ListQueuedEnvelopes(ctx context.Context, deviceID []byte, nowMs 
 	return out, nil
 }
 
+// TrimQueuedEnvelopes bounds one device's unexpired queued inbox to maxCount
+// rows, marking the oldest excess recipient rows as expired (state 4). The
+// envelope bodies stay for idempotency and admin history. A maxCount <= 0
+// disables the cap.
+func (s *Store) TrimQueuedEnvelopes(ctx context.Context, deviceID []byte, maxCount int, nowMs int64) (int64, error) {
+	if maxCount <= 0 {
+		return 0, nil
+	}
+	if len(deviceID) != ids.DeviceIDSize {
+		return 0, fmt.Errorf("%w: recipient is %d bytes", ErrInvalidMember, len(deviceID))
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("store: begin trim envelopes: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var queued int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		  FROM envelopes e
+		  JOIN envelope_recipients r ON r.envelope_id = e.envelope_id
+		 WHERE r.device_id = ? AND r.state = 0 AND e.state = 0
+		   AND (e.expires_at_ms IS NULL OR e.expires_at_ms > ?)`, deviceID, nowMs).Scan(&queued); err != nil {
+		return 0, fmt.Errorf("store: count inbox for trim: %w", err)
+	}
+	if queued <= maxCount {
+		if err := tx.Commit(); err != nil {
+			return 0, fmt.Errorf("store: commit empty trim: %w", err)
+		}
+		return 0, nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT e.envelope_id
+		  FROM envelopes e
+		  JOIN envelope_recipients r ON r.envelope_id = e.envelope_id
+		 WHERE r.device_id = ? AND r.state = 0 AND e.state = 0
+		   AND (e.expires_at_ms IS NULL OR e.expires_at_ms > ?)
+		 ORDER BY e.sent_at_ms, e.envelope_id`, deviceID, nowMs)
+	if err != nil {
+		return 0, fmt.Errorf("store: list inbox for trim: %w", err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("store: scan inbox for trim: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, fmt.Errorf("store: read inbox for trim: %w", err)
+	}
+	_ = rows.Close()
+	excess := len(ids) - maxCount
+	if excess <= 0 {
+		if err := tx.Commit(); err != nil {
+			return 0, fmt.Errorf("store: commit empty trim: %w", err)
+		}
+		return 0, nil
+	}
+	var trimmed int64
+	for _, id := range ids[:excess] {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE envelope_recipients SET state = 4
+			 WHERE envelope_id = ? AND device_id = ? AND state = 0`, id, deviceID)
+		if err != nil {
+			return 0, fmt.Errorf("store: trim queued envelope: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		trimmed += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("store: commit trim envelopes: %w", err)
+	}
+	return trimmed, nil
+}
+
+// TrimAllQueuedEnvelopes applies maxCount to every device with queued rows.
+// It is used when an administrator lowers the cap.
+func (s *Store) TrimAllQueuedEnvelopes(ctx context.Context, maxCount int, nowMs int64) (int64, error) {
+	if maxCount <= 0 {
+		return 0, nil
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT device_id FROM envelope_recipients WHERE state = 0`)
+	if err != nil {
+		return 0, fmt.Errorf("store: list devices for trim: %w", err)
+	}
+	var devices [][]byte
+	for rows.Next() {
+		var id []byte
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("store: scan device for trim: %w", err)
+		}
+		devices = append(devices, append([]byte(nil), id...))
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, fmt.Errorf("store: read devices for trim: %w", err)
+	}
+	_ = rows.Close()
+	var total int64
+	for _, id := range devices {
+		n, err := s.TrimQueuedEnvelopes(ctx, id, maxCount, nowMs)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
 // PushableEnvelopeRecipients returns active recipients of an unexpired
 // envelope that should be offered again when its sender retries the same
 // (sender,msg_id) envelope. Delivered-but-not-application-acked rows (state 1)

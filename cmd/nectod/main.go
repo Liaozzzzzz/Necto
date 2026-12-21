@@ -200,6 +200,11 @@ func run(args []string) error {
 		// First-time devices may finish a needs_pairing handshake; the session
 		// policy still blocks Envelope/KeyGrant traffic until pairing succeeds.
 		AllowPairing: true,
+		// Bound the number of queued envelopes outstanding per connection; the
+		// configured batch was previously not passed through to the transport.
+		QueueBatch:            cfg.Queue.EnvelopeBatch,
+		DefaultTTLMs:          uint64(cfg.Queue.EnvelopeTTLHours) * uint64(time.Hour/time.Millisecond),
+		MaxEnvelopesPerDevice: cfg.Queue.MaxEnvelopesPerDevice,
 	})
 	if err != nil {
 		return err
@@ -305,8 +310,9 @@ func run(args []string) error {
 		}
 	}()
 
+	queueCfg := newQueueSettings(flags.configPath, cfg, wsHandler, st, logger)
 	if cfg.Web.Enabled {
-		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler); err != nil {
+		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler, queueCfg); err != nil {
 			return err
 		}
 	} else {
@@ -317,7 +323,7 @@ func run(args []string) error {
 	return nil
 }
 
-func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket *wss.Server) error {
+func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket *wss.Server, queueCfg *queueSettings) error {
 	serverCtx, cancelServer := context.WithCancel(ctx)
 	defer cancelServer()
 	var adminFS fs.FS
@@ -339,6 +345,7 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 		OnlineTTL:     time.Duration(cfg.Queue.DevicesOnlineTTLS) * time.Second,
 		OnlineDevices: webSocket.OnlineDeviceIDs,
 		StartedAtMs:   startedAt, Version: version.Version, Logger: logger, WebSocket: webSocket,
+		Settings: queueCfg.hooks(),
 	}, adminFS)
 	if err != nil {
 		return err

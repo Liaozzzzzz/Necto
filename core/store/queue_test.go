@@ -224,6 +224,43 @@ func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 	}
 }
 
+func TestTrimQueuedEnvelopesDropsOldestPerDevice(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	knot := memberID(0x01)
+	sender := testMember(0x10, knot, "Sender")
+	recipient := testMember(0x20, knot, "Phone")
+	for _, m := range []Member{sender, recipient} {
+		if err := st.CreateMember(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := int64(5000)
+	for i, sent := range []int64{100, 200, 300} {
+		env := testEnvelope(sender.DeviceID, knot, memberID(0xa0+byte(i)), [][]byte{recipient.DeviceID}, sent, 0)
+		if _, err := st.EnqueueEnvelope(ctx, env, now, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trimmed, err := st.TrimQueuedEnvelopes(ctx, recipient.DeviceID, 2, now)
+	if err != nil || trimmed != 1 {
+		t.Fatalf("TrimQueuedEnvelopes = %d, %v", trimmed, err)
+	}
+	queued, err := st.ListQueuedEnvelopes(ctx, recipient.DeviceID, now, 10)
+	if err != nil || len(queued) != 2 || queued[0].SentAtMs != 200 || queued[1].SentAtMs != 300 {
+		t.Fatalf("queue after trim = %+v, %v", queued, err)
+	}
+	var expired int
+	if err := st.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM envelope_recipients WHERE device_id = ? AND state = 4",
+		recipient.DeviceID).Scan(&expired); err != nil || expired != 1 {
+		t.Fatalf("expired recipient rows = %d, %v", expired, err)
+	}
+	if n, err := st.TrimQueuedEnvelopes(ctx, recipient.DeviceID, 0, now); err != nil || n != 0 {
+		t.Fatalf("unlimited trim = %d, %v", n, err)
+	}
+}
+
 func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()

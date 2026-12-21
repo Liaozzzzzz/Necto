@@ -86,6 +86,9 @@ type Config struct {
 	// DefaultTTLMs is used when an incoming envelope has ttl_ms=0. Zero selects
 	// DefaultEnvelopeTTLMs.
 	DefaultTTLMs uint64
+	// MaxEnvelopesPerDevice caps queued envelopes per recipient; zero disables
+	// the cap. It can be changed live with SetQueueSettings.
+	MaxEnvelopesPerDevice int
 	// HandshakeTimeout defaults to 5 seconds. Zero selects the default.
 	HandshakeTimeout time.Duration
 	// DevListThrottle is the minimum interval between DevList broadcasts
@@ -109,8 +112,10 @@ type Server struct {
 	now              func() time.Time
 	random           io.Reader
 	handshakeTimeout time.Duration
+	queueCfgMu       sync.RWMutex
 	queueBatch       int
 	defaultTTLMs     uint64
+	maxEnvelopeQueue int
 	upgrader         websocket.Upgrader
 
 	mu      sync.Mutex
@@ -181,11 +186,15 @@ func New(cfg Config) (*Server, error) {
 		}
 		allowed[strings.TrimSuffix(origin, "/")] = struct{}{}
 	}
+	if cfg.MaxEnvelopesPerDevice < 0 {
+		return nil, errors.New("wss: MaxEnvelopesPerDevice must not be negative")
+	}
 	s := &Server{
 		cfg: cfg, logger: logger, allowedOrigins: allowed, now: now, random: random,
 		handshakeTimeout: hh, queueBatch: batch, defaultTTLMs: ttl,
-		devListEvery: devListEvery,
-		online:       make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
+		maxEnvelopeQueue: cfg.MaxEnvelopesPerDevice,
+		devListEvery:     devListEvery,
+		online:           make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
 	}
 	s.relay = newRelayHub(2 * time.Second)
 	s.cfg.Capabilities = capabilities
@@ -196,6 +205,35 @@ func New(cfg Config) (*Server, error) {
 		CheckOrigin:     s.checkOrigin,
 	}
 	return s, nil
+}
+
+// SetQueueSettings applies queue limits to new envelopes and changes the live
+// delivery window without a restart. batch and defaultTTLMs use the same
+// zero/default normalisation as New; maxPerDevice <= 0 disables the cap.
+func (s *Server) SetQueueSettings(batch int, defaultTTLMs uint64, maxPerDevice int) {
+	if batch <= 0 {
+		batch = store.DefaultQueueBatch
+	}
+	if batch > store.MaxQueueBatch {
+		batch = store.MaxQueueBatch
+	}
+	if defaultTTLMs == 0 {
+		defaultTTLMs = DefaultEnvelopeTTLMs
+	}
+	if maxPerDevice < 0 {
+		maxPerDevice = 0
+	}
+	s.queueCfgMu.Lock()
+	s.queueBatch = batch
+	s.defaultTTLMs = defaultTTLMs
+	s.maxEnvelopeQueue = maxPerDevice
+	s.queueCfgMu.Unlock()
+}
+
+func (s *Server) queueSettings() (batch int, ttlMs uint64, maxPerDevice int) {
+	s.queueCfgMu.RLock()
+	defer s.queueCfgMu.RUnlock()
+	return s.queueBatch, s.defaultTTLMs, s.maxEnvelopeQueue
 }
 
 // checkOrigin accepts non-browser clients (no Origin), same-host pages, and
@@ -278,6 +316,14 @@ type wsConn struct {
 	writeMu sync.Mutex
 	closed  bool
 	sess    *session.Session
+
+	// Queue delivery window for this connection. queuedInFlight holds message
+	// ids already offered but not yet covered by a DeliveredAck; pushQueued
+	// re-reads the queue head and skips these rows, so the outstanding window
+	// stays bounded to queueBatch and late-arriving envelopes with older
+	// timestamps are still delivered in order. It resets on reconnect.
+	queueMu        sync.Mutex
+	queuedInFlight map[string]struct{}
 }
 
 // ServeFrameTransport runs the authenticated necto/1 session loop over an
@@ -483,7 +529,9 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 			return true, nil
 		}
-		enq, err := s.cfg.Runtime.Store.EnqueueEnvelope(ctx, env, s.now().UnixMilli(), s.defaultTTLMs)
+		nowMs := s.now().UnixMilli()
+		_, ttlMs, maxPerDevice := s.queueSettings()
+		enq, err := s.cfg.Runtime.Store.EnqueueEnvelope(ctx, env, nowMs, ttlMs)
 		if err != nil {
 			code := envelopeRejectCode(err)
 			if sendErr := wc.sendEnvelopeReject(ctx, env.MsgID, code, err.Error()); sendErr != nil {
@@ -491,13 +539,23 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 			return true, nil
 		}
+		if !enq.Duplicate && maxPerDevice > 0 {
+			for _, recipient := range enq.Recipients {
+				if _, trimErr := s.cfg.Runtime.Store.TrimQueuedEnvelopes(ctx, recipient, maxPerDevice, nowMs); trimErr != nil {
+					s.logger.Debug("trim queued envelopes failed", "error", trimErr)
+				}
+			}
+		}
 		if err := wc.sendControl(ctx, protocol.MsgEnvelopeAck, map[uint8]any{
 			1: append([]byte(nil), env.MsgID...), 2: enq.QueuedAtMs,
 		}); err != nil {
 			return false, err
 		}
 		if !enq.Duplicate {
-			s.pushEnvelopeToOnline(enq.Recipients, m.Payload)
+			// Route online delivery through the same per-connection window as
+			// reconnect catch-up: it never keeps more than QueueBatch envelopes
+			// outstanding ahead of the receiver's DeliveredAck.
+			s.pushQueuedToOnline(ctx, enq.Recipients)
 		} else {
 			// A sender retry of the same msg_id can recover a lost
 			// application-level ClipAck. Re-offer it to recipients that are
@@ -527,17 +585,21 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				}
 				return false, ErrBadControl
 			}
-			changed, err := s.cfg.Runtime.Store.AckDelivered(ctx, peerID, msgIDs, s.now().UnixMilli())
-			if err != nil {
+			if _, err := s.cfg.Runtime.Store.AckDelivered(ctx, peerID, msgIDs, s.now().UnixMilli()); err != nil {
 				if sendErr := wc.sendError(ctx, protocol.ErrInternal, "cannot apply DeliveredAck"); sendErr != nil {
 					return false, sendErr
 				}
 				return true, nil
 			}
-			if changed > 0 {
-				if err := wc.pushQueued(ctx, peerID); err != nil {
-					return false, err
-				}
+			wc.queueMu.Lock()
+			for _, msgID := range msgIDs {
+				delete(wc.queuedInFlight, string(msgID))
+			}
+			wc.queueMu.Unlock()
+			// An ack frees window slots even when the row was already delivered;
+			// always try to refill them from the queue head (skipping in-flight rows).
+			if err := wc.pushQueued(ctx, peerID); err != nil {
+				return false, err
 			}
 		case protocol.MsgBye:
 			return false, nil
@@ -842,17 +904,41 @@ func envelopeRejectCode(err error) protocol.ErrorCode {
 }
 
 func (wc *wsConn) pushQueued(ctx context.Context, deviceID []byte) error {
+	wc.queueMu.Lock()
+	defer wc.queueMu.Unlock()
+	batch, _, _ := wc.server.queueSettings()
+	if batch <= 0 {
+		batch = store.DefaultQueueBatch
+	}
+	if len(wc.queuedInFlight) >= batch {
+		return nil
+	}
+	// Re-read from the head and skip rows that were already offered on this
+	// connection. The in-flight set is at most batch entries, so this stays a
+	// single bounded query and still picks up envelopes with older timestamps
+	// that arrive while the connection is open (unlike a monotonic cursor).
 	items, err := wc.server.cfg.Runtime.Store.ListQueuedEnvelopes(
-		ctx, deviceID, wc.server.now().UnixMilli(), wc.server.queueBatch)
+		ctx, deviceID, wc.server.now().UnixMilli(), batch)
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
+		if len(wc.queuedInFlight) >= batch {
+			break
+		}
+		key := string(item.MsgID)
+		if _, inFlight := wc.queuedInFlight[key]; inFlight {
+			continue
+		}
 		if err := wc.sendMessage(frame.Message{
 			Kind: frame.SealedEnvelope, Payload: item.EnvelopeBytes,
 		}); err != nil {
 			return err
 		}
+		if wc.queuedInFlight == nil {
+			wc.queuedInFlight = make(map[string]struct{}, batch)
+		}
+		wc.queuedInFlight[key] = struct{}{}
 	}
 	return nil
 }
@@ -973,8 +1059,9 @@ func (s *Server) presenceChanged() {
 }
 
 func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {
+	batch, _, _ := wc.server.queueSettings()
 	items, err := wc.server.cfg.Runtime.Store.ListPendingKeyGrants(
-		ctx, deviceID, wc.server.now().UnixMilli(), wc.server.queueBatch)
+		ctx, deviceID, wc.server.now().UnixMilli(), batch)
 	if err != nil {
 		return err
 	}
@@ -990,8 +1077,9 @@ func (wc *wsConn) pushKeyGrants(ctx context.Context, deviceID []byte) error {
 // grants issued by deviceID. The key_grants queue itself only records that
 // the recipient acknowledged to the hub; this is the sender-facing receipt.
 func (wc *wsConn) pushKeyAckReceipts(ctx context.Context, deviceID []byte) error {
+	batch, _, _ := wc.server.queueSettings()
 	items, err := wc.server.cfg.Runtime.Store.ListPendingKeyAckReceipts(
-		ctx, deviceID, wc.server.queueBatch)
+		ctx, deviceID, batch)
 	if err != nil {
 		return err
 	}
@@ -1346,6 +1434,31 @@ func (s *Server) updateMemberProfile(ctx context.Context, c frame.Control, actor
 		return err
 	}
 	return nil
+}
+
+// pushQueuedToOnline routes new envelopes through each online recipient's
+// bounded delivery window. A recipient that already has QueueBatch envelopes
+// awaiting DeliveredAck simply leaves the new row queued; its next ack
+// refills the window. This replaces the old unbounded immediate push so a
+// reconnecting sender with a large backlog cannot flood online receivers.
+func (s *Server) pushQueuedToOnline(ctx context.Context, recipients [][]byte) {
+	type target struct {
+		conn *wsConn
+		id   []byte
+	}
+	var targets []target
+	s.mu.Lock()
+	for _, recipient := range recipients {
+		for c := range s.online[string(recipient)] {
+			targets = append(targets, target{conn: c, id: recipient})
+		}
+	}
+	s.mu.Unlock()
+	for _, t := range targets {
+		if err := t.conn.pushQueued(ctx, t.id); err != nil {
+			_ = t.conn.c.Close()
+		}
+	}
 }
 
 // pushEnvelopeToOnline performs best-effort immediate delivery to recipients

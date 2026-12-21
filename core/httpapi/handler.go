@@ -39,6 +39,9 @@ type Options struct {
 	// WebSocket, when non-nil, serves GET /ws/v1 (necto/1 WSS binding).
 	// Without it the route keeps returning 501 not_implemented.
 	WebSocket http.Handler
+	// Settings, when non-nil, exposes GET/POST /api/settings for the queue
+	// retention limits shown in the admin console.
+	Settings *SettingsHooks
 }
 
 // Handler owns routing, CORS, authentication middleware, and static serving.
@@ -53,6 +56,7 @@ type Handler struct {
 	version        string
 	logger         *slog.Logger
 	webSocket      http.Handler
+	settings       *SettingsHooks
 	mux            *http.ServeMux
 	static         *staticSite
 }

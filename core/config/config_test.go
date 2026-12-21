@@ -36,6 +36,10 @@ unknown_key = true
 	if cfg.Clipboard.InlineThreshold != 256<<10 || cfg.Queue.EnvelopeBatch != 64 || cfg.Storage.QuotaBytes != 20<<30 {
 		t.Fatalf("defaults were not retained: %+v", cfg)
 	}
+	if cfg.Queue.EnvelopeTTLHours != 168 || cfg.Queue.MaxEnvelopesPerDevice != 2000 ||
+		cfg.Clipboard.AutoApplyMaxAgeMinutes != 10 || cfg.File.MaxConcurrentIncoming != 3 {
+		t.Fatalf("new offline-backlog defaults were not applied: %+v", cfg)
+	}
 	if len(warnings) == 0 || !strings.Contains(strings.Join(warnings, "\n"), "future.unknown_key") {
 		t.Fatalf("unknown key warnings = %#v", warnings)
 	}
@@ -94,6 +98,10 @@ func TestValidationErrors(t *testing.T) {
 		{"bad upload policy", func(c *Config) { c.File.UploadPolicy = "sometimes" }},
 		{"empty admin mode", func(c *Config) { c.Web.Admin = "" }},
 		{"empty root", func(c *Config) { c.Storage.Root = "" }},
+		{"zero envelope ttl", func(c *Config) { c.Queue.EnvelopeTTLHours = 0 }},
+		{"negative per-device cap", func(c *Config) { c.Queue.MaxEnvelopesPerDevice = -1 }},
+		{"negative clip auto apply age", func(c *Config) { c.Clipboard.AutoApplyMaxAgeMinutes = -1 }},
+		{"too many concurrent files", func(c *Config) { c.File.MaxConcurrentIncoming = 33 }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
