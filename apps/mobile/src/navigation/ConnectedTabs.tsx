@@ -99,6 +99,7 @@ export function ConnectedTabs() {
       setSection={setHistorySection}>
       <Tab.Navigator
         initialRouteName="overview"
+        backBehavior="none"
         screenOptions={{
           headerShown: false,
           sceneStyle: {backgroundColor: C.bg},

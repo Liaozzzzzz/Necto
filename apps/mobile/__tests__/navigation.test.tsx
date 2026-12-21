@@ -288,6 +288,37 @@ test('system back returns from clipboard detail without closing the app', async 
   });
 });
 
+test('system back on any primary tab exits instead of jumping to overview', async () => {
+  const exitApp = BackHandler.exitApp as unknown as jest.Mock;
+  exitApp.mockClear();
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await pressTab(renderer, 'send');
+  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
+    true,
+  );
+
+  const hardwareBack = BackHandler as typeof BackHandler & {
+    mockPressBack: () => void;
+  };
+  await act(async () => {
+    hardwareBack.mockPressBack();
+  });
+
+  expect(exitApp).toHaveBeenCalledTimes(1);
+  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
+    true,
+  );
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
 test('bottom tab icons share one canvas and have no tinted active background', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
