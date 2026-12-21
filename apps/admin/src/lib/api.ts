@@ -9,6 +9,7 @@ import type {
   StatusResponse,
 } from "@necto/web-shared";
 import { clearSession, readSession, writeSession } from "./session";
+import type { SettingsResponse } from "./types";
 
 const configuredBase = import.meta.env.VITE_API_BASE?.trim() ?? "";
 export const API_BASE = configuredBase.replace(/\/+$/, "");
@@ -164,6 +165,14 @@ export function fetchAudit(
   if (options.action) params.set("action", options.action);
   const suffix = params.size > 0 ? `?${params.toString()}` : "";
   return request<AuditResponse>(`/api/audit${suffix}`, { signal });
+}
+
+export function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {
+  return request<SettingsResponse>("/api/settings", { signal });
+}
+
+export function updateSettings(settings: SettingsResponse): Promise<SettingsResponse> {
+  return request<SettingsResponse>("/api/settings", { method: "POST", body: settings });
 }
 
 /** Base URL for a future necto/1 WebSocket connection, using the same host as the API. */

@@ -20,6 +20,7 @@ import { QueuePage } from "./pages/QueuePage";
 import { StoragePage } from "./pages/StoragePage";
 import { AuditPage } from "./pages/AuditPage";
 import { SendPage } from "./pages/SendPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 const paths: Record<PageKey, string> = {
   overview: "/",
@@ -28,6 +29,7 @@ const paths: Record<PageKey, string> = {
   storage: "/storage",
   audit: "/audit",
   send: "/send",
+  settings: "/settings",
 };
 
 const titles: Record<PageKey | "notFound", string> = {
@@ -37,6 +39,7 @@ const titles: Record<PageKey | "notFound", string> = {
   storage: "存储",
   audit: "审计",
   send: "发送",
+  settings: "队列设置",
   notFound: "页面未找到",
 };
 
@@ -228,6 +231,7 @@ export default function App() {
       page === "queue" ? <QueuePage data={data} /> :
       page === "storage" ? <StoragePage data={data} /> :
       page === "audit" ? <AuditPage data={data} /> :
+      page === "settings" ? <SettingsPage /> :
       <SendPage />;
     content = (
       <>

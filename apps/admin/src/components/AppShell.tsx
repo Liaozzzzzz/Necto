@@ -25,6 +25,7 @@ const primaryNav: { key: PageKey; label: string; icon: IconName }[] = [
   { key: "queue", label: "队列", icon: "queue" },
   { key: "storage", label: "存储", icon: "storage" },
   { key: "audit", label: "审计", icon: "audit" },
+  { key: "settings", label: "队列设置", icon: "settings" },
 ];
 
 const routeLabels: Record<PageKey | "notFound", string> = {
@@ -34,6 +35,7 @@ const routeLabels: Record<PageKey | "notFound", string> = {
   storage: "存储",
   audit: "审计",
   send: "发送",
+  settings: "队列设置",
   notFound: "页面未找到",
 };
 

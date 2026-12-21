@@ -23,9 +23,17 @@ export type IconName =
   | "link"
   | "spinner"
   | "close"
-  | "chevronDown";
+  | "chevronDown"
+  | "settings";
 
 const paths: Record<IconName, ReactNode> = {
+  settings: (
+    <>
+      <path d="M4 7h7M15 7h5M4 17h4M12 17h8" />
+      <circle cx="13" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </>
+  ),
   overview: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="1.5" />
