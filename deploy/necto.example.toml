@@ -25,6 +25,9 @@ max_capture_bytes = 67108864
 inline_threshold = 262144
 notify_on_apply = true
 blocked_apps = ["keepass.exe", "1Password.exe", "KeePassXC.exe"]
+# 重连补同步时，超过这个时间的远端剪贴板只写入历史，不自动覆盖当前剪贴板。
+# 0 表示不限制（总是自动应用）。
+auto_apply_max_age_minutes = 10
 
 [retention]
 clip_max_age_days = 30
@@ -40,6 +43,8 @@ auto_accept = true
 download_dir = ""             # 空 = 系统下载目录（桌面端）
 chunk_cache_bytes = 5368709120
 max_file_bytes = 0
+# 同时接收的文件数量；超出的文件会排队等待。0 表示不限制。
+max_concurrent_incoming = 3
 
 [security]
 require_pairing = true
@@ -52,6 +57,10 @@ rotate_interval_days = 90
 devices_online_ttl_s = 30
 envelope_batch = 64
 retry_backoff = [1, 2, 4, 8, 16, 30, 60]
+# 默认离线队列保留时间（小时），以及每台设备最多保留多少条未投递消息。
+# 超出条数上限时会丢弃最旧的待投递消息；0 表示不限条数。
+envelope_ttl_hours = 168
+max_envelopes_per_device = 2000
 
 [storage]
 # Linux server default is /var/lib/necto; server daemon data lives here.
