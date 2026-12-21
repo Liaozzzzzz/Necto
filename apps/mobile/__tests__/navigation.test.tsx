@@ -1,10 +1,12 @@
 import React from 'react';
 import {BackHandler, StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
+import {Path as SvgPath} from 'react-native-svg';
 import Layout from '@/Layout';
 import {OverviewPage} from '@/pages/overview';
 import {SendPage} from '@/pages/send';
 import {TabIcon} from '@/components/tab-icon';
+import {C} from '@/constants/theme';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {isVisible, visibleText} from '../test-utils/visibility';
@@ -324,6 +326,40 @@ test('bottom tab icons share one canvas and have no tinted active background', a
       .findAllByType(TabIcon)
       .find(icon => icon.props.name === 'history')?.props.active,
   ).toBe(true);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the send tab uses the desktop paper-plane outline in the app icon style', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <TabIcon name="send" active={false} color={C.muted} />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  let paths = renderer.root.findAllByType(SvgPath);
+  expect(paths.map(path => path.props.d)).toEqual([
+    'M3.5 11.5 20.5 3.5l-6 17-3.2-7.3-7.8-1.7Z',
+    'm11.3 13.2 4.2-4.3',
+  ]);
+  expect(paths[0].props).toMatchObject({
+    fill: 'none',
+    stroke: C.muted,
+    strokeWidth: 2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  });
+
+  await act(async () => {
+    renderer?.update(<TabIcon name="send" active color={C.accent} />);
+  });
+  paths = renderer.root.findAllByType(SvgPath);
+  expect(paths[0].props.fill).toBe(C.accent);
+  expect(paths[1].props.stroke).toBe(C.card);
 
   await act(async () => {
     renderer?.unmount();

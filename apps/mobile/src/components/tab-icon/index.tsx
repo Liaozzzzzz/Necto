@@ -1,8 +1,12 @@
 import React from 'react';
 import {View} from 'react-native';
+import Svg, {Path} from 'react-native-svg';
 import {C} from '@/constants/theme';
 import type {ConnectedTab} from '@/constants/tabs';
 import styles from './styles';
+
+const SEND_PATH = 'M3.5 11.5 20.5 3.5l-6 17-3.2-7.3-7.8-1.7Z';
+const SEND_FOLD_PATH = 'm11.3 13.2 4.2-4.3';
 
 const GRID_CELLS = [
   {top: 3, left: 3},
@@ -20,7 +24,7 @@ const SLIDERS = [
 /**
  * The five primary navigation icons share one 24px canvas. Each icon has an
  * outlined inactive state and a filled active state, like WeChat's tab bar.
- * They are drawn from Views so the set does not depend on platform fonts.
+ * They are drawn locally so the set does not depend on platform fonts.
  */
 export function TabIcon({
   name,
@@ -73,10 +77,23 @@ export function TabIcon({
           />
         </>
       ) : name === 'send' ? (
-        <>
-          <View style={[styles.sendPlane, {borderLeftColor: color}]} />
-          <View style={[styles.sendFold, {backgroundColor: C.card}]} />
-        </>
+        <Svg width={24} height={24} viewBox="0 0 24 24">
+          <Path
+            d={SEND_PATH}
+            fill={active ? color : 'none'}
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <Path
+            d={SEND_FOLD_PATH}
+            fill="none"
+            stroke={active ? C.card : color}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+        </Svg>
       ) : name === 'devices' ? (
         <>
           <View
