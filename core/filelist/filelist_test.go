@@ -66,6 +66,11 @@ func TestListRoundTripAndOffer(t *testing.T) {
 	if !bytes.Equal(offer.Manifest, p.ManifestBytes) || offer.ChunkCount != uint32(len(p.Manifest.Chunks)) {
 		t.Fatalf("offer = %+v", offer)
 	}
+	// The rebuilt offer must keep the metadata the sender's companion
+	// FileOffer carries, otherwise Receiver.HandleOffer rejects the follow-up.
+	if offer.KeepSeed != p.Offer.KeepSeed {
+		t.Fatalf("offer.KeepSeed = %v, want %v", offer.KeepSeed, p.Offer.KeepSeed)
+	}
 	bid, err := list.BlobID()
 	if err != nil || !bytes.Equal(bid, ids.BlobID(encoded)) {
 		t.Fatalf("blob id = %x, %v", bid, err)

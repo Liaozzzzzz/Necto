@@ -183,12 +183,16 @@ func (e Entry) Offer() (transfer.FileOffer, error) {
 	if err != nil {
 		return transfer.FileOffer{}, err
 	}
+	// File-list senders prepare drops with KeepSeed so the companion FileOffer
+	// carries that flag. It is part of the immutable offer metadata compared by
+	// Receiver.HandleOffer, so the rebuilt descriptor must match it (all
+	// file-list entries are ordinary drops).
 	offer := transfer.FileOffer{
 		TransferID: append([]byte(nil), e.TransferID...), Name: e.Name, Size: e.Size,
 		Mime: e.Mime, ManifestDigest: ids.ManifestID(e.ManifestBytes),
 		ChunkCount: uint32(len(m.Chunks)), Chunks: m.Chunks,
 		Manifest: append([]byte(nil), e.ManifestBytes...), Compress: m.Compress,
-		Mode: transfer.ModeDrop,
+		Mode: transfer.ModeDrop, KeepSeed: true,
 	}
 	if err := offer.Validate(); err != nil {
 		return transfer.FileOffer{}, err
