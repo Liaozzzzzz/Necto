@@ -102,6 +102,31 @@ test('non-sensitive incoming text still writes the system clipboard', async () =
   expect(runtime.getSnapshot().history[0].sensitive).toBeFalsy();
 });
 
+test('a received rich clip stays in history when Android rejects the clipboard write', async () => {
+  const runtime = new MobileRuntime();
+  native.writeClipboardRich.mockRejectedValueOnce(new Error('clipboard denied'));
+  const html = new TextEncoder().encode('<b>received over LAN</b>');
+
+  await expect(handle(runtime, incoming({
+    kind: ClipKind.HTML,
+    text: '',
+    inline: html,
+    preview: 'received over LAN',
+    mime: 'text/html',
+    sensitive: false,
+    createdAtMs: Date.now(),
+  }))).resolves.toBeUndefined();
+
+  expect(runtime.getSnapshot().history[0]).toMatchObject({
+    direction: 'in',
+    kind: 'text',
+    clipKind: 'html',
+    text: 'received over LAN',
+  });
+  expect(runtime.getSnapshot().history[0].payloadBase64).toBeTruthy();
+  expect(runtime.getSnapshot().error).toBe('写入系统剪贴板失败，请稍后重试。');
+});
+
 test('a repeated sensitive event does not add a duplicate history row', async () => {
   const runtime = new MobileRuntime();
   const record = incoming();

@@ -1531,12 +1531,21 @@ export class MobileRuntime {
       payloadBase64 = encodeBase64(record.inline);
       if (!record.sensitive && !stale) {
         if (!nectoNative || typeof nectoNative.writeClipboardRich !== 'function') {
-          throw new Error('当前版本不支持带格式的剪贴板内容，请更新 Necto。');
+          this.error = '当前版本不支持带格式的剪贴板内容，请更新 Necto。';
+        } else {
+          try {
+            const written = await nectoNative.writeClipboardRich(
+              kind, payloadBase64, record.preview ?? null,
+            );
+            if (!written) throw new Error('写入剪贴板失败。');
+          } catch {
+            // The authenticated event has already arrived and is worth saving
+            // even when Android refuses the background clipboard write. Keep
+            // it in history so the user can copy it manually, just like the
+            // text path below.
+            this.error = '写入系统剪贴板失败，请稍后重试。';
+          }
         }
-        const written = await nectoNative.writeClipboardRich(
-          kind, payloadBase64, record.preview ?? null,
-        );
-        if (!written) throw new Error('写入剪贴板失败。');
       }
     } else if (!record.sensitive && !stale) {
       try {
