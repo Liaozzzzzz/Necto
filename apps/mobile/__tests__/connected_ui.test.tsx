@@ -406,6 +406,57 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   });
 });
 
+test('sync settings use a desktop-style reconnect dropdown and pause action', async () => {
+  const pauseReconnect = jest
+    .spyOn(runtime, 'pauseReconnect')
+    .mockResolvedValue(undefined);
+  const renderer = await renderShell();
+
+  await pressTab(renderer, 'settings');
+  const syncRow = renderer.root.findAll(
+    node =>
+      node.props.testID === 'settings-open-sync' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(syncRow).toBeTruthy();
+  await act(async () => {
+    syncRow.props.onPress();
+  });
+
+  expect(textOf(renderer)).toContain('暂停自动重连');
+  const dropdown = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '暂停自动重连时长' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(dropdown).toBeTruthy();
+  expect(dropdown.props.accessibilityValue).toMatchObject({text: '1 小时'});
+  await act(async () => {
+    dropdown.props.onPress();
+  });
+
+  const option = renderer.root.findAll(
+    node =>
+      node.props.testID === 'select-option-30' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(option).toBeTruthy();
+  await act(async () => {
+    option.props.onPress();
+  });
+
+  await act(async () => {
+    findButton(renderer, '暂停自动重连').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(pauseReconnect).toHaveBeenCalledWith(30);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
 test('device and about settings wrap their heading and content in one outer card', async () => {
   const renderer = await renderShell();
   await pressTab(renderer, 'settings');

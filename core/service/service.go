@@ -355,20 +355,22 @@ type Service struct {
 	uploadPolicy         string
 	fileRetry            time.Duration
 
-	mu            sync.Mutex
-	client        hubClient
-	transport     string
-	connected     bool
-	epoch         uint32
-	lastErr       string
-	revoked       bool
-	closed        bool
-	membersSynced bool
-	onlinePeers   map[string]bool
-	deviceName    string
-	platform      uint8
-	capabilities  uint64
-	pair          *pairState
+	mu                     sync.Mutex
+	client                 hubClient
+	transport              string
+	connected              bool
+	epoch                  uint32
+	lastErr                string
+	revoked                bool
+	closed                 bool
+	membersSynced          bool
+	onlinePeers            map[string]bool
+	deviceName             string
+	platform               uint8
+	capabilities           uint64
+	pair                   *pairState
+	reconnectPausedUntilMs int64
+	reconnectWake          chan struct{}
 
 	chunks          transfer.ChunkStore
 	downloadDir     string
@@ -389,11 +391,12 @@ type Service struct {
 
 // Status is the safe-to-display connection state.
 type Status struct {
-	Connected bool
-	Transport string
-	LastError string
-	Epoch     uint32
-	Revoked   bool
+	Connected              bool
+	Transport              string
+	LastError              string
+	Epoch                  uint32
+	Revoked                bool
+	ReconnectPausedUntilMs int64
 }
 
 // ConnectionEvent is the diagnostic outcome of one hub connection attempt.
@@ -500,7 +503,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	}
 	retryMax := opts.RetryMax
 	if retryMax <= 0 {
-		retryMax = 30 * time.Second
+		retryMax = 5 * time.Minute
 	}
 	if retryMax < retryMin {
 		retryMax = retryMin
@@ -590,6 +593,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		versionRetentionDays: versionRetentionDays,
 		onFoldersChanged:     opts.OnFoldersChanged,
 		onlinePeers:          make(map[string]bool),
+		reconnectWake:        make(chan struct{}),
 		deviceName:           strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
@@ -670,6 +674,7 @@ func (s *Service) Status() Status {
 	return Status{
 		Connected: s.connected, Transport: s.transport, LastError: s.lastErr,
 		Epoch: s.epoch, Revoked: s.revoked,
+		ReconnectPausedUntilMs: s.reconnectPausedUntilMs,
 	}
 }
 
@@ -918,18 +923,87 @@ func (s *Service) Run(ctx context.Context) error {
 			s.mu.Unlock()
 			return err
 		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
+		if !s.waitReconnect(ctx, delay) {
 			return nil
-		case <-timer.C:
 		}
 		delay *= 2
 		if delay > s.retryMax {
 			delay = s.retryMax
+		}
+	}
+}
+
+// PauseReconnectUntil suppresses automatic hub reconnect attempts until
+// untilMs (Unix milliseconds). Local LAN peer sessions keep running. A zero or
+// past value resumes immediately.
+func (s *Service) PauseReconnectUntil(untilMs int64) {
+	s.mu.Lock()
+	s.reconnectPausedUntilMs = untilMs
+	wake := s.reconnectWake
+	s.reconnectWake = make(chan struct{})
+	s.mu.Unlock()
+	if wake != nil {
+		close(wake)
+	}
+}
+
+// ResumeReconnect clears a reconnect pause and wakes a waiting Run loop.
+func (s *Service) ResumeReconnect() { s.PauseReconnectUntil(0) }
+
+// ReconnectPausedUntilMs reports the current reconnect pause deadline.
+func (s *Service) ReconnectPausedUntilMs() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reconnectPausedUntilMs
+}
+
+func (s *Service) waitReconnect(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	for {
+		if s.ReconnectPausedUntilMs() > s.now().UnixMilli() {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return s.waitReconnectPause(ctx)
+		}
+		s.mu.Lock()
+		wake := s.reconnectWake
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+			return s.ReconnectPausedUntilMs() <= s.now().UnixMilli() || s.waitReconnectPause(ctx)
+		case <-wake:
+		}
+	}
+}
+
+func (s *Service) waitReconnectPause(ctx context.Context) bool {
+	for {
+		until := s.ReconnectPausedUntilMs()
+		if until <= s.now().UnixMilli() {
+			return true
+		}
+		wait := time.Until(time.UnixMilli(until))
+		if wait < 0 {
+			wait = 0
+		}
+		timer := time.NewTimer(wait)
+		s.mu.Lock()
+		wake := s.reconnectWake
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-wake:
+			timer.Stop()
+		case <-timer.C:
 		}
 	}
 }

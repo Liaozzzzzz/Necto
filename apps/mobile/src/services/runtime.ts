@@ -68,13 +68,14 @@ const SHARED_FILE_TIMEOUT_MS = 10 * 60_000;
 const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
-const RECONNECT_MAX_MS = 30000;
+const RECONNECT_MAX_MS = 5 * 60_000;
+const LAN_ADDRESS_TTL_MS = 60_000;
 const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Relay |
   DeviceCapabilities.Manifest | DeviceCapabilities.Notify;
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 const REMOTE_ERR_REVOKED = 0x0006;
 const LAN_UNAVAILABLE_MESSAGE =
-  '未连接服务器，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
+  '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页查看当前 Wi-Fi 的 Necto 设备。';
 
 function portFromListenAddress(address: string): number {
   const match = /:(\d+)$/.exec(address);
@@ -120,7 +121,10 @@ export interface RuntimeSnapshot {
   maxConcurrentIncomingFiles?: number;
   /** Clips older than this are stored without writing the clipboard; 0 = always apply. */
   autoApplyMaxAgeMinutes?: number;
+  /** Automatic server reconnect is suppressed until this timestamp. */
+  reconnectPausedUntilMs?: number;
 }
+
 
 export interface ShareTransferProgress {
   id: string;
@@ -147,6 +151,7 @@ interface Settings {
   paused: boolean;
   maxConcurrentIncomingFiles: number;
   autoApplyMaxAgeMinutes: number;
+  reconnectPausedUntilMs: number;
 }
 
 const DEFAULT_MAX_CONCURRENT_INCOMING = 3;
@@ -192,6 +197,8 @@ function parseSettings(text: string | null): Settings | null {
       deviceName: raw.deviceName, paused: raw.paused,
       maxConcurrentIncomingFiles: Math.max(0, Math.min(32, Math.floor(maxConcurrent) || 0)),
       autoApplyMaxAgeMinutes: Math.max(0, Math.min(10080, Math.floor(autoAge) || 0)),
+      reconnectPausedUntilMs: typeof raw.reconnectPausedUntilMs === 'number' &&
+        Number.isFinite(raw.reconnectPausedUntilMs) ? Math.max(0, raw.reconnectPausedUntilMs) : 0,
     };
   } catch {
     return null;
@@ -262,6 +269,7 @@ export class MobileRuntime {
     deviceName: 'Android', paused: false,
     maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
     autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
+    reconnectPausedUntilMs: 0,
   };
   private history: HistoryEntry[] = [];
 
@@ -329,7 +337,8 @@ export class MobileRuntime {
     phase: 'loading', paired: false, revoked: false, transport: null, error: null, deviceId: null,
     model: 'Android', deviceName: 'Android', devices: [], history: [], batteryIgnored: null,
     notificationListenerEnabled: null, pairingInviteExpiresAtMs: null, pairingSas: null,
-    pairingCandidateId: null, pairingOutcome: null, shareTransfer: null,
+      pairingCandidateId: null, pairingOutcome: null, shareTransfer: null,
+      reconnectPausedUntilMs: 0,
   };
 
   getSnapshot = (): RuntimeSnapshot => this.current;
@@ -358,6 +367,7 @@ export class MobileRuntime {
       pairingCandidateId: this.pairingCandidateId,
       pairingOutcome: this.pairingOutcome,
       shareTransfer: this.shareTransfer,
+      reconnectPausedUntilMs: this.settings.reconnectPausedUntilMs,
       maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
       autoApplyMaxAgeMinutes: this.settings.autoApplyMaxAgeMinutes,
     };
@@ -426,6 +436,7 @@ export class MobileRuntime {
         deviceName: `Android · ${this.model}`, paused: false,
         maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
         autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
+        reconnectPausedUntilMs: 0,
       };
       this.paused = this.settings.paused;
 
@@ -487,6 +498,13 @@ export class MobileRuntime {
       }
       void this.startDirectServer();
       void this.startRelayListener();
+      if (this.settings.reconnectPausedUntilMs > Date.now()) {
+        this.phase = 'offline';
+        this.error = '已暂停自动重连，局域网直连仍可使用。';
+        this.emit();
+        this.scheduleReconnect();
+        return;
+      }
       this.phase = 'connecting';
       this.emit();
       void this.connect();
@@ -574,6 +592,7 @@ export class MobileRuntime {
       this.paused = false;
       this.revoked = false;
       this.settings.paused = false;
+      this.settings.reconnectPausedUntilMs = 0;
       await AsyncStorage.multiSet([
         [BINDING_KEY, JSON.stringify(this.binding)],
         [SYNC_KEY, serializeSyncState(this.state)],
@@ -1126,6 +1145,19 @@ export class MobileRuntime {
 
   private scheduleReconnect(): void {
     if (this.paused || !this.binding || this.reconnectTimer !== null) return;
+    const pausedUntil = this.settings.reconnectPausedUntilMs;
+    const waitForPause = pausedUntil - Date.now();
+    if (waitForPause > 0) {
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        this.backoffMs = RECONNECT_MIN_MS;
+        this.settings = {...this.settings, reconnectPausedUntilMs: 0};
+        void AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+        this.emit();
+        void this.connect();
+      }, waitForPause);
+      return;
+    }
     const delay = this.backoffMs;
     this.backoffMs = Math.min(this.backoffMs * 2, RECONNECT_MAX_MS);
     this.reconnectTimer = setTimeout(() => {
@@ -1372,12 +1404,47 @@ export class MobileRuntime {
   async reconnectNow(): Promise<void> {
     if (this.paused || !this.binding) return;
     this.clearReconnectTimer();
+    if (this.settings.reconnectPausedUntilMs > 0) {
+      this.settings = {...this.settings, reconnectPausedUntilMs: 0};
+      await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    }
     if (this.session) await this.stopSession();
     this.phase = 'connecting';
     this.error = null;
     this.emit();
     void this.connect();
   }
+
+  /** Suppress automatic server reconnects for a while; LAN peers stay reachable. */
+  async pauseReconnect(minutes: number): Promise<void> {
+    if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 7 * 24 * 60) {
+      throw new Error('暂停自动重连时长必须在 1 分钟到 7 天之间。');
+    }
+    if (!this.binding) throw new Error('请先完成配对，再暂停自动重连。');
+    const untilMs = Date.now() + minutes * 60_000;
+    this.settings = {...this.settings, reconnectPausedUntilMs: untilMs};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.clearReconnectTimer();
+    if (!this.session && !this.connecting && !this.paused) this.scheduleReconnect();
+    this.emit();
+  }
+
+  /** Resume automatic reconnects immediately. */
+  async resumeReconnect(): Promise<void> {
+    this.settings = {...this.settings, reconnectPausedUntilMs: 0};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.clearReconnectTimer();
+    if (!this.paused && this.binding && !this.session && !this.connecting) {
+      this.backoffMs = RECONNECT_MIN_MS;
+      this.phase = 'connecting';
+      this.error = null;
+      this.emit();
+      void this.connect();
+    } else {
+      this.emit();
+    }
+  }
+
 
   /** Persist and apply the simultaneous incoming file limit to live sessions. */
   async setMaxConcurrentIncomingFiles(limit: number): Promise<void> {
@@ -1415,7 +1482,7 @@ export class MobileRuntime {
   async resume(): Promise<void> {
     if (!this.paused) return;
     this.paused = false;
-    this.settings = {...this.settings, paused: false};
+    this.settings = {...this.settings, paused: false, reconnectPausedUntilMs: 0};
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
     if (!this.binding) {
       this.phase = 'unpaired';
