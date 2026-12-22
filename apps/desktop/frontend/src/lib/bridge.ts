@@ -38,6 +38,8 @@ export interface WailsDesktopBindings {
   CaptureCurrentClipboard(): Promise<CaptureResult>;
   SetPaused(paused: boolean): Promise<DesktopStatus>;
   PauseFor(minutes: number): Promise<DesktopStatus>;
+  PauseReconnect(minutes: number): Promise<DesktopStatus>;
+  ResumeReconnect(): Promise<DesktopStatus>;
   GetSettings(): Promise<DesktopSettings>;
   UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
   ChooseDownloadDirectory(): Promise<string>;
@@ -184,6 +186,12 @@ export const desktop = {
   },
   pauseFor(minutes: number): Promise<DesktopStatus> {
     return bindings().PauseFor(minutes);
+  },
+  pauseReconnect(minutes: number): Promise<DesktopStatus> {
+    return bindings().PauseReconnect(minutes);
+  },
+  resumeReconnect(): Promise<DesktopStatus> {
+    return bindings().ResumeReconnect();
   },
   getSettings(): Promise<DesktopSettings> {
     return bindings().GetSettings();

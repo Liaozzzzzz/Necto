@@ -153,6 +153,9 @@ export namespace main {
 	    hub_enabled: boolean;
 	    last_error: string;
 	    sync_note: string;
+	    reconnect_paused_until_ms: number;
+	    lan_candidates: string[];
+	    lan_devices: { device_id: string; address: string }[];
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopStatus(source);
@@ -190,6 +193,9 @@ export namespace main {
 	        this.hub_enabled = source["hub_enabled"];
 	        this.last_error = source["last_error"];
 	        this.sync_note = source["sync_note"];
+	        this.reconnect_paused_until_ms = source["reconnect_paused_until_ms"];
+	        this.lan_candidates = source["lan_candidates"];
+	        this.lan_devices = source["lan_devices"] ?? [];
 	    }
 	}
 	export class FileHistoryItem {
@@ -643,4 +649,3 @@ export namespace main {
 	}
 
 }
-

@@ -581,6 +581,32 @@ export default function App() {
     }
   }
 
+  async function pauseReconnect(minutes: number): Promise<DesktopStatus> {
+    try {
+      const next = await desktop.pauseReconnect(minutes);
+      setStatus(next);
+      showToast(`已暂停自动重连 ${minutes} 分钟。`, "success");
+      return next;
+    } catch (caught) {
+      const message = errorText(caught);
+      showToast(message, "danger");
+      throw new Error(message);
+    }
+  }
+
+  async function resumeReconnect(): Promise<DesktopStatus> {
+    try {
+      const next = await desktop.resumeReconnect();
+      setStatus(next);
+      showToast("已恢复自动重连。", "success");
+      return next;
+    } catch (caught) {
+      const message = errorText(caught);
+      showToast(message, "danger");
+      throw new Error(message);
+    }
+  }
+
   async function applyEvent(id: string) {
     const key = `apply:${id}`;
     if (busy === key) return;
@@ -861,9 +887,12 @@ export default function App() {
       content = (
         <SettingsPage
           settings={settings}
+          status={status}
           trayAvailable={status.tray_available}
           onSave={saveSettings}
           onChooseDirectory={desktop.chooseDownloadDirectory}
+          onPauseReconnect={pauseReconnect}
+          onResumeReconnect={resumeReconnect}
         />
       );
     }

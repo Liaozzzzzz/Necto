@@ -32,6 +32,9 @@ const statusFixture = {
   hub_enabled: true,
   last_error: "",
   sync_note: "local only",
+  reconnect_paused_until_ms: 0,
+  lan_candidates: [],
+  lan_devices: [],
 } satisfies DesktopStatus;
 
 function installBridge(overrides: Record<string, unknown> = {}) {

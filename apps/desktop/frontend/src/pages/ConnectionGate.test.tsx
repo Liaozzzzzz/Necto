@@ -44,3 +44,19 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
   await waitFor(() => expect(AnswerPairingConfirmation).toHaveBeenCalledWith(true));
   await waitFor(() => expect(connected).toHaveBeenCalled());
 });
+
+it("shows discovered LAN devices on the pairing page", () => {
+  render(
+    <ConnectionGate
+      status={makeStatus({
+        paired: false,
+        online: false,
+        lan_candidates: ["0123456789abcdef0123456789abcdef"],
+      })}
+      onConnected={vi.fn(async () => undefined)}
+    />,
+  );
+
+  expect(screen.getByRole("status")).toHaveTextContent("局域网内发现 1 台 Necto 设备");
+  expect(screen.getByLabelText("已发现的局域网设备")).toHaveTextContent("01234567…cdef");
+});

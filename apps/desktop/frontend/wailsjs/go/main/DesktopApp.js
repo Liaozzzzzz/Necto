@@ -86,6 +86,10 @@ export function PauseFor(arg1) {
   return window['go']['main']['DesktopApp']['PauseFor'](arg1);
 }
 
+export function PauseReconnect(arg1) {
+  return window['go']['main']['DesktopApp']['PauseReconnect'](arg1);
+}
+
 export function PendingPairings() {
   return window['go']['main']['DesktopApp']['PendingPairings']();
 }
@@ -100,6 +104,10 @@ export function PurgeFolderVersion(arg1) {
 
 export function ReplyNotification(arg1, arg2, arg3) {
   return window['go']['main']['DesktopApp']['ReplyNotification'](arg1, arg2, arg3);
+}
+
+export function ResumeReconnect() {
+  return window['go']['main']['DesktopApp']['ResumeReconnect']();
 }
 
 export function RestoreFolderVersion(arg1) {

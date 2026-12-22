@@ -33,6 +33,7 @@ const (
 	eventStatusChanged  = "status:changed"
 	eventHistoryChanged = "history:changed"
 	metaHubRevoked      = "hub.revoked"
+	metaReconnectPaused = "reconnect.paused_until_ms"
 )
 
 // Keep OS integration behind package vars so unit tests never touch the real
@@ -93,8 +94,9 @@ type desktopPairingPending struct {
 }
 
 // DesktopApp is the Wails-bound facade over the local desktop runtime. An
-// unpaired instance only exposes its identity/status and the JoinHub entry;
-// the clipboard watcher and sync runtime start after pairing.
+// unpaired instance exposes its identity/status and JoinHub entry and may
+// browse the LAN for an inviter; clipboard capture and sync start only after
+// pairing succeeds.
 type DesktopApp struct {
 	configPath string
 	store      *localstore.Store
@@ -135,13 +137,16 @@ type DesktopApp struct {
 	syncRT *desktopSync
 
 	// LAN discovery cache: device_id (lowercase hex) -> mDNS QUIC address.
-	lanMu          sync.RWMutex
-	lanAddresses   map[string]string
-	lanLastSuccess map[string]int64
-	lanCancel      context.CancelFunc
-	lanDone        chan struct{}
-	lanPeerCancel  context.CancelFunc
-	lanPeerDone    chan struct{}
+	lanMu             sync.RWMutex
+	lanAddresses      map[string]string
+	lanLastSuccess    map[string]int64
+	lanCancel         context.CancelFunc
+	lanDone           chan struct{}
+	lanPeerCancel     context.CancelFunc
+	lanPeerDone       chan struct{}
+	lanFallbackCancel context.CancelFunc
+	lanFallbackDone   chan struct{}
+	lanFallbackKick   chan struct{}
 
 	// pendingNotifications holds mirrored phone notifications in memory only
 	// until the WebView drains them through GetPendingNotifications.
@@ -207,6 +212,11 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		_ = st.Close()
 		return nil, err
 	}
+	if err := a.loadReconnectPauseState(ctx); err != nil {
+		a.stopSync()
+		_ = st.Close()
+		return nil, err
+	}
 	if err := a.loadPauseState(ctx); err != nil {
 		a.stopSync()
 		_ = st.Close()
@@ -218,6 +228,28 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		log.Printf("necto: prune old transfers failed: %v", err)
 	}
 	return a, nil
+}
+
+func (a *DesktopApp) loadReconnectPauseState(ctx context.Context) error {
+	raw, ok, err := a.store.GetMeta(ctx, metaReconnectPaused)
+	if err != nil {
+		return err
+	}
+	if !ok || raw == "" {
+		return nil
+	}
+	until, parseErr := strconv.ParseInt(raw, 10, 64)
+	if parseErr != nil || until <= 0 {
+		return nil
+	}
+	if until <= a.now().UnixMilli() {
+		_ = a.store.SetMeta(ctx, metaReconnectPaused, "0")
+		return nil
+	}
+	if a.syncRT != nil && a.syncRT.service != nil {
+		a.syncRT.service.PauseReconnectUntil(until)
+	}
+	return nil
 }
 
 func (a *DesktopApp) loadRevocationState(ctx context.Context) error {
@@ -284,8 +316,8 @@ func (a *DesktopApp) setTrayAvailable(available bool) {
 }
 
 // onStartup is the Wails startup callback. Without a hub binding the desktop
-// is only a connection entry: it must not read the clipboard, browse the LAN,
-// or start the sync engine before the user joins a server.
+// is a connection entry: it browses the LAN for a possible inviter but does
+// not read the clipboard or start the sync engine before joining a device group.
 func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.mu.Lock()
 	a.wailsCtx = ctx
@@ -293,21 +325,37 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.startPairedRuntime(ctx)
 }
 
-// startPairedRuntime starts the background work that only makes sense once
-// this device has joined a server hub. onStartup uses it at launch and JoinHub
-// uses it after a live pairing, so an unpaired client stays completely quiet.
+// startPairedRuntime starts the local background work for a usable device. An
+// unpaired client only browses the LAN for a possible pairing inviter; it does
+// not read the clipboard or start sync until pairing succeeds. A paired client
+// adds the clipboard watcher, sync loop and LAN peer server.
 func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 	a.mu.RLock()
 	revoked := a.revoked
 	a.mu.RUnlock()
-	if revoked || a.syncRT == nil {
+	if revoked {
 		return
 	}
-	a.startWatcher()
-	a.startSync()
+	if a.syncRT != nil {
+		a.startWatcher()
+		a.startSync()
+		fallbackCtx := ctx
+		if fallbackCtx == nil {
+			fallbackCtx = context.Background()
+		}
+		a.startLanFallbackWorker(fallbackCtx)
+	}
 	if ctx != nil {
+		if a.syncRT != nil {
+			// The unpaired browse may have started before this device had an
+			// identity in syncRT and therefore had no self-id to filter. Restart
+			// it now so its own mDNS advertisement is ignored.
+			a.stopLanDiscovery()
+		}
 		a.startLanDiscovery(ctx)
-		a.startLanPeerServer(ctx)
+		if a.syncRT != nil {
+			a.startLanPeerServer(ctx)
+		}
 	}
 }
 
@@ -321,6 +369,7 @@ func (a *DesktopApp) close() error {
 	a.closeOnce.Do(func() {
 		a.stopLanDiscovery()
 		a.stopLanPeerServer()
+		a.stopLanFallbackWorker()
 		a.stopWatcher()
 		a.stopSync()
 		a.closeErr = a.store.Close()
@@ -471,7 +520,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	if syncInfo.hubURL != "" {
 		hubURL = syncInfo.hubURL
 	}
-	syncNote := "尚未连接服务器。完成配对后才会开始监听剪贴板并启动同步。"
+	syncNote := "尚未连接服务器。粘贴已配对设备生成的配对码即可加入；同一局域网内即使服务器离线也能配对，配对成功后开始监听剪贴板并同步。"
 	if revoked {
 		syncNote = "这台设备已从设备组中移除。请重新获取配对码后再连接。"
 	} else if syncInfo.paired {
@@ -494,37 +543,42 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	if err != nil && !autostartSupportedFn() {
 		autostart = false
 	}
+	lanCandidates := a.lanCandidateIDs()
+	lanDevices := a.lanCandidates()
 	return DesktopStatus{
-		Version:            version.Version,
-		DeviceID:           deviceID,
-		DeviceName:         cfg.Device.Name,
-		Platform:           runtime.GOOS,
-		Paired:             syncInfo.paired,
-		Revoked:            revoked,
-		Online:             syncInfo.online,
-		Transport:          syncInfo.transport,
-		Epoch:              syncInfo.epoch,
-		SyncAvailable:      syncInfo.available,
-		Paused:             paused,
-		PausedUntilMs:      pausedUntil,
-		ClipboardEnabled:   cfg.Clipboard.Enabled,
-		ClipboardWatching:  watching,
-		ClipboardPollMs:    cfg.Clipboard.PollIntervalMs,
-		HistoryCount:       counts.Total,
-		PinnedCount:        counts.Pinned,
-		TodayCount:         counts.Today,
-		LastCaptureMs:      counts.LastCapture,
-		CapturesThisRun:    captures,
-		SensitiveSkipped:   sensitive,
-		AutostartEnabled:   autostart,
-		AutostartSupported: autostartSupportedFn(),
-		TrayAvailable:      trayAvailable,
-		ConfigPath:         a.configPath,
-		DataDir:            cfg.Storage.Root,
-		HubURL:             hubURL,
-		HubEnabled:         cfg.Hub.Enabled,
-		LastError:          lastError,
-		SyncNote:           syncNote,
+		Version:                version.Version,
+		DeviceID:               deviceID,
+		DeviceName:             cfg.Device.Name,
+		Platform:               runtime.GOOS,
+		Paired:                 syncInfo.paired,
+		Revoked:                revoked,
+		Online:                 syncInfo.online,
+		Transport:              syncInfo.transport,
+		Epoch:                  syncInfo.epoch,
+		SyncAvailable:          syncInfo.available,
+		Paused:                 paused,
+		PausedUntilMs:          pausedUntil,
+		ClipboardEnabled:       cfg.Clipboard.Enabled,
+		ClipboardWatching:      watching,
+		ClipboardPollMs:        cfg.Clipboard.PollIntervalMs,
+		HistoryCount:           counts.Total,
+		PinnedCount:            counts.Pinned,
+		TodayCount:             counts.Today,
+		LastCaptureMs:          counts.LastCapture,
+		CapturesThisRun:        captures,
+		SensitiveSkipped:       sensitive,
+		AutostartEnabled:       autostart,
+		AutostartSupported:     autostartSupportedFn(),
+		TrayAvailable:          trayAvailable,
+		ConfigPath:             a.configPath,
+		DataDir:                cfg.Storage.Root,
+		HubURL:                 hubURL,
+		HubEnabled:             cfg.Hub.Enabled,
+		LastError:              lastError,
+		SyncNote:               syncNote,
+		ReconnectPausedUntilMs: syncInfo.reconnectPausedUntilMs,
+		LanCandidates:          lanCandidates,
+		LanDevices:             lanDevices,
 	}, nil
 }
 
@@ -789,6 +843,38 @@ func (a *DesktopApp) PauseFor(minutes int) (DesktopStatus, error) {
 		return DesktopStatus{}, err
 	}
 	a.clipMu.Unlock()
+	a.notifyStatus()
+	return a.GetStatus()
+}
+
+// PauseReconnect suppresses automatic server reconnects for the chosen
+// duration. LAN sync keeps working while the server reconnect loop waits.
+func (a *DesktopApp) PauseReconnect(minutes int) (DesktopStatus, error) {
+	if minutes <= 0 || minutes > 7*24*60 {
+		return DesktopStatus{}, errors.New("暂停自动重连时长必须在 1 分钟到 7 天之间。")
+	}
+	rt := a.syncRT
+	if rt == nil || rt.service == nil {
+		return DesktopStatus{}, errors.New("尚未连接同步服务，无法暂停自动重连。")
+	}
+	until := a.now().Add(time.Duration(minutes) * time.Minute).UnixMilli()
+	rt.service.PauseReconnectUntil(until)
+	if err := a.store.SetMeta(context.Background(), metaReconnectPaused, strconv.FormatInt(until, 10)); err != nil {
+		rt.service.ResumeReconnect()
+		return DesktopStatus{}, err
+	}
+	a.notifyStatus()
+	return a.GetStatus()
+}
+
+// ResumeReconnect clears a reconnect pause and lets the sync loop retry now.
+func (a *DesktopApp) ResumeReconnect() (DesktopStatus, error) {
+	if rt := a.syncRT; rt != nil && rt.service != nil {
+		rt.service.ResumeReconnect()
+	}
+	if err := a.store.SetMeta(context.Background(), metaReconnectPaused, "0"); err != nil {
+		return DesktopStatus{}, err
+	}
 	a.notifyStatus()
 	return a.GetStatus()
 }

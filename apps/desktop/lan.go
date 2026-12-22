@@ -14,11 +14,11 @@ import (
 	"log"
 	"net"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/discovery"
 	"github.com/liaozzzzzz/necto/core/frame"
@@ -38,6 +38,9 @@ const lanLastSuccessMeta = "lan.last_success"
 var (
 	lanScanWindow   = 1800 * time.Millisecond
 	lanScanInterval = 6 * time.Second
+	// mDNS can miss a responder on one scan. Keep the last address for a
+	// short grace period instead of dropping it and breaking LAN sends.
+	lanAddressGrace = 30 * time.Second
 	lanBrowse       = discovery.Browse
 	lanAdvertise    = func(options discovery.AdvertiseOptions) (lanAdvertisement, error) {
 		return discovery.Advertise(options)
@@ -53,11 +56,6 @@ type lanAdvertisement interface {
 // pin the device_id through the necto handshake. No clipboard content or keys
 // are exposed by mDNS.
 func (a *DesktopApp) startLanDiscovery(parent context.Context) {
-	// LAN discovery is a paired-mode operation. An unpaired client must not
-	// create any listeners or browse for peers before it has joined a server.
-	if a.syncRT == nil {
-		return
-	}
 	a.mu.RLock()
 	enabled := a.cfg.Network.MDNS
 	revoked := a.revoked
@@ -225,6 +223,11 @@ func (a *DesktopApp) stopLanPeerServer() {
 }
 
 func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
+	type knownAddress struct {
+		address string
+		seen    time.Time
+	}
+	known := make(map[string]knownAddress)
 	selfID := ""
 	if rt := a.syncRT; rt != nil && rt.identity != nil {
 		selfID = hexID(rt.identity.DeviceID)
@@ -232,6 +235,7 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	for {
 		found := make(map[string]string)
 		var foundMu sync.Mutex
+		firstFound := make(chan struct{}, 1)
 		scanCtx, cancel := context.WithCancel(ctx)
 		err := lanBrowse(scanCtx, func(entry discovery.Entry) {
 			id := strings.ToLower(strings.TrimSpace(entry.DeviceID))
@@ -241,6 +245,10 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 			foundMu.Lock()
 			found[id] = entry.Address
 			foundMu.Unlock()
+			select {
+			case firstFound <- struct{}{}:
+			default:
+			}
 		})
 		if err == nil {
 			timer := time.NewTimer(lanScanWindow)
@@ -250,21 +258,60 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 				cancel()
 				return
 			case <-timer.C:
+			case <-firstFound:
+				// Publish the first candidate immediately instead of making the
+				// pairing page wait out the whole scan window. Merge with the
+				// previous list so an in-progress rescan does not briefly drop
+				// already-known peers; the complete scan below still prunes.
+				foundMu.Lock()
+				early := make(map[string]string, len(found))
+				for id, address := range found {
+					early[id] = address
+				}
+				foundMu.Unlock()
+				current := a.lanAddressSnapshot()
+				for id, address := range early {
+					current[id] = address
+				}
+				a.setLanAddresses(current)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					cancel()
+					return
+				case <-timer.C:
+				}
 			}
 		} else {
 			log.Printf("necto: LAN discovery browse failed: %v", err)
 		}
 		cancel()
+		var next map[string]string
 		if err == nil {
+			now := time.Now()
 			foundMu.Lock()
-			next := make(map[string]string, len(found))
 			for id, address := range found {
-				next[id] = address
+				known[id] = knownAddress{address: address, seen: now}
+			}
+			for id, entry := range known {
+				if now.Sub(entry.seen) > lanAddressGrace {
+					delete(known, id)
+				}
 			}
 			foundMu.Unlock()
+			next = make(map[string]string, len(known))
+			for id, entry := range known {
+				next[id] = entry.address
+			}
 			a.setLanAddresses(next)
 		}
-		timer := time.NewTimer(lanScanInterval)
+		interval := lanScanInterval
+		if err == nil && len(next) == 0 && interval > time.Second {
+			// Nothing answered this scan. Probe again sooner so the pairing
+			// page does not sit on the searching state for a full quiet gap.
+			interval = time.Second
+		}
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -292,6 +339,42 @@ func (a *DesktopApp) setLanAddresses(next map[string]string) {
 	a.lanMu.Unlock()
 	a.persistLanLastSuccess()
 	a.emit(eventDevicesChanged, nil)
+	// The unpaired connection gate shows the LAN candidate count, so publish a
+	// fresh status whenever discovery changes the set.
+	a.notifyStatus()
+	a.kickLanFallback()
+}
+
+// lanCandidateIDs returns the sorted Necto device ids currently seen on the
+// local network. Only id hints are exposed to the UI; the actual address stays
+// local and is looked up again when a pairing code is submitted.
+func (a *DesktopApp) lanCandidateIDs() []string {
+	a.lanMu.RLock()
+	out := make([]string, 0, len(a.lanAddresses))
+	for id, address := range a.lanAddresses {
+		if len(id) == 32 && strings.TrimSpace(address) != "" {
+			out = append(out, id)
+		}
+	}
+	a.lanMu.RUnlock()
+	sort.Strings(out)
+	return out
+}
+
+// lanCandidates returns sorted device ids plus their address hints for the
+// devices page. Like lanCandidateIDs, this only exposes LAN-local discovery
+// metadata and never the clipboard or key material.
+func (a *DesktopApp) lanCandidates() []LanCandidate {
+	a.lanMu.RLock()
+	out := make([]LanCandidate, 0, len(a.lanAddresses))
+	for id, address := range a.lanAddresses {
+		if len(id) == 32 && strings.TrimSpace(address) != "" {
+			out = append(out, LanCandidate{DeviceID: id, Address: address})
+		}
+	}
+	a.lanMu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
+	return out
 }
 
 func (a *DesktopApp) lanAddress(deviceID string) string {
@@ -469,14 +552,16 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 	}
 }
 
-// lanSendEnvelope is replaceable in tests. It sends one existing outbox
+// lanEnvelopeSender is replaceable in tests. It sends one existing outbox
 // envelope over a pinned direct QUIC session and waits for the peer's
-// EnvelopeAck. The hub outbox row is intentionally left pending: if the hub is
+// EnvelopeAck. The hub outbox row is intentionally left alone: if the hub is
 // offline it will later deliver the same (sender,msg_id) to everyone, and the
 // phone's shared seen-state avoids re-applying the duplicate.
-var lanSendEnvelope = sendLanEnvelope
+type lanEnvelopeSender func(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string, msgID, payload []byte, svc *service.Service) error
 
-func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string, msgID, payload []byte) error {
+var lanSendEnvelope lanEnvelopeSender = sendLanEnvelope
+
+func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore.Peer, address string, msgID, payload []byte, svc *service.Service) error {
 	client, err := dialLanClient(ctx, id, peer, address)
 	if err != nil {
 		return err
@@ -492,6 +577,16 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 		message, err := client.ReadMessage()
 		if err != nil {
 			return fmt.Errorf("局域网直连：等待送达确认失败：%w", err)
+		}
+		// A ClipAck is an end-to-end envelope just like ClipPut. The phone sends
+		// it before its EnvelopeAck, so apply it here instead of discarding it.
+		// That settles the per-recipient delivery row and records the real
+		// applied/failed result even when the hub stays unreachable.
+		if message.Kind == frame.SealedEnvelope && svc != nil {
+			if handleErr := svc.HandleDirectEnvelope(ctx, client, message.Payload); handleErr != nil {
+				log.Printf("necto: LAN peer envelope handling failed: %v", handleErr)
+			}
+			continue
 		}
 		if message.Kind != frame.SealedControl {
 			continue
@@ -516,82 +611,219 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 	}
 }
 
-// forwardClipboardEventToLAN is the LAN fallback for a just-published event
-// when the hub connection is down. It reuses the exact sealed outbox envelope
-// (same msg_id), sends it to each LAN-reachable intended peer, and leaves the
-// hub outbox/deliveries accounting untouched so the server still receives the
-// event once it reconnects.
-func (a *DesktopApp) forwardClipboardEventToLAN(eventID string) {
+var (
+	lanFallbackTick           = time.Second
+	lanFallbackConnectedGrace = 2 * time.Second
+	lanFallbackFailureBase    = 2 * time.Second
+	lanFallbackFailureMax     = 30 * time.Second
+	lanFallbackDeliveryBatch  = 256
+)
+
+type lanFallbackFailure struct {
+	address  string
+	nextTry  time.Time
+	attempts int
+}
+
+// startLanFallbackWorker keeps retrying non-terminal clipboard deliveries over
+// LAN until the phone acknowledges them. A single attempt at capture time is
+// not enough: mDNS may still be resolving, the phone may be starting its
+// listener, and the hub may be connected while the phone is not.
+func (a *DesktopApp) startLanFallbackWorker(parent context.Context) {
+	rt := a.syncRT
+	if parent == nil {
+		parent = context.Background()
+	}
+	if rt == nil || rt.identity == nil {
+		return
+	}
+	a.lanMu.Lock()
+	if a.lanFallbackCancel != nil {
+		a.lanMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	kick := make(chan struct{}, 1)
+	a.lanFallbackCancel, a.lanFallbackDone, a.lanFallbackKick = cancel, done, kick
+	a.lanMu.Unlock()
+	go func() {
+		defer close(done)
+		a.runLanFallback(ctx, kick)
+	}()
+}
+
+func (a *DesktopApp) stopLanFallbackWorker() {
+	a.lanMu.Lock()
+	cancel, done := a.lanFallbackCancel, a.lanFallbackDone
+	a.lanFallbackCancel, a.lanFallbackDone, a.lanFallbackKick = nil, nil, nil
+	a.lanMu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	<-done
+}
+
+// kickLanFallback asks the worker to run now (for example right after a
+// capture or after discovery changed an address). It never blocks the caller.
+func (a *DesktopApp) kickLanFallback() {
+	a.lanMu.RLock()
+	kick := a.lanFallbackKick
+	a.lanMu.RUnlock()
+	if kick == nil {
+		return
+	}
+	select {
+	case kick <- struct{}{}:
+	default:
+	}
+}
+
+func (a *DesktopApp) runLanFallback(ctx context.Context, kick <-chan struct{}) {
+	delivered := make(map[string]map[string]bool)
+	failures := make(map[string]lanFallbackFailure)
+	drain := func() { a.drainLanFallback(ctx, delivered, failures) }
+	drain()
+	ticker := time.NewTicker(lanFallbackTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-kick:
+			drain()
+		case <-ticker.C:
+			drain()
+		}
+	}
+}
+
+func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]map[string]bool, failures map[string]lanFallbackFailure) {
 	rt := a.syncRT
 	if rt == nil || rt.identity == nil {
 		return
 	}
-	if rt.service != nil && rt.service.Status().Connected {
-		return
-	}
-	eventUUID, err := uuid.Parse(eventID)
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	msgIDs, err := a.store.PendingDeliveryMessages(ctx, nowMs, lanFallbackDeliveryBatch)
 	if err != nil {
-		return
-	}
-	deliveries, err := a.store.DeliveriesForEvent(context.Background(), eventUUID[:])
-	if err != nil || len(deliveries) == 0 {
-		return
-	}
-	outbox, err := a.store.GetOutbox(context.Background(), deliveries[0].MsgID)
-	if err != nil || outbox.State != localstore.OutboxPending {
-		return
-	}
-	wanted := make(map[string]bool, len(deliveries))
-	for _, row := range deliveries {
-		if !row.State.Terminal() {
-			wanted[hex.EncodeToString(row.PeerID)] = true
+		if ctx.Err() == nil {
+			log.Printf("necto: LAN fallback scan failed: %v", err)
 		}
-	}
-	if len(wanted) == 0 {
 		return
 	}
-	addresses := a.lanAddressSnapshot()
-	relayWanted := make(map[string]bool, len(wanted))
-	for id := range wanted {
-		relayWanted[id] = true
-	}
-	for idHex, address := range addresses {
-		if !wanted[strings.ToLower(idHex)] {
+	connected := rt.service != nil && rt.service.Status().Connected
+	for _, msgID := range msgIDs {
+		if ctx.Err() != nil {
+			return
+		}
+		msgKey := hex.EncodeToString(msgID)
+		outbox, err := a.store.GetOutbox(ctx, msgID)
+		if err != nil || outbox.State == localstore.OutboxFailed {
 			continue
 		}
-		peerID, err := hex.DecodeString(idHex)
+		// While connected, give the hub a short head start. The phone may have
+		// paused auto-reconnect, in which case the hub cannot make progress
+		// and this worker provides the working LAN path instead.
+		if connected && nowMs-outbox.CreatedAtMs < lanFallbackConnectedGrace.Milliseconds() {
+			continue
+		}
+		deliveries, err := a.store.DeliveriesForMessage(ctx, msgID)
 		if err != nil {
 			continue
 		}
-		peer, err := a.store.GetPeer(context.Background(), peerID)
-		if err != nil || peer.State != localstore.PeerActive {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err = lanSendEnvelope(ctx, rt.identity, peer, address, outbox.MsgID, outbox.Payload)
-		cancel()
-		if err != nil {
-			log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
-		} else {
-			a.markLanSuccess(idHex, time.Now().UnixMilli())
-			delete(relayWanted, strings.ToLower(idHex))
-		}
-	}
-	// LAN and user-overlay direct candidates have been exhausted. Relay is the
-	// final NAT-traversal path: it still carries the end-to-end sealed envelope
-	// (the server only sees RELAY_DATA wrapping the inner necto session).
-	if rt.service != nil && len(relayWanted) > 0 {
-		for idHex := range relayWanted {
-			peerID, err := hex.DecodeString(idHex)
-			if err != nil {
+		for _, row := range deliveries {
+			if row.State.Terminal() || row.ExpiresAtMs <= nowMs {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			err = sendEnvelopeViaRelay(ctx, rt.service, peerID, outbox.MsgID, outbox.Payload)
+			idHex := hex.EncodeToString(row.PeerID)
+			if delivered[msgKey][idHex] {
+				continue
+			}
+			address := a.lanAddress(idHex)
+			if address == "" {
+				continue
+			}
+			attemptKey := msgKey + "|" + idHex
+			if failure, ok := failures[attemptKey]; ok && failure.address == address && now.Before(failure.nextTry) {
+				continue
+			}
+			peer, err := a.store.GetPeer(ctx, row.PeerID)
+			if err != nil || peer.State != localstore.PeerActive {
+				continue
+			}
+			sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = lanSendEnvelope(sendCtx, rt.identity, peer, address, outbox.MsgID, outbox.Payload, rt.service)
 			cancel()
 			if err != nil {
-				log.Printf("necto: relay fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+				if ctx.Err() == nil {
+					log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+				}
+				previous := failures[attemptKey]
+				attempts := 1
+				if previous.address == address {
+					attempts = previous.attempts + 1
+				}
+				delay := lanFallbackFailureBase
+				for i := 1; i < attempts && delay < lanFallbackFailureMax; i++ {
+					delay *= 2
+				}
+				if delay > lanFallbackFailureMax {
+					delay = lanFallbackFailureMax
+				}
+				failures[attemptKey] = lanFallbackFailure{address: address, nextTry: time.Now().Add(delay), attempts: attempts}
+				continue
 			}
+			if delivered[msgKey] == nil {
+				delivered[msgKey] = make(map[string]bool)
+			}
+			delivered[msgKey][idHex] = true
+			delete(failures, attemptKey)
+			a.markLanSuccess(idHex, time.Now().UnixMilli())
+		}
+		if rt.service == nil || !connected {
+			continue
+		}
+		// Relay is the last resort when no LAN address answered. It needs the
+		// hub (or at least its QUIC relay endpoint), so only try it while the
+		// service reports a live hub connection.
+		for _, row := range deliveries {
+			if row.State.Terminal() || row.ExpiresAtMs <= nowMs {
+				continue
+			}
+			idHex := hex.EncodeToString(row.PeerID)
+			if delivered[msgKey][idHex] {
+				continue
+			}
+			attemptKey := "relay|" + msgKey + "|" + idHex
+			if failure, ok := failures[attemptKey]; ok && now.Before(failure.nextTry) {
+				continue
+			}
+			relayCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = sendEnvelopeViaRelay(relayCtx, rt.service, row.PeerID, outbox.MsgID, outbox.Payload)
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Printf("necto: relay fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
+				}
+				previous := failures[attemptKey]
+				attempts := previous.attempts + 1
+				delay := lanFallbackFailureBase
+				for i := 1; i < attempts && delay < lanFallbackFailureMax; i++ {
+					delay *= 2
+				}
+				if delay > lanFallbackFailureMax {
+					delay = lanFallbackFailureMax
+				}
+				failures[attemptKey] = lanFallbackFailure{address: "relay", nextTry: time.Now().Add(delay), attempts: attempts}
+				continue
+			}
+			if delivered[msgKey] == nil {
+				delivered[msgKey] = make(map[string]bool)
+			}
+			delivered[msgKey][idHex] = true
+			delete(failures, attemptKey)
 		}
 	}
 }
@@ -614,6 +846,12 @@ func sendEnvelopeViaRelay(ctx context.Context, svc *service.Service, peerID, msg
 		message, err := client.ReadMessage()
 		if err != nil {
 			return fmt.Errorf("中继：等待送达确认失败：%w", err)
+		}
+		if message.Kind == frame.SealedEnvelope {
+			if handleErr := svc.HandleDirectEnvelope(ctx, client, message.Payload); handleErr != nil {
+				log.Printf("necto: relay peer envelope handling failed: %v", handleErr)
+			}
+			continue
 		}
 		if message.Kind != frame.SealedControl {
 			continue

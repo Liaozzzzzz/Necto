@@ -15,6 +15,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MessageDialog } from "../components/MessageDialog";
 import { JoinSasDialog } from "../components/JoinSasDialog";
+import { LanCandidatesNotice } from "../components/LanCandidatesNotice";
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -34,6 +35,10 @@ const platformNames: Record<number, string> = {
   4: "服务器",
   5: "浏览器",
 };
+
+function pairingSasKey(item: DesktopPairingPending): string {
+  return `${item.device_id}:${item.sas}`;
+}
 
 function devicePlatform(platform: number): string {
   return platformNames[platform] ?? "未知设备";
@@ -136,7 +141,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
-  const [acknowledgedSasIds, setAcknowledgedSasIds] = useState<string[]>([]);
+  const [acknowledgedSas, setAcknowledgedSas] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
@@ -245,9 +250,9 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   }, [invite, onRefreshStatus, onToast]);
 
   useEffect(() => {
-    setAcknowledgedSasIds((current) => {
+    setAcknowledgedSas((current) => {
       if (current.length === 0) return current;
-      const live = current.filter((id) => pending.some((item) => item.device_id === id));
+      const live = current.filter((key) => pending.some((item) => pairingSasKey(item) === key));
       return live.length === current.length ? current : live;
     });
   }, [pending]);
@@ -293,7 +298,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       baselineCount.current = devices.length;
       pendingSeen.current = false;
       emptyPendingPolls.current = 0;
-      setAcknowledgedSasIds([]);
+      setAcknowledgedSas([]);
       setPending([]);
       setInvite(next);
       setNow(Date.now());
@@ -342,19 +347,20 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const remainingSeconds = Math.floor((remaining % 60000) / 1000);
   const local = devices.find((device) => device.local);
   const onlinePeers = devices.filter((device) => !device.local && device.online).length;
-  const activeSas = pending.find((item) => !acknowledgedSasIds.includes(item.device_id)) ?? null;
+  const lanDevices = status.lan_devices ?? [];
+  const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
 
   function acknowledgeSas() {
     if (!activeSas) return;
-    setAcknowledgedSasIds((ids) =>
-      ids.includes(activeSas.device_id) ? ids : [...ids, activeSas.device_id],
+    setAcknowledgedSas((keys) =>
+      keys.includes(pairingSasKey(activeSas)) ? keys : [...keys, pairingSasKey(activeSas)],
     );
   }
 
   function reviewSas() {
     const first = pending[0];
     if (!first) return;
-    setAcknowledgedSasIds((ids) => ids.filter((id) => id !== first.device_id));
+    setAcknowledgedSas((keys) => keys.filter((key) => key !== pairingSasKey(first)));
   }
 
   return (
@@ -476,6 +482,9 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
             在已配对的手机或电脑上打开“设备”页，生成并复制配对码，粘贴到下方。同一 Wi-Fi 内即使服务器暂时离线也可以配对。配对码有效期 5 分钟，只能使用一次。
           </p>
+          {!status.revoked && (
+            <LanCandidatesNotice candidates={status.lan_candidates} className="mt-4" />
+          )}
           <div className="mt-4 flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
             <textarea
@@ -576,6 +585,77 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           )}
         </section>
       )}
+
+      <section className={cn(panel, "mt-5 overflow-hidden")} aria-labelledby="lan-devices-title">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
+          <div>
+            <p className={eyebrow}>LAN · 本地网络</p>
+            <h2 id="lan-devices-title" className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+              当前 Wi-Fi 的 Necto 设备
+            </h2>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
+            <Icon name="devices" size={12} />
+            发现 {lanDevices.length} 台
+          </span>
+        </div>
+        <div className="px-5 py-5">
+          <p className="max-w-[760px] text-[11.5px] leading-relaxed text-muted">
+            只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备仅显示设备 ID 和局域网地址。
+          </p>
+          {lanDevices.length === 0 ? (
+            <div className="mt-4 rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-6 text-center">
+              <p className="font-semibold text-ink-soft">没有发现局域网设备</p>
+              <p className="mx-auto mt-1.5 max-w-[520px] text-[11px] leading-relaxed text-muted">
+                请确认另一端已打开 Necto，并与这台电脑连接到同一个 Wi-Fi（路由器未开启 AP 隔离）。
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-4 grid gap-2.5 md:grid-cols-2" aria-label="局域网设备列表">
+              {lanDevices.map((lan) => {
+                const paired = devices.find((device) => !device.local && device.device_id === lan.device_id);
+                return (
+                  <li
+                    key={lan.device_id}
+                    className="flex min-w-0 items-center gap-3 rounded-2xl border border-line/70 bg-paper/65 px-4 py-3.5"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-paper-deep text-pine-700">
+                      <Icon name={paired ? deviceIcon(paired) : "devices"} size={18} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-[13px] font-semibold text-ink-soft">
+                          {paired?.name || "未配对设备"}
+                        </p>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 text-[9.5px] font-medium",
+                            paired
+                              ? "border-moss/20 bg-moss-soft/60 text-moss"
+                              : "border-line bg-paper-raised text-muted",
+                          )}
+                        >
+                          {paired ? "已配对" : "未配对"}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[10px] text-faint">
+                        {paired ? `${devicePlatform(paired.platform)} · ` : ""}
+                        {shortDeviceId(lan.device_id)}
+                      </p>
+                      <p className="mt-1 break-all font-mono text-[10px] text-muted">
+                        {lan.address}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
+            列表随当前 Wi-Fi 的局域网发现自动更新；地址只是发现提示，直连时仍会校验设备身份。
+          </p>
+        </div>
+      </section>
 
       <section className={cn(panel, "mt-5 overflow-hidden")}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">

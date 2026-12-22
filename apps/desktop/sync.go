@@ -208,10 +208,14 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
 		},
-		OnConnectionChanged: diag.connection,
-		OnTransferChanged:   a.notifyTransferChanged,
-		OnNotification:      a.queueNotification,
-		RetryMin:            time.Second, RetryMax: 30 * time.Second,
+		OnConnectionChanged: func(ev service.ConnectionEvent) {
+			diag.connection(ev)
+			a.notifyStatus()
+			a.kickLanFallback()
+		},
+		OnTransferChanged: a.notifyTransferChanged,
+		OnNotification:    a.queueNotification,
+		RetryMin:          2 * time.Second, RetryMax: 5 * time.Minute,
 	})
 	if err != nil {
 		return fmt.Errorf("create desktop sync service: %w", err)
@@ -261,6 +265,7 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	a.stopWatcher()
 	a.stopLanDiscovery()
 	a.stopLanPeerServer()
+	a.stopLanFallbackWorker()
 	if err := a.store.DeleteHubBinding(ctx); err != nil {
 		log.Printf("necto: clear revoked hub binding: %v", err)
 	}
@@ -341,7 +346,7 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64, 
 		}); err != nil {
 			return ev, fmt.Errorf("已保存到本机历史，但未能加入同步队列：%w", err)
 		}
-		go a.forwardClipboardEventToLAN(ev.ID)
+		a.kickLanFallback()
 	}
 	return ev, nil
 }
@@ -379,7 +384,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 		}); err != nil {
 			return ev, fmt.Errorf("已保存到本机历史，但未能加入同步队列：%w", err)
 		}
-		go a.forwardClipboardEventToLAN(ev.ID)
+		a.kickLanFallback()
 	}
 	return ev, nil
 }
@@ -513,13 +518,14 @@ func (a *DesktopApp) applyLazyFileList(ctx context.Context, eventID string, entr
 }
 
 type syncStatus struct {
-	available bool
-	paired    bool
-	online    bool
-	transport string
-	epoch     uint32
-	note      string
-	hubURL    string
+	available              bool
+	paired                 bool
+	online                 bool
+	transport              string
+	epoch                  uint32
+	note                   string
+	hubURL                 string
+	reconnectPausedUntilMs int64
 }
 
 func (a *DesktopApp) syncStatusSnapshot() syncStatus {
@@ -534,9 +540,12 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	out := syncStatus{
 		available: true, paired: true, online: st.Connected, transport: st.Transport,
 		epoch: st.Epoch, hubURL: rt.binding.URL,
+		reconnectPausedUntilMs: st.ReconnectPausedUntilMs,
 	}
 	if st.Connected {
 		out.note = "已连接服务器：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
+	} else if st.ReconnectPausedUntilMs > a.now().UnixMilli() {
+		out.note = "已暂停自动重连；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
 	} else if st.LastError != "" {
 		out.note = friendlySyncConnectionError(st.LastError)
 	} else {

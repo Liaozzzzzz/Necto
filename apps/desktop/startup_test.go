@@ -20,20 +20,33 @@ func (f *fakeClipboard) snapshotCount() int {
 	return f.snapshots
 }
 
-func TestUnpairedStartupDoesNotWatchOrBrowseLAN(t *testing.T) {
+func TestUnpairedStartupDiscoversLANWithoutWatchingClipboard(t *testing.T) {
 	env := newAppTestEnv(t)
 	oldBrowse := lanBrowse
 	t.Cleanup(func() { lanBrowse = oldBrowse })
-	lanCalls := 0
-	lanBrowse = func(context.Context, func(discovery.Entry)) error {
-		lanCalls++
-		return nil
+	lanSeen := make(chan struct{}, 1)
+	lanBrowse = func(ctx context.Context, _ func(discovery.Entry)) error {
+		select {
+		case lanSeen <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return ctx.Err()
 	}
 
 	// A nil Wails context keeps emit() a no-op in unit tests; onStartup still
-	// runs the same paired-runtime gate as it does in the real shell.
+	// runs the same runtime gate as it does in the real shell.
 	env.app.onStartup(nil)
 	t.Cleanup(func() { _ = env.app.close() })
+	// A real Wails startup context also starts LAN browsing for an unpaired
+	// device; call it directly here because the test deliberately has no
+	// Wails runtime context.
+	env.app.startLanDiscovery(context.Background())
+	select {
+	case <-lanSeen:
+	case <-time.After(time.Second):
+		t.Fatal("unpaired startup did not start LAN discovery")
+	}
 
 	if env.app.watchStop != nil {
 		t.Fatal("unpaired startup started the clipboard watcher")
@@ -44,8 +57,8 @@ func TestUnpairedStartupDoesNotWatchOrBrowseLAN(t *testing.T) {
 	env.app.lanMu.Lock()
 	lanRunning := env.app.lanCancel != nil
 	env.app.lanMu.Unlock()
-	if lanRunning {
-		t.Fatal("unpaired startup started LAN discovery")
+	if !lanRunning {
+		t.Fatal("unpaired LAN discovery did not stay registered")
 	}
 	if _, err := env.app.CaptureCurrentClipboard(); err == nil {
 		t.Fatal("unpaired capture read the clipboard")
@@ -64,9 +77,6 @@ func TestUnpairedStartupDoesNotWatchOrBrowseLAN(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if got := env.clip.snapshotCount(); got != 0 {
 		t.Fatalf("unpaired settings update read the clipboard %d time(s)", got)
-	}
-	if lanCalls != 0 {
-		t.Fatalf("unpaired startup browsed the LAN %d time(s)", lanCalls)
 	}
 	status, err := env.app.GetStatus()
 	if err != nil {

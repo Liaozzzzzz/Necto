@@ -44,6 +44,8 @@ export function JoinHub(arg1:string):Promise<main.desktopPairingView>;
 
 export function PauseFor(arg1:number):Promise<main.DesktopStatus>;
 
+export function PauseReconnect(arg1:number):Promise<main.DesktopStatus>;
+
 export function PendingPairings():Promise<Array<main.desktopPairingPending>>;
 
 export function ProbeLanPeer(arg1:string):Promise<boolean>;
@@ -51,6 +53,8 @@ export function ProbeLanPeer(arg1:string):Promise<boolean>;
 export function PurgeFolderVersion(arg1:string):Promise<void>;
 
 export function ReplyNotification(arg1:string,arg2:string,arg3:string):Promise<boolean>;
+
+export function ResumeReconnect():Promise<main.DesktopStatus>;
 
 export function RestoreFolderVersion(arg1:string):Promise<string>;
 

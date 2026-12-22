@@ -29,6 +29,16 @@ export interface DesktopStatus {
   hub_enabled: boolean;
   last_error: string;
   sync_note: string;
+  reconnect_paused_until_ms: number;
+  /** Device ids currently discovered on the LAN (mDNS hints only). */
+  lan_candidates: string[];
+  /** LAN devices with their current address hints for the devices page. */
+  lan_devices: DesktopLanDevice[];
+}
+
+export interface DesktopLanDevice {
+  device_id: string;
+  address: string;
 }
 
 export interface HistoryEvent {

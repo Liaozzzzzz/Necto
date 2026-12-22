@@ -124,6 +124,35 @@ describe("DevicesPage", () => {
     expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
   });
 
+  it("lists every LAN device with its address and pairing state", async () => {
+    installBindings();
+    const unpairedId = "f".repeat(32);
+    render(
+      <DevicesPage
+        status={makeStatus({
+          paired: true,
+          online: true,
+          lan_devices: [
+            { device_id: "remote-id", address: "192.0.2.44:4433" },
+            { device_id: unpairedId, address: "192.0.2.55:51000" },
+          ],
+        })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    const heading = await screen.findByRole("heading", { name: "当前 Wi-Fi 的 Necto 设备" });
+    const section = heading.closest("section");
+    expect(section).not.toBeNull();
+    const lanList = within(section!);
+    expect(lanList.getByText("发现 2 台")).toBeInTheDocument();
+    expect(lanList.getByText("192.0.2.44:4433")).toBeInTheDocument();
+    expect(lanList.getByText("192.0.2.55:51000")).toBeInTheDocument();
+    expect(lanList.getByText("未配对设备")).toBeInTheDocument();
+    expect(await lanList.findByText("客厅电脑")).toBeInTheDocument();
+  });
+
   it("clears and explains an invitation after the phone loses or cancels the pairing", async () => {
     const user = userEvent.setup();
     let poll = 0;
@@ -163,6 +192,36 @@ describe("DevicesPage", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("necto://pair?v=1&knot=test")).not.toBeInTheDocument();
+  }, 10_000);
+
+  it("shows the new SAS when the same candidate retries the pairing", async () => {
+    const user = userEvent.setup();
+    let poll = 0;
+    const PendingPairings = vi.fn(async () => {
+      poll += 1;
+      return [{ device_id: "candidate-id", sas: poll === 1 ? "123456" : "654321" }];
+    });
+    installBindings({ PendingPairings });
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true })}
+        onRefreshStatus={vi.fn()}
+        onToast={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("2 台设备");
+    await user.click(screen.getByRole("button", { name: /生成配对码/ }));
+    expect(await screen.findByText("123456", undefined, { timeout: 3000 })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog", { name: "请核对新设备的验证码" })).getByRole("button", { name: "确认" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // A retry creates a fresh transcript (and SAS) for the same candidate
+    // instead of leaving the old acknowledgement suppressing the prompt.
+    expect(
+      await screen.findByText("654321", undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "请核对新设备的验证码" })).toBeInTheDocument();
   });
 
   it("rotates the knot key only after confirmation", async () => {

@@ -99,6 +99,16 @@ func (s *Service) ServeLANPeer(ctx context.Context, client *quictransport.Client
 	s.serveDirectPeer(ctx, client)
 }
 
+// HandleDirectEnvelope applies one end-to-end envelope received on a direct
+// peer transport (LAN or relay). The transport listener uses it for all
+// envelopes; a desktop initiating a LAN send uses it to process the phone's
+// ClipAck on that same connection instead of dropping it while it waits for
+// the queue-level EnvelopeAck. The caller remains responsible for the
+// transport-level acknowledgement.
+func (s *Service) HandleDirectEnvelope(ctx context.Context, client *quictransport.Client, payload []byte) error {
+	return s.handleEnvelope(withDirectPeerReply(ctx, client), client, payload)
+}
+
 // serveDirectPeer is shared by LAN listeners and the relay listener: both
 // produce an end-to-end direct session that bypasses the hub's queue.
 func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Client) {

@@ -26,6 +26,7 @@ import (
 const eventTransferChanged = "transfer:changed"
 const eventDevicesChanged = "devices:changed"
 const eventPairingSAS = "pairing:join-sas"
+const lanPairResolveTimeout = 3 * time.Second
 
 func localPlatform() uint8 {
 	switch runtime.GOOS {
@@ -87,40 +88,72 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 
 	var result service.JoinResult
 	viaLAN := false
-	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil {
-		// Prefer a LAN inviter when one answers mDNS. This is the only path
-		// that works while the server is unreachable, and it also avoids a hub
-		// round-trip when both devices happen to share a network.
-		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 1100*time.Millisecond)
-		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(parsed.InviterDeviceID), 1100*time.Millisecond)
-		cancelDiscover()
-		if discoverErr == nil && entry.Address != "" && len(parsed.HubDeviceID) == 16 &&
-			len(parsed.HubEd25519Public) == 32 {
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
+		len(parsed.HubDeviceID) == 16 && len(parsed.HubEd25519Public) == 32 {
+		// Prefer a LAN inviter. This is the only path that works while the
+		// server is unreachable, and it also avoids a hub round-trip when both
+		// devices share a network. Use the address already found by the
+		// background LAN discovery when possible; otherwise (or if that
+		// address went stale) ask mDNS on demand.
+		inviterID := hex.EncodeToString(parsed.InviterDeviceID)
+		attempts := make([]string, 0, 2)
+		if cached := a.lanAddress(inviterID); cached != "" {
+			attempts = append(attempts, cached)
+		}
+		resolved := false
+		resolveInviter := func() {
+			if resolved {
+				return
+			}
+			resolved = true
+			discoverCtx, cancelDiscover := context.WithTimeout(ctx, lanPairResolveTimeout)
+			entry, discoverErr := discovery.Resolve(discoverCtx, inviterID, lanPairResolveTimeout)
+			cancelDiscover()
+			if discoverErr != nil || entry.Address == "" {
+				return
+			}
+			for _, existing := range attempts {
+				if existing == entry.Address {
+					return
+				}
+			}
+			attempts = append(attempts, entry.Address)
+		}
+		if len(attempts) == 0 {
+			resolveInviter()
+		}
+		for i := 0; i < len(attempts); i++ {
 			viaLAN = true
 			result, err = service.JoinLAN(ctx, service.JoinLANOptions{
 				Store: a.store, KeyStore: ks, Identity: id, URI: uri,
 				DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
-				Endpoint: entry.Address, Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
+				Endpoint: attempts[i], Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
 				ConfirmSAS: a.confirmPairingSAS,
 			})
-			if err != nil {
-				// A LAN-resolved inviter might be an older build or the
-				// connection could have dropped; an unreachable hub will fail
-				// quickly on its own, while a hub-routed invitation still
-				// works. Invitation-level answers are conclusive though.
-				if errors.Is(err, pairing.ErrInvitationExpired) ||
-					errors.Is(err, pairing.ErrInvitationUsed) ||
-					errors.Is(err, pairing.ErrInvitationCanceled) ||
-					strings.Contains(err.Error(), "SAS confirmation") {
-					// The user already answered the SAS prompt (or the
-					// invitation was refused). Do not fall through to the hub
-					// path and ask again.
-					if strings.Contains(err.Error(), "SAS confirmation") {
-						return out, errors.New("已取消配对。请确认另一台设备显示的 6 位验证码后重试。")
-					}
-					return out, err
+			if err == nil {
+				break
+			}
+			viaLAN = false
+			// A LAN-resolved inviter might be an older build or the
+			// connection could have dropped; an unreachable hub will fail
+			// quickly on its own, while a hub-routed invitation still works.
+			// Invitation-level answers are conclusive though.
+			if errors.Is(err, pairing.ErrInvitationExpired) ||
+				errors.Is(err, pairing.ErrInvitationUsed) ||
+				errors.Is(err, pairing.ErrInvitationCanceled) ||
+				strings.Contains(err.Error(), "SAS confirmation") {
+				// The user already answered the SAS prompt (or the invitation
+				// was refused). Do not fall through to the hub path and ask
+				// again.
+				if strings.Contains(err.Error(), "SAS confirmation") {
+					return out, errors.New("已取消配对。请确认另一台设备显示的 6 位验证码后重试。")
 				}
-				viaLAN = false
+				return out, err
+			}
+			// A cached address may be stale. Try mDNS once before giving up
+			// on the LAN path and falling back to the server relay.
+			if i == len(attempts)-1 {
+				resolveInviter()
 			}
 		}
 	}

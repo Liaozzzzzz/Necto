@@ -36,6 +36,23 @@ type DesktopStatus struct {
 	HubEnabled         bool   `json:"hub_enabled"`
 	LastError          string `json:"last_error"`
 	SyncNote           string `json:"sync_note"`
+	// ReconnectPausedUntilMs is non-zero while automatic server reconnects are
+	// suspended; LAN direct sync is unaffected.
+	ReconnectPausedUntilMs int64 `json:"reconnect_paused_until_ms"`
+	// LanCandidates are Necto device ids currently seen by mDNS before pairing.
+	// They are address hints only; the pairing handshake still pins the
+	// invited inviter identity from the one-time code.
+	LanCandidates []string `json:"lan_candidates"`
+	// LanDevices is the richer devices-page form of LanCandidates. Addresses
+	// are likewise untrusted mDNS hints, shown only to make LAN visibility
+	// explicit (in particular for devices that are not paired yet).
+	LanDevices []LanCandidate `json:"lan_devices"`
+}
+
+// LanCandidate pairs one mDNS device id with its current address hint.
+type LanCandidate struct {
+	DeviceID string `json:"device_id"`
+	Address  string `json:"address"`
 }
 
 // HistoryEvent is the list-view form of a local clipboard capture.

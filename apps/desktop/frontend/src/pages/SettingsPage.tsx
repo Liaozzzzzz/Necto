@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { errorText } from "../lib/bridge";
-import type { DesktopSettings, SettingsUpdate } from "../lib/types";
+import { formatDateTime } from "../lib/format";
+import type { DesktopSettings, DesktopStatus, SettingsUpdate } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
@@ -14,6 +15,9 @@ interface SettingsPageProps {
   trayAvailable?: boolean;
   onSave: (input: SettingsUpdate) => Promise<DesktopSettings>;
   onChooseDirectory?: () => Promise<string>;
+  status?: DesktopStatus;
+  onPauseReconnect?: (minutes: number) => Promise<DesktopStatus>;
+  onResumeReconnect?: () => Promise<DesktopStatus>;
 }
 
 interface SettingsDraft {
@@ -27,6 +31,14 @@ interface SettingsDraft {
 }
 
 const POLL_OPTIONS = [300, 500, 750, 1000, 1500, 2000];
+const RECONNECT_PAUSE_OPTIONS = [
+  { value: 5, label: "5 分钟" },
+  { value: 15, label: "15 分钟" },
+  { value: 30, label: "30 分钟" },
+  { value: 60, label: "1 小时" },
+  { value: 240, label: "4 小时" },
+  { value: 1440, label: "24 小时" },
+];
 
 function draftFrom(settings: DesktopSettings): SettingsDraft {
   return {
@@ -74,11 +86,18 @@ export function SettingsPage({
   trayAvailable = true,
   onSave,
   onChooseDirectory,
+  status,
+  onPauseReconnect,
+  onResumeReconnect,
 }: SettingsPageProps) {
   const [draft, setDraft] = useState<SettingsDraft>(() => draftFrom(settings));
   const [saving, setSaving] = useState(false);
   const [choosingDirectory, setChoosingDirectory] = useState(false);
   const [formError, setFormError] = useState("");
+  const [reconnectBusy, setReconnectBusy] = useState(false);
+  const [reconnectError, setReconnectError] = useState("");
+  const [pauseMinutes, setPauseMinutes] = useState(60);
+  const [clockMs, setClockMs] = useState(() => Date.now());
 
   useEffect(() => {
     setDraft(draftFrom(settings));
@@ -138,6 +157,41 @@ export function SettingsPage({
       setFormError(errorText(caught));
     } finally {
       setChoosingDirectory(false);
+    }
+  }
+
+  const reconnectPausedUntil = status?.reconnect_paused_until_ms ?? 0;
+  const reconnectPaused = reconnectPausedUntil > clockMs;
+
+  useEffect(() => {
+    if (reconnectPausedUntil <= clockMs) return;
+    const timer = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [reconnectPausedUntil, clockMs]);
+
+  async function pauseReconnect() {
+    if (reconnectBusy || !onPauseReconnect) return;
+    setReconnectBusy(true);
+    setReconnectError("");
+    try {
+      await onPauseReconnect(pauseMinutes);
+    } catch (caught) {
+      setReconnectError(errorText(caught));
+    } finally {
+      setReconnectBusy(false);
+    }
+  }
+
+  async function resumeReconnect() {
+    if (reconnectBusy || !onResumeReconnect) return;
+    setReconnectBusy(true);
+    setReconnectError("");
+    try {
+      await onResumeReconnect();
+    } catch (caught) {
+      setReconnectError(errorText(caught));
+    } finally {
+      setReconnectBusy(false);
     }
   }
 
@@ -363,6 +417,51 @@ export function SettingsPage({
           </div>
 
           <aside className="space-y-5">
+            {status && onPauseReconnect && onResumeReconnect && (
+            <section className={cn(panel, "p-6")}>
+              <p className={eyebrow}>CONNECTION · 连接</p>
+              <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.03em] text-ink">离线重连</h2>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+                断线后的自动重连间隔会从 2 秒逐步增加，最长 5 分钟。服务器长期不可用时，可暂停一段时间的自动重连；同一局域网内的已配对设备仍可直连同步。
+              </p>
+              {reconnectPaused ? (
+                <div className="mt-4 rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-[11.5px]">
+                  <p className="font-medium text-ink-soft">已暂停自动重连</p>
+                  <p className="mt-1 text-muted">至 {formatDateTime(reconnectPausedUntil)}，局域网直连不受影响。</p>
+                  <button
+                    type="button"
+                    className={cn(buttonSecondary, "mt-3")}
+                    disabled={reconnectBusy}
+                    onClick={() => void resumeReconnect()}
+                  >
+                    {reconnectBusy ? "正在恢复…" : "恢复自动重连"}
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Select
+                    label="暂停自动重连时长"
+                    value={pauseMinutes}
+                    options={RECONNECT_PAUSE_OPTIONS}
+                    onChange={setPauseMinutes}
+                    className="w-[150px]"
+                  />
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    disabled={reconnectBusy}
+                    onClick={() => void pauseReconnect()}
+                  >
+                    {reconnectBusy ? "正在暂停…" : "暂停自动重连"}
+                  </button>
+                </div>
+              )}
+              {reconnectError && (
+                <p role="alert" className="mt-2 text-[11px] text-danger">{reconnectError}</p>
+              )}
+            </section>
+            )}
+
             <section className={cn(panel, "p-6")}>
               <p className={eyebrow}>FILES · 本机文件</p>
               <h2 className="mt-1.5 font-display text-[22px] font-semibold tracking-[-0.03em] text-ink">本机数据位置</h2>

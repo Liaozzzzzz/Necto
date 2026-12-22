@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -16,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/hub"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	quictransport "github.com/liaozzzzzz/necto/core/quic"
 	"github.com/liaozzzzzz/necto/core/service"
 	"github.com/liaozzzzzz/necto/core/store"
 	"github.com/liaozzzzzz/necto/core/wss"
@@ -31,6 +34,9 @@ type desktopPairFixture struct {
 	rt        *hub.Runtime
 	st        *store.Store
 	trusted   *service.Service
+	trustedID *identity.Identity
+	trustedDB *localstore.Store
+	http      *httptest.Server
 	inviteURI string
 	cleanup   func()
 }
@@ -130,6 +136,9 @@ func newDesktopPairFixture(t *testing.T) *desktopPairFixture {
 		t.Fatal(err)
 	}
 	f.trusted = trusted
+	f.trustedID = trustedID
+	f.trustedDB = trustedStore
+	f.http = httpServer
 	f.inviteURI = view.URI
 	f.cleanup = func() {
 		cancel()
@@ -145,6 +154,87 @@ func newDesktopPairFixture(t *testing.T) *desktopPairFixture {
 	}
 	t.Cleanup(f.cleanup)
 	return f
+}
+
+func TestDesktopJoinsHubOverLANWhileServerIsOffline(t *testing.T) {
+	f := newDesktopPairFixture(t)
+	// The invited server is unreachable; only the inviter's LAN advertisement
+	// (and the address already cached by background discovery) is available.
+	f.http.Close()
+	peerLookup := func(deviceID []byte) (ed25519.PublicKey, error) {
+		if bytes.Equal(deviceID, f.trustedID.DeviceID) {
+			return ed25519.PublicKey(append([]byte(nil), f.trustedID.Ed25519Public...)), nil
+		}
+		peer, err := f.trustedDB.GetPeer(context.Background(), deviceID)
+		if err != nil || peer.State != localstore.PeerActive {
+			return nil, handshake.ErrUnknownPeer
+		}
+		return ed25519.PublicKey(append([]byte(nil), peer.IDPub...)), nil
+	}
+	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
+		ListenAddr: "127.0.0.1:0", Identity: f.trustedID,
+		Capabilities: f.trusted.Capabilities(), KnotID: f.rt.KnotID(), KeyEpoch: 1,
+		AllowPairing: true, PeerLookup: peerLookup, HandshakeTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptCtx, cancelAccept := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancelAccept()
+		_ = server.Close()
+	})
+	go func() {
+		for {
+			client, err := server.Accept(acceptCtx)
+			if err != nil {
+				return
+			}
+			if client.Result().NeedsPairing {
+				go f.trusted.ServeLANPairing(acceptCtx, client)
+			} else {
+				go f.trusted.ServeLANPeer(acceptCtx, client)
+			}
+		}
+	}()
+
+	env := newAppTestEnv(t)
+	env.app.setLanAddresses(map[string]string{hexID(f.trustedID.DeviceID): addr})
+	view, err := env.app.JoinHub(f.inviteURI)
+	if err != nil {
+		t.Fatalf("LAN JoinHub while server offline: %v", err)
+	}
+	if view.DeviceID == "" || len(view.SAS) != 6 {
+		t.Fatalf("LAN JoinHub view = %+v", view)
+	}
+	status, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Paired || status.Online {
+		t.Fatalf("LAN-paired desktop status = %+v", status)
+	}
+
+	// A capture must still reach the paired peer over LAN and stay queued for
+	// the server, which is how the new device bridges until the server returns.
+	env.clip.copyText("synced over LAN while the server is offline")
+	result, err := env.app.CaptureCurrentClipboard()
+	if err != nil || !result.Captured {
+		t.Fatalf("local capture after LAN pairing = %+v, %v", result, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		events, err := f.trustedDB.List(context.Background(), localstore.HistoryQuery{Limit: 10})
+		if err == nil {
+			for _, event := range events {
+				if strings.Contains(event.Preview, "synced over LAN") {
+					return
+				}
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("LAN peer did not receive the clipboard event while the server was offline")
 }
 
 func TestDesktopJoinsHubAndStartSyncWithoutRestart(t *testing.T) {
@@ -165,37 +255,35 @@ func TestDesktopJoinsHubAndStartSyncWithoutRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(devices) < 2 {
-				t.Fatalf("device list after pairing = %+v, want inviter", devices)
-			}
 			foundOnline := false
 			for _, d := range devices {
 				if !d.Local && d.Online {
 					foundOnline = true
 				}
 			}
-			if !foundOnline {
-				t.Fatalf("no online remote peer in %+v", devices)
+			// Connected flips before the first DevList is applied. Wait for
+			// the authenticated peer presence instead of racing that update.
+			if foundOnline {
+				rawID, err := hex.DecodeString(view.DeviceID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The joining desktop must announce its configured name and OS,
+				// not stay at MemberAdmit's placeholder row.
+				waitDesktopMemberName(t, f.st, rawID, status.DeviceName, localPlatform())
+				settings, err := env.app.GetSettings()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := env.app.UpdateSettings(SettingsUpdate{
+					DeviceName: "新的书房电脑", ClipboardEnabled: settings.ClipboardEnabled,
+					PollIntervalMs: settings.PollIntervalMs, AutostartEnabled: settings.AutostartEnabled,
+				}); err != nil {
+					t.Fatalf("UpdateSettings: %v", err)
+				}
+				waitDesktopMemberName(t, f.st, rawID, "新的书房电脑", localPlatform())
+				return
 			}
-			rawID, err := hex.DecodeString(view.DeviceID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The joining desktop must announce its configured name and OS,
-			// not stay at MemberAdmit's placeholder row.
-			waitDesktopMemberName(t, f.st, rawID, status.DeviceName, localPlatform())
-			settings, err := env.app.GetSettings()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := env.app.UpdateSettings(SettingsUpdate{
-				DeviceName: "新的书房电脑", ClipboardEnabled: settings.ClipboardEnabled,
-				PollIntervalMs: settings.PollIntervalMs, AutostartEnabled: settings.AutostartEnabled,
-			}); err != nil {
-				t.Fatalf("UpdateSettings: %v", err)
-			}
-			waitDesktopMemberName(t, f.st, rawID, "新的书房电脑", localPlatform())
-			return
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

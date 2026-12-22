@@ -7,6 +7,7 @@ import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { WindowChromeOverlay } from "../components/WindowChrome";
 import { JoinSasDialog } from "../components/JoinSasDialog";
+import { LanCandidatesNotice } from "../components/LanCandidatesNotice";
 
 interface ConnectionGateProps {
   status: DesktopStatus;
@@ -116,6 +117,9 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
             {status.revoked ? "已移除 · 等待重新配对" : "未连接服务器 · 未开始监听"}
           </div>
+          {!status.revoked && (
+            <LanCandidatesNotice candidates={status.lan_candidates} className="mb-4" />
+          )}
 
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
             <p className={eyebrow}>PAIR · 配对</p>
@@ -127,7 +131,8 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
               在一台已经配对的设备上打开 Necto，在“设备”页生成并复制配对码，再粘贴到下方。
-              完成配对前，Necto 不会监听剪贴板、启动同步或扫描局域网。
+              同一局域网内即使服务器暂时离线也能配对；配对后先走局域网直连同步，
+              服务器恢复后会自动补同步。
             </p>
 
             <label htmlFor="connect-uri" className="mt-5 block text-xs font-semibold text-ink-soft">
