@@ -6,8 +6,11 @@ export const C = {
   muted: '#6f7c72',
   faint: '#9aa398',
   line: '#d8d2c0',
+  lineStrong: '#c4bcaa',
   accent: '#2e6b4f',
   accentSoft: '#e2efe6',
+  vermilion: '#d65a3a',
+  vermilionSoft: '#fae5dc',
   gold: '#b77a22',
   goldSoft: '#fbf1dc',
   danger: '#a44636',
@@ -15,5 +18,6 @@ export const C = {
   white: '#ffffff',
   paperQuiet: '#f7f5ec',
   paperInput: '#fbf8ef',
+  paperRaised: '#fbf9f4',
   divider: '#efebde',
 };

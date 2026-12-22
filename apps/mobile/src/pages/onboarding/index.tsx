@@ -5,10 +5,9 @@ import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native';
-import {SasDialog, StatusBadge} from '@/components';
+import {SasDialog, StatusBadge, TextField} from '@/components';
 import {C} from '@/constants/theme';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
@@ -136,8 +135,9 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
         Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。同一
         Wi-Fi 内即使服务器暂时离线也能配对，配对时需要核对 6 位验证码。
       </Text>
-      <TextInput
-        style={[ui.input, styles.mono]}
+      <TextField
+        accessibilityLabel="配对码"
+        style={styles.mono}
         value={uri}
         onChangeText={setUri}
         placeholder="粘贴配对码"

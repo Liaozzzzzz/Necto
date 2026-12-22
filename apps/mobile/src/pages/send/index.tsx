@@ -1,8 +1,8 @@
 import React, {useState} from 'react';
-import {Text, TextInput, View} from 'react-native';
+import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {useAppToast, Button, PageHeading, Panel} from '@/components';
+import {useAppToast, Button, PageHeading, Panel, TextField} from '@/components';
 import {nectoNative} from '@/services/native';
 import {C} from '@/constants/theme';
 import {errorText} from '@/utils';
@@ -98,9 +98,9 @@ export function SendPage({
         <Text style={ui.body}>
           输入后直接发送；不需要先写入系统剪贴板，发送记录仍会出现在剪贴板历史中。
         </Text>
-        <TextInput
+        <TextField
           accessibilityLabel="要发送的文字"
-          style={[ui.input, styles.composer]}
+          style={styles.composer}
           value={draft}
           onChangeText={onDraftChange}
           placeholder={

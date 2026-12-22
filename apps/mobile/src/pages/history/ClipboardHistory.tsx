@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Text, TextInput, View} from 'react-native';
+import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import type {HistoryEntry} from '@/services/serialization';
 import {historySourceName, historySourceText} from '@/utils';
@@ -10,8 +10,8 @@ import {
   EmptyState,
   Panel,
   PageHeading,
+  TextField,
 } from '@/components';
-import {ui} from '@/styles/common.styles';
 import {ClipboardHistoryRow} from '@/pages/history/components/clipboard-row';
 import {useClipboardHistoryActions} from '@/hooks';
 import styles from './ClipboardHistory.styles';
@@ -65,8 +65,8 @@ export function ClipboardHistoryPage({
       ) : null}
 
       <View style={styles.toolbar}>
-        <TextInput
-          style={[ui.input, styles.search]}
+        <TextField
+          style={styles.search}
           value={query}
           onChangeText={setQuery}
           placeholder="搜索文字内容或设备名称…"

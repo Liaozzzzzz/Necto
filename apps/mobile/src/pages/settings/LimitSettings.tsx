@@ -1,8 +1,8 @@
 import React, {useEffect, useState} from 'react';
-import {Text, TextInput, View} from 'react-native';
+import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {useAppToast, Button, Panel} from '@/components';
+import {useAppToast, Button, NumberInput, Panel} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -18,27 +18,26 @@ export function LimitsSection({
   const {showToast} = useAppToast();
   const [busy, setBusy] = useState<'files' | 'clips' | null>(null);
   const [fileLimit, setFileLimit] = useState(
-    String(snapshot.maxConcurrentIncomingFiles ?? 3),
+    snapshot.maxConcurrentIncomingFiles ?? 3,
   );
   const [clipAge, setClipAge] = useState(
-    String(snapshot.autoApplyMaxAgeMinutes ?? 10),
+    snapshot.autoApplyMaxAgeMinutes ?? 10,
   );
 
   useEffect(() => {
-    setFileLimit(String(snapshot.maxConcurrentIncomingFiles ?? 3));
+    setFileLimit(snapshot.maxConcurrentIncomingFiles ?? 3);
   }, [snapshot.maxConcurrentIncomingFiles]);
 
   useEffect(() => {
-    setClipAge(String(snapshot.autoApplyMaxAgeMinutes ?? 10));
+    setClipAge(snapshot.autoApplyMaxAgeMinutes ?? 10);
   }, [snapshot.autoApplyMaxAgeMinutes]);
 
   const saveFileLimit = async () => {
     if (busy) return;
     setBusy('files');
     try {
-      const value = Number(fileLimit);
+      const value = fileLimit;
       if (
-        fileLimit.trim() === '' ||
         !Number.isInteger(value) ||
         value < 0 ||
         value > 32
@@ -48,7 +47,7 @@ export function LimitsSection({
         );
       }
       await runtime.setMaxConcurrentIncomingFiles(value);
-      setFileLimit(String(value));
+      setFileLimit(value);
       showToast('已保存同时接收的文件数量。');
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -61,9 +60,8 @@ export function LimitsSection({
     if (busy) return;
     setBusy('clips');
     try {
-      const value = Number(clipAge);
+      const value = clipAge;
       if (
-        clipAge.trim() === '' ||
         !Number.isInteger(value) ||
         value < 0 ||
         value > 10080
@@ -73,7 +71,7 @@ export function LimitsSection({
         );
       }
       await runtime.setAutoApplyMaxAgeMinutes(value);
-      setClipAge(String(value));
+      setClipAge(value);
       showToast('已保存剪贴板自动应用时长。');
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -96,13 +94,13 @@ export function LimitsSection({
           表示不限制。
         </Text>
         <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel="同时接收的文件数量"
-            style={styles.numberInput}
+          <NumberInput
+            label="同时接收的文件数量"
             value={fileLimit}
-            onChangeText={setFileLimit}
-            keyboardType="number-pad"
-            maxLength={2}
+            onChange={setFileLimit}
+            min={0}
+            max={32}
+            style={styles.numberInput}
           />
           <Button
             label={busy === 'files' ? '保存中…' : '保存'}
@@ -122,13 +120,13 @@ export function LimitsSection({
           表示不限制。
         </Text>
         <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel="补同步自动应用最近分钟数"
-            style={styles.numberInput}
+          <NumberInput
+            label="补同步自动应用最近分钟数"
             value={clipAge}
-            onChangeText={setClipAge}
-            keyboardType="number-pad"
-            maxLength={5}
+            onChange={setClipAge}
+            min={0}
+            max={10080}
+            style={styles.numberInput}
           />
           <Button
             label={busy === 'clips' ? '保存中…' : '保存'}
