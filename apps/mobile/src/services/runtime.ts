@@ -44,7 +44,7 @@ import {
   type SendFileResult,
 } from '@necto/core-ts';
 import {selectAddress} from '@necto/core-ts';
-import {nectoNative, quicBridge, type ClipboardRead, type PendingShare} from '@/services/native';
+import {nectoNative, quicBridge, type ClipboardRead, type DiscoveredHub, type PendingShare} from '@/services/native';
 import {chooseClipboardContent} from '@/services/clipboard-choice';
 import {bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState, storedToHub, toHex, fromHex, deserializeIdentity, deserializeSyncState, type HistoryEntry, type StoredBinding} from '@/services/serialization';
 
@@ -125,6 +125,8 @@ export interface RuntimeSnapshot {
   reconnectPausedUntilMs?: number;
 }
 
+/** One `_necto._udp` node currently visible on the phone's Wi-Fi. */
+export type LanDeviceInfo = DiscoveredHub;
 
 export interface ShareTransferProgress {
   id: string;
@@ -293,6 +295,8 @@ export class MobileRuntime {
   private relayRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private relayBackoffMs = RECONNECT_MIN_MS;
   private routeMemory: Record<string, AddressOrigin> = {};
+  /** Addresses learned from the devices-page Wi-Fi scan, reused for sends. */
+  private readonly lanAddressCache = new Map<string, {address: string; seenAt: number}>();
   private readonly directFileResume = new Map<string, DeviceFileResumeState>();
   private readonly fileResumeStore: DeviceFileResumeStore = {
     load: (sender, transferId) => {
@@ -588,6 +592,7 @@ export class MobileRuntime {
       };
       this.history = [];
       this.pendingAdmits = [];
+      this.lanAddressCache.clear();
       this.transportKind = null;
       this.paused = false;
       this.revoked = false;
@@ -1306,6 +1311,7 @@ export class MobileRuntime {
     this.binding = null;
     this.state = {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []};
     this.routeMemory = {};
+    this.lanAddressCache.clear();
     this.pendingAdmits = [];
     this.transportKind = null;
     this.revoked = true;
@@ -1445,6 +1451,31 @@ export class MobileRuntime {
     }
   }
 
+  /**
+   * Browse `_necto._udp` nodes visible on the current Wi-Fi. These records are
+   * visibility hints only; opening the devices page never starts a handshake.
+   * Older native builds without the browse method simply return no entries.
+   */
+  async scanLanDevices(timeoutMs = 1800): Promise<LanDeviceInfo[]> {
+    const native = nectoNative;
+    if (!native || typeof native.discoverLanDevices !== 'function') return [];
+    const timeout = Number.isFinite(timeoutMs)
+      ? Math.max(300, Math.min(15_000, Math.floor(timeoutMs)))
+      : 1800;
+    const found = await native.discoverLanDevices(timeout);
+    const selfId = this.identity ? toHex(this.identity.deviceId).toLowerCase() : '';
+    const seen = new Set<string>();
+    const out: LanDeviceInfo[] = [];
+    for (const item of found ?? []) {
+      const id = String(item.deviceId ?? '').toLowerCase();
+      if (!/^[0-9a-f]{32}$/.test(id) || id === selfId || seen.has(id)) continue;
+      if (!item.address || !item.host || !Number.isFinite(item.port)) continue;
+      seen.add(id);
+      this.rememberLanAddress(id, item.address);
+      out.push({...item, deviceId: id});
+    }
+    return out.sort((left, right) => left.deviceId.localeCompare(right.deviceId));
+  }
 
   /** Persist and apply the simultaneous incoming file limit to live sessions. */
   async setMaxConcurrentIncomingFiles(limit: number): Promise<void> {
@@ -1592,14 +1623,21 @@ export class MobileRuntime {
   }
 
   async sendText(text: string): Promise<AddressOrigin | 'hub'> {
-    if (this.session && this.phase === 'online') {
-      const result = await this.session.sendText(text, {timeoutMs: 15_000});
-      this.appendHistory({
-        id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
-      });
-      return 'hub';
+    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
+    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    // Try paired peers directly even while our own hub session is healthy.
+    // The other device may be offline from the server (for example while its
+    // auto-reconnect is paused) and can still be reached over the LAN.
+    const hubOnline = Boolean(this.session && this.phase === 'online');
+    const peers = this.directSendPeers();
+    if (peers.length > 0 && (!hubOnline || peers.length === 1)) {
+      const direct = await this.sendTextToLANPeers(text);
+      if (direct) return direct.origin;
     }
-    return this.sendTextToLANPeers(text);
+    if (hubOnline) {
+      return this.sendTextThroughHub(text);
+    }
+    throw new Error(LAN_UNAVAILABLE_MESSAGE);
   }
 
   private directSendPeers(): DevicePeerRecord[] {
@@ -1611,13 +1649,22 @@ export class MobileRuntime {
     );
   }
 
-  private async sendTextToLANPeers(text: string): Promise<AddressOrigin | 'hub'> {
-    if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+  private async sendTextThroughHub(text: string): Promise<'hub'> {
+    const session = this.session;
+    if (!session || this.phase !== 'online') throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    const result = await session.sendText(text, {timeoutMs: 15_000});
+    this.appendHistory({
+      id: toHex(result.eventId), direction: 'out', kind: 'text', text, atMs: Date.now(),
+    });
+    return 'hub';
+  }
+
+  private async sendTextToLANPeers(
+    text: string,
+  ): Promise<{origin: AddressOrigin; eventId: string} | null> {
     const peers = this.directSendPeers();
-    if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
-    let delivered: AddressOrigin | null = null;
-    let deliveredId: string | null = null;
+    if (peers.length === 0) return null;
+    let delivered: {origin: AddressOrigin; eventId: string} | null = null;
     let lastError: unknown;
     const payload = new TextEncoder().encode(text);
     for (const peer of peers) {
@@ -1626,19 +1673,17 @@ export class MobileRuntime {
           mime: 'text/plain',
           preview: [...text].slice(0, 200).join(''),
         });
-        delivered = sent.origin;
-        if (!deliveredId) deliveredId = sent.eventId;
+        if (!delivered) delivered = sent;
       } catch (error) {
         lastError = error;
       }
     }
     if (delivered) {
-      this.appendSentClip(deliveredId ?? '', ClipKind.Text, payload, text);
+      this.appendSentClip(delivered.eventId, ClipKind.Text, payload, text);
       return delivered;
     }
-    if (this.session && this.phase === 'online') return this.sendText(text);
     console.warn('[necto] no LAN peer accepted the text', lastError);
-    throw new Error(LAN_UNAVAILABLE_MESSAGE);
+    return null;
   }
 
   /**
@@ -1666,11 +1711,27 @@ export class MobileRuntime {
       // Last-resort path: the authenticated server session already provides
       // store-and-forward even when LAN/direct/relay are all unreachable.
       if (this.session && this.phase === 'online') {
-        await this.sendText(text);
-        return 'hub';
+        return this.sendTextThroughHub(text);
       }
       throw error;
     }
+  }
+
+  private rememberLanAddress(deviceIdHex: string, address: string): void {
+    const id = deviceIdHex.toLowerCase();
+    if (!address) return;
+    this.lanAddressCache.set(id, {address, seenAt: Date.now()});
+  }
+
+  private cachedLanAddress(deviceIdHex: string): string | undefined {
+    const id = deviceIdHex.toLowerCase();
+    const cached = this.lanAddressCache.get(id);
+    if (!cached) return undefined;
+    if (Date.now() - cached.seenAt > LAN_ADDRESS_TTL_MS) {
+      this.lanAddressCache.delete(id);
+      return undefined;
+    }
+    return cached.address;
   }
 
   private async connectPeer(
@@ -1683,26 +1744,50 @@ export class MobileRuntime {
     if (!quicBridge || !nectoNative) throw new Error('当前设备不支持此连接方式，请更新 Necto。');
     const bridge = quicBridge;
     const native = nectoNative;
+    // Reuse the same full Wi-Fi scan as the devices page instead of relying on
+    // a second, target-specific mDNS lookup. Without this, a send started from
+    // the send tab can report "no LAN device" until the devices page happened
+    // to be opened first.
+    if (!this.cachedLanAddress(deviceIdHex) && typeof native.discoverLanDevices === 'function') {
+      try {
+        await this.scanLanDevices(1500);
+      } catch (error) {
+        console.warn('[necto] pre-send LAN scan failed', error);
+      }
+    }
     const binding = this.binding;
     const hub = storedToHub(binding);
     const peerLookup = (id: Uint8Array) => sameBytes(id, peer.deviceId) ? peer.idPub : undefined;
-    const candidates: {origin: AddressOrigin; endpoint: string}[] = [
-      {origin: 'lan', endpoint: 'mdns'},
-      {origin: 'relay', endpoint: binding.quicUrl ?? ''},
-    ];
+    const candidates: {origin: AddressOrigin; endpoint: string}[] = [];
+    const cachedAddress = this.cachedLanAddress(deviceIdHex);
+    if (cachedAddress) candidates.push({origin: 'lan', endpoint: `cached:${cachedAddress}`});
+    candidates.push({origin: 'lan', endpoint: 'mdns'});
+    candidates.push({origin: 'relay', endpoint: binding.quicUrl ?? ''});
     if (directEndpoint) candidates.push({origin: 'direct', endpoint: directEndpoint});
     const selected = await selectAddress<MemberTransport>(candidates, {
       preferred: this.routeMemory[deviceIdHex],
       timeoutMs: 2000,
       tryCandidate: async (candidate) => {
         if (candidate.origin === 'lan') {
-          const found = await native.discoverHubQuic(deviceIdHex, 2000);
-          if (!found) throw new Error('本地网络中没有找到该设备。');
-          return QuicClient.connect(bridge, `quic://${found.address}`, {
-            identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
-            expectedServerId: peer.deviceId, allowUnpaired: false,
-            handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
-          });
+          const fromCache = candidate.endpoint.startsWith('cached:');
+          let address = fromCache ? candidate.endpoint.slice('cached:'.length) : '';
+          if (!address) {
+            const found = await native.discoverHubQuic(deviceIdHex, 2000);
+            if (!found) throw new Error('本地网络中没有找到该设备。');
+            address = found.address;
+          }
+          try {
+            const client = await QuicClient.connect(bridge, `quic://${address}`, {
+              identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
+              expectedServerId: peer.deviceId, allowUnpaired: false,
+              handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+            });
+            this.rememberLanAddress(deviceIdHex, address);
+            return client;
+          } catch (error) {
+            if (fromCache) this.lanAddressCache.delete(deviceIdHex.toLowerCase());
+            throw error;
+          }
         }
         if (candidate.origin === 'direct') {
           return QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
@@ -1755,6 +1840,29 @@ export class MobileRuntime {
       history.payloadBase64 = encodeBase64(payload);
     }
     this.appendHistory(history);
+  }
+
+  private async sendClipToLANPeers(
+    kind: number,
+    payload: Uint8Array,
+    options: {mime?: string; preview?: string},
+  ): Promise<{origin: AddressOrigin; eventId: string} | null> {
+    const peers = this.directSendPeers();
+    if (peers.length === 0) return null;
+    let delivered: {origin: AddressOrigin; eventId: string} | null = null;
+    let lastError: unknown;
+    for (const peer of peers) {
+      try {
+        const sent = await this.sendClipToPeer(
+          toHex(peer.deviceId), kind, payload, options,
+        );
+        if (!delivered) delivered = sent;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!delivered) console.warn('[necto] no LAN peer accepted the clipboard', lastError);
+    return delivered;
   }
 
   private async sendFileToLANPeers(
@@ -1823,34 +1931,25 @@ export class MobileRuntime {
       return;
     }
     const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
-    if (this.session && this.phase === 'online') {
+    const hubOnline = Boolean(this.session && this.phase === 'online');
+    const peers = this.directSendPeers();
+    const direct = peers.length > 0 && (!hubOnline || peers.length === 1)
+      ? await this.sendClipToLANPeers(choice.kind, choice.payload, {
+          mime: choice.mime, preview,
+        })
+      : null;
+    if (direct) {
+      this.appendSentClip(direct.eventId, choice.kind, choice.payload, choice.historyText);
+      return;
+    }
+    if (hubOnline && this.session) {
       const result = await this.session.sendClip(choice.kind, choice.payload, {
         mime: choice.mime, preview, timeoutMs: 15_000,
       });
       this.appendSentClip(toHex(result.eventId), choice.kind, choice.payload, choice.historyText);
       return;
     }
-    const peers = this.directSendPeers();
-    if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
-    let delivered = false;
-    let deliveredId: string | null = null;
-    let lastError: unknown;
-    for (const peer of peers) {
-      try {
-        const sent = await this.sendClipToPeer(toHex(peer.deviceId), choice.kind, choice.payload, {
-          mime: choice.mime, preview,
-        });
-        delivered = true;
-        if (!deliveredId) deliveredId = sent.eventId;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    if (!delivered) {
-      console.warn('[necto] no LAN peer accepted the clipboard', lastError);
-      throw new Error(LAN_UNAVAILABLE_MESSAGE);
-    }
-    this.appendSentClip(deliveredId ?? '', choice.kind, choice.payload, choice.historyText);
+    throw new Error(LAN_UNAVAILABLE_MESSAGE);
   }
 
   /** Put a locally stored history entry back on the system clipboard. */

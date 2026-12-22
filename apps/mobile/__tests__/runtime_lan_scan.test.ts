@@ -1,0 +1,49 @@
+import {generateIdentity} from '@necto/core-ts';
+import {toHex} from '@/services/serialization';
+
+jest.mock('@/services/native', () => ({
+  nectoNative: {
+    discoverLanDevices: jest.fn(async () => []),
+    updateStatus: jest.fn(async () => undefined),
+  },
+  quicBridge: null,
+}));
+
+import {nectoNative} from '@/services/native';
+import {MobileRuntime} from '@/services/runtime';
+
+const discover = nectoNative!.discoverLanDevices as jest.Mock;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+test('LAN scanning excludes self, invalid records and duplicate device IDs', async () => {
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  (runtime as unknown as {identity: typeof identity}).identity = identity;
+  const selfId = toHex(identity.deviceId);
+  const firstId = 'b'.repeat(32);
+  const secondId = 'a'.repeat(32);
+  discover.mockResolvedValue([
+    {deviceId: selfId, host: '192.168.1.2', port: 1234, address: '192.168.1.2:1234'},
+    {deviceId: 'not-a-device', host: '192.168.1.3', port: 1234, address: '192.168.1.3:1234'},
+    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433'},
+    {deviceId: firstId.toUpperCase(), host: '192.168.1.41', port: 4433, address: '192.168.1.41:4433'},
+    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000'},
+  ]);
+
+  const found = await runtime.scanLanDevices(500);
+
+  expect(discover).toHaveBeenCalledWith(500);
+  expect(found).toEqual([
+    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000'},
+    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433'},
+  ]);
+  // The same address is reused by the send path so a device shown on the
+  // devices page does not require a second, timing-sensitive mDNS lookup.
+  const cached = (runtime as unknown as {
+    cachedLanAddress(deviceIdHex: string): string | undefined;
+  }).cachedLanAddress(firstId);
+  expect(cached).toBe('192.168.1.40:4433');
+});

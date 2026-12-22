@@ -1,0 +1,140 @@
+import React from 'react';
+import ReactTestRenderer, {act} from 'react-test-renderer';
+import {DevicesPage} from '@/pages/devices';
+import type {RuntimeSnapshot} from '@/services/runtime';
+import {visibleText} from '../test-utils/visibility';
+
+jest.setTimeout(20_000);
+
+const mockScanLanDevices = jest.fn();
+
+jest.mock('@/services/app-runtime', () => ({
+  mobileRuntime: {
+    scanLanDevices: (...args: unknown[]) => mockScanLanDevices(...args),
+    createPairingInvitation: jest.fn(),
+    cancelPairingInvitation: jest.fn(),
+    reconnectNow: jest.fn(async () => undefined),
+  },
+}));
+
+jest.mock('@/services/native', () => ({
+  nectoNative: {
+    discoverLanDevices: jest.fn(async () => []),
+    encodeQr: jest.fn(async () => ''),
+  },
+}));
+
+const PEER_ID = Uint8Array.from({length: 16}, (_, index) => index + 1);
+const LAN_ONLY_ID = 'c'.repeat(32);
+
+function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
+  return {
+    phase: 'online',
+    paired: true,
+    revoked: false,
+    transport: 'quic',
+    error: null,
+    deviceId: 'a'.repeat(32),
+    model: 'Test phone',
+    deviceName: 'Android · Test phone',
+    devices: [{
+      deviceId: PEER_ID,
+      name: '书房电脑',
+      online: false,
+      platform: 1,
+      capabilities: 1,
+    }],
+    history: [],
+    batteryIgnored: false,
+    notificationListenerEnabled: true,
+    pairingInviteExpiresAtMs: null,
+    pairingSas: null,
+    pairingCandidateId: null,
+    pairingOutcome: null,
+    ...overrides,
+  };
+}
+
+function peerHex(): string {
+  return Array.from(PEER_ID, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function render() {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<DevicesPage snapshot={snapshot()} />);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  return renderer;
+}
+
+async function rescan(renderer: ReactTestRenderer.ReactTestRenderer) {
+  const button = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '重新扫描' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(button).toBeTruthy();
+  await act(async () => {
+    button.props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+test('the devices page lists LAN nodes and marks paired peers', async () => {
+  mockScanLanDevices.mockResolvedValue([
+    {
+      deviceId: peerHex(),
+      host: '192.168.1.20',
+      port: 4433,
+      address: '192.168.1.20:4433',
+    },
+    {
+      deviceId: LAN_ONLY_ID,
+      host: '192.168.1.31',
+      port: 51000,
+      address: '192.168.1.31:51000',
+    },
+  ]);
+  const renderer = await render();
+  const text = visibleText(renderer);
+
+  expect(mockScanLanDevices).toHaveBeenCalledWith(1800);
+  expect(text).toContain('当前 Wi-Fi 的 Necto 设备');
+  expect(text).toContain('书房电脑');
+  expect(text).toContain('192.168.1.20:4433');
+  expect(text).toContain('未配对设备');
+  expect(text).toContain('192.168.1.31:51000');
+  expect(text).toContain('未加入当前设备组');
+  expect(text).toContain('局域网 · 192.168.1.20:4433');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('the LAN panel distinguishes an empty scan and can be scanned again', async () => {
+  mockScanLanDevices.mockResolvedValue([]);
+  const renderer = await render();
+  expect(visibleText(renderer)).toContain('没有发现局域网设备');
+
+  mockScanLanDevices.mockResolvedValue([{
+    deviceId: LAN_ONLY_ID,
+    host: '192.168.1.31',
+    port: 51000,
+    address: '192.168.1.31:51000',
+  }]);
+  await rescan(renderer);
+  expect(mockScanLanDevices).toHaveBeenCalledTimes(2);
+  expect(visibleText(renderer)).toContain('未配对设备');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});

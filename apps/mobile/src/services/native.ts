@@ -77,6 +77,8 @@ export interface NectoNativeModule {
   encodeQr?(text: string, size: number): Promise<string>;
   saveReceivedFile(name: string, base64: string, mime: string | null): Promise<string>;
   discoverHubQuic(deviceIdHex: string, timeoutMs: number): Promise<DiscoveredHub | null>;
+  /** Browse every `_necto._udp` node on this Wi-Fi; optional in older builds. */
+  discoverLanDevices?(timeoutMs: number): Promise<DiscoveredHub[]>;
   advertiseQuic(deviceIdHex: string, port: number, fingerprintHex: string): Promise<boolean>;
   stopAdvertiseQuic(): Promise<boolean>;
 }

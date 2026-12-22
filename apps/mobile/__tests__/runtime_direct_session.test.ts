@@ -132,6 +132,92 @@ test('sending text while the server is offline tries paired LAN peers', async ()
   sendToPeer.mockRestore();
 });
 
+test('sending text while online still tries LAN peers before the hub', async () => {
+  const peer = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(peer);
+  const sendHub = jest.fn(async () => ({eventId: new Uint8Array(16).fill(3)}));
+  const internal = runtime as unknown as {
+    phase: string;
+    session: {sendText: jest.Mock; devices: () => never[]} | null;
+    state: DeviceSessionState;
+  };
+  internal.phase = 'online';
+  internal.session = {sendText: sendHub, devices: () => []};
+  internal.state = {
+    ...internal.state,
+    peers: [{
+      deviceId: peer.deviceId,
+      name: 'Office PC',
+      online: false,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    }],
+  };
+  const sendToPeer = jest
+    .spyOn(runtime as unknown as {
+      sendClipToPeer(
+        deviceIdHex: string,
+        kind: number,
+        payload: Uint8Array,
+        options: {historyText?: string},
+      ): Promise<{origin: 'lan'; eventId: string}>;
+    }, 'sendClipToPeer')
+    .mockResolvedValue({origin: 'lan', eventId: 'b'.repeat(32)});
+
+  await expect(runtime.sendText('desktop paused its reconnect')).resolves.toBe('lan');
+  expect(sendToPeer).toHaveBeenCalledTimes(1);
+  expect(sendToPeer.mock.calls[0][0]).toBe(toHex(peer.deviceId));
+  expect(sendHub).not.toHaveBeenCalled();
+  sendToPeer.mockRestore();
+});
+
+test('an online sender falls back to the hub when no LAN peer answers', async () => {
+  const peer = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(peer);
+  const sendHub = jest.fn(async () => ({eventId: new Uint8Array(16).fill(4)}));
+  const internal = runtime as unknown as {
+    phase: string;
+    session: {sendText: jest.Mock; devices: () => never[]} | null;
+    state: DeviceSessionState;
+  };
+  internal.phase = 'online';
+  internal.session = {sendText: sendHub, devices: () => []};
+  internal.state = {
+    ...internal.state,
+    peers: [{
+      deviceId: peer.deviceId,
+      name: 'Office PC',
+      online: true,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    }],
+  };
+  const sendToPeer = jest
+    .spyOn(runtime as unknown as {
+      sendClipToPeer(
+        deviceIdHex: string,
+        kind: number,
+        payload: Uint8Array,
+        options: {historyText?: string},
+      ): Promise<{origin: 'lan'; eventId: string}>;
+    }, 'sendClipToPeer')
+    .mockRejectedValue(new Error('no route'));
+
+  await expect(runtime.sendText('hub fallback')).resolves.toBe('hub');
+  expect(sendToPeer).toHaveBeenCalledTimes(1);
+  expect(sendHub).toHaveBeenCalledWith('hub fallback', {timeoutMs: 15_000});
+  expect(runtime.getSnapshot().history[0]).toMatchObject({
+    direction: 'out',
+    kind: 'text',
+    text: 'hub fallback',
+  });
+  sendToPeer.mockRestore();
+});
+
 test('sending while both the server and LAN are unavailable explains what to check', async () => {
   const peer = generateIdentity();
   const {runtime} = runtimeWithDirectPeer(peer);
@@ -140,6 +226,6 @@ test('sending while both the server and LAN are unavailable explains what to che
   internal.session = null;
 
   await expect(runtime.sendText('nowhere to send')).rejects.toThrow(
-    '未连接服务器，且没有可用的局域网设备。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。',
+    '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页查看当前 Wi-Fi 的 Necto 设备。',
   );
 });

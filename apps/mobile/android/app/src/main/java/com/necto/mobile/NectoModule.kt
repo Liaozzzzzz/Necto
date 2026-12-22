@@ -46,6 +46,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val nsdDiscovery = NsdHubDiscovery(reactApplicationContext)
+    private val nsdBrowser = NsdLanBrowser(reactApplicationContext)
     private val nsdAdvertiser = NsdLanAdvertiser(reactApplicationContext)
     private val historyStore by lazy { HistoryStore(reactApplicationContext) }
     private var scanPromise: Promise? = null
@@ -480,6 +481,29 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                 }
             }
             if (!started) promise.reject("E_NSD", "本地网络发现已在进行中。")
+        }
+    }
+
+    @ReactMethod
+    fun discoverLanDevices(timeoutMs: Double, promise: Promise) {
+        mainHandler.post {
+            val started = nsdBrowser.scan(timeoutMs.toLong()) { results ->
+                try {
+                    val devices = Arguments.createArray()
+                    for (item in results) {
+                        devices.pushMap(Arguments.createMap().apply {
+                            putString("address", item["address"] as String)
+                            putString("host", item["host"] as String)
+                            putDouble("port", (item["port"] as Int).toDouble())
+                            putString("deviceId", item["deviceId"] as String)
+                        })
+                    }
+                    promise.resolve(devices)
+                } catch (error: Throwable) {
+                    promise.reject("E_NSD", error.message ?: "读取局域网设备失败。", error)
+                }
+            }
+            if (!started) promise.reject("E_NSD", "本地网络扫描已在进行中，请稍后重试。")
         }
     }
 

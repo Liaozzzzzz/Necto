@@ -6,7 +6,7 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import type {StoredBinding} from '@/services/serialization';
+import {toHex, type StoredBinding} from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -95,4 +95,53 @@ test('a sensitive snapshot is refused instead of being sent', async () => {
     }),
   ).rejects.toThrow('敏感');
   expect(sendClip).not.toHaveBeenCalled();
+});
+
+test('an online sender tries its paired LAN peer before the hub for rich clips', async () => {
+  const eventId = new Uint8Array(16).fill(9);
+  const sendClip = jest.fn(async (..._args: unknown[]) => ({eventId}));
+  const runtime = runtimeWithOnlineSession(sendClip);
+  const peer = generateIdentity();
+  const internal = runtime as unknown as {
+    state: DeviceSessionState;
+  };
+  internal.state = {
+    ...internal.state,
+    peers: [{
+      deviceId: peer.deviceId,
+      name: 'Office PC',
+      online: false,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    }],
+  };
+  const sendToPeer = jest
+    .spyOn(runtime as unknown as {
+      sendClipToPeer(
+        deviceIdHex: string,
+        kind: number,
+        payload: Uint8Array,
+        options: {mime?: string; preview?: string},
+      ): Promise<{origin: 'lan'; eventId: string}>;
+    }, 'sendClipToPeer')
+    .mockResolvedValue({origin: 'lan', eventId: 'd'.repeat(32)});
+
+  await runtime.sendClipboardSnapshot({
+    hasText: true,
+    sensitive: false,
+    text: 'preview',
+    html: '<b>over LAN</b>',
+  });
+
+  expect(sendToPeer).toHaveBeenCalledTimes(1);
+  expect(sendToPeer.mock.calls[0][0]).toBe(toHex(peer.deviceId));
+  expect(sendClip).not.toHaveBeenCalled();
+  expect(runtime.getSnapshot().history[0]).toMatchObject({
+    kind: 'text',
+    direction: 'out',
+    clipKind: 'html',
+  });
+  sendToPeer.mockRestore();
 });

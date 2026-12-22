@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, Pressable, Text, View} from 'react-native';
 import type {DevicePeerRecord} from '@necto/core-ts';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
 import {
@@ -24,7 +24,17 @@ function platformGlyph(platform: number): string {
   return '▣';
 }
 
-function PeerRow({device, last}: {device: DevicePeerRecord; last: boolean}) {
+function PeerRow({
+  device,
+  last,
+  lanLine,
+  lanFound = false,
+}: {
+  device: DevicePeerRecord;
+  last: boolean;
+  lanLine?: string;
+  lanFound?: boolean;
+}) {
   const id = hexOf(device.deviceId);
   const name = device.name || shortId(id);
   return (
@@ -41,6 +51,11 @@ function PeerRow({device, last}: {device: DevicePeerRecord; last: boolean}) {
         <Text style={styles.peerMeta}>
           {platformLabel(device.platform)} · {shortId(id)}
         </Text>
+        {lanLine ? (
+          <Text style={[styles.peerLan, lanFound && styles.peerLanFound]}>
+            {lanLine}
+          </Text>
+        ) : null}
       </View>
       <View
         style={[styles.peerState, !device.online && styles.peerStateOffline]}>
@@ -74,7 +89,48 @@ function Detail({label, value}: {label: string; value: string}) {
 export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
+  const [lanScanning, setLanScanning] = useState(false);
+  const [lanError, setLanError] = useState<string | null>(null);
+  const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
+  const lanScanningRef = useRef(false);
+  const lanScanRun = useRef(0);
+  const lanMounted = useRef(true);
+  const lanSupported = typeof nectoNative?.discoverLanDevices === 'function';
   const onlinePeers = snapshot.devices.filter(device => device.online).length;
+
+  useEffect(() => {
+    lanMounted.current = true;
+    if (lanSupported) void scanLan();
+    return () => {
+      lanMounted.current = false;
+    };
+    // The supported native module does not change while the app is running.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lanSupported]);
+
+  async function scanLan() {
+    if (!lanSupported || lanScanningRef.current) return;
+    const run = ++lanScanRun.current;
+    lanScanningRef.current = true;
+    setLanScanning(true);
+    setLanError(null);
+    try {
+      const found = await runtime.scanLanDevices(1800);
+      if (!lanMounted.current || run !== lanScanRun.current) return;
+      setLanDevices(found);
+      setLanScannedAt(Date.now());
+    } catch (caught) {
+      if (!lanMounted.current || run !== lanScanRun.current) return;
+      setLanError(errorText(caught));
+      setLanDevices(current => current ?? []);
+    } finally {
+      if (run === lanScanRun.current) {
+        lanScanningRef.current = false;
+        if (lanMounted.current) setLanScanning(false);
+      }
+    }
+  }
 
   const reconnect = async () => {
     if (reconnecting || snapshot.phase === 'paused') return;
@@ -88,6 +144,8 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
       setReconnecting(false);
     }
   };
+
+  const lanById = new Map((lanDevices ?? []).map(device => [device.deviceId, device]));
 
   return (
     <>
@@ -168,6 +226,95 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
         ) : null}
       </Panel>
 
+      {lanSupported ? (
+        <Panel>
+          <View style={styles.lanHead}>
+            <View style={styles.flex}>
+              <Text style={ui.eyebrow}>LAN · 本地网络</Text>
+              <Text style={ui.sectionTitle}>当前 Wi-Fi 的 Necto 设备</Text>
+            </View>
+            <Button
+              label={lanScanning ? '扫描中…' : '重新扫描'}
+              variant="secondary"
+              compact
+              disabled={lanScanning}
+              onPress={() => void scanLan()}
+            />
+          </View>
+          <Text style={ui.body}>
+            这里只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备仅显示设备 ID 和地址。
+          </Text>
+          {lanError ? <ErrorBanner message={lanError} /> : null}
+          {lanDevices === null ? (
+            <View style={styles.lanEmpty}>
+              <Text style={styles.lanEmptyTitle}>
+                {lanScanning ? '正在扫描当前 Wi-Fi…' : '等待扫描局域网。'}
+              </Text>
+              <Text style={styles.lanEmptyText}>
+                如果另一台设备也打开了 Necto，它应该会出现在这里。
+              </Text>
+            </View>
+          ) : lanDevices.length === 0 ? (
+            <View style={styles.lanEmpty}>
+              <Text style={styles.lanEmptyTitle}>没有发现局域网设备</Text>
+              <Text style={styles.lanEmptyText}>
+                请确认另一台设备已打开 Necto，并与手机连接到同一个 Wi-Fi（路由器未开启 AP 隔离）。
+              </Text>
+            </View>
+          ) : (
+            lanDevices.map((lan, index) => {
+              const paired = snapshot.devices.find(
+                device => hexOf(device.deviceId) === lan.deviceId,
+              );
+              return (
+                <View
+                  key={lan.deviceId}
+                  style={[
+                    styles.lanRow,
+                    index < lanDevices.length - 1 && styles.lanRowBorder,
+                  ]}>
+                  <View style={styles.lanGlyph}>
+                    <Text style={styles.lanGlyphText}>
+                      {paired ? platformGlyph(paired.platform) : '?'}
+                    </Text>
+                  </View>
+                  <View style={styles.peerBody}>
+                    <Text style={styles.peerName} numberOfLines={1}>
+                      {paired?.name || '未配对设备'}
+                    </Text>
+                    <Text style={styles.peerMeta}>
+                      {paired
+                        ? `${platformLabel(paired.platform)} · 已配对`
+                        : '未加入当前设备组'}
+                    </Text>
+                    <Text style={styles.lanAddress}>{lan.address}</Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.lanBadge,
+                      paired ? styles.lanBadgePaired : null,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.lanBadgeText,
+                        paired ? styles.lanBadgeTextPaired : null,
+                      ]}>
+                      {paired ? '已配对' : '未配对'}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
+          {lanScannedAt ? (
+            <Text style={ui.footnote}>
+              最近扫描：{new Date(lanScannedAt).toLocaleTimeString()} · 当前发现{' '}
+              {lanDevices?.length ?? 0} 台
+            </Text>
+          ) : null}
+        </Panel>
+      ) : null}
+
       <Panel style={styles.peerPanel}>
         <View style={styles.peerHead}>
           <View style={styles.flex}>
@@ -184,13 +331,30 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
             </Text>
           </View>
         ) : (
-          snapshot.devices.map((device, index) => (
-            <PeerRow
-              key={hexOf(device.deviceId)}
-              device={device}
-              last={index === snapshot.devices.length - 1}
-            />
-          ))
+          snapshot.devices.map((device, index) => {
+            const id = hexOf(device.deviceId);
+            const lan = lanById.get(id);
+            const lanLine = lanSupported
+              ? lan
+                ? `局域网 · ${lan.address}`
+                : lanScanning
+                ? '正在查找局域网…'
+                : lanError
+                ? '局域网扫描失败'
+                : lanScannedAt
+                ? '未在局域网发现'
+                : '等待扫描局域网'
+              : undefined;
+            return (
+              <PeerRow
+                key={id}
+                device={device}
+                last={index === snapshot.devices.length - 1}
+                lanLine={lanLine}
+                lanFound={Boolean(lan)}
+              />
+            );
+          })
         )}
       </Panel>
 
