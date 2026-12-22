@@ -1,5 +1,5 @@
 import React from 'react';
-import {BackHandler, StyleSheet} from 'react-native';
+import {BackHandler, Keyboard, StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {Path as SvgPath} from 'react-native-svg';
 import Layout from '@/Layout';
@@ -69,9 +69,35 @@ function findTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   return renderer.root.findAll(
     node =>
       node.props.testID === `tab-${key}` &&
-      node.props.accessibilityRole === 'tab' &&
+      node.props['aria-selected'] !== undefined &&
       typeof node.props.onPress === 'function',
   )[0];
+}
+
+function isTabBarHidden(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  key: string,
+) {
+  let node: ReactTestRenderer.ReactTestInstance | null = findTab(
+    renderer,
+    key,
+  );
+  if (!node) {
+    return true;
+  }
+  while (node) {
+    const style = StyleSheet.flatten(node.props.style);
+    if (
+      node.props['aria-hidden'] === true ||
+      node.props.accessibilityElementsHidden === true ||
+      style?.display === 'none' ||
+      node.props.pointerEvents === 'none'
+    ) {
+      return true;
+    }
+    node = node.parent;
+  }
+  return false;
 }
 
 async function pressTab(
@@ -136,10 +162,10 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
 
   const tabs = renderer.root.findAll(
     node =>
-      node.props.accessibilityRole === 'tab' &&
+      node.props['aria-selected'] !== undefined &&
       typeof node.props.onPress === 'function',
   );
-  expect([...new Set(tabs.map(tab => tab.props.accessibilityLabel))]).toEqual([
+  expect([...new Set(tabs.map(tab => tab.props['aria-label']))]).toEqual([
     '总览',
     '主动发送',
     '历史',
@@ -147,16 +173,12 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
     '设置',
   ]);
   expect(findTab(renderer, 'files')).toBeUndefined();
-  expect(findTab(renderer, 'overview').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'overview').props['aria-selected']).toBe(true);
   expect(visibleText(renderer)).toContain('查看连接状态、今日概况和最近记录。');
   expect(findComposer(renderer)).toBeUndefined();
 
   await pressTab(renderer, 'send');
-  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'send').props['aria-selected']).toBe(true);
   expect(visibleText(renderer)).not.toContain('查看连接状态、今日概况');
   expect(visibleText(renderer)).toContain('发送当前剪贴板');
   expect(visibleText(renderer)).toContain('从分享菜单发送文件');
@@ -168,9 +190,7 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
   });
 
   await pressTab(renderer, 'history');
-  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'history').props['aria-selected']).toBe(true);
   expect(visibleText(renderer)).toContain(
     '查看、搜索和管理本机保存的剪贴板历史。置顶条目不会被自动清理。',
   );
@@ -243,9 +263,7 @@ test('system back pops a settings sub-page instead of exiting the app', async ()
 
   expect(visibleText(renderer)).toContain('关于 Necto');
   expect(visibleText(renderer)).not.toContain('同时接收的文件数量');
-  expect(findTab(renderer, 'settings').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'settings').props['aria-selected']).toBe(true);
   expect(exitApp).not.toHaveBeenCalled();
 
   await act(async () => {
@@ -278,14 +296,102 @@ test('system back returns from clipboard detail without closing the app', async 
 
   expect(visibleText(renderer)).toContain('搜索剪贴板历史');
   expect(visibleText(renderer)).not.toContain('剪贴板详情');
-  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'history').props['aria-selected']).toBe(true);
   expect(exitApp).not.toHaveBeenCalled();
 
   await act(async () => {
     renderer?.unmount();
   });
+});
+
+test('secondary pages hide the bottom tab bar and restore it after going back', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await pressTab(renderer, 'history');
+  const detailButton = findButton(renderer, '查看剪贴板记录详情');
+  await act(async () => {
+    detailButton.props.onPress();
+  });
+  expect(visibleText(renderer)).toContain('剪贴板详情');
+  expect(isTabBarHidden(renderer, 'history')).toBe(true);
+  expect(isTabBarHidden(renderer, 'overview')).toBe(true);
+
+  await act(async () => {
+    findButton(renderer!, '返回剪贴板历史').props.onPress();
+  });
+  expect(findTab(renderer, 'history').props['aria-selected']).toBe(true);
+
+  await pressTab(renderer, 'settings');
+  const limitsRow = renderer.root.findAll(
+    node =>
+      node.props.testID === 'settings-open-limits' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    limitsRow.props.onPress();
+  });
+  expect(visibleText(renderer)).toContain('同时接收的文件数量');
+  expect(isTabBarHidden(renderer, 'settings')).toBe(true);
+  expect(isTabBarHidden(renderer, 'overview')).toBe(true);
+
+  await act(async () => {
+    findButton(renderer!, '返回设置').props.onPress();
+  });
+  expect(findTab(renderer, 'settings').props['aria-selected']).toBe(true);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the bottom tab bar hides while the keyboard is open instead of rising above it', async () => {
+  type Listener = (event?: unknown) => void;
+  const listeners: Record<string, Listener[]> = {};
+  const keyboardSpy = jest
+    .spyOn(Keyboard, 'addListener')
+    .mockImplementation((eventName, listener) => {
+      (listeners[eventName] ??= []).push(listener as Listener);
+      return {remove: jest.fn()} as unknown as ReturnType<
+        typeof Keyboard.addListener
+      >;
+    });
+
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
+    });
+    if (!renderer) throw new Error('renderer was not created');
+
+    await pressTab(renderer, 'send');
+    expect(findTab(renderer, 'send').props['aria-selected']).toBe(true);
+
+    const showListeners =
+      listeners.keyboardWillShow ?? listeners.keyboardDidShow ?? [];
+    await act(async () => {
+      showListeners.forEach(listener => listener());
+    });
+    expect(isTabBarHidden(renderer, 'send')).toBe(true);
+    expect(visibleText(renderer)).toContain('发送当前剪贴板');
+
+    const hideListeners =
+      listeners.keyboardWillHide ?? listeners.keyboardDidHide ?? [];
+    await act(async () => {
+      hideListeners.forEach(listener => listener());
+      await new Promise(resolve => setTimeout(resolve, 300));
+    });
+    expect(isTabBarHidden(renderer, 'send')).toBe(false);
+    expect(findTab(renderer, 'send').props['aria-selected']).toBe(true);
+  } finally {
+    await act(async () => {
+      renderer?.unmount();
+    });
+    keyboardSpy.mockRestore();
+  }
 });
 
 test('system back on any primary tab exits instead of jumping to overview', async () => {
@@ -298,9 +404,7 @@ test('system back on any primary tab exits instead of jumping to overview', asyn
   if (!renderer) throw new Error('renderer was not created');
 
   await pressTab(renderer, 'send');
-  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'send').props['aria-selected']).toBe(true);
 
   const hardwareBack = BackHandler as typeof BackHandler & {
     mockPressBack: () => void;
@@ -310,9 +414,7 @@ test('system back on any primary tab exits instead of jumping to overview', asyn
   });
 
   expect(exitApp).toHaveBeenCalledTimes(1);
-  expect(findTab(renderer, 'send').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'send').props['aria-selected']).toBe(true);
 
   await act(async () => {
     renderer?.unmount();
@@ -327,36 +429,21 @@ test('bottom tab icons share one canvas and have no tinted active background', a
   if (!renderer) throw new Error('renderer was not created');
 
   for (const key of ['overview', 'send', 'history', 'devices', 'settings']) {
-    const icon = renderer.root.findAll(
+    const icons = renderer.root.findAll(
       node => node.props.testID === `tab-icon-${key}`,
-    )[0];
-    expect(StyleSheet.flatten(icon.props.style)).toMatchObject({
+    );
+    expect(icons.length).toBeGreaterThan(0);
+    expect(StyleSheet.flatten(icons[0].props.style)).toMatchObject({
       width: 24,
       height: 24,
     });
-    const surface = renderer.root.findAll(
-      node => node.props.testID === `tab-icon-surface-${key}`,
-    )[0];
     expect(
-      StyleSheet.flatten(surface.props.style).backgroundColor,
-    ).toBeUndefined();
+      StyleSheet.flatten(findTab(renderer, key).props.style).backgroundColor,
+    ).toBe('transparent');
   }
 
-  const tabs = renderer.root.findAllByType(TabIcon);
-  expect(tabs.map(icon => [icon.props.name, icon.props.active])).toEqual([
-    ['overview', true],
-    ['send', false],
-    ['history', false],
-    ['devices', false],
-    ['settings', false],
-  ]);
-
   await pressTab(renderer, 'history');
-  expect(
-    renderer.root
-      .findAllByType(TabIcon)
-      .find(icon => icon.props.name === 'history')?.props.active,
-  ).toBe(true);
+  expect(findTab(renderer, 'history').props['aria-selected']).toBe(true);
 
   await act(async () => {
     renderer?.unmount();
@@ -419,9 +506,7 @@ test('a recent file opens directly in the merged history file section', async ()
     fileRow.props.onPress();
   });
 
-  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(findTab(renderer, 'history').props['aria-selected']).toBe(true);
   expect(
     findHistorySection(renderer, 'files').props.accessibilityState.selected,
   ).toBe(true);

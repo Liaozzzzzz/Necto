@@ -1,8 +1,14 @@
 import React from 'react';
-import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
+import {
+  useNavigation,
+  type CompositeNavigationProp,
+} from '@react-navigation/native';
+import type {BottomTabNavigationProp} from '@react-navigation/bottom-tabs';
+import type {
+  NativeStackNavigationProp,
+  NativeStackScreenProps,
+} from '@react-navigation/native-stack';
 import {PageScroll} from '@/components';
-import {C} from '@/constants/theme';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {AboutSection} from '@/pages/settings/AboutSettings';
 import {BatterySection} from '@/pages/settings/BatterySettings';
@@ -14,15 +20,17 @@ import {
   type SettingsSectionKey,
 } from '@/pages/settings/SettingsMenu';
 import {SyncSection} from '@/pages/settings/SyncSettings';
-import {useConnectedSnapshot} from '@/navigation/connected-snapshot-context';
-import type {SettingsStackParamList} from '@/navigation/types';
+import {useConnectedSnapshot} from '@/connected-context';
+import type {MainTabParamList, RootStackParamList} from '@/types';
 
-const Stack = createNativeStackNavigator<SettingsStackParamList>();
+type SettingsNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'settings'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
-function SettingsMenuScreen({
-  navigation,
-}: NativeStackScreenProps<SettingsStackParamList, 'SettingsMenu'>) {
+export function SettingsPage() {
   const snapshot = useConnectedSnapshot();
+  const navigation = useNavigation<SettingsNavigationProp>();
 
   return (
     <PageScroll>
@@ -57,30 +65,16 @@ function renderSection(
   }
 }
 
-function SettingsSectionScreen({
+export function SettingsSectionScreen({
   route,
   navigation,
-}: NativeStackScreenProps<SettingsStackParamList, 'SettingsSection'>) {
+}: NativeStackScreenProps<RootStackParamList, 'SettingsSection'>) {
   const snapshot = useConnectedSnapshot();
 
   return (
     <PageScroll>
       {renderSection(route.params.section, snapshot, () => navigation.goBack())}
     </PageScroll>
-  );
-}
-
-/** Each settings category is a stack screen, not a state swap in the menu. */
-export function SettingsPage() {
-  return (
-    <Stack.Navigator
-      screenOptions={{
-        headerShown: false,
-        contentStyle: {backgroundColor: C.bg},
-      }}>
-      <Stack.Screen name="SettingsMenu" component={SettingsMenuScreen} />
-      <Stack.Screen name="SettingsSection" component={SettingsSectionScreen} />
-    </Stack.Navigator>
   );
 }
 

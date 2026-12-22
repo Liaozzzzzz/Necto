@@ -64,9 +64,35 @@ function findTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   return renderer.root.findAll(
     node =>
       node.props.testID === `tab-${key}` &&
-      node.props.accessibilityRole === 'tab' &&
+      node.props['aria-selected'] !== undefined &&
       typeof node.props.onPress === 'function',
   )[0];
+}
+
+function isTabBarHidden(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  key: string,
+) {
+  let node: ReactTestRenderer.ReactTestInstance | null = findTab(
+    renderer,
+    key,
+  );
+  if (!node) {
+    return true;
+  }
+  while (node) {
+    const style = StyleSheet.flatten(node.props.style);
+    if (
+      node.props['aria-hidden'] === true ||
+      node.props.accessibilityElementsHidden === true ||
+      style?.display === 'none' ||
+      node.props.pointerEvents === 'none'
+    ) {
+      return true;
+    }
+    node = node.parent;
+  }
+  return false;
 }
 
 async function pressTab(
@@ -131,9 +157,7 @@ test('recent clipboard rows show device names and open the detail page directly'
     recentRow.props.onPress();
   });
 
-  expect(findTab(renderer, 'history').props.accessibilityState.selected).toBe(
-    true,
-  );
+  expect(isTabBarHidden(renderer, 'history')).toBe(true);
   expect(textOf(renderer)).toContain('剪贴板详情');
   expect(textOf(renderer)).toContain('来自电脑的剪贴板内容');
   expect(textOf(renderer)).toContain('MacBookPro');
@@ -145,6 +169,7 @@ test('recent clipboard rows show device names and open the detail page directly'
     findButton(renderer, '返回剪贴板历史').props.onPress();
   });
   expect(textOf(renderer)).toContain('搜索剪贴板历史');
+  expect(isTabBarHidden(renderer, 'history')).toBe(false);
 
   await act(async () => {
     renderer.unmount();

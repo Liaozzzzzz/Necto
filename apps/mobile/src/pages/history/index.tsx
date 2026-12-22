@@ -1,21 +1,28 @@
 import React from 'react';
-import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
+import {
+  useNavigation,
+  type CompositeNavigationProp,
+} from '@react-navigation/native';
+import type {BottomTabNavigationProp} from '@react-navigation/bottom-tabs';
+import type {
+  NativeStackNavigationProp,
+  NativeStackScreenProps,
+} from '@react-navigation/native-stack';
 import {PageScroll} from '@/components';
-import {C} from '@/constants/theme';
 import {ClipboardDetail} from '@/pages/history/components/clipboard-detail';
 import {HistoryListPage} from '@/pages/history/HistoryList';
-import {useConnectedSnapshot} from '@/navigation/connected-snapshot-context';
-import {useHistorySection} from '@/navigation/history-section-context';
-import type {HistoryStackParamList} from '@/navigation/types';
+import {useConnectedSnapshot, useHistorySection} from '@/connected-context';
+import type {MainTabParamList, RootStackParamList} from '@/types';
 
-const Stack = createNativeStackNavigator<HistoryStackParamList>();
+type HistoryNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'history'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
-function HistoryListScreen({
-  navigation,
-}: NativeStackScreenProps<HistoryStackParamList, 'HistoryList'>) {
+export function HistoryPage() {
   const snapshot = useConnectedSnapshot();
   const {section, setSection} = useHistorySection();
+  const navigation = useNavigation<HistoryNavigationProp>();
 
   return (
     <PageScroll>
@@ -31,10 +38,10 @@ function HistoryListScreen({
   );
 }
 
-function ClipboardDetailScreen({
+export function ClipboardDetailScreen({
   route,
   navigation,
-}: NativeStackScreenProps<HistoryStackParamList, 'ClipboardDetail'>) {
+}: NativeStackScreenProps<RootStackParamList, 'ClipboardDetail'>) {
   const snapshot = useConnectedSnapshot();
 
   return (
@@ -46,20 +53,6 @@ function ClipboardDetailScreen({
         onDeleted={() => navigation.goBack()}
       />
     </PageScroll>
-  );
-}
-
-/** History owns its detail route so Android's back button pops to the list. */
-export function HistoryPage() {
-  return (
-    <Stack.Navigator
-      screenOptions={{
-        headerShown: false,
-        contentStyle: {backgroundColor: C.bg},
-      }}>
-      <Stack.Screen name="HistoryList" component={HistoryListScreen} />
-      <Stack.Screen name="ClipboardDetail" component={ClipboardDetailScreen} />
-    </Stack.Navigator>
   );
 }
 
