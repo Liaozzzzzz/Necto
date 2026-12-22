@@ -46,6 +46,38 @@ describe("pairing state machines", () => {
     expect(hex(clientResult.transcript)).toBe(v.transcript_hex);
     expect(calls).toBe(2);
   });
+
+  it("only lets the claiming candidate reopen an invitation for a retry", () => {
+    const c = identityFromSecrets(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2));
+    const other = identityFromSecrets(new Uint8Array(32).fill(9), new Uint8Array(32).fill(10));
+    const t = identityFromSecrets(new Uint8Array(32).fill(3), new Uint8Array(32).fill(4));
+    const knotId = new Uint8Array(16).fill(5);
+    const { invitation, token } = createInvitation({
+      identity: t, knotId, keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(6) }], epoch: 1,
+      nowMs: 1_000_000, ttlMs: 300_000, random: () => new Uint8Array(32).fill(7),
+    });
+    const first = new PairingClient({
+      identity: c, knotId, inviterDeviceId: t.deviceId, joinToken: token,
+      random: () => new Uint8Array(32).fill(8),
+    });
+    const firstServer = new PairingServer({
+      identity: t, invitation, peerEd25519Public: c.ed25519Public, nowMs: () => 1_000_001,
+    });
+    firstServer.handleHello(first.hello());
+    expect(invitation.reopenForRetry(other.deviceId, 1_000_002)).toBe(false);
+    expect(invitation.reopenForRetry(c.deviceId, 1_000_002)).toBe(true);
+
+    const retry = new PairingClient({
+      identity: c, knotId, inviterDeviceId: t.deviceId, joinToken: token,
+      random: () => new Uint8Array(32).fill(11),
+    });
+    const retryServer = new PairingServer({
+      identity: t, invitation, peerEd25519Public: c.ed25519Public, nowMs: () => 1_000_002,
+    });
+    expect(retryServer.usesInvitation(invitation)).toBe(true);
+    expect(() => retryServer.handleHello(retry.hello())).not.toThrow();
+    expect(invitation.eligible(1_000_003)).toBe(false);
+  });
 });
 
 describe("invitation URI state", () => {

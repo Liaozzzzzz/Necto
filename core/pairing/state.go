@@ -53,6 +53,7 @@ type Invitation struct {
 	expiresAtMs int64
 	mu          sync.Mutex
 	used        bool
+	claimedBy   []byte
 }
 
 // InvitationConfig configures a new one-time QR invitation.
@@ -153,7 +154,7 @@ func (i *Invitation) eligibleLocked(now time.Time) error {
 // claim atomically checks the invitation and matching token hash, then marks
 // the invitation used before any response is produced. Using a lock matters:
 // two connections sharing an invitation must not both consume it.
-func (i *Invitation) claim(now time.Time, tokenHash [32]byte) error {
+func (i *Invitation) claim(peerID []byte, now time.Time, tokenHash [32]byte) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if err := i.eligibleLocked(now); err != nil {
@@ -163,7 +164,36 @@ func (i *Invitation) claim(now time.Time, tokenHash [32]byte) error {
 		return ErrBadToken
 	}
 	i.used = true
+	i.claimedBy = append([]byte(nil), peerID...)
 	return nil
+}
+
+// ReopenForRetry lets the service reissue PairAccept to the same authenticated
+// candidate after its first connection dropped while the pairing session was
+// still pending. Callers must only invoke it when a matching pending Server
+// exists, and the normal one-time claim rules apply again immediately.
+func (i *Invitation) ReopenForRetry(peerID []byte) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if !i.used || subtle.ConstantTimeCompare(peerID, i.claimedBy) != 1 {
+		return false
+	}
+	i.used = false
+	i.claimedBy = nil
+	return true
+}
+
+// RestoreClaim rolls back ReopenForRetry if the service could not build the
+// replacement pairing session. It is a no-op if the replacement already
+// claimed the invitation.
+func (i *Invitation) RestoreClaim(peerID []byte) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.used {
+		return
+	}
+	i.used = true
+	i.claimedBy = append([]byte(nil), peerID...)
 }
 
 // ExpiresAtMs is the invitation's expiry as Unix milliseconds.
@@ -308,7 +338,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 // HandleHello consumes PairHello and returns PairAccept. The invitation is
 // consumed immediately, even if the final PairConfirm never arrives, so a
-// captured token cannot be replayed.
+// captured token cannot be replayed by another candidate. The service may
+// explicitly reopen it for a retry from the same authenticated candidate.
 func (s *Server) HandleHello(data []byte) ([]byte, error) {
 	if s.state != serverWaitHello {
 		return nil, ErrUnexpectedPairingState
@@ -325,7 +356,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 	}
 	now := s.now()
 	tokenHash := JoinTokenHash(hello.JoinToken)
-	if err := s.invite.claim(now, tokenHash); err != nil {
+	if err := s.invite.claim(hello.DeviceID, now, tokenHash); err != nil {
 		return nil, err
 	}
 	if bytesEqual(hello.DeviceID, s.inviter.DeviceID) {
@@ -381,6 +412,12 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 	s.wrap = wrap
 	s.state = serverWaitConfirm
 	return body, nil
+}
+
+// UsesInvitation reports whether this pending server was created for inv.
+// Services use it to recognise a safe retry by the same candidate.
+func (s *Server) UsesInvitation(inv *Invitation) bool {
+	return s != nil && s.invite == inv
 }
 
 // HandleConfirm verifies confirm_C and returns the paired member's keys. The

@@ -115,6 +115,13 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		return out, err
 	}
 	defer pairResult.Wipe()
+	// PairConfirm has no protocol-level ack. The inviter closes this QUIC
+	// connection after it has processed the confirmation and persisted the
+	// new peer. Waiting briefly for that close prevents the candidate from
+	// tearing the transport down while the inviter is still reading
+	// PairConfirm (the inviter would otherwise report the code as failed even
+	// though this side already saved its binding).
+	waitForPairingPeerClose(client, 3*time.Second)
 	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
 		return out, errors.New("service: pairing result knot does not match QR")
 	}
@@ -158,4 +165,22 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		Binding: binding, Inviter: inviter, KeyEpoch: pairResult.KeyEpoch,
 		SAS: pairing.SAS(pairResult.Transcript),
 	}, nil
+}
+
+// waitForPairingPeerClose waits for the inviter to finish with PairConfirm.
+// The inviter closes the direct connection after success or failure; the
+// timeout keeps a dead peer from blocking a local pairing forever.
+func waitForPairingPeerClose(client *quictransport.Client, timeout time.Duration) {
+	if client == nil || timeout <= 0 {
+		return
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if err := client.SetReadDeadline(deadline); err != nil {
+			return
+		}
+		if _, err := client.ReadMessage(); err != nil {
+			return
+		}
+	}
 }

@@ -908,12 +908,24 @@ export class MobileRuntime {
           const invitation = this.invitations.find((item) => item.matchesToken(hello.joinToken));
           console.warn('[necto] LAN pairing hello', toHex(hello.deviceId), 'invitation=' + Boolean(invitation));
           if (!invitation) break;
+          const helloCandidateId = toHex(hello.deviceId);
+          const previous = this.pairingServers.get(helloCandidateId);
+          let reopened = false;
           if (!invitation.eligible(Date.now())) {
-            console.warn('[necto] LAN pairing invitation not eligible');
-            reject(hello.deviceId, Date.now() >= invitation.expiresAtMs
-              ? PairRejectReason.InvitationExpired
-              : PairRejectReason.InvitationUsed);
-            break;
+            // The same authenticated candidate may retry after its first
+            // connection dropped (for example after falling back from the
+            // server relay to LAN). Its original pending session still owns
+            // this invitation, so issue a fresh PairAccept/SAS for it.
+            if (previous && previous.server.usesInvitation(invitation) &&
+                invitation.reopenForRetry(hello.deviceId, Date.now())) {
+              reopened = true;
+            } else {
+              console.warn('[necto] LAN pairing invitation not eligible');
+              reject(hello.deviceId, Date.now() >= invitation.expiresAtMs
+                ? PairRejectReason.InvitationExpired
+                : PairRejectReason.InvitationUsed);
+              break;
+            }
           }
           let next: PairingServer;
           try {
@@ -928,15 +940,19 @@ export class MobileRuntime {
             transport.sendControl(MessageTypes.PairAccept, asMap(decodeCbor(accept)));
             console.warn('[necto] LAN pairing accept sent', toHex(hello.deviceId));
           } catch (error) {
+            if (reopened) invitation.restoreClaim(hello.deviceId);
             console.warn('[necto] LAN pairing hello failed', error);
             break;
           }
           server = next;
-          candidateId = toHex(hello.deviceId);
+          candidateId = helloCandidateId;
           this.pairingServers.set(candidateId, {
             server: next, sas: next.sas(),
             close: () => { try { transport.close(); } catch { /* best effort */ } },
           });
+          // Stop the superseded session after replacing the map entry, so its
+          // finally block cannot clear the freshly retried pairing.
+          if (previous) previous.close();
           this.syncPairingPrompt();
           this.emit();
           continue;

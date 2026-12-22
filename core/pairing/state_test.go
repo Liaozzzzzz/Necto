@@ -430,3 +430,36 @@ func TestInvitationIsConsumedByOnlyOneConcurrentAttempt(t *testing.T) {
 		t.Fatalf("invitation after races = %v", err)
 	}
 }
+
+func TestInvitationRetryIsLimitedToTheClaimingCandidate(t *testing.T) {
+	f := newStateFixture(t)
+	if _, err := f.server.HandleHello(f.joiner.Hello()); err != nil {
+		t.Fatal(err)
+	}
+	if f.invite.ReopenForRetry(f.inviter.DeviceID) {
+		t.Fatal("a different identity reopened the invitation")
+	}
+	if !f.invite.ReopenForRetry(f.client.DeviceID) {
+		t.Fatal("the claiming candidate could not retry")
+	}
+	joiner2, err := NewClient(ClientConfig{
+		Identity: f.client, KnotID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID,
+		JoinToken: f.token, Rand: bytes.NewReader(seq(0x21, 32)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server2, err := NewServer(ServerConfig{
+		Identity: f.inviter, Invite: f.invite, PeerEd25519Public: f.client.Ed25519Public,
+		Rand: bytes.NewReader(seq(0xa1, 128)), Now: func() time.Time { return f.now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server2.HandleHello(joiner2.Hello()); err != nil {
+		t.Fatalf("same-candidate retry failed: %v", err)
+	}
+	if err := f.invite.Eligible(f.now); !errors.Is(err, ErrInvitationUsed) {
+		t.Fatalf("retried invitation Eligible = %v, want ErrInvitationUsed", err)
+	}
+}

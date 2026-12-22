@@ -75,6 +75,7 @@ export interface InvitationURIOptions {
 /** Inviter-side one-time pairing credential. Stores only BLAKE3(join_token). */
 export class Invitation {
   private used = false;
+  private claimedBy?: Uint8Array;
   private readonly tokenHash: Uint8Array;
   private readonly identity: DeviceIdentity;
   private readonly _knotId: Uint8Array;
@@ -127,11 +128,32 @@ export class Invitation {
     return encodePairingURI(u);
   }
 
-  claim(nowMs: number, tokenHash: Uint8Array): void {
+  claim(nowMs: number, tokenHash: Uint8Array, peerDeviceId?: Uint8Array): void {
     if (this.used) throw new PairingError("pairing: invitation already used");
     if (nowMs >= this._expiresAtMs) throw new PairingError("pairing: invitation expired");
     if (!equalBytes(tokenHash, this.tokenHash)) throw new PairingError("pairing: join token does not match the invitation");
     this.used = true;
+    if (peerDeviceId) this.claimedBy = peerDeviceId.slice();
+  }
+
+  /**
+   * The service may reissue PairAccept to the same authenticated candidate
+   * after its first connection dropped while the pending server is still
+   * alive. The normal one-time claim rules then apply again.
+   */
+  reopenForRetry(peerDeviceId: Uint8Array, nowMs: number): boolean {
+    if (!this.used || nowMs >= this._expiresAtMs || !this.claimedBy ||
+        !equalBytes(this.claimedBy, peerDeviceId)) return false;
+    this.used = false;
+    this.claimedBy = undefined;
+    return true;
+  }
+
+  /** Roll back reopenForRetry if building the replacement server failed. */
+  restoreClaim(peerDeviceId: Uint8Array): void {
+    if (this.used) return;
+    this.used = true;
+    this.claimedBy = peerDeviceId.slice();
   }
 
   get keyEntries(): KeyEntry[] { return copyEntries(this._entries); }
@@ -195,7 +217,7 @@ export class PairingServer {
     const hello = decodePairHello(data);
     this.validateHello(hello);
     const nowMs = this.now();
-    this.invitation.claim(nowMs, joinTokenHash(hello.joinToken));
+    this.invitation.claim(nowMs, joinTokenHash(hello.joinToken), hello.deviceId);
     if (equalBytes(hello.deviceId, this.identity.deviceId)) throw new PairingError("pairing: peer is self");
     const nonceS = this.random(32);
     if (nonceS.length !== 32) throw new PairingError("pairing: random source returned too few bytes");
@@ -220,6 +242,10 @@ export class PairingServer {
     this.hello = hello; this.transcript = transcript; this.wrap = wrap;
     this.state = "waitConfirm";
     return body;
+  }
+
+  usesInvitation(invitation: Invitation): boolean {
+    return this.invitation === invitation;
   }
 
   private validateHello(hello: PairHello): void {

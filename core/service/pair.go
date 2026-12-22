@@ -222,14 +222,27 @@ func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame
 	s.pair.invitations = kept
 	var usedMatch *pairing.Invitation
 	peerPub := ed25519.PublicKey(append([]byte(nil), hello.IDPub...))
+	existing := s.pair.servers[string(hello.DeviceID)]
 	for _, inv := range kept {
+		reopened := false
 		if inv.Eligible(now) != nil {
-			// A consumed invitation stays in memory until expiry. If the
-			// repeated Hello uses its token, reject it immediately below.
-			if usedMatch == nil && inv.MatchesToken(hello.JoinToken) {
-				usedMatch = inv
+			// A consumed invitation stays in memory until expiry. The same
+			// authenticated candidate may retry while its pending session is
+			// still alive (for example, its first PairAccept was lost before
+			// falling back from the server relay to the LAN). Other reuse of
+			// the token is rejected immediately below.
+			retry := inv.MatchesToken(hello.JoinToken) &&
+				existing != nil && existing.UsesInvitation(inv)
+			if !retry {
+				if usedMatch == nil && inv.MatchesToken(hello.JoinToken) {
+					usedMatch = inv
+				}
+				continue
 			}
-			continue
+			if !inv.ReopenForRetry(hello.DeviceID) {
+				continue
+			}
+			reopened = true
 		}
 		srv, err := pairing.NewServer(pairing.ServerConfig{
 			Identity: s.identity, Invite: inv, PeerEd25519Public: peerPub,
@@ -237,12 +250,18 @@ func (s *Service) handlePairHello(ctx context.Context, client hubClient, c frame
 			Rand: s.random, Now: s.now,
 		})
 		if err != nil {
+			if reopened {
+				inv.RestoreClaim(hello.DeviceID)
+			}
 			continue
 		}
 		accept, err := srv.HandleHelloControl(c)
 		if err != nil {
 			// ErrBadToken simply means this invitation belongs to another
 			// candidate. A raced expiry drops the invitation at next prune.
+			if reopened {
+				inv.RestoreClaim(hello.DeviceID)
+			}
 			continue
 		}
 		s.pair.servers[string(hello.DeviceID)] = srv
