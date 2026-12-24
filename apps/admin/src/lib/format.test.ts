@@ -47,6 +47,7 @@ describe("format helpers", () => {
     expect(platformLabel(5)).toBe("浏览器");
     expect(platformLabel(99)).toBe("未知平台");
     expect(bodyTypeLabel(0x10)).toBe("剪贴板片段");
+    expect(bodyTypeLabel(0x62)).toBe("内容状态");
     expect(bodyTypeLabel(0x99)).toBe("其他消息");
     for (const type of [0x20, 0x21, 0x23, 0x24]) {
       expect(bodyTypeLabel(type)).toBe("文件投递");
