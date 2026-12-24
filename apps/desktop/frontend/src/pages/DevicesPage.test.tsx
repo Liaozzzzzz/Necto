@@ -267,7 +267,7 @@ describe("DevicesPage", () => {
 
     await screen.findByText("客厅电脑");
     await user.click(screen.getByRole("button", { name: "移除设备 客厅电脑" }));
-    expect(screen.getByRole("dialog", { name: "移除 客厅电脑？" })).toHaveTextContent(/无法解密/);
+    expect(screen.getByRole("dialog", { name: "移除 客厅电脑？" })).toHaveTextContent(/局域网直连不受影响/);
 
     await user.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(bindings.RevokeDevice).toHaveBeenCalledWith("remote-id"));

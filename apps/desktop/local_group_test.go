@@ -40,7 +40,7 @@ func TestCreateLocalGroupCreatesUsableLANInvitation(t *testing.T) {
 	if !status.Paired || status.Online || !status.SyncAvailable {
 		t.Fatalf("local group status = %+v", status)
 	}
-	if !strings.HasPrefix(status.SyncNote, "这是仅局域网设备组") {
+	if !strings.HasPrefix(status.SyncNote, "这是仅局域网设备网络") {
 		t.Fatalf("local group note = %q", status.SyncNote)
 	}
 	inv, err := app.CreatePairingInvitation()

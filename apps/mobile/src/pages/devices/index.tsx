@@ -200,7 +200,7 @@ export function DevicesPage({
       const hadToken = Boolean(token.trim());
       await runtime.connectLocalGroupToServer(serverURL.trim(), token.trim());
       setBindOpen(false);
-      showToast(hadToken ? '已把局域网设备组绑定到服务器。' : '已连接到服务器上的设备组。');
+      showToast(hadToken ? '已把局域网设备网络绑定到服务器。' : '已连接到服务器上的设备网络。');
     } catch (caught) {
       setBindError(errorText(caught));
     } finally {
@@ -241,7 +241,7 @@ export function DevicesPage({
       <PageHeading
         eyebrow="DEVICES · 设备"
         title="设备"
-        description="查看当前手机、同一设备组的其他设备及在线状态。"
+        description="查看当前手机、同一设备网络的其他设备及在线状态。"
       />
 
       <Panel>
@@ -382,7 +382,7 @@ export function DevicesPage({
                     <Text style={styles.peerMeta}>
                       {paired
                         ? `${platformLabel(paired.platform)} · 已配对`
-                        : `未加入当前设备组 · ${shortId(lan.deviceId)}`}
+                        : `未加入当前设备网络 · ${shortId(lan.deviceId)}`}
                     </Text>
                     <Text style={styles.lanAddress}>{lan.address}</Text>
                   </View>
@@ -402,7 +402,7 @@ export function DevicesPage({
                   {!paired && snapshot.paired && !snapshot.revoked ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`邀请该局域网设备加入当前设备组`}
+                      accessibilityLabel={`邀请该局域网设备加入当前设备网络`}
                       disabled={invitingLanId !== null}
                       onPress={() => void inviteLan(lan.deviceId)}
                       style={styles.inviteInlineButton}>
@@ -428,7 +428,7 @@ export function DevicesPage({
         <View style={styles.peerHead}>
           <View style={styles.flex}>
             <Text style={ui.eyebrow}>PEERS · 已配对设备</Text>
-            <Text style={ui.sectionTitle}>同一设备组的其他设备</Text>
+            <Text style={ui.sectionTitle}>同一设备网络的其他设备</Text>
           </View>
           <Text style={styles.peerCount}>{visibleDevices.length} / {snapshot.devices.length} 台</Text>
         </View>
@@ -447,7 +447,7 @@ export function DevicesPage({
           <View style={styles.peerEmpty}>
             <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
             <Text style={styles.peerEmptyText}>
-              连接服务器后，这里会显示同一设备组的其他设备。
+              连接服务器后，这里会显示同一设备网络的其他设备。
             </Text>
           </View>
         ) : visibleDevices.length === 0 ? (
@@ -593,7 +593,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   return (
     <Panel>
       <Text style={ui.eyebrow}>ADD DEVICE · 添加设备</Text>
-      <Text style={ui.sectionTitle}>让新设备加入设备组</Text>
+      <Text style={ui.sectionTitle}>让新设备加入设备网络</Text>
       <Text style={ui.body}>
         新设备与这台手机连接同一个 Wi-Fi 时，即使连不上服务器也能完成配对。
         让新设备打开 Necto 扫描下方二维码；无法扫码时，可复制配对码粘贴到新设备，再核对 6 位验证码。

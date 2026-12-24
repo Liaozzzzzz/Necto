@@ -90,7 +90,7 @@ func (a *DesktopApp) RevokeDevice(deviceID string) (uint32, error) {
 }
 
 // errNotInSharedGroup reports that the device has no shared-group membership.
-var errNotInSharedGroup = errors.New("设备不在服务器设备组中")
+var errNotInSharedGroup = errors.New("设备不在服务器设备网络中")
 
 // errNotLocalPair reports that the device is not in any local-pair group.
 var errNotLocalPair = errors.New("该设备不在局域网直连设备中")

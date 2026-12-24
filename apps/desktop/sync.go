@@ -178,10 +178,10 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	for _, g := range activeGroups {
 		entries, err := ks.LoadGroupKeys(ctx, g.GroupID)
 		if err != nil {
-			return fmt.Errorf("读取本机设备组密钥失败：%w", err)
+			return fmt.Errorf("读取本机设备网络密钥失败：%w", err)
 		}
 		if len(entries) == 0 {
-			return errors.New("找不到该设备组的密钥，请重新配对这台设备。")
+			return errors.New("找不到该设备网络的密钥，请重新配对这台设备。")
 		}
 		groupHex := hex.EncodeToString(g.GroupID)
 		if keys[groupHex] == nil {
@@ -254,7 +254,16 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		},
 		OnSelfRevoked: func() {
 			rt := a.syncRT.Load()
-			if rt == nil || rt.service == nil || !isLocalGroupBinding(rt.binding) {
+			if rt == nil || rt.service == nil {
+				return
+			}
+			// A local-pair leave removes only that group. Other local groups
+			// (and any shared group) keep running; only mark the device
+			// revoked when no group remains at all.
+			if len(rt.service.GroupIDs()) > 0 {
+				a.syncRT.Store(rt)
+				a.notifyStatus()
+				a.emit(eventDevicesChanged, nil)
 				return
 			}
 			a.handleRevokedSync(rt, service.ErrRevoked)
@@ -614,7 +623,7 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	if isLocalGroupBinding(rt.binding) {
 		return syncStatus{
 			available: true, paired: true, hubURL: "",
-			note: "这是仅局域网设备组：不连接服务器，局域网内的成员可直接同步。",
+			note: "这是仅局域网设备网络：不连接服务器，局域网内的成员可直接同步。",
 		}
 	}
 	st := rt.service.Status()
@@ -624,7 +633,7 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 		reconnectPausedUntilMs: st.ReconnectPausedUntilMs,
 	}
 	if st.Connected {
-		out.note = "已连接服务器：本机剪贴板会加密同步到设备组中的其他设备，已复制内容不会发送到其他位置。"
+		out.note = "已连接服务器：本机剪贴板会加密同步到设备网络中的其他设备，已复制内容不会发送到其他位置。"
 	} else if st.ReconnectPausedUntilMs > a.now().UnixMilli() {
 		out.note = "已暂停自动重连；同一局域网内的已配对设备仍可直接收发，恢复后会自动补发。"
 	} else if st.LastError != "" {

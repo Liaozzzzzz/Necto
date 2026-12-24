@@ -169,7 +169,7 @@ export function SyncSection({
       const hadToken = Boolean(bindToken.trim());
       await runtime.connectLocalGroupToServer(bindServerURL.trim(), bindToken.trim());
       setBindToken('');
-      showToast(hadToken ? '已把局域网设备组绑定到服务器。' : '已连接到服务器上的设备组。');
+      showToast(hadToken ? '已把局域网设备网络绑定到服务器。' : '已连接到服务器上的设备网络。');
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -291,7 +291,7 @@ export function SyncSection({
       {snapshot.localOnly ? (
         <Panel>
           <Text style={ui.eyebrow}>SERVER · 服务器连接</Text>
-          <Text style={ui.sectionTitle}>把局域网设备组绑定到服务器</Text>
+          <Text style={ui.sectionTitle}>把局域网设备网络绑定到服务器</Text>
           <Text style={ui.body}>
             服务器管理员先运行 “necto pair bind-token” 生成一次性令牌。第一台设备填写服务器地址和令牌；完成准入后，其他成员只填同一个服务器地址即可。
           </Text>

@@ -22,7 +22,7 @@ const REASON_LABELS: Record<string, string> = {
   receive_disabled: "对方关闭了这类内容的接收",
   send_disabled: "本机关闭了这类内容的发送",
   catch_up_disabled: "接收方关闭了重连补齐",
-  recipient_removed: "收件人已移出设备组",
+  recipient_removed: "收件人已移出设备网络",
 };
 
 /** Localize the protocol's stable rejection tokens without leaking raw prose. */

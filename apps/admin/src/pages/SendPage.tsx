@@ -275,7 +275,7 @@ export function SendPage() {
         <section className={panel} aria-labelledby="send-unlock-title">
           <PanelHeading
             title="用可信设备配对浏览器"
-            description="在已加入设备组的可信设备上运行 necto pair invite --sas，把命令输出的配对码粘贴到这里。浏览器会生成自己的成员身份，并取得由可信设备授予的空间密钥。"
+            description="在已加入设备网络的可信设备上运行 necto pair invite --sas，把命令输出的配对码粘贴到这里。浏览器会生成自己的成员身份，并取得由可信设备授予的空间密钥。"
           />
           <form onSubmit={handleUnlock} className="flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
@@ -412,7 +412,7 @@ export function SendPage() {
           </section>
 
           <section className={cn(panel, "mt-5")} aria-labelledby="send-steps-title">
-            <PanelHeading title="配对后的状态" description="这个浏览器现在是设备组的成员。" />
+            <PanelHeading title="配对后的状态" description="这个浏览器现在是设备网络的成员。" />
             <ul className="m-0 list-disc pl-5 text-[11px] leading-[1.8] text-muted">
               <li>刷新页面后会用保存在此浏览器中的凭据重新连接，无需再次配对。</li>
               <li>收到新的空间密钥时，会自动更新本浏览器使用的密钥，并回报确认。</li>

@@ -57,13 +57,13 @@ export function SasDialog({
             <Text style={styles.inviter}>
               {viaInvitation
                 ? `来自 ${inviter} 的邀请`
-                : `加入「${inviter}」的设备组`}
+                : `加入「${inviter}」的设备网络`}
             </Text>
           ) : null}
           <Text style={styles.body}>
             {joining
-              ? '这台手机正在加入设备组。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消，以免连到错误的设备。'
-              : `新设备 ${candidate} 请求加入这个设备组。请确认它显示的 6 位验证码与下方一致。`}
+              ? '这台手机正在加入设备网络。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消，以免连到错误的设备。'
+              : `新设备 ${candidate} 请求加入这个设备网络。请确认它显示的 6 位验证码与下方一致。`}
           </Text>
           <View style={styles.codeBox}>
             <Text style={styles.codeLabel}>

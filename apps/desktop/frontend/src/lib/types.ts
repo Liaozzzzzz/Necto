@@ -192,6 +192,8 @@ export interface DesktopDevice {
   receive_mask?: number;
   remote_send_mask?: number;
   remote_recv_mask?: number;
+  via_server?: boolean;
+  via_lan?: boolean;
 }
 
 export interface DesktopPeerPermissions {

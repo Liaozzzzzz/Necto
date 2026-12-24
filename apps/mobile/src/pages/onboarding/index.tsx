@@ -239,7 +239,7 @@ function LocalGroupCard() {
   return (
     <View style={styles.card}>
       <Text style={ui.eyebrow}>LOCAL GROUP · 仅局域网</Text>
-      <Text style={styles.cardTitle}>没有服务器？先创建局域网设备组</Text>
+      <Text style={styles.cardTitle}>没有服务器？先创建局域网设备网络</Text>
       <Text style={styles.body}>
         创建后不连接服务器；同一 Wi-Fi 或局域网内的另一台设备仍可通过配对码加入。
         这个组的密钥、设备和内容都留在本机。
@@ -252,12 +252,12 @@ function LocalGroupCard() {
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="创建仅局域网设备组"
+          accessibilityLabel="创建仅局域网设备网络"
           style={[styles.button, styles.buttonQuiet, busy && styles.buttonDisabled]}
           disabled={busy}
           onPress={() => void create()}>
           <Text style={styles.buttonQuietText}>
-            {busy ? '正在创建…' : '创建仅局域网设备组'}
+            {busy ? '正在创建…' : '创建仅局域网设备网络'}
           </Text>
         </Pressable>
       </View>
@@ -307,7 +307,7 @@ export default function OnboardingPage({
               <Text style={styles.cardTitle}>这台设备已被移除</Text>
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>
-                  这台手机已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
+                  这台手机已从设备网络中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
                 </Text>
               </View>
             </View>

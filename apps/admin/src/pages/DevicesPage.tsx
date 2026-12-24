@@ -58,7 +58,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
       <PageHeader
         eyebrow="DEVICES · 设备"
         title="设备"
-        description="这里列出已配对的设备。在线状态根据当前连接实时更新，离线设备显示最后在线时间。"
+        description="这里列出已加入服务器设备网络的设备。在线状态根据当前连接实时更新；在此移除成员只会撤销服务器访问，不会解除设备之间已有的局域网直连。"
       />
 
       <section
@@ -100,7 +100,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
         {devices.length === 0 ? (
           <EmptyState
             icon="devices"
-            title="还没有设备加入设备组"
+            title="还没有设备加入设备网络"
             description="在可信设备上完成配对后，新设备会出现在这里。服务器不会预置设备或密钥。"
             action={
               <button
@@ -115,7 +115,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <caption className="sr-only">设备组成员列表</caption>
+              <caption className="sr-only">设备网络成员列表</caption>
               <thead>
                 <tr>
                   <th scope="col" className={tableHead}>设备</th>

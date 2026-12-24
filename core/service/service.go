@@ -2061,6 +2061,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return err
 	}
+	if env.TTLMs > 0 {
+		const skewMs = int64(5 * 60 * 1000)
+		if s.now().UnixMilli() > env.SentAtMs+int64(env.TTLMs)+skewMs {
+			return s.settleUnusable(ctx, client, env.MsgID, "expired envelope")
+		}
+	}
 	groupCtx, ok := s.groupContext(env.GroupID)
 	if !ok {
 		_ = s.refreshGroups(ctx)

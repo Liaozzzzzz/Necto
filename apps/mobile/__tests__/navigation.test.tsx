@@ -212,7 +212,7 @@ test('a connected phone gets five bottom tabs with a proactive send area', async
 
   await pressTab(renderer, 'devices');
   expect(visibleText(renderer)).toContain(
-    '查看当前手机、同一设备组的其他设备及在线状态。',
+    '查看当前手机、同一设备网络的其他设备及在线状态。',
   );
   expect(visibleText(renderer)).toContain('MacBookPro');
 

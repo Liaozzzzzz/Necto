@@ -37,7 +37,7 @@ export function ClipboardSyncDialog({
             同步当前剪贴板？
           </Text>
           <Text style={styles.body}>
-            检测到剪贴板里有尚未出现在最近记录中的内容。同步后会发送给同一设备组的其他设备，并保存在剪贴板历史里。
+            检测到剪贴板里有尚未出现在最近记录中的内容。同步后会发送给同一设备网络的其他设备，并保存在剪贴板历史里。
           </Text>
           <View style={styles.previewBox}>
             <Text style={styles.previewKind}>

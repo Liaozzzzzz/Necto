@@ -126,7 +126,7 @@ export function DeviceDetail({
           <EmptyState
             glyph="○"
             title="这台设备已经不在设备列表中。"
-            description="它可能已被移出设备组，请返回设备列表查看其他设备。"
+            description="它可能已被移出设备网络，请返回设备列表查看其他设备。"
           />
         </Panel>
       </>
@@ -375,7 +375,7 @@ export function DeviceDetail({
       <ConfirmDialog
         visible={confirmRemove}
         title={`移除 ${name}？`}
-        description="该设备会立即被移出设备组，尚未发送的内容会被清除；设备组密钥会更新，它无法解密之后的内容。已经收到的内容不会被远程擦除。此操作无法撤销。"
+        description="该设备会立即被移出设备网络，尚未发送的内容会被清除；设备网络密钥会更新，它无法解密之后的内容。已经收到的内容不会被远程擦除。此操作无法撤销。"
         confirmLabel={removing ? '正在移除…' : '确认移除'}
         busy={removing}
         onConfirm={() => void remove()}

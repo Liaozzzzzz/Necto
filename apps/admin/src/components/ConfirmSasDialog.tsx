@@ -59,8 +59,8 @@ export function ConfirmSasDialog({
         </h2>
         <p className="mt-2 text-xs leading-[1.8] text-muted">
           {prompt.inviterName?.trim()
-            ? `加入「${prompt.inviterName.trim()}」的设备组。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消。`
-            : "这个浏览器正在加入设备组。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消。"}
+            ? `加入「${prompt.inviterName.trim()}」的设备网络。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消。`
+            : "这个浏览器正在加入设备网络。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消。"}
         </p>
         <div className="mt-4 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">

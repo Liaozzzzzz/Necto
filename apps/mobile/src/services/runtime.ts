@@ -65,7 +65,8 @@ import {chooseClipboardContent} from '@/services/clipboard-choice';
 import {bindingFromJoinResult, parseBinding, parseHistory, serializeIdentity, serializeSyncState, storedToHub, toHex, fromHex, deserializeIdentity, deserializeSyncState, type HistoryEntry, type StoredBinding} from '@/services/serialization';
 
 const IDENTITY_KEY = 'necto.identity.v1';
-const BINDING_KEY = 'necto.binding.v1';
+const BINDING_KEY = 'necto.groups.v1';
+const LEGACY_BINDING_KEY = 'necto.binding.v1';
 const SYNC_KEY = 'necto.sync.v1';
 /** Epoch keys older than the previous epoch are kept for this long. */
 const KEY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -84,7 +85,7 @@ const FILE_CONTENT_MASK = 1 << ContentType.File;
 const PAIRING_INVITE_SUCCESS = '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。';
 const PAIRING_INVITE_DECLINED = '新设备拒绝加入，这个配对码已失效。请重新生成配对码。';
 const PAIRING_INVITE_FAILED = '新设备拒绝加入，这个配对码已失效。请重新生成配对码。';
-const REVOKED_MESSAGE = '这台手机已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。';
+const REVOKED_MESSAGE = '这台手机已从设备网络中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。';
 const SHARE_FAILED_MESSAGE = '分享发送失败，请稍后重试。';
 const SHARE_OFFLINE_MESSAGE =
   '服务器离线，且暂时无法通过局域网发送分享内容。请确认电脑端 Necto 已打开，并与手机连接到同一个 Wi-Fi。';
@@ -851,6 +852,8 @@ export class MobileRuntime {
         );
       }
 
+      // Decision #10: the old single-binding key is discarded, not migrated.
+      await AsyncStorage.removeItem(LEGACY_BINDING_KEY).catch(() => undefined);
       this.binding = parseBinding(await AsyncStorage.getItem(BINDING_KEY));
       this.revoked = !this.binding && (await AsyncStorage.getItem(REVOKED_KEY)) === '1';
       if (this.revoked) this.error = REVOKED_MESSAGE;
@@ -1037,7 +1040,7 @@ export class MobileRuntime {
       }
       try { await nectoNative.startService(); } catch { /* best effort */ }
       if (isLocalOnlyBinding(this.binding)) {
-        this.setPairingOutcome('success', '配对成功。局域网设备组已就绪。');
+        this.setPairingOutcome('success', '配对成功。局域网设备网络已就绪。');
         void this.startDirectServer();
         this.phase = 'offline';
         this.error = null;
@@ -1079,7 +1082,7 @@ export class MobileRuntime {
   async createLocalGroup(): Promise<void> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
-    if (this.binding) throw new Error('这台设备已经加入一个设备组，不能重复创建。');
+    if (this.binding) throw new Error('这台设备已经加入一个设备网络，不能重复创建。');
     await this.stopUnpairedPairServer();
     const binding: StoredBinding = {
       url: LOCAL_GROUP_URL,
@@ -1125,7 +1128,7 @@ export class MobileRuntime {
     // snapshot as soon as the port is bound, which would otherwise mount the
     // home screen with no successful-pairing marker and open the clipboard
     // prompt before this method reaches its final emit.
-    this.setPairingOutcome('success', '局域网设备组已创建。');
+    this.setPairingOutcome('success', '局域网设备网络已创建。');
     await this.startDirectServer();
     this.emit();
   }
@@ -1142,13 +1145,13 @@ export class MobileRuntime {
     confirmSAS: (sas: string, peer: PairingPeerInfo) => boolean | Promise<boolean>,
   ): Promise<void> {
     if (!quicBridge || !this.identity) throw new Error('当前设备不支持局域网配对。');
-    if (this.binding) throw new Error('这台设备已经加入一个设备组；请让新设备扫码或输入配对码加入。');
+    if (this.binding) throw new Error('这台设备已经加入一个设备网络；请让新设备扫码或输入配对码加入。');
     if (this.paused) throw new Error('同步已暂停，请恢复后再配对。');
     const idHex = deviceIdHex.toLowerCase();
     if (!/^[0-9a-f]{32}$/.test(idHex)) throw new Error('无效的设备 ID');
     const client = await this.connectUnpairedLanDevice(idHex);
     try {
-      if (!client.needsPairing) throw new Error('对方已经加入设备组，无需重新配对。');
+      if (!client.needsPairing) throw new Error('对方已经加入设备网络，无需重新配对。');
       client.sendControl(MessageTypes.PairRequest, new Map([[1, this.settings.deviceName]]));
       // The target asks its local user before issuing an invitation, so the
       // clicker must allow for a real approval decision rather than 5 seconds.
@@ -1198,7 +1201,7 @@ export class MobileRuntime {
     if (!/^[0-9a-f]{32}$/.test(idHex)) throw new Error('无效的设备 ID');
     const client = await this.connectUnpairedLanDevice(idHex);
     try {
-      if (!client.needsPairing) throw new Error('对方已经加入设备组，无需重复邀请。');
+      if (!client.needsPairing) throw new Error('对方已经加入设备网络，无需重复邀请。');
       const invite = await this.createPairingInvitation();
       this.pairingFromDiscovery = true;
       this.emit();
@@ -1283,7 +1286,7 @@ export class MobileRuntime {
     if (this.paused) throw new Error('同步已暂停，请恢复后再生成配对码。');
     let epoch = 0;
     for (const entry of this.state.keys) if (entry.epoch > epoch) epoch = entry.epoch;
-    if (epoch === 0) throw new Error('本机还没有可用的设备组密钥。');
+    if (epoch === 0) throw new Error('本机还没有可用的设备网络密钥。');
     if (typeof nectoNative?.encodeQr !== 'function') {
       throw new Error('当前版本不支持显示二维码，请更新 Necto。');
     }
@@ -2731,7 +2734,7 @@ export class MobileRuntime {
   private async revokeLocalDevice(idHex: string): Promise<number> {
     if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
     const target = this.state.peers.find(peer => toHex(peer.deviceId) === idHex);
-    if (!target) throw new Error('该设备不在当前设备组中。');
+    if (!target) throw new Error('该设备不在当前设备网络中。');
     // The removal itself does not require the target to be reachable, but a
     // removal notice lets it wipe its stale group view. If no direct session
     // is already open, try one best-effort LAN dial before removing the peer
@@ -2824,8 +2827,8 @@ export class MobileRuntime {
    * members can repeat the token-less form with the same server URL.
    */
   async connectLocalGroupToServer(serverURL: string, token: string): Promise<void> {
-    if (!this.identity || !this.binding || !this.state) throw new Error('请先创建或加入局域网设备组。');
-    if (!isLocalOnlyBinding(this.binding)) throw new Error('只有纯局域网设备组可以绑定服务器。');
+    if (!this.identity || !this.binding || !this.state) throw new Error('请先创建或加入局域网设备网络。');
+    if (!isLocalOnlyBinding(this.binding)) throw new Error('只有纯局域网设备网络可以绑定服务器。');
     if (this.paused) throw new Error('同步已暂停，请恢复后再绑定服务器。');
     const endpoints = serverHTTPAndWS(serverURL);
     if (endpoints.plain && !isLoopbackPairServer(endpoints.host)) {
@@ -2847,7 +2850,7 @@ export class MobileRuntime {
     for (const peer of this.state.peers) {
       if (sameBytes(peer.deviceId, this.identity.deviceId)) continue;
       if (!peer.idPub || !peer.xPub) {
-        throw new Error('有设备缺少公钥，无法把设备组登记到服务器。请让该设备重新加入。');
+        throw new Error('有设备缺少公钥，无法把设备网络登记到服务器。请让该设备重新加入。');
       }
       members.push({
         device_id: encodeBase64(peer.deviceId), name: peer.name || '未命名设备',
@@ -2882,10 +2885,10 @@ export class MobileRuntime {
         group_id?: string; device_id?: string; ed25519_public?: string;
         error?: {code?: string; message?: string};
       };
-      if (!response.ok) throw new Error(payload.error?.message || `读取服务器设备组信息失败（HTTP ${response.status}）`);
+      if (!response.ok) throw new Error(payload.error?.message || `读取服务器设备网络信息失败（HTTP ${response.status}）`);
       if (!payload.group_id ||
           !sameBytes(decodeBase64(payload.group_id), decodeBase64(this.binding.groupId))) {
-        throw new Error('这台服务器还没有绑定当前局域网设备组；请先在主设备上用一次性令牌完成绑定。');
+        throw new Error('这台服务器还没有绑定当前局域网设备网络；请先在主设备上用一次性令牌完成绑定。');
       }
       serverID = payload.device_id ?? '';
       serverPub = payload.ed25519_public ?? '';

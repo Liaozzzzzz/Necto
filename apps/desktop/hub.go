@@ -62,7 +62,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
 		return out, err
 	} else if ok {
-		return out, errors.New("这台设备已经加入一个设备组，不能重复配对。")
+		return out, errors.New("这台设备已经加入一个设备网络，不能重复配对。")
 	}
 	if a.syncRT.Load() != nil {
 		a.mu.RLock()
@@ -101,8 +101,13 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 
 	var result service.JoinResult
 	viaLAN := false
+	localInvite := false
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil && len(parsed.HubDeviceID) == 0 &&
+		len(parsed.HubEd25519Public) == 0 && parsed.HubURL == "" {
+		localInvite = true
+	}
 	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
-		len(parsed.HubDeviceID) == 16 && len(parsed.HubEd25519Public) == 32 {
+		(len(parsed.HubDeviceID) == 16 && len(parsed.HubEd25519Public) == 32 || localInvite) {
 		// Prefer a LAN inviter. This is the only path that works while the
 		// server is unreachable, and it also avoids a hub round-trip when both
 		// devices share a network. Use the address already found by the
@@ -170,7 +175,10 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 			}
 		}
 	}
-	if !viaLAN {
+	if localInvite && !viaLAN && err == nil {
+		err = errors.New("局域网配对失败：请确认两台设备在同一局域网且配对码仍在有效期内")
+	}
+	if !viaLAN && !localInvite {
 		result, err = service.Join(ctx, service.JoinOptions{
 			Store: a.store, KeyStore: ks, Identity: id, URI: uri,
 			DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
@@ -243,21 +251,21 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 		return DesktopStatus{}, err
 	}
 	if err := ks.StoreGroupKeys(ctx, groupID, []keygrant.KeyEntry{{Epoch: 1, Key: key}}); err != nil {
-		return DesktopStatus{}, fmt.Errorf("保存本地设备组密钥失败: %w", err)
+		return DesktopStatus{}, fmt.Errorf("保存本地设备网络密钥失败: %w", err)
 	}
 	nowMs := a.now().UnixMilli()
 	if err := a.store.UpsertGroup(ctx, localstore.Group{
 		GroupID: groupID, Kind: localstore.GroupLocalPair, State: localstore.GroupActive,
 		CreatedAtMs: nowMs,
 	}); err != nil {
-		return DesktopStatus{}, fmt.Errorf("保存本地设备组失败: %w", err)
+		return DesktopStatus{}, fmt.Errorf("保存本地设备网络失败: %w", err)
 	}
 	if err := a.store.UpsertMember(ctx, localstore.Peer{
 		DeviceID: id.DeviceID, GroupID: groupID, Name: a.cfg.Device.Name,
 		Platform: localPlatform(), Capabilities: wss.DefaultCapabilities,
 		IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: nowMs,
 	}); err != nil {
-		return DesktopStatus{}, fmt.Errorf("保存本地设备组成员失败: %w", err)
+		return DesktopStatus{}, fmt.Errorf("保存本地设备网络成员失败: %w", err)
 	}
 	if err := a.store.SetMeta(ctx, metaHubRevoked, "0"); err != nil {
 		return DesktopStatus{}, err
@@ -270,7 +278,7 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	// Rebuild the runtime so the new group's key and members are loaded.
 	a.stopSync()
 	if err := a.initSync(ctx); err != nil {
-		return DesktopStatus{}, fmt.Errorf("启动本地设备组失败: %w", err)
+		return DesktopStatus{}, fmt.Errorf("启动本地设备网络失败: %w", err)
 	}
 	a.startPairedRuntime(wailsCtx)
 	a.notifyStatus()

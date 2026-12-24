@@ -73,6 +73,8 @@ export interface WailsDesktopBindings {
   SyncFoldersNow(): Promise<void>;
   RotateKey(): Promise<number>;
   RevokeDevice(deviceID: string): Promise<number>;
+  RemoveServerAccess(deviceID: string): Promise<number>;
+  UnpairLocalDevice(deviceID: string): Promise<void>;
   GetPendingNotifications(): Promise<DesktopNotification[]>;
   ReplyNotification(notificationID: string, origin: string, text: string): Promise<boolean>;
 }
@@ -299,6 +301,12 @@ export const desktop = {
   },
   rotateKey(): Promise<number> {
     return bindings().RotateKey();
+  },
+  removeServerAccess(deviceID: string): Promise<number> {
+    return bindings().RemoveServerAccess(deviceID);
+  },
+  unpairLocalDevice(deviceID: string): Promise<void> {
+    return bindings().UnpairLocalDevice(deviceID);
   },
   revokeDevice(deviceID: string): Promise<number> {
     return bindings().RevokeDevice(deviceID);

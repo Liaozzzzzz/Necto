@@ -105,7 +105,7 @@ export function ClipboardDetail({
       : entry.deliveryReason?.startsWith('send_disabled')
         ? '本机关闭了这类内容的发送。'
         : entry.deliveryReason?.startsWith('recipient_removed')
-          ? '收件人已移出设备组。' : '';
+          ? '收件人已移出设备网络。' : '';
 
   const deleteEntry = async () => {
     if (actions.busy !== null) return;

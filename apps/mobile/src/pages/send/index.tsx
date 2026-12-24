@@ -89,7 +89,7 @@ export function SendPage({
       <PageHeading
         eyebrow="SEND · 主动发送"
         title="主动发送"
-        description="不用先复制。把文字、带格式的剪贴板内容、图片或文件直接发送给同一设备组的其他设备。"
+        description="不用先复制。把文字、带格式的剪贴板内容、图片或文件直接发送给同一设备网络的其他设备。"
       />
 
       <Panel>

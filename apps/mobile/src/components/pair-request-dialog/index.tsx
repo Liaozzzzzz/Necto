@@ -34,7 +34,7 @@ export function PairRequestDialog({
           <Text style={ui.eyebrow}>PAIRING · 局域网配对</Text>
           <Text style={styles.title}>允许这台设备配对？</Text>
           <Text style={styles.body}>
-            它请求从局域网加入你的设备组。只有你认识这台设备时才允许；请先核对下面的设备 ID。
+            它请求从局域网加入你的设备网络。只有你认识这台设备时才允许；请先核对下面的设备 ID。
             允许后它还会显示一组验证码，需要再次核对。
           </Text>
           <View style={styles.deviceBox}>

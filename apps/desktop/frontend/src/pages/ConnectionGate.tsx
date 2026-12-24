@@ -162,7 +162,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             >
               <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
               <span>
-                这台设备已从设备组中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
+                这台设备已从设备网络中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。
               </span>
             </div>
           )}
@@ -242,7 +242,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                 disabled={creatingLocal || joining}
                 onClick={() => void createLocalGroup()}
               >
-                {creatingLocal ? "正在创建…" : "创建仅局域网设备组"}
+                {creatingLocal ? "正在创建…" : "创建仅局域网设备网络"}
               </button>
               <span className="text-[10.5px] leading-relaxed text-muted">
                 没有服务器也可以先创建。另一台设备仍可通过配对码加入。

@@ -63,12 +63,14 @@ function deviceIcon(device: DesktopDevice): IconName {
 function DeviceRow({
   device,
   onAskRevoke,
+  onUnpairLocal,
   onEditPermissions,
   lanProbing,
   onProbeLan,
 }: {
   device: DesktopDevice;
   onAskRevoke: (device: DesktopDevice) => void;
+  onUnpairLocal: (device: DesktopDevice) => void;
   onEditPermissions: (device: DesktopDevice) => void;
   lanProbing: boolean;
   onProbeLan: (device: DesktopDevice) => void;
@@ -83,6 +85,12 @@ function DeviceRow({
           <p className="truncate text-[13px] font-semibold text-ink-soft">{device.name || "未命名设备"}</p>
           {device.local && (
             <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">本机</span>
+          )}
+          {!device.local && device.via_server && (
+            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">通过服务器</span>
+          )}
+          {!device.local && device.via_lan && (
+            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">局域网直连</span>
           )}
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-faint">
@@ -151,14 +159,26 @@ function DeviceRow({
           >
             权限
           </button>
-          <button
-            type="button"
-            className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
-            onClick={() => onAskRevoke(device)}
-            aria-label={`移除设备 ${device.name || "未命名设备"}`}
-          >
-            移除
-          </button>
+          {device.via_lan && (
+            <button
+              type="button"
+              className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
+              onClick={() => onUnpairLocal(device)}
+              aria-label={`解除局域网直连 ${device.name || "未命名设备"}`}
+            >
+              解除直连
+            </button>
+          )}
+          {(device.via_server || device.via_server === undefined) && (
+            <button
+              type="button"
+              className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
+              onClick={() => onAskRevoke(device)}
+              aria-label={`移除设备 ${device.name || "未命名设备"}`}
+            >
+              移除
+            </button>
+          )}
         </>
       )}
     </li>
@@ -497,7 +517,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     try {
       await desktop.createLocalGroup();
       await onRefreshStatus();
-      onToast("已创建仅局域网设备组。请生成配对码，让同一局域网内的另一台设备加入。", "success");
+      onToast("已创建仅局域网设备网络。请生成配对码，让同一局域网内的另一台设备加入。", "success");
     } catch (caught) {
       onToast(errorText(caught), "danger");
     } finally {
@@ -582,8 +602,8 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       await loadDevices();
       onToast(
         bindToken.trim()
-          ? "已把局域网设备组绑定到服务器，其他成员可用同一个服务器地址接入。"
-          : "已连接到当前服务器设备组。",
+          ? "已把局域网设备网络绑定到服务器，其他成员可用同一个服务器地址接入。"
+          : "已连接到当前服务器设备网络。",
         "success",
       );
     } catch (caught) {
@@ -600,6 +620,18 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       onToast("配对码已复制。请在另一台设备上打开 Necto 的配对入口并粘贴。", "success");
     } catch {
       onToast("无法访问剪贴板。请重试，或重新生成配对码。", "info");
+    }
+  }
+
+  async function unpairLocal(device: DesktopDevice) {
+    try {
+      await desktop.unpairLocalDevice(device.device_id);
+      onToast(`已解除与 ${device.name || "未命名设备"} 的局域网直连。`, "success");
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      await loadDevices();
+      await onRefreshStatus();
     }
   }
 
@@ -694,7 +726,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         <section className={cn(panel, "mt-5 p-5")} aria-labelledby="bind-server-title">
           <p className={eyebrow}>SERVER · 服务器连接</p>
           <h2 id="bind-server-title" className="mt-1 font-display text-[20px] font-semibold text-ink">
-            把局域网设备组绑定到服务器
+            把局域网设备网络绑定到服务器
           </h2>
           <p className="mt-1.5 max-w-[760px] text-[11px] leading-relaxed text-muted">
             服务器管理员先运行 <code>necto pair bind-token</code> 生成一次性令牌。第一台设备填写服务器地址和令牌；
@@ -839,7 +871,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
 
       {!status.paired && (
         <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
-          <p className={eyebrow}>PAIR · 加入设备组</p>
+          <p className={eyebrow}>PAIR · 加入设备网络</p>
           <h2 id="pair-join-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
             粘贴可信设备给出的配对码
           </h2>
@@ -901,10 +933,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 disabled={creatingLocal}
                 onClick={() => void handleCreateLocalGroup()}
               >
-                {creatingLocal ? "正在创建…" : "创建仅局域网设备组"}
+                {creatingLocal ? "正在创建…" : "创建仅局域网设备网络"}
               </button>
               <span className="text-[11px] text-muted">
-                没有服务器或还没有设备组时，可以先在本机创建。别的设备仍通过配对码加入；这个组不连接服务器。
+                没有服务器或还没有设备网络时，可以先在本机创建。别的设备仍通过配对码加入；这个组不连接服务器。
               </span>
             </div>
           </div>
@@ -917,7 +949,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             <div className="max-w-[620px]">
               <p className={eyebrow}>PAIR · 配对新设备</p>
               <h2 id="pair-invite-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                让新设备加入设备组
+                让新设备加入设备网络
               </h2>
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
                 生成后将配对码交给新设备。同一局域网内的设备即使服务器离线也能直接配对；新成员会在服务器恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
@@ -1047,7 +1079,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                         className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[10.5px] font-medium text-ink-soft transition hover:bg-paper-deep disabled:opacity-50"
                         disabled={invitingLAN !== null}
                         onClick={() => void handleInviteLAN(lan)}
-                        aria-label={`邀请局域网设备 ${shortDeviceId(lan.device_id)} 加入当前设备组`}
+                        aria-label={`邀请局域网设备 ${shortDeviceId(lan.device_id)} 加入当前设备网络`}
                       >
                         {invitingLAN === lan.device_id ? "发送中…" : "邀请"}
                       </button>
@@ -1128,6 +1160,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                     setPermissionDeviceID((current) => current === target.device_id ? null : target.device_id)
                   }
                   onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
+                  onUnpairLocal={(target) => void unpairLocal(target)}
                 />
               ))}
             </ul>
@@ -1179,7 +1212,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         title="请核对新设备的验证码"
         description={
           activeSas
-            ? `新设备 ${shortDeviceId(activeSas.device_id)} 请求加入这个设备组。请确认它显示的 6 位验证码与下方一致。`
+            ? `新设备 ${shortDeviceId(activeSas.device_id)} 请求加入这个设备网络。请确认它显示的 6 位验证码与下方一致。`
             : undefined
         }
         dismissible={false}
@@ -1208,8 +1241,8 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         }
         description={
           securityAction?.kind === "rotate"
-            ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备组密钥，并发送给所有设备、通知服务器。旧版密钥将在保留期内继续保存。`
-            : `该设备会立即被移出设备组，尚未发送的内容会被清除；设备组密钥会更新为第 ${status.epoch + 1} 版，该设备将无法解密之后的内容。此操作无法撤销。`
+            ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备网络密钥，并发送给所有设备、通知服务器。旧版密钥将在保留期内继续保存。`
+            : `该设备将无法再通过服务器同步本机内容，尚未发送的内容会被清除；密钥会更新为第 ${status.epoch + 1} 版。局域网直连不受影响，需单独解除。此操作无法撤销。`
         }
         confirmLabel={securityAction?.kind === "rotate" ? "确认更新" : "确认移除"}
         danger={securityAction?.kind === "revoke"}

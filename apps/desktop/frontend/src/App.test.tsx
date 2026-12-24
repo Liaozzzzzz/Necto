@@ -222,7 +222,7 @@ describe("Necto desktop App", () => {
     });
     render(<App />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/已从设备组中移除/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/已从设备网络中移除/);
     expect(screen.getByText("已移除 · 等待重新配对")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "主导航" })).not.toBeInTheDocument();
     expect(bindings.GetHistory).not.toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe("Necto desktop App", () => {
 
     bindings.GetStatus.mockImplementation(async () => makeStatus({
       paired: true, online: false, sync_available: true, local_only: true, hub_url: "",
-      sync_note: "这是仅局域网设备组：不连接服务器，局域网内的成员可直接同步。",
+      sync_note: "这是仅局域网设备网络：不连接服务器，局域网内的成员可直接同步。",
     }));
     const runtime = window.runtime as unknown as {
       EventsOn: { mock: { calls: Array<[string, () => void]> } };

@@ -33,4 +33,17 @@ func (s *Service) pruneSettledLedgers(ctx context.Context) {
 	if n > 0 {
 		s.logger.Debug("pruned settled ledger rows", "count", n)
 	}
+	// Item-layer expiry cleanup: tombstones outlive the maximum message TTL,
+	// pending states expire with their copy TTL, and action dedupe rows follow
+	// the same retention as settled ledgers.
+	nowMs := s.now().UnixMilli()
+	if _, err := s.store.PruneTombstones(ctx, nowMs); err != nil {
+		s.logger.Debug("prune tombstones failed", "error", err)
+	}
+	if _, err := s.store.PrunePendingItemStates(ctx, nowMs); err != nil {
+		s.logger.Debug("prune pending item states failed", "error", err)
+	}
+	if _, err := s.store.PruneItemActions(ctx, cutoff); err != nil {
+		s.logger.Debug("prune item actions failed", "error", err)
+	}
 }

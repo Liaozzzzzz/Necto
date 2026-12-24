@@ -34,7 +34,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
       <PageHeader
         eyebrow="QUEUE · 队列"
         title="消息投递队列"
-        description="服务器会暂存待投递消息。正文是端到端密文，只有设备组成员能够解密。"
+        description="服务器会暂存待投递消息。正文是端到端密文，只有设备网络成员能够解密。"
       />
 
       <section

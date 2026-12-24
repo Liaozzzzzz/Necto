@@ -115,12 +115,12 @@ test('the devices page lists LAN nodes and marks paired peers', async () => {
   expect(text).toContain('192.168.1.20:4433');
   expect(text).toContain('Pixel 9');
   expect(text).toContain('192.168.1.31:51000');
-  expect(text).toContain('未加入当前设备组');
+  expect(text).toContain('未加入当前设备网络');
   expect(text).toContain('局域网 · 192.168.1.20:4433');
   // Even though the passed snapshot still has the persisted offline flag,
   // the fresh LAN scan makes the paired peer show as online.
   expect(text).toContain('"在线"');
-  expect(text).toContain('让新设备加入设备组');
+  expect(text).toContain('让新设备加入设备网络');
   expect(text).not.toContain('新电脑');
 
   await act(async () => {

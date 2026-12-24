@@ -578,7 +578,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	}
 	syncNote := "尚未连接服务器。粘贴已配对设备生成的配对码即可加入；同一局域网内即使服务器离线也能配对，配对成功后开始监听剪贴板并同步。"
 	if revoked {
-		syncNote = "这台设备已从设备组中移除。请重新获取配对码后再连接。"
+		syncNote = "这台设备已从设备网络中移除。请重新获取配对码后再连接。"
 	} else if syncInfo.paired {
 		syncNote = syncInfo.note
 	}

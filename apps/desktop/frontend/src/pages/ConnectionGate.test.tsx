@@ -36,7 +36,7 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
 
   const dialog = await screen.findByRole("dialog", { name: "核对另一台设备上的验证码" });
   expect(within(dialog).getByText("654321")).toBeInTheDocument();
-  expect(within(dialog).getByText(/加入「书房电脑」的设备组/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/加入「书房电脑」的设备网络/)).toBeInTheDocument();
   expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual([
     "不一致，取消",
     "确认一致",

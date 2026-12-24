@@ -176,7 +176,7 @@ describe("SendPage", () => {
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
 
     const dialog = await screen.findByRole("dialog", { name: "核对另一台设备上的验证码" });
-    expect(within(dialog).getByText(/加入「书房电脑」的设备组/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/加入「书房电脑」的设备网络/)).toBeInTheDocument();
     expect(within(dialog).getByText("123456")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "确认一致" }));
     await vi.waitFor(() => expect(answer).toBe(true));

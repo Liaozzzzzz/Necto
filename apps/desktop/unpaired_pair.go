@@ -231,7 +231,7 @@ func (a *DesktopApp) PairLANDiscovered(deviceID string) (desktopPairingView, err
 	if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
 		return out, err
 	} else if ok {
-		return out, errors.New("这台设备已经加入一个设备组；请使用“生成配对码”邀请新设备。")
+		return out, errors.New("这台设备已经加入一个设备网络；请使用“生成配对码”邀请新设备。")
 	}
 	idBytes, err := hex.DecodeString(strings.TrimSpace(deviceID))
 	if err != nil || len(idBytes) != 16 {
@@ -327,7 +327,7 @@ func (a *DesktopApp) InviteLANDiscovered(deviceID string) (desktopInvitation, er
 	}
 	defer client.Close()
 	if !client.Result().NeedsPairing {
-		return out, errors.New("对方已经加入设备组，无需重复邀请。")
+		return out, errors.New("对方已经加入设备网络，无需重复邀请。")
 	}
 	inv, err := a.CreatePairingInvitation()
 	if err != nil {

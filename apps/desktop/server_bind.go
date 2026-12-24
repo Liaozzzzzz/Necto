@@ -121,7 +121,7 @@ func (a *DesktopApp) localGroupDescriptor(ctx context.Context) (localGroupBindRe
 		return req, err
 	}
 	if !ok || !isLocalGroupBinding(binding) {
-		return req, errors.New("只有尚未连接服务器的纯局域网设备组可以绑定服务器")
+		return req, errors.New("只有尚未连接服务器的纯局域网设备网络可以绑定服务器")
 	}
 	epoch := rt.service.Status().Epoch
 	if epoch == 0 {
@@ -245,19 +245,19 @@ func (a *DesktopApp) ConnectLocalGroupToServer(serverURL, token string) (Desktop
 		}
 		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(infoReq)
 		if err != nil {
-			return DesktopStatus{}, fmt.Errorf("读取服务器设备组信息失败: %w", err)
+			return DesktopStatus{}, fmt.Errorf("读取服务器设备网络信息失败: %w", err)
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return DesktopStatus{}, errors.New("服务器不支持读取设备组信息")
+			return DesktopStatus{}, errors.New("服务器不支持读取设备网络信息")
 		}
 		var info serverGroupInfo
 		if err := json.Unmarshal(raw, &info); err != nil {
-			return DesktopStatus{}, errors.New("服务器返回了无法识别的设备组信息")
+			return DesktopStatus{}, errors.New("服务器返回了无法识别的设备网络信息")
 		}
 		if !bytes.Equal(info.GroupID, binding.GroupID) {
-			return DesktopStatus{}, errors.New("这台服务器上还没有绑定当前局域网设备组，请先在主设备上用绑定令牌完成绑定")
+			return DesktopStatus{}, errors.New("这台服务器上还没有绑定当前局域网设备网络，请先在主设备上用绑定令牌完成绑定")
 		}
 		serverID, serverPub = info.DeviceID, info.Ed25519Public
 	}

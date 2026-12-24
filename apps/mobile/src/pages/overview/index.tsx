@@ -249,7 +249,7 @@ export function OverviewPage({
           value={todayEntries.length}
           hint={`文字 ${todayTextCount} · 文件 ${todayFileCount}`}
         />
-        <StatTile label="在线设备" value={onlinePeers} hint="同一设备组" />
+        <StatTile label="在线设备" value={onlinePeers} hint="同一设备网络" />
       </View>
 
       <Panel style={styles.recentPanel}>

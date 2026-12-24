@@ -157,6 +157,13 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(prepared.Offer.OriginID) == 0 {
+		originID, idErr := ids.RandomID(ids.GroupIDSize)
+		if idErr != nil {
+			return nil, nil, idErr
+		}
+		prepared.Offer.OriginID = originID
+	}
 	keyID := hex.EncodeToString(prepared.Offer.TransferID)
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {

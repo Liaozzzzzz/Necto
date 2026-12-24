@@ -100,7 +100,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
           label="在线设备"
           value={devices.online.toLocaleString("zh-CN")}
           unit={`/ ${devices.active} 活跃`}
-          hint={devices.total > 0 ? `共 ${devices.total} 台设备，其中 ${devices.web} 个浏览器成员` : "还没有设备加入设备组"}
+          hint={devices.total > 0 ? `共 ${devices.total} 台设备，其中 ${devices.web} 个浏览器成员` : "还没有设备加入设备网络"}
           tone="pine"
         />
         <MetricCard

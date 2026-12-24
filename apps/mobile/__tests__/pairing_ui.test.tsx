@@ -287,7 +287,7 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
   expect(mockPair.mock.calls[0][0]).toBe(pairingUri);
 
   const page = JSON.stringify(renderer.toJSON());
-  expect(page).toContain('加入「书房电脑」的设备组');
+  expect(page).toContain('加入「书房电脑」的设备网络');
   expect(page).not.toContain('来自 书房电脑 的邀请');
   expect(page).toContain('123456');
 

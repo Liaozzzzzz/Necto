@@ -175,7 +175,7 @@ export function SendPage({
       <PageHeader
         eyebrow="SEND · 主动发送"
         title="主动发送"
-        description="不用先复制或切换应用。把文字、带格式的剪贴板内容、图片或文件直接发给同一设备组的其他设备。"
+        description="不用先复制或切换应用。把文字、带格式的剪贴板内容、图片或文件直接发给同一设备网络的其他设备。"
       />
 
       {!canSend ? (
@@ -302,7 +302,7 @@ export function SendPage({
               </div>
             </div>
             <p className="mt-2 max-w-[640px] text-[12px] leading-relaxed text-muted">
-              支持文档、图片、压缩包等任意格式。文件会端到端加密后发送给同一设备组的其他设备；接收方确认后保存到文件保存位置，重名会自动追加序号，不会覆盖原文件。
+              支持文档、图片、压缩包等任意格式。文件会端到端加密后发送给同一设备网络的其他设备；接收方确认后保存到文件保存位置，重名会自动追加序号，不会覆盖原文件。
             </p>
           </div>
           <div
