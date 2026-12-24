@@ -1,6 +1,6 @@
 # Necto 多组同步方案
 
-> 状态：设计定稿（2026-12-24），待实现
+> 状态：设计定稿（2026-12-24）；附录 A 规格补遗与决策 7–10 已合入（Phase 0 完成），待实现
 > 范围：设备与组模型、密钥、协议、收发流程、去重、状态同步、存储、迁移、测试
 > 说明：本文只描述方案，不涉及代码改动。
 
@@ -397,15 +397,12 @@ CREATE TABLE tombstones (
 - 密钥放在 keystore，键为 `group_id`（现有 `StoreKnotKeys(knotID, ...)` 的索引换成语义上的 group）。不要放入 meta 明文。
 - 服务器数据库不需要多组改造：它仍然只有一个组。服务器上队列/成员表/密钥轮换的现有单组模型保留。
 
-### 12.1 迁移现状
+### 12.1 升级策略（决策 #10：不做历史数据迁移）
 
-- 现有 `hub.binding` 单条记录 → 映射为一个 `groups` 行：`group_id=binding.KnotID`，`kind=shared`；若是本地绑定则 `kind=local_pair`。
-- 现有 peers/outbox/deliveries/seen 按 `knot_id` 填 `group_id`。现有 clipboard item 的 `groups` 填这个 group。
-- **当前工作区里边做边有的“本地组”实现允许 3+ 成员且与共享组互斥**（`localOnlyGroup` 的 roster 就是 3+）。它与本方案的“本地组恰好 2 台、可与共享组共存”冲突。0.1.0-dev 尚未发布，建议：
-  - 直接用本方案替代旧本地组实现，不迁移“多成员本地组”的成员关系；历史内容保留。
-  - 若升级时遇到 >2 的本地组：冻结该组的同步，提示用户两两重新配对（新组）；不要自动把它拆成多个本地组（成员之间没有可直接推导的密钥关系）。
-- 旧协议消息（`MsgClipPin/MsgClipDelete`、没有 `origin_id` 的 copy）在新协议下不再接受；已入队的旧消息标记过期，不重发。
-- 迁移要在一个事务里完成；迁移前备份 `necto.db` / `keys.db`。
+- 0.1.0-dev 未发布，**不考虑历史数据迁移**：所有 schema 变更用破坏性迁移直接重建为目标结构（`PRAGMA user_version` 顺序机制保留，迁移内容不写回填/备份/冻结/检测逻辑）。
+- 升级后设备处于未配对状态，重新配对即可：旧 `hub.binding`、>2 人的旧本地组记录、旧剪贴板历史、keystore 旧组密钥一律不保留。开发期如需保留配对状态，可用一次性 `INSERT..SELECT`（`group_id = 原 knot_id`）搬 peers/outbox，属开发便利而非承诺功能，验收不覆盖。
+- 服务器 hub.db 同理：破坏性重建或全新安装，成员/队列/密钥全部重新建立。
+- 旧协议消息（`MsgClipPin/MsgClipDelete`、没有 `origin_id` 的 copy）在新协议下不再接受；已入队的旧消息标记过期，不重发。（这是协议行为，与数据迁移无关，保留。）
 
 ## 13. 界面与“用户感知不到组”
 
@@ -477,3 +474,66 @@ CREATE TABLE tombstones (
 | 4 | 本地组离线只保留待发并重试，TTL 过期即弃；没有服务器存储转发 |
 | 5 | 接收端幂等；不做服务器拒绝/发送端抑制；后到 copy 保留组 id；状态向 `item.groups` 多组广播 |
 | 6 | 当前版本每设备 0..1 个共享组；只本地组、只共享组都合法；最多 2 人的本地组可多个 |
+| 7 | 移动端本期全量跟进：core-ts 与 mobile runtime 随各阶段同步实现，server/desktop/mobile 三端同批次硬切发布 |
+| 8 | `read` 已读状态本期只在 ItemState 协议预留 op 枚举，不做 UI 与同步实现 |
+| 9 | 标识符命名 knot→group 一次性全量改名（Go/TS/JSON API/表列名），wire 字段号与类型不变（附录 A.9） |
+| 10 | 不做历史数据迁移：schema 升级一律破坏性重建，设备升级后重新配对（§12.1） |
+
+## 18. 附录 A：规格补遗（Phase 0 定稿，2026-12-24）
+
+审查发现设计正文遗留的未定义细节，在此定稿；与正文冲突时以本附录为准。
+
+### A.1 设备级会话的握手语义
+
+- 设备间直连会话（QUIC）是设备级的：`Hello/HelloAck` 的 `knot_id`（字段 7，本就 nullable）在直连会话中**置空**；组信息不进握手、不进 mDNS。
+- 组授权全部在 envelope 层：收包先按 `group_id` 查组注册表 → 组存在且 active → sender 是该组成员 → epoch 允许 → recipients 含本机，然后才解密验签（正文 §6.2 的顺序不变）。
+- 到服务器的会话仍绑定唯一共享组，握手 `knot_id` 照旧携带。
+
+### A.2 会话控制消息归类
+
+| 归类 | 消息 | 说明 |
+|---|---|---|
+| 组级（envelope 内，`group_id` 作用域） | KeyGrant / KeyRotate / Revoke / KeyAck / MemberAdmit / MemberProfile / PeerPolicy / DevList（仅共享组）/ ItemState / 全部内容消息 | 本地组不发 DevList：成员恒为 2，来自 `group_members`；`localOnlyGroup` 的 roster union 机制删除 |
+| 设备级（会话控制帧，与组无关） | Hello / HelloAck / Ping / Pong / Presence / Bye / DeliveredAck / EnvelopeAck / EnvelopeReject / Error / Pair 系列 / 文件 chunk 帧 | DeliveredAck 继续按 `msg_id` 携带：`msg_id` 为 16B 全局唯一随机值，接收端按 `(group_id, msg_id)` 落 seen，发送端按 `msg_id` 索引自己的 outbox/deliveries，无歧义 |
+
+### A.3 MsgClipAck 与投递状态归并
+
+- ClipAck 仍**按 copy** 回：信封 `group_id` + body `(origin, seq)` 定位发送端该组的 copy 行；body 新增 `origin_id` 字段，便于直接关联 item。
+- 发送端“按设备”的投递状态 = 该 item 发往该设备所在各组的所有 copy 的 delivery 行**全部终态**才终态；任一组 copy 过期时显示“部分过期”。
+
+### A.4 loop guard 与序号
+
+- `(origin, seq)` 防回环窗口收窄为**组内**语义：`seq` 是每设备每组的独立发送计数器。
+- item 身份一律 `(origin_device, origin_id)`；跨组去重与组内重放窗口（seen `(group_id, msg_id)`）互不代替（正文 §5.1 不变）。
+
+### A.5 存储补充
+
+- 新表 `pending_item_states(group_id, origin_device, origin_id, action_id, body, expires_at_ms)`，主键 `(group_id, origin_device, origin_id, action_id)`：状态事件先到、内容后到时的持久 pending（正文 §9.1），TTL 到期清理。
+- `item_state` 增加 `max_lamport` 列：该 item 已见的最大 lamport（区别于获胜记录的 `pin_lamport`）。
+- 新表 `item_state_actions(origin_device, origin_id, action_id, applied_at_ms)`：`action_id` 去重的持久化，随 item 生命周期清理。
+- `outbox` 保留 `msg_id` 主键，新增 `group_id NOT NULL`、`expires_at_ms`；`deliveries` 主键改 `(msg_id, peer_id)`（每 copy 每收件人一行，`event_id` 列退役）。
+- `seen_messages` 主键改 `(group_id, msg_id)`（正文 §6.2）。
+
+### A.6 懒加载 / chunk fetch 的组路由
+
+- item 存在于多组时，`MsgClipFetch`/`MsgChunkFetch` 优先走 LAN 直连（任一双方共同的活跃组），无 LAN 路径时走共享组；请求信封的 `group_id` 即所选组，对端用该组密钥服务 chunk。
+
+### A.7 本地组 epoch、撤销与配对
+
+- 本地组 `epoch` 恒为 1；按 epoch 递增的本地撤销路径（`local_rotate.go` 等）删除，撤销语义并入“解除”（正文 §11.2）。
+- 本地组配对复用现有 LAN 发现 + SAS 流程与 wrap/transcript：发起方生成新 `group_id` 与新组密钥，`TranscriptInput`/wrap AAD 中原 knot_id 位置携带该 `group_id`；接受方确认后双方持久化。
+
+### A.8 协议常量与字段号
+
+- 新增 `MsgItemState = 0x0062`，加入 Go/TS 两端 `Known()` 白名单；`0x0060/0x0061`（ClipPin/ClipDelete）硬切后拒收。
+- `ClipPut` 新增 `origin_id`（16B，必填）= **字段 17**（现字段 1..16 已占用）；`FileOffer` 等其余产生 item 的内容消息取各自字段表下一空位，以黄金向量定稿（Go/TS 互解测试）。
+- 服务器改动面仅两处：`Known()` 白名单加 `MsgItemState`；admin 队列页 body_type 展示文案。队列/成员/轮换的单组模型不动。
+
+### A.9 命名与 wire 兼容（决策 #9）
+
+- 一次性改名提交：Go/TS 标识符与注释中的 knot 术语全量改为 group（`KnotID→GroupID`、`KnotKey→GroupKey`、`StoreKnotKeys→StoreGroupKeys`、`ids.KnotIDSize→ids.GroupIDSize`、JSON API `knot_id→group_id`、本地表列名、keystore `knot_keys→group_keys`、服务器侧标识符与 hub.db 列名同理）。
+- **wire 不变**：envelope 字段 2 的字段号/类型/位置不动，`ThreadID`/`Backlog` 等明文字段照旧；改名只发生在代码与 schema 层（schema 按决策 #10 破坏性重建）。
+
+### A.10 发布顺序（决策 #7）
+
+- 三端同批次硬切：server → desktop → mobile；旧版本设备在新协议下无法同步，握手/入队被拒时给出“请升级”的明确提示。
