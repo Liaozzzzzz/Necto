@@ -391,7 +391,7 @@ func (s *Service) sendFileEnvelopeDirectInGroup(ctx context.Context, client hubC
 	env, err := envelope.SealCBOR(envelope.Header{
 		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
+		TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 		Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
 	}, key, s.identity.Ed25519Private, body, s.random)
 	if err != nil {
@@ -431,7 +431,7 @@ func (s *Service) sendFileEnvelopeToGroup(ctx context.Context, groupID []byte, r
 	env, err := envelope.SealCBOR(envelope.Header{
 		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
+		TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 	}, key, s.identity.Ed25519Private, body, s.random)
 	if err != nil {
 		return err
@@ -643,6 +643,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		if err := s.recordIncomingFileItem(ctx, env.Sender, env.GroupID, offer.OriginID, fileOfferContentID(offer), offer.TransferID); err != nil {
 			return err
 		}
+		_ = s.applyPendingItemStates(ctx, env.Sender, offer.OriginID, s.now().UnixMilli())
 	}
 	body, err := accept.Encode()
 	if err != nil {
@@ -1396,12 +1397,24 @@ func (s *Service) failStoredTransfer(ctx context.Context, row localstore.Transfe
 func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, state localstore.TransferState, blobID []byte, localPath *string, cause error) {
 	s.filesMu.Lock()
 	out := s.outgoingFiles[keyID]
-	if out == nil {
-		s.filesMu.Unlock()
-		return
+	if out != nil {
+		delete(s.outgoingFiles, keyID)
 	}
-	delete(s.outgoingFiles, keyID)
 	s.filesMu.Unlock()
+	if out == nil {
+		// A terminal reply (FileDone/FileCancel/reject) may arrive before
+		// resumeTransfers has rebuilt the in-memory sender seed after a
+		// restart. The durable row must still settle instead of being lost.
+		rawID, decodeErr := hex.DecodeString(keyID)
+		if decodeErr != nil {
+			return
+		}
+		row, getErr := s.store.GetTransfer(ctx, rawID)
+		if getErr != nil {
+			return
+		}
+		out = &outgoingFile{record: row}
+	}
 	out.record.State = state
 	out.record.UpdatedAtMs = s.now().UnixMilli()
 	if state == localstore.TransferDone && out.record.BytesDone < int64(out.record.Size) {

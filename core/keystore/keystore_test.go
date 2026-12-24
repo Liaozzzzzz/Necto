@@ -407,7 +407,7 @@ func TestOpenErrorsCloseAndMigration(t *testing.T) {
 	}
 
 	st := openTestKeystore(t, path, testKEK())
-	if v, err := st.SchemaVersion(ctx); err != nil || v != 1 {
+	if v, err := st.SchemaVersion(ctx); err != nil || v != 2 {
 		t.Fatalf("schema version = %d, %v", v, err)
 	}
 	if _, err := st.LoadIdentity(ctx); !errors.Is(err, ErrIdentityNotFound) {

@@ -208,16 +208,20 @@ func clipContentType(clip clipboard.ClipPut) protocol.ContentType {
 // connection. Each message is an ordinary encrypted envelope; the server only
 // stores and routes it like any other envelope.
 func (s *Service) announcePolicies(ctx context.Context, client hubClient) error {
-	peers, err := s.store.ListPeers(ctx, false)
+	sharedID := s.sharedGroupIDFor()
+	if len(sharedID) != 16 {
+		return nil
+	}
+	members, err := s.store.ListGroupMembers(ctx, sharedID, false)
 	if err != nil {
 		return err
 	}
 	var firstErr error
-	for _, peer := range peers {
+	for _, peer := range members {
 		if bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
 			continue
 		}
-		if err := s.sendPolicyToClient(ctx, client, peer.DeviceID); err != nil && firstErr == nil {
+		if err := s.sendPolicyToClientInGroup(ctx, client, sharedID, peer.DeviceID); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -225,10 +229,26 @@ func (s *Service) announcePolicies(ctx context.Context, client hubClient) error 
 }
 
 func (s *Service) announcePolicyToPeer(ctx context.Context, client hubClient, peerID []byte) error {
-	return s.sendPolicyToClient(ctx, client, peerID)
+	gc := s.groupForPeer(peerID, false, false)
+	if gc == nil {
+		return nil
+	}
+	return s.sendPolicyToClientInGroup(ctx, client, gc.ID, peerID)
 }
 
 func (s *Service) sendPolicyToClient(ctx context.Context, client hubClient, peerID []byte) error {
+	gc := s.groupForPeer(peerID, false, false)
+	if gc == nil {
+		return nil
+	}
+	return s.sendPolicyToClientInGroup(ctx, client, gc.ID, peerID)
+}
+
+func (s *Service) sendPolicyToClientInGroup(ctx context.Context, client hubClient, groupID, peerID []byte) error {
+	gc, ok := s.groupContext(groupID)
+	if !ok {
+		return nil
+	}
 	p, err := s.store.GetPeerPermissions(ctx, peerID)
 	if err != nil {
 		return err
@@ -241,7 +261,7 @@ func (s *Service) sendPolicyToClient(ctx context.Context, client hubClient, peer
 	if err != nil {
 		return err
 	}
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
+	epoch, key, err := s.keyForGroupSend(gc)
 	if err != nil {
 		return err
 	}
@@ -251,7 +271,7 @@ func (s *Service) sendPolicyToClient(ctx context.Context, client hubClient, peer
 		return err
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
 		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peerID...)},
 		BodyType: protocol.MsgPeerPolicy,

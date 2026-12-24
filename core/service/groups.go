@@ -89,8 +89,8 @@ func (s *Service) activeGroupContexts() []*GroupContext {
 // SharedGroupID returns the currently configured shared group id, or nil when
 // this device has no shared group.
 func (s *Service) SharedGroupID() []byte {
-	if len(s.hub.GroupID) == 16 {
-		return append([]byte(nil), s.hub.GroupID...)
+	if gc, ok := s.groupContext(s.hub.GroupID); ok && gc.Kind == localstore.GroupShared {
+		return append([]byte(nil), gc.ID...)
 	}
 	s.groupsMu.RLock()
 	defer s.groupsMu.RUnlock()
@@ -142,12 +142,7 @@ func (s *Service) ensureSharedGroupFromConfig(ctx context.Context) error {
 }
 
 // sharedGroupIDFor returns the shared group context id, or nil when absent.
-func (s *Service) sharedGroupIDFor() []byte {
-	if len(s.hub.GroupID) == 16 {
-		return s.hub.GroupID
-	}
-	return s.SharedGroupID()
-}
+func (s *Service) sharedGroupIDFor() []byte { return s.SharedGroupID() }
 
 // RefreshGroups reloads the active group contexts from the store. Desktop
 // callers use it after group lifecycle operations.

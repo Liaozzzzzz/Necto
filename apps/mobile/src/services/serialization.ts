@@ -24,6 +24,10 @@ export interface HistoryEntry {
   kind: 'text' | 'file';
   /** Item identity shared by every group's copy of this content. */
   originId?: string;
+  /** Full origin device id (32 hex) for item-level state messages. */
+  originDevice?: string;
+  /** Highest ItemState lamport seen or sent for this item. */
+  lamport?: number;
   /** Clipboard representation for kind="text" rows: text/html/rtf/png. */
   clipKind?: 'text' | 'html' | 'rtf' | 'png';
   /** Rich payload (base64) kept so a history row can be copied back later. */

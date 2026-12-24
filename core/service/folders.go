@@ -254,21 +254,37 @@ func sortStrings(v []string) {
 }
 
 func (s *Service) folderRecipients(ctx context.Context, folder *folderRuntime) ([][]byte, error) {
-	if len(folder.opts.Peers) > 0 {
-		out := make([][]byte, 0, len(folder.opts.Peers))
-		for _, id := range folder.opts.Peers {
-			if !bytes.Equal(id, s.identity.DeviceID) {
-				out = append(out, append([]byte(nil), id...))
-			}
-		}
-		return out, nil
+	// Folder sync is intentionally shared-group only; local-pair members are
+	// never recipients of folder traffic.
+	sharedID := s.sharedGroupIDFor()
+	if len(sharedID) != 16 {
+		return nil, nil
 	}
-	peers, err := s.store.ListPeers(ctx, false)
+	members, err := s.store.ListGroupMembers(ctx, sharedID, false)
 	if err != nil {
 		return nil, err
 	}
+	memberSet := make(map[string]struct{}, len(members))
+	for _, m := range members {
+		if m.State == localstore.PeerActive && !bytes.Equal(m.DeviceID, s.identity.DeviceID) {
+			memberSet[string(m.DeviceID)] = struct{}{}
+		}
+	}
+	if len(folder.opts.Peers) > 0 {
+		out := make([][]byte, 0, len(folder.opts.Peers))
+		for _, id := range folder.opts.Peers {
+			if bytes.Equal(id, s.identity.DeviceID) {
+				continue
+			}
+			if _, ok := memberSet[string(id)]; !ok {
+				continue
+			}
+			out = append(out, append([]byte(nil), id...))
+		}
+		return out, nil
+	}
 	var out [][]byte
-	for _, peer := range peers {
+	for _, peer := range members {
 		if peer.State != localstore.PeerActive || bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
 			continue
 		}

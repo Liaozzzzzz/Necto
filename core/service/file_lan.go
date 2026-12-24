@@ -315,7 +315,7 @@ func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient,
 	env, err := envelope.SealCBOR(envelope.Header{
 		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
+		TTLMs: uint64(clipDeliveryTTLMs), Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
 		BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 	}, key, s.identity.Ed25519Private, body, s.random)
 	if err != nil {

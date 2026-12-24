@@ -31,6 +31,7 @@ import {
   asMap,
   getText,
   MessageTypes,
+  ItemStateOp,
   SealedKind,
   decodeControl,
   type Invitation,
@@ -3184,11 +3185,15 @@ export class MobileRuntime {
     const originId = toHex(state.originId);
     const index = this.history.findIndex(entry => entry.originId === originId || entry.id === originId);
     if (index < 0) return;
+    const seenLamport = Number(state.lamport);
+    const markLamport = (entry: HistoryEntry): HistoryEntry => ({
+      ...entry, lamport: Math.max(entry.lamport ?? 0, Number.isFinite(seenLamport) ? seenLamport : 0),
+    });
     switch (state.op) {
       case 0: // pin
       case 1: { // unpin
         const pinned = state.op === 0;
-        this.history = this.history.map((entry, i) => i === index ? {...entry, pinned} : entry);
+        this.history = this.history.map((entry, i) => i === index ? markLamport({...entry, pinned}) : entry);
         await this.persistHistory();
         this.emit();
         return;
@@ -3199,8 +3204,14 @@ export class MobileRuntime {
         this.emit();
         return;
       }
+      case 2: { // read: protocol reserved, remember lamport only
+        this.history = this.history.map((entry, i) => i === index ? markLamport(entry) : entry);
+        await this.persistHistory();
+        this.emit();
+        return;
+      }
       default:
-        return; // read is protocol-reserved only
+        return;
     }
   }
 
@@ -3306,6 +3317,7 @@ export class MobileRuntime {
     this.appendHistory({
       id, direction: 'in', kind: 'text', clipKind, payloadBase64, text: historyText,
       originId: record.originId ? toHex(record.originId) : undefined,
+      originDevice: toHex(record.origin),
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
       pinned: record.pinned || undefined, sensitive: record.sensitive || undefined,
       sensitiveRule: record.sensitive ? 'peer' : undefined,
@@ -4043,6 +4055,43 @@ export class MobileRuntime {
     await this.copyToClipboard(entry.text ?? '');
   }
 
+  /**
+   * Broadcast one local item-state action to every authenticated session.
+   * Each envelope carries the same action_id so receivers apply it once even
+   * when the item is present in several groups.
+   */
+  private async broadcastItemState(entry: HistoryEntry, op: number): Promise<boolean> {
+    if (!this.identity) return false;
+    const originId = fromHex(entry.originId ?? entry.id);
+    let originDevice: Uint8Array | null = null;
+    if (entry.direction === 'out') {
+      originDevice = this.identity.deviceId.slice();
+    } else if (entry.originDevice && /^[0-9a-f]{32}$/i.test(entry.originDevice)) {
+      originDevice = fromHex(entry.originDevice);
+    }
+    if (!originDevice || originId.length !== 16) return false;
+    const lamport = (entry.lamport ?? 0) + 1;
+    this.history = this.history.map(item => item.id === entry.id ? {...item, lamport} : item);
+    const state: ItemState = {
+      originId, originDevice, op, lamport,
+      actor: this.identity.deviceId.slice(), actionId: secureRandomBytes(16),
+    };
+    const sessions = new Set<DeviceSession>();
+    if (this.session) sessions.add(this.session);
+    for (const session of this.directSessions) sessions.add(session);
+    if (sessions.size === 0) {
+      await this.persistHistory();
+      this.emit();
+      return true;
+    }
+    const results = await Promise.allSettled(
+      [...sessions].map(session => session.sendItemState(state, {timeoutMs: 15_000})),
+    );
+    await this.persistHistory();
+    this.emit();
+    return results.some(result => result.status === 'fulfilled');
+  }
+
   /** Toggle the local pinned flag; pinned rows are excluded from retention. */
   async toggleHistoryPin(id: string): Promise<void> {
     const entry = this.history.find(item => item.id === id);
@@ -4053,28 +4102,31 @@ export class MobileRuntime {
     );
     await this.persistHistory();
     this.emit();
-    if (this.session && this.phase === 'online') {
-      void this.session.sendClipPin(fromHex(id), pinned, {timeoutMs: 15_000}).catch(() => {
-        this.error = pinned
-          ? '置顶已保存在本机，但未能同步到其他设备。'
-          : '取消置顶已保存在本机，但未能同步到其他设备。';
-        this.emit();
-      });
+    try {
+      const synced = await this.broadcastItemState(entry, pinned ? ItemStateOp.Pin : ItemStateOp.Unpin);
+      if (!synced) throw new Error('no session');
+    } catch {
+      this.error = pinned
+        ? '置顶已保存在本机，但未能同步到其他设备。'
+        : '取消置顶已保存在本机，但未能同步到其他设备。';
+      this.emit();
     }
   }
 
   /** Delete one local history row; this does not affect messages already delivered. */
   async removeHistoryEntry(id: string): Promise<void> {
-    const next = this.history.filter(entry => entry.id !== id);
-    if (next.length === this.history.length) return;
+    const entry = this.history.find(item => item.id === id);
+    if (!entry) return;
+    const next = this.history.filter(item => item.id !== id);
     this.history = next;
     await this.persistHistory();
     this.emit();
-    if (this.session && this.phase === 'online') {
-      void this.session.sendClipDelete(fromHex(id), {timeoutMs: 15_000}).catch(() => {
-        this.error = '已在本机删除，但未能通知其他设备。';
-        this.emit();
-      });
+    try {
+      const synced = await this.broadcastItemState(entry, ItemStateOp.Delete);
+      if (!synced) throw new Error('no session');
+    } catch {
+      this.error = '已在本机删除，但未能通知其他设备。';
+      this.emit();
     }
   }
 

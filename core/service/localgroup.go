@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -178,3 +179,23 @@ func (s *Service) LeaveLocalGroup(ctx context.Context, groupID []byte) error {
 }
 
 const revokeNoticeType = 0x0052 // protocol.MsgRevoke
+
+// localPairWithPeer reports whether an active local pair already exists
+// between this device and peerID, other than exceptGroupID.
+func (s *Service) localPairWithPeer(ctx context.Context, peerID, exceptGroupID []byte) (*localstore.Group, error) {
+	groups, err := s.store.ListGroups(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	for i := range groups {
+		g := &groups[i]
+		if g.Kind != localstore.GroupLocalPair || bytes.Equal(g.GroupID, exceptGroupID) {
+			continue
+		}
+		m, merr := s.store.GetMember(ctx, g.GroupID, peerID)
+		if merr == nil && m.State == localstore.PeerActive {
+			return g, nil
+		}
+	}
+	return nil, nil
+}

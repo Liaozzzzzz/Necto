@@ -225,6 +225,7 @@ type Device struct {
 	Name         string
 	Platform     uint8
 	Capabilities uint64
+	JoinedAtMs   int64
 	LastSeenMs   int64
 	Groups       [][]byte
 }
@@ -243,9 +244,16 @@ func (s *Store) ListDevices(ctx context.Context) ([]Device, error) {
 		d, ok := byID[key]
 		if !ok {
 			d = &Device{DeviceID: append([]byte(nil), m.DeviceID...), Name: m.Name,
-				Platform: m.Platform, Capabilities: m.Capabilities, LastSeenMs: m.LastSeenMs}
+				Platform: m.Platform, Capabilities: m.Capabilities, JoinedAtMs: m.JoinedAtMs,
+				LastSeenMs: m.LastSeenMs}
 			byID[key] = d
 			order = append(order, key)
+		}
+		if d.JoinedAtMs == 0 || (m.JoinedAtMs > 0 && m.JoinedAtMs < d.JoinedAtMs) {
+			d.JoinedAtMs = m.JoinedAtMs
+		}
+		if m.LastSeenMs > d.LastSeenMs {
+			d.LastSeenMs = m.LastSeenMs
 		}
 		dup := false
 		for _, g := range d.Groups {

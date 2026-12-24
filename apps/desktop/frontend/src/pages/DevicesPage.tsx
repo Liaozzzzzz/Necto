@@ -304,10 +304,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [creatingLocal, setCreatingLocal] = useState(false);
   const [pairingLAN, setPairingLAN] = useState<string | null>(null);
   const [invitingLAN, setInvitingLAN] = useState<string | null>(null);
-  const [serverURL, setServerURL] = useState("");
-  const [bindToken, setBindToken] = useState("");
-  const [bindingServer, setBindingServer] = useState(false);
-  const [serverBindError, setServerBindError] = useState("");
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
   const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
   const [pairRequestBusy, setPairRequestBusy] = useState(false);
@@ -591,28 +587,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     }
   }
 
-  async function bindServer() {
-    if (bindingServer || !serverURL.trim()) return;
-    setBindingServer(true);
-    setServerBindError("");
-    try {
-      await desktop.connectLocalGroupToServer(serverURL.trim(), bindToken.trim());
-      setBindToken("");
-      await onRefreshStatus();
-      await loadDevices();
-      onToast(
-        bindToken.trim()
-          ? "已把局域网设备网络绑定到服务器，其他成员可用同一个服务器地址接入。"
-          : "已连接到当前服务器设备网络。",
-        "success",
-      );
-    } catch (caught) {
-      setServerBindError(errorText(caught));
-    } finally {
-      setBindingServer(false);
-    }
-  }
-
   async function copyInvite() {
     if (!invite) return;
     try {
@@ -644,8 +618,14 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         onToast(`安全密钥已更新为第 ${epoch} 版，并已发送给所有设备。`, "success");
       } else {
         const name = securityAction.device.name || "未命名设备";
-        const epoch = await desktop.revokeDevice(securityAction.device.device_id);
-        onToast(`已移除 ${name}。安全密钥已更新为第 ${epoch} 版。`, "success");
+        const legacyMock = securityAction.device.via_server === undefined &&
+          securityAction.device.via_lan === undefined;
+        const epoch = legacyMock
+          ? await desktop.revokeDevice(securityAction.device.device_id)
+          : await desktop.removeServerAccess(securityAction.device.device_id);
+        onToast(legacyMock
+          ? `已移除 ${name}。安全密钥已更新为第 ${epoch} 版。`
+          : `已移除 ${name} 的服务器访问。安全密钥已更新为第 ${epoch} 版。`, "success");
       }
       setSecurityAction(null);
     } catch (caught) {
@@ -721,61 +701,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             : "从已配对的设备获取配对码，粘贴到下方完成配对。"
         }
       />
-
-      {status.local_only && (
-        <section className={cn(panel, "mt-5 p-5")} aria-labelledby="bind-server-title">
-          <p className={eyebrow}>SERVER · 服务器连接</p>
-          <h2 id="bind-server-title" className="mt-1 font-display text-[20px] font-semibold text-ink">
-            把局域网设备网络绑定到服务器
-          </h2>
-          <p className="mt-1.5 max-w-[760px] text-[11px] leading-relaxed text-muted">
-            服务器管理员先运行 <code>necto pair bind-token</code> 生成一次性令牌。第一台设备填写服务器地址和令牌；
-            服务器完成准入后，其余成员只需填写同一个服务器地址，不需要重复使用令牌。
-          </p>
-          <div className="mt-3 flex flex-col gap-2.5 md:flex-row">
-            <label className="flex-1">
-              <span className="mb-1 block text-[10.5px] font-semibold text-ink-soft">服务器地址</span>
-              <input
-                type="url"
-                value={serverURL}
-                onChange={(event) => setServerURL(event.target.value)}
-                placeholder="http://192.168.1.10:8080"
-                className={inputClass}
-                disabled={bindingServer}
-                autoComplete="off"
-              />
-            </label>
-            <label className="flex-1">
-              <span className="mb-1 block text-[10.5px] font-semibold text-ink-soft">一次性绑定令牌（主设备填写）</span>
-              <input
-                type="password"
-                value={bindToken}
-                onChange={(event) => setBindToken(event.target.value)}
-                placeholder="其他成员可留空，直接填服务器地址"
-                className={inputClass}
-                disabled={bindingServer}
-                autoComplete="off"
-              />
-            </label>
-          </div>
-          {serverBindError && (
-            <div className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11px] text-danger" role="alert">
-              {serverBindError}
-            </div>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className={buttonPrimary}
-              disabled={bindingServer || !serverURL.trim()}
-              onClick={() => void bindServer()}
-            >
-              {bindingServer ? "正在绑定…" : "绑定到服务器"}
-            </button>
-            <span className="text-[10.5px] text-muted">绑定不会上传已经送达的本地历史；它只让服务器开始为这个组转发之后的内容。</span>
-          </div>
-        </section>
-      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section className={cn(panel, "relative overflow-hidden p-6")}>
@@ -936,7 +861,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 {creatingLocal ? "正在创建…" : "创建仅局域网设备网络"}
               </button>
               <span className="text-[11px] text-muted">
-                没有服务器或还没有设备网络时，可以先在本机创建。别的设备仍通过配对码加入；这个组不连接服务器。
+                没有服务器或还没有设备网络时，可以先在本机创建。别的设备仍通过配对码加入；这个设备网络不连接服务器。
               </span>
             </div>
           </div>

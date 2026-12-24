@@ -4,7 +4,7 @@ import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
-import { decodeItemState, type ItemState } from "./itemstate";
+import { decodeItemState, encodeItemState, type ItemState } from "./itemstate";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
@@ -1099,6 +1099,23 @@ export class DeviceSession {
     await this.sendClipControl(MessageTypes.ClipDelete, encodeClipDelete({eventId}), options);
   }
 
+  /** Send one item-level ItemState action (pin/unpin/delete) to this session's group. */
+  async sendItemState(state: ItemState, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
+    this.ensureRunning();
+    const now = this.now();
+    const msgId = uuidV7(now, this.random(10));
+    const epoch = this.currentEpoch();
+    const header: EnvelopeHeader = {
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: 7 * 24 * 60 * 60 * 1000, recipients: options.recipients ?? [],
+      bodyType: MessageTypes.ItemState,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, encodeItemState(state));
+    const ack = this.waitForAck(msgId, options.timeoutMs);
+    this.sendReliable("control", encodeEnvelope(env), msgId);
+    await ack;
+  }
+
   /** Publish a text ClipPut and wait for the hub's EnvelopeAck. */
   async sendText(text: string, options: DeviceSendTextOptions = {}): Promise<SendClipResult> {
     const textBytes = new TextEncoder().encode(text);
@@ -1121,7 +1138,7 @@ export class DeviceSession {
     const eventId = uuidV7(now, this.random(10));
     const msgId = uuidV7(now, this.random(10));
     const cid = contentId(kind, payload);
-    const originId = this.random(16);
+    const originId = eventId.slice();
     const clip: ClipPut = {
       eventId, origin: this.identity.deviceId.slice(), originId, seq, createdAtMs: now, contentId: cid,
       kind, payload: { inline: payload.slice(), len: payload.length },
@@ -1210,7 +1227,7 @@ export class DeviceSession {
     const offer: FileOffer = {
       transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
       chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-      keepSeed: false, ttlMs: 0,
+      keepSeed: false, ttlMs: 0, originId: this.random(16), contentId: blobId(data),
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
@@ -1405,7 +1422,7 @@ export class DeviceSession {
       const offer: FileOffer = {
         transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
         chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-        keepSeed: false, ttlMs: 0,
+        keepSeed: false, ttlMs: 0, originId: this.random(16),
       };
       const offerBody = encodeFileOffer(offer);
       const msgId = uuidV7(now, this.random(10));
@@ -1530,7 +1547,7 @@ export class DeviceSession {
       const offer: FileOffer = {
         transferId, name, size: declaredSize, mime: options.mime, manifestDigest, chunkCount,
         manifest: finished.manifest, compress: COMPRESS_NONE, mode: 0,
-        keepSeed: false, ttlMs: 0,
+        keepSeed: false, ttlMs: 0, originId: this.random(16),
       };
       const offerBody = encodeFileOffer(offer);
       const msgId = uuidV7(now, this.random(10));

@@ -62,6 +62,7 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 		return err
 	}
 	_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
+	_ = s.applyPendingItemStates(ctx, clip.Origin, clip.OriginID, nowMs)
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}

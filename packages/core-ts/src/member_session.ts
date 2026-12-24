@@ -12,7 +12,7 @@ import {
   decodeFileAccept, decodeFileCancel, decodeFileDone, encodeChunkFrame, encodeFileOffer,
   type FileAccept, type FileCancel, type FileDone, type FileOffer,
 } from "./transfer";
-import { contentId, uuidV7 } from "./ids";
+import { blobId, contentId, uuidV7 } from "./ids";
 import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
 import type { KeyEntry } from "./pairwrap";
 import type { DeviceIdentity, RandomBytes } from "./identity";
@@ -396,6 +396,7 @@ export class MemberSession {
       transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
       chunks: inline ? refs : undefined, manifest: inline ? manifestBytes : undefined,
       compress: COMPRESS_NONE, mode: 0, keepSeed: options.keepSeed ?? false, ttlMs: 0,
+      originId: this.random(16), contentId: blobId(data),
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
@@ -556,7 +557,7 @@ export class MemberSession {
     const msgId = uuidV7(now, this.random(10));
     const cid = contentId(ClipKind.Text, textBytes);
     const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
-    const originId = this.random(16);
+    const originId = eventId.slice();
     const clip: ClipPut = {
       eventId, origin: this.identity.deviceId.slice(), originId, seq, createdAtMs: now, contentId: cid,
       kind: ClipKind.Text, payload: { inline: textBytes, len: textBytes.length }, sensitive: options.sensitive ?? false,

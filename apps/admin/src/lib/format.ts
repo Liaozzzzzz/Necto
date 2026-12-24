@@ -89,6 +89,7 @@ const bodyTypeLabels: Record<number, string> = {
   0x40: "错误",
   0x50: "密钥分发",
   0x53: "密钥回执",
+  0x62: "内容状态",
 };
 
 export function bodyTypeLabel(type: number): string {

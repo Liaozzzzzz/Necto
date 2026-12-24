@@ -435,6 +435,11 @@ func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result)
 // persistLocalPairPeer adds the second device to a local-pair group. A local
 // group is permanently closed after that: a third device cannot join.
 func (s *Service) persistLocalPairPeer(ctx context.Context, result *pairing.Result, peerName string, nowMs int64) error {
+	if other, derr := s.localPairWithPeer(ctx, result.PeerDeviceID, result.GroupID); derr != nil {
+		return derr
+	} else if other != nil {
+		return errors.New("service: this device already has a local pair with that peer")
+	}
 	members, err := s.store.ListGroupMembers(ctx, result.GroupID, false)
 	if err != nil {
 		return err

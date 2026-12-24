@@ -482,7 +482,7 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 			Online:       serverOnline || directOnlineNow || (viaLAN && lanDiscoveredNow),
 			ServerOnline: serverOnline, DirectOnline: directOnlineNow,
 			LanDiscovered: lanDiscoveredNow,
-			JoinedAtMs:    d.LastSeenMs, LastSeenMs: d.LastSeenMs,
+			JoinedAtMs:    d.JoinedAtMs, LastSeenMs: d.LastSeenMs,
 			LanAddress: a.lanAddress(hexID(d.DeviceID)), LanLastSuccessMs: a.lanLastSuccessAt(hexID(d.DeviceID)),
 			SendMask: int(perms.SendMask), ReceiveMask: int(perms.RecvMask),
 			RemoteSendMask: int(perms.RemoteSendMask), RemoteRecvMask: int(perms.RemoteRecvMask),

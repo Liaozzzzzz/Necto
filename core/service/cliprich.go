@@ -102,6 +102,9 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	if err := s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
+	if err := s.applyPendingItemStates(ctx, clip.Origin, clip.OriginID, nowMs); err != nil {
+		return err
+	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
 		if s.onEvent != nil {
 			s.onEvent(ev)

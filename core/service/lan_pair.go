@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -132,6 +133,20 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	}
 	if !bytesEqual(pairResult.PeerDeviceID, uri.InviterDeviceID) {
 		return out, errors.New("service: LAN pairing result inviter does not match QR")
+	}
+	if localPair {
+		groups, gerr := opts.Store.ListGroups(ctx, false)
+		if gerr != nil {
+			return out, gerr
+		}
+		for _, g := range groups {
+			if g.Kind != localstore.GroupLocalPair || bytes.Equal(g.GroupID, uri.GroupID) {
+				continue
+			}
+			if m, merr := opts.Store.GetMember(ctx, g.GroupID, pairResult.PeerDeviceID); merr == nil && m.State == localstore.PeerActive {
+				return out, errors.New("service: this device already has a local pair with that peer")
+			}
+		}
 	}
 	if err := opts.KeyStore.StoreGroupKeys(ctx, uri.GroupID, pairResult.Keys); err != nil {
 		return out, fmt.Errorf("service: persist paired group keys: %w", err)

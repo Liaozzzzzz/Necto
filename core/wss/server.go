@@ -561,6 +561,12 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 			return true, nil
 		}
+		if !env.BodyType.Known() {
+			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrUnsupportedType, "unsupported body type"); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
 		if !sameBytes(env.GroupID, s.cfg.Runtime.GroupID()) {
 			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrNotMember, "envelope group does not match hub"); err != nil {
 				return false, err
