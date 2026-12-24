@@ -66,7 +66,7 @@ func (s *Service) PublishCapturedClip(ctx context.Context, ev localstore.Event, 
 	}
 	clip, err := clipsync.NewClipPut(s.identity.DeviceID, u[:], in.Kind, in.Payload, createdAt,
 		clipsync.TextClipOptions{
-			Seq: ev.Seq, Sensitive: in.Sensitive, Preview: in.Preview, Mime: in.Mime,
+			Seq: ev.Seq, OriginID: eventOriginID(ev), Sensitive: in.Sensitive, Preview: in.Preview, Mime: in.Mime,
 			DegradedFrom: in.DegradedFrom,
 		})
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 		preview = *clip.Preview
 	}
 	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(clip.Kind), Payload: clip.Payload.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),

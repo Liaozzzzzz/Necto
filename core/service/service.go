@@ -249,7 +249,7 @@ type HubConfig struct {
 	QUICURL       string
 	DeviceID      []byte
 	Ed25519Public ed25519.PublicKey
-	GroupID        []byte
+	GroupID       []byte
 	// Epoch is the epoch used before the first successful handshake. After a
 	// handshake the authenticated AuthOk.KeyEpoch becomes authoritative.
 	Epoch uint32
@@ -489,6 +489,9 @@ type Service struct {
 	staleFileListTransfers map[string]int64
 
 	flushMu sync.Mutex
+
+	groupsMu sync.RWMutex
+	groups   map[string]*GroupContext
 }
 
 // Status is the safe-to-display connection state.
@@ -574,15 +577,19 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		}
 		wssURL = ""
 	}
-	if (wssURL == "" && quicURL == "") || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
-		len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
-		len(opts.Hub.GroupID) != ids.GroupIDSize {
-		return nil, fmt.Errorf("%w: malformed hub config", ErrInvalidConfig)
-	}
 	opts.Hub.URL, opts.Hub.QUICURL = wssURL, quicURL
-	derived, err := ids.DeviceID(opts.Hub.Ed25519Public)
-	if err != nil || !bytes.Equal(derived, opts.Hub.DeviceID) {
-		return nil, fmt.Errorf("%w: hub device_id does not derive from its Ed25519 key", ErrInvalidConfig)
+	hasHub := len(opts.Hub.GroupID) != 0 || len(opts.Hub.DeviceID) != 0 ||
+		len(opts.Hub.Ed25519Public) != 0 || wssURL != "" || quicURL != ""
+	if hasHub {
+		if (wssURL == "" && quicURL == "") || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
+			len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
+			len(opts.Hub.GroupID) != ids.GroupIDSize {
+			return nil, fmt.Errorf("%w: malformed hub config", ErrInvalidConfig)
+		}
+		derived, err := ids.DeviceID(opts.Hub.Ed25519Public)
+		if err != nil || !bytes.Equal(derived, opts.Hub.DeviceID) {
+			return nil, fmt.Errorf("%w: hub device_id does not derive from its Ed25519 key", ErrInvalidConfig)
+		}
 	}
 	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
 		return nil, fmt.Errorf("service: bind local device id: %w", err)
@@ -705,6 +712,26 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		deviceName:           strings.TrimSpace(opts.DeviceName), platform: opts.Platform,
 		capabilities: capabilities,
 		pair:         newPairState(),
+		groups:       make(map[string]*GroupContext),
+	}
+	if err := svc.ensureSharedGroupFromConfig(ctx); err != nil {
+		return nil, err
+	}
+	if err := svc.refreshGroups(ctx); err != nil {
+		return nil, fmt.Errorf("service: load groups: %w", err)
+	}
+	if len(svc.hub.GroupID) != 16 {
+		if g, ok, err := svc.store.SharedGroup(ctx, false); err != nil {
+			return nil, err
+		} else if ok {
+			svc.hub.GroupID = append([]byte(nil), g.GroupID...)
+			if svc.hub.URL == "" {
+				svc.hub.URL = g.HubURL
+				svc.hub.QUICURL = g.HubQUICURL
+				svc.hub.DeviceID = append([]byte(nil), g.HubDeviceID...)
+				svc.hub.Ed25519Public = append([]byte(nil), g.HubIDPub...)
+			}
+		}
 	}
 	// A device paired over the LAN while the NAS was unreachable is admitted on
 	// the next hub connection. Loading the durable queue here keeps that
@@ -866,133 +893,140 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 		createdAt = s.now().UnixMilli()
 	}
 	clip, err := clipsync.NewTextClipPut(s.identity.DeviceID, u[:], []byte(text), createdAt,
-		clipsync.TextClipOptions{Seq: ev.Seq})
+		clipsync.TextClipOptions{Seq: ev.Seq, OriginID: eventOriginID(ev)})
 	if err != nil {
 		return err
 	}
 	return s.publishClip(ctx, ev, u[:], clip)
 }
 
+// eventOriginID returns the item origin_id of a locally stored event. Events
+// created before the item-model migration have no origin id, so the local
+// event id is used as a compatibility fallback.
+func eventOriginID(ev localstore.Event) []byte {
+	if raw, err := hex.DecodeString(ev.OriginID); err == nil && len(raw) == 16 {
+		return raw
+	}
+	if u, err := uuid.Parse(ev.ID); err == nil {
+		return append([]byte(nil), u[:]...)
+	}
+	return nil
+}
+
 func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID []byte, clip clipboard.ClipPut) error {
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
-	if err != nil {
+	nowMs := s.now().UnixMilli()
+	if len(clip.OriginID) != ids.GroupIDSize {
+		clip.OriginID = append([]byte(nil), eventID...)
+	}
+	// Refresh memberships so a group added after Service.New (pairing, fake
+	// groups in tests) participates in the very next fan-out.
+	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}
-	nowMs := s.now().UnixMilli()
-	peers, err := s.store.ListPeers(ctx, false)
-	if err != nil {
-		return err
+	groups := s.activeGroupContexts()
+	if len(groups) == 0 {
+		return nil
+	}
+	if _, err := s.store.GetItem(ctx, clip.Origin, clip.OriginID); err != nil {
+		if errors.Is(err, localstore.ErrNotFound) {
+			if err := s.store.CreateItem(ctx, localstore.Item{
+				OriginDevice: clip.Origin, OriginID: clip.OriginID, EventID: eventID,
+				ContentID: clip.ContentID, CreatedAtMs: clip.CreatedAtMs,
+			}); err != nil && !errors.Is(err, localstore.ErrItemExists) {
+				return err
+			}
+		} else {
+			return err
+		}
 	}
 	contentType := clipContentType(clip)
-	recipients := make([][]byte, 0, len(peers))
-	blocked := make(map[string][][]byte)
-	otherPeers := 0
-	for _, peer := range peers {
-		if bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
-			continue
-		}
-		otherPeers++
-		allowed, reason, permErr := s.contentSendAllowed(ctx, peer.DeviceID, contentType)
-		if permErr != nil {
-			return permErr
-		}
-		if !allowed {
-			blocked[reason] = append(blocked[reason], append([]byte(nil), peer.DeviceID...))
-			continue
-		}
-		recipients = append(recipients, append([]byte(nil), peer.DeviceID...))
-	}
 	rejectedChanged := false
-	if len(blocked) > 0 {
-		rejectMsgID, idErr := ids.NewMsgID(nowMs)
-		if idErr != nil {
-			return fmt.Errorf("service: generate rejected-delivery id: %w", idErr)
+	expiresAt := nowMs + clipDeliveryTTLMs
+	for _, gc := range groups {
+		if gc.Kind == localstore.GroupLocalPair && gc.State != localstore.GroupActive {
+			continue
 		}
-		for reason, blockedPeers := range blocked {
-			n, rejectErr := s.store.InsertRejectedDeliveries(ctx, eventID, rejectMsgID, blockedPeers, reason,
-				nowMs, nowMs+clipDeliveryRetryTTLMs)
-			if rejectErr != nil {
-				return rejectErr
+		epoch, key, err := s.keyForGroupSend(gc)
+		if err != nil {
+			// A shared group without a usable key must not stop other groups.
+			if gc.Kind == localstore.GroupShared {
+				s.logger.Debug("shared group has no send key; skipping fan-out", "error", err)
 			}
-			if n > 0 {
+			continue
+		}
+		recipients := make([][]byte, 0, len(gc.Members))
+		blocked := make(map[string][][]byte)
+		for _, member := range gc.Members {
+			if member.State != localstore.PeerActive || bytes.Equal(member.DeviceID, s.identity.DeviceID) {
+				continue
+			}
+			allowed, reason, permErr := s.contentSendAllowed(ctx, member.DeviceID, contentType)
+			if permErr != nil {
+				return permErr
+			}
+			if !allowed {
+				blocked[reason] = append(blocked[reason], append([]byte(nil), member.DeviceID...))
+				continue
+			}
+			recipients = append(recipients, append([]byte(nil), member.DeviceID...))
+		}
+		if len(blocked) > 0 {
+			rejectMsgID, idErr := ids.NewMsgID(nowMs)
+			if idErr != nil {
+				return fmt.Errorf("service: generate rejected-delivery id: %w", idErr)
+			}
+			for reason, blockedPeers := range blocked {
+				if _, err := s.store.InsertRejectedDeliveries(ctx, eventID, rejectMsgID, blockedPeers,
+					reason, nowMs, expiresAt); err != nil {
+					return err
+				}
 				rejectedChanged = true
 			}
 		}
-	}
-	if len(recipients) == 0 && otherPeers > 0 {
-		if rejectedChanged && s.onDeliveryChanged != nil {
-			s.onDeliveryChanged()
+		if len(recipients) == 0 {
+			continue
 		}
-		return nil
-	}
-	// No known peers yet: keep the historical broadcast envelope so a later
-	// hub member can still receive the local history item. With real
-	// recipients, use one independently signed envelope per recipient so a
-	// failed LAN attempt for one recipient never forces server relay for a
-	// recipient whose direct delivery already succeeded.
-	if len(recipients) == 0 {
-		msgID, idErr := ids.NewMsgID(nowMs)
-		if idErr != nil {
-			return fmt.Errorf("service: generate message id: %w", idErr)
+		seq, seqErr := s.store.NextGroupSeq(ctx, gc.ID)
+		if seqErr != nil {
+			return seqErr
 		}
-		env, sealErr := clipsync.SealClipPut(envelope.Header{
-			Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
-			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
-			SentAtMs: nowMs, TTLMs: 0, BodyType: protocol.MsgClipPut,
-		}, key, s.identity.Ed25519Private, clip, s.random)
-		if sealErr != nil {
-			return sealErr
+		for _, recipient := range recipients {
+			msgID, idErr := ids.NewMsgID(nowMs)
+			if idErr != nil {
+				return fmt.Errorf("service: generate message id: %w", idErr)
+			}
+			one := [][]byte{recipient}
+			groupClip := clip
+			groupClip.Seq = seq
+			env, sealErr := clipsync.SealClipPut(envelope.Header{
+				Version: envelope.Version, GroupID: append([]byte(nil), gc.ID...),
+				Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
+				SentAtMs: nowMs, TTLMs: uint64(clipDeliveryTTLMs), Recipients: one,
+				BodyType: protocol.MsgClipPut, Backlog: s.shouldMarkBacklog(recipient),
+			}, key, s.identity.Ed25519Private, groupClip, s.random)
+			if sealErr != nil {
+				return sealErr
+			}
+			payload, encodeErr := env.Encode()
+			if encodeErr != nil {
+				return encodeErr
+			}
+			outbox := localstore.OutboxEntry{
+				MsgID: msgID, GroupID: append([]byte(nil), gc.ID...), Kind: "clip",
+				Recipients: 1, Payload: payload, CreatedAtMs: nowMs, ExpiresAtMs: expiresAt,
+			}
+			if gc.Kind == localstore.GroupShared && s.lanAvailable != nil && s.lanAvailable(one) {
+				holdUntil := nowMs + lanRelayFallbackDelay.Milliseconds()
+				outbox.NextTryMs = &holdUntil
+			}
+			if err := s.store.EnqueueOutboxWithDeliveries(ctx, outbox, eventID, one,
+				nowMs+s.deliveryRetry.Milliseconds(), expiresAt); err != nil {
+				return err
+			}
 		}
-		payload, encodeErr := env.Encode()
-		if encodeErr != nil {
-			return encodeErr
-		}
-		if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-			MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: nowMs,
-		}); err != nil {
-			return err
-		}
-		if rejectedChanged && s.onDeliveryChanged != nil {
-			s.onDeliveryChanged()
-		}
-		if err := s.flushOutbox(ctx); err != nil {
-			s.logger.Debug("clip queued; immediate send deferred", "error", err)
-		}
-		return nil
-	}
-	for _, recipient := range recipients {
-		msgID, idErr := ids.NewMsgID(nowMs)
-		if idErr != nil {
-			return fmt.Errorf("service: generate message id: %w", idErr)
-		}
-		one := [][]byte{recipient}
-		env, sealErr := clipsync.SealClipPut(envelope.Header{
-			Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
-			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
-			SentAtMs: nowMs, TTLMs: 0, Recipients: one, BodyType: protocol.MsgClipPut,
-			Backlog: s.shouldMarkBacklog(recipient),
-		}, key, s.identity.Ed25519Private, clip, s.random)
-		if sealErr != nil {
-			return sealErr
-		}
-		payload, encodeErr := env.Encode()
-		if encodeErr != nil {
-			return encodeErr
-		}
-		outbox := localstore.OutboxEntry{
-			MsgID: msgID, Kind: "clip", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
-		}
-		if s.lanAvailable != nil && s.lanAvailable(one) {
-			// Do not offer this row to the generic flush (including the one
-			// triggered by any unrelated EnvelopeAck) until the LAN worker has
-			// had a real window to connect and deliver. The row stays due in
-			// the deliveries table, so the LAN fallback worker keeps trying;
-			// only this hub-upload hold uses next_try_ms on the outbox row.
-			holdUntil := nowMs + lanRelayFallbackDelay.Milliseconds()
-			outbox.NextTryMs = &holdUntil
-		}
-		if err := s.store.EnqueueOutboxWithDeliveries(ctx, outbox, eventID, one,
-			nowMs+s.deliveryRetry.Milliseconds(), nowMs+clipDeliveryRetryTTLMs); err != nil {
+		// The initiating device records the fan-out group at enqueue time,
+		// without waiting for any acknowledgement.
+		if _, err := s.store.AddItemGroup(ctx, clip.Origin, clip.OriginID, gc.ID, nowMs); err != nil {
 			return err
 		}
 	}
@@ -1003,6 +1037,24 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 		s.logger.Debug("clip queued; immediate send deferred", "error", err)
 	}
 	return nil
+}
+
+// clipDeliveryTTLMs is the copy TTL from creation time.
+const clipDeliveryTTLMs int64 = clipDeliveryRetryTTLMs
+
+func (s *Service) keyForGroupSend(gc *GroupContext) (uint32, []byte, error) {
+	epoch := gc.Epoch
+	if gc.Kind == localstore.GroupLocalPair {
+		epoch = 1
+	}
+	key, err := s.keys.GroupKey(gc.ID, epoch)
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(key) != 32 {
+		return 0, nil, fmt.Errorf("service: group key for %x epoch %d is %d bytes", gc.ID, epoch, len(key))
+	}
+	return epoch, key, nil
 }
 
 // lanRelayFallbackDelay is the time the LAN route gets to complete before the
@@ -1045,7 +1097,10 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 		return nil
 	}
 	nowMs := s.now().UnixMilli()
-	inFlight, err := s.store.CountOutboxAwaitingAck(ctx, nowMs)
+	if _, err := s.store.ExpireOutbox(ctx, nowMs); err != nil {
+		return err
+	}
+	inFlight, err := s.store.CountOutboxAwaitingAckForGroup(ctx, s.hub.GroupID, nowMs)
 	if err != nil {
 		return err
 	}
@@ -1053,7 +1108,7 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 	if room <= 0 {
 		return nil
 	}
-	items, err := s.store.PendingOutbox(ctx, nowMs, room)
+	items, err := s.store.PendingOutboxForGroup(ctx, s.hub.GroupID, nowMs, room)
 	if err != nil {
 		return err
 	}
@@ -1676,7 +1731,9 @@ func (s *Service) pruneExpiredEpochKeys(ctx context.Context) {
 			for _, entry := range entries {
 				keep[entry.Epoch] = struct{}{}
 			}
-			if pruner, ok := s.keys.(interface{ PruneGroupKeysExcept([]byte, map[uint32]struct{}) }); ok {
+			if pruner, ok := s.keys.(interface {
+				PruneGroupKeysExcept([]byte, map[uint32]struct{})
+			}); ok {
 				pruner.PruneGroupKeysExcept(s.hub.GroupID, keep)
 			}
 			return
@@ -1873,7 +1930,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			name = "Paired device"
 		}
 		joined := nowMs
-		if existing, err := s.store.GetPeer(ctx, id); err == nil {
+		if existing, err := s.store.GetMember(ctx, s.hub.GroupID, id); err == nil {
 			if existing.State == localstore.PeerActive {
 				joined = existing.JoinedAtMs
 			}
@@ -1906,7 +1963,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 	s.noteHubEpoch(listedEpoch)
 	if s.localOnlyGroup {
 		for _, id := range removed {
-			if err := s.store.RevokePeer(ctx, id, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
+			if err := s.store.SetMemberState(ctx, s.hub.GroupID, id, localstore.PeerRevoked, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
 				s.logger.Debug("remote local roster tombstone failed", "error", err)
 				continue
 			}
@@ -1918,7 +1975,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 		}
 	}
 	if includeOffline && !s.localOnlyGroup {
-		peers, err := s.store.ListPeers(ctx, false)
+		peers, err := s.store.ListGroupMembers(ctx, s.hub.GroupID, false)
 		if err != nil {
 			return err
 		}
@@ -1939,7 +1996,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			if _, ok := pending[string(peer.DeviceID)]; ok {
 				continue
 			}
-			if err := s.store.RevokePeer(ctx, peer.DeviceID, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
+			if err := s.store.SetMemberState(ctx, s.hub.GroupID, peer.DeviceID, localstore.PeerRevoked, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
 				s.logger.Debug("DevList peer revoke failed", "error", err)
 				continue
 			}
@@ -1963,6 +2020,9 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 		s.onlinePeers[id] = online
 	}
 	s.mu.Unlock()
+	if err := s.refreshGroups(ctx); err != nil {
+		s.logger.Debug("refresh groups after DevList failed", "error", err)
+	}
 	s.notifyPeersChanged()
 	s.tryScheduledRotation(ctx)
 	return nil
@@ -1982,16 +2042,26 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(env.GroupID, s.hub.GroupID) {
-		return s.settleUnusable(ctx, client, env.MsgID, "group does not match hub")
+	groupCtx, ok := s.groupContext(env.GroupID)
+	if !ok {
+		_ = s.refreshGroups(ctx)
+		groupCtx, ok = s.groupContext(env.GroupID)
+	}
+	if !ok || groupCtx.State != localstore.GroupActive {
+		return s.settleUnusable(ctx, client, env.MsgID, "group does not exist or is not active")
+	}
+	if groupCtx.Kind == localstore.GroupLocalPair && env.Epoch != 1 {
+		return s.settleUnusable(ctx, client, env.MsgID, "local-pair epoch must be 1")
+	}
+	// Group authorization is checked before decryption: sender must be an
+	// active member of the envelope's group.
+	peer, err := s.store.GetMember(ctx, env.GroupID, env.Sender)
+	if err != nil || peer.State != localstore.PeerActive {
+		return s.settleUnusable(ctx, client, env.MsgID, "sender is not an active member of this group")
 	}
 	key, err := s.keys.GroupKey(env.GroupID, env.Epoch)
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "unknown epoch")
-	}
-	peer, err := s.store.GetPeer(ctx, env.Sender)
-	if err != nil || peer.State != localstore.PeerActive {
-		return s.settleUnusable(ctx, client, env.MsgID, "sender is not an active local peer")
 	}
 	if env.Sender == nil || bytes.Equal(env.Sender, s.identity.DeviceID) {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope origin is self")
@@ -2012,8 +2082,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if env.BodyType == protocol.MsgClipAck {
 		return s.handleClipAckEnvelope(ctx, client, env, key, peer)
 	}
+	if env.BodyType == protocol.MsgItemState {
+		return s.handleItemStateEnvelope(ctx, client, env, key, peer)
+	}
 	if env.BodyType == protocol.MsgClipPin || env.BodyType == protocol.MsgClipDelete {
-		return s.handleClipControlEnvelope(ctx, client, env, key, peer)
+		// Retired single-group controls are rejected outright (appendix A.8).
+		return s.settleUnusable(ctx, client, env.MsgID, "retired ClipPin/ClipDelete message")
 	}
 	if env.BodyType != protocol.MsgClipPut {
 		if err := s.handleFileEnvelope(ctx, env, key, ed25519.PublicKey(peer.IDPub)); err != nil {
@@ -2067,10 +2141,12 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		// is genuinely new content. Fall through and store it.
 		s.logger.Debug("reused origin seq carries new content; storing",
 			"origin", hex.EncodeToString(clip.Origin), "seq", clip.Seq)
-	case clipboard.DecisionRecentlyApplied:
-		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
-		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied,
-			"already at clipboard", 0)
+	}
+	nowItemMs := s.now().UnixMilli()
+	if handled, derr := s.handleExistingItemContent(ctx, client, env, clip, key, nowItemMs); derr != nil {
+		return derr
+	} else if handled {
+		return nil
 	}
 	contentType := clipContentType(clip)
 	receiveAllowed, err := s.contentReceiveAllowed(ctx, env.Sender, contentType)
@@ -2111,8 +2187,8 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	text := string(clip.Payload.Inline)
 	ev, err := s.store.InsertRemoteText(ctx, localstore.RemoteText{
-		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq,
-		ContentID: clip.ContentID, Text: text,
+		EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID,
+		Seq: clip.Seq, ContentID: clip.ContentID, Text: text,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
@@ -2129,6 +2205,16 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if err := s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
+	}
+	if err := s.applyPendingItemStates(ctx, clip.Origin, clip.OriginID, nowMs); err != nil {
+		return err
+	}
+	if st, stErr := s.store.GetItemState(ctx, clip.Origin, clip.OriginID); stErr == nil && st.Deleted {
+		if s.onEvent != nil {
+			s.onEvent(ev)
+		}
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
+			"item was deleted", 0)
 	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
 		// Keep the history entry but do not overwrite the current clipboard with

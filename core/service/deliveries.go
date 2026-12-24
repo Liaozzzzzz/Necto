@@ -48,7 +48,8 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	}
 	ack := clipboard.ClipAck{
 		EventID: append([]byte(nil), clip.EventID...), Origin: append([]byte(nil), clip.Origin...),
-		Seq: clip.Seq, Result: result, Reason: reasonPtr, AppliedAtMs: appliedAtMs,
+		OriginID: append([]byte(nil), clip.OriginID...),
+		Seq:      clip.Seq, Result: result, Reason: reasonPtr, AppliedAtMs: appliedAtMs,
 	}
 	// Use the envelope's epoch key: the origin already proved it has that key
 	// by sending under it, and a just-rotated current epoch might not yet be
@@ -78,7 +79,7 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 		// path is still useful, so fall through to the durable outbox.
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
+		MsgID: msgID, GroupID: append([]byte(nil), s.hub.GroupID...), Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
 	}); err != nil {
 		return err
 	}

@@ -98,6 +98,8 @@ type FileOffer struct {
 	FileHash []byte
 	Vector   []byte
 	MtimeMs  int64
+	// OriginID is the item identity for drop offers (field 19, 16 bytes).
+	OriginID []byte
 }
 
 // Validate checks field lengths, the safe name, inline manifest consistency,
@@ -111,6 +113,9 @@ func (o FileOffer) Validate() error {
 	}
 	if len(o.ManifestDigest) != ids.ManifestIDSize {
 		return fmt.Errorf("%w: manifest_digest is %d bytes", ErrBadTransfer, len(o.ManifestDigest))
+	}
+	if len(o.OriginID) != 0 && len(o.OriginID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: origin_id is %d bytes", ErrBadTransfer, len(o.OriginID))
 	}
 	if o.Size == 0 && o.ChunkCount != 0 {
 		return fmt.Errorf("%w: empty file has chunk_count %d", ErrBadTransfer, o.ChunkCount)
@@ -238,6 +243,9 @@ func (o FileOffer) toMap() map[uint8]any {
 	if o.MtimeMs != 0 {
 		out[18] = o.MtimeMs
 	}
+	if len(o.OriginID) != 0 {
+		out[19] = o.OriginID
+	}
 	return out
 }
 
@@ -332,6 +340,9 @@ func DecodeFileOffer(data []byte) (FileOffer, error) {
 		if o.MtimeMs, err = codec.AsInt(v); err != nil {
 			return o, err
 		}
+	}
+	if o.OriginID, _, err = codec.GetOptionalBytes(m, 19); err != nil {
+		return o, err
 	}
 	if err := o.Validate(); err != nil {
 		return o, err

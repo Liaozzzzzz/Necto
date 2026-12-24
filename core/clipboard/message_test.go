@@ -27,6 +27,7 @@ func textPut(t *testing.T, text string) ClipPut {
 	return ClipPut{
 		EventID:     seq(0x01, 16),
 		Origin:      seq(0x10, 16),
+		OriginID:    seq(0x20, 16),
 		Seq:         7,
 		CreatedAtMs: ts,
 		ContentID:   ids.ContentID(uint8(protocol.KindText), []byte(text)),
@@ -155,6 +156,7 @@ func TestClipPutValidation(t *testing.T) {
 		c.Payload.Len = uint64(len(data))
 	}, ErrMessageTooLarge)
 	run("bad origin", func(c *ClipPut) { c.Origin = c.Origin[:15] }, ErrBadMessage)
+	run("bad origin id", func(c *ClipPut) { c.OriginID = c.OriginID[:15] }, ErrBadMessage)
 	run("bad event id", func(c *ClipPut) { c.EventID = c.EventID[:15] }, ErrBadMessage)
 	run("bad content id", func(c *ClipPut) { c.ContentID = c.ContentID[:31] }, ErrBadMessage)
 	run("schema", func(c *ClipPut) { c.Schema = 2 }, ErrBadMessage)

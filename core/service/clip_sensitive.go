@@ -29,7 +29,7 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 	switch clip.Kind {
 	case protocol.KindText:
 		ev, err = s.store.InsertRemoteText(ctx, localstore.RemoteText{
-			EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+			EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 			Text: string(clip.Payload.Inline), CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs,
 			ApplyState: 2, Sensitive: true, SensitiveRule: "peer",
 			DegradedFrom: degradedKind(clip.DegradedFrom),
@@ -40,7 +40,7 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 			preview = *clip.Preview
 		}
 		ev, err = s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-			EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+			EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 			Kind: int(clip.Kind), Payload: clip.Payload.Inline, Preview: preview,
 			CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 2,
 			Sensitive: true, SensitiveRule: "peer", DegradedFrom: degradedKind(clip.DegradedFrom),

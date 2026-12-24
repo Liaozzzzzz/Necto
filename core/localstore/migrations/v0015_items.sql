@@ -55,6 +55,9 @@ CREATE TABLE item_state (
   pin_lamport    INTEGER NOT NULL DEFAULT 0,
   pin_actor      BLOB,
   pin_action     BLOB,
+  delete_lamport INTEGER NOT NULL DEFAULT 0,
+  delete_actor   BLOB,
+  delete_action  BLOB,
   max_lamport    INTEGER NOT NULL DEFAULT 0,
   updated_at_ms  INTEGER NOT NULL,
   PRIMARY KEY (origin_device, origin_id)

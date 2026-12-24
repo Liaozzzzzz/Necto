@@ -27,6 +27,8 @@ var ErrItemTombstoned = errors.New("localstore: item is tombstoned")
 type RemoteText struct {
 	EventID       []byte
 	Origin        []byte
+	OriginID      []byte
+	GroupID       []byte
 	Seq           uint64
 	ContentID     []byte
 	Text          string
@@ -71,7 +73,8 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 		return Event{}, errors.New("localstore: empty remote clipboard text")
 	}
 	return s.InsertRemoteContent(ctx, RemoteContent{
-		EventID: in.EventID, Origin: in.Origin, Seq: in.Seq, ContentID: in.ContentID,
+		EventID: in.EventID, Origin: in.Origin, OriginID: in.OriginID, GroupID: in.GroupID,
+		Seq: in.Seq, ContentID: in.ContentID,
 		Kind: int(protocol.KindText), Payload: []byte(in.Text), Preview: Preview(in.Text, 180),
 		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs,
 		ApplyState: in.ApplyState, AppliedAtMs: in.AppliedAtMs,

@@ -40,7 +40,7 @@ func (s *Service) handleLazyFileListClip(ctx context.Context, client hubClient, 
 		preview = *clip.Preview
 	}
 	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),

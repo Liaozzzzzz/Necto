@@ -3,8 +3,10 @@ package localstore
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/ids"
@@ -35,16 +37,19 @@ type Item struct {
 // ItemState is the merged per-item state record. PinLamport/PinActor/PinAction
 // are the winning pin record; MaxLamport is the highest lamport seen.
 type ItemState struct {
-	OriginDevice []byte
-	OriginID     []byte
-	Pinned       bool
-	Read         bool
-	Deleted      bool
-	PinLamport   uint64
-	PinActor     []byte
-	PinAction    []byte
-	MaxLamport   uint64
-	UpdatedAtMs  int64
+	OriginDevice  []byte
+	OriginID      []byte
+	Pinned        bool
+	Read          bool
+	Deleted       bool
+	PinLamport    uint64
+	PinActor      []byte
+	PinAction     []byte
+	DeleteLamport uint64
+	DeleteActor   []byte
+	DeleteAction  []byte
+	MaxLamport    uint64
+	UpdatedAtMs   int64
 }
 
 // PendingItemState is a state event that arrived before its content copy.
@@ -256,15 +261,15 @@ func (s *Store) GetItemState(ctx context.Context, originDevice, originID []byte)
 func (s *Store) getItemStateLocked(ctx context.Context, originDevice, originID []byte) (ItemState, error) {
 	var st ItemState
 	var pinned, read, deleted int
-	var pinActor, pinAction []byte
-	var pinLamport, maxLamport int64
+	var pinActor, pinAction, deleteActor, deleteAction []byte
+	var pinLamport, deleteLamport, maxLamport int64
 	var updated int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT origin_device, origin_id, pinned, read, deleted, pin_lamport, pin_actor,
-		       pin_action, max_lamport, updated_at_ms
+		       pin_action, delete_lamport, delete_actor, delete_action, max_lamport, updated_at_ms
 		  FROM item_state WHERE origin_device = ? AND origin_id = ?`, originDevice, originID).
 		Scan(&st.OriginDevice, &st.OriginID, &pinned, &read, &deleted, &pinLamport,
-			&pinActor, &pinAction, &maxLamport, &updated)
+			&pinActor, &pinAction, &deleteLamport, &deleteActor, &deleteAction, &maxLamport, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, ErrNotFound
 	}
@@ -274,6 +279,7 @@ func (s *Store) getItemStateLocked(ctx context.Context, originDevice, originID [
 	st.Pinned, st.Read, st.Deleted = pinned != 0, read != 0, deleted != 0
 	st.PinLamport, st.MaxLamport = uint64(pinLamport), uint64(maxLamport)
 	st.PinActor, st.PinAction = pinActor, pinAction
+	st.DeleteLamport, st.DeleteActor, st.DeleteAction = uint64(deleteLamport), deleteActor, deleteAction
 	st.UpdatedAtMs = updated
 	return st, nil
 }
@@ -290,15 +296,18 @@ func (s *Store) PutItemState(ctx context.Context, st ItemState) error {
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO item_state(origin_device, origin_id, pinned, read, deleted, pin_lamport,
-		                       pin_actor, pin_action, max_lamport, updated_at_ms)
-		VALUES (?,?,?,?,?,?,?,?,?,?)
+		                       pin_actor, pin_action, delete_lamport, delete_actor, delete_action,
+		                       max_lamport, updated_at_ms)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(origin_device, origin_id) DO UPDATE SET
 		  pinned = excluded.pinned, read = excluded.read, deleted = excluded.deleted,
 		  pin_lamport = excluded.pin_lamport, pin_actor = excluded.pin_actor,
-		  pin_action = excluded.pin_action, max_lamport = excluded.max_lamport,
-		  updated_at_ms = excluded.updated_at_ms`,
+		  pin_action = excluded.pin_action, delete_lamport = excluded.delete_lamport,
+		  delete_actor = excluded.delete_actor, delete_action = excluded.delete_action,
+		  max_lamport = excluded.max_lamport, updated_at_ms = excluded.updated_at_ms`,
 		st.OriginDevice, st.OriginID, boolIntStore(st.Pinned), boolIntStore(st.Read),
 		boolIntStore(st.Deleted), int64(st.PinLamport), st.PinActor, st.PinAction,
+		int64(st.DeleteLamport), st.DeleteActor, st.DeleteAction,
 		int64(st.MaxLamport), st.UpdatedAtMs)
 	if err != nil {
 		return fmt.Errorf("localstore: put item state: %w", err)
@@ -499,3 +508,39 @@ func (s *Store) PruneItemActions(ctx context.Context, cutoffMs int64) (int64, er
 }
 
 func nowMillis() int64 { return time.Now().UnixMilli() }
+
+// NextGroupSeq advances and returns the per-group send sequence counter. Each
+// group has an independent counter shared by all of a device's copies to it.
+func (s *Store) NextGroupSeq(ctx context.Context, groupID []byte) (uint64, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return 0, fmt.Errorf("localstore: group_id is %d bytes", len(groupID))
+	}
+	key := "seq.group." + hex.EncodeToString(groupID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: begin group seq: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	raw, ok, err := metaLockedTx(ctx, tx, key)
+	if err != nil {
+		return 0, err
+	}
+	var seq uint64
+	if ok && raw != "" {
+		if seq, err = strconv.ParseUint(raw, 10, 64); err != nil {
+			return 0, fmt.Errorf("localstore: invalid %s: %w", key, err)
+		}
+	}
+	seq++
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		key, strconv.FormatUint(seq, 10)); err != nil {
+		return 0, fmt.Errorf("localstore: store group seq: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("localstore: commit group seq: %w", err)
+	}
+	return seq, nil
+}

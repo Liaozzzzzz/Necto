@@ -23,6 +23,9 @@ var ErrBadClipSync = errors.New("sync: invalid clip message")
 // TextClipOptions carries optional ClipPut fields for NewClipPut and
 // NewTextClipPut. The historical name is kept for API compatibility.
 type TextClipOptions struct {
+	// OriginID is the item identity shared by every group's copy. When empty
+	// the local event id is used (single-group/test compatibility).
+	OriginID  []byte
 	Seq       uint64
 	TTLMs     uint64
 	Pinned    bool
@@ -93,9 +96,14 @@ func NewClipPut(origin, eventID []byte, kind protocol.ClipKind, payload []byte, 
 		p := PreviewText(normalized, clipboard.MaxPreviewRunes)
 		preview = &p
 	}
+	originID := opts.OriginID
+	if len(originID) == 0 {
+		originID = eventID
+	}
 	c = clipboard.ClipPut{
 		EventID:      append([]byte(nil), eventID...),
 		Origin:       append([]byte(nil), origin...),
+		OriginID:     append([]byte(nil), originID...),
 		Seq:          opts.Seq,
 		CreatedAtMs:  nowMs,
 		ContentID:    ids.ContentID(uint8(kind), normalized),
@@ -154,9 +162,14 @@ func NewFileListClipPut(origin, eventID []byte, listBytes []byte, nowMs int64, o
 	}
 	manifestRef := append([]byte(nil), listBytes...)
 	contentID := ids.BlobID(manifestRef)
+	originID := opts.OriginID
+	if len(originID) == 0 {
+		originID = eventID
+	}
 	c = clipboard.ClipPut{
 		EventID: append([]byte(nil), eventID...), Origin: append([]byte(nil), origin...),
-		Seq: opts.Seq, CreatedAtMs: nowMs, ContentID: contentID, Kind: protocol.KindFileList,
+		OriginID: append([]byte(nil), originID...),
+		Seq:      opts.Seq, CreatedAtMs: nowMs, ContentID: contentID, Kind: protocol.KindFileList,
 		Payload: clipboard.PayloadRef{
 			BlobID: contentID, Len: uint64(len(manifestRef)), Mime: &mime,
 		},

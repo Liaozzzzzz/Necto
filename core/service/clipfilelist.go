@@ -110,7 +110,7 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 		return zero, err
 	}
 	clip, err := clipsync.NewFileListClipPut(s.identity.DeviceID, u[:], encoded, ev.CreatedAtMs,
-		clipsync.TextClipOptions{Seq: ev.Seq, Preview: &preview})
+		clipsync.TextClipOptions{Seq: ev.Seq, OriginID: eventOriginID(ev), Preview: &preview})
 	if err != nil {
 		failAll()
 		return zero, err
@@ -163,7 +163,7 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 		preview = *clip.Preview
 	}
 	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
@@ -243,7 +243,7 @@ func (s *Service) completeStaleFileListClip(ctx context.Context, client hubClien
 		preview = *clip.Preview
 	}
 	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-		EventID: clip.EventID, Origin: clip.Origin, Seq: clip.Seq, ContentID: clip.ContentID,
+		EventID: clip.EventID, Origin: clip.Origin, OriginID: clip.OriginID, GroupID: env.GroupID, Seq: clip.Seq, ContentID: clip.ContentID,
 		Kind: int(protocol.KindFileList), Payload: clip.Blob.Inline, Preview: preview,
 		CreatedAtMs: clip.CreatedAtMs, ReceivedAtMs: nowMs, ApplyState: 0,
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),

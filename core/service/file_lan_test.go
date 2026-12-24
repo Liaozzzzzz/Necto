@@ -23,7 +23,7 @@ type fakeLANFilePeer struct {
 	t          *testing.T
 	peer       *identity.Identity
 	recipient  *identity.Identity
-	groupID     []byte
+	groupID    []byte
 	epoch      uint32
 	key        []byte
 	inbox      chan frame.Message

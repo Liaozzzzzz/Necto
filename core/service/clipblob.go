@@ -181,7 +181,8 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 	}
 	clip := clipboard.ClipPut{
 		EventID: append([]byte(nil), u[:]...), Origin: append([]byte(nil), s.identity.DeviceID...),
-		Seq: ev.Seq, CreatedAtMs: ev.CreatedAtMs, ContentID: contentID, Kind: in.Kind,
+		OriginID: eventOriginID(ev),
+		Seq:      ev.Seq, CreatedAtMs: ev.CreatedAtMs, ContentID: contentID, Kind: in.Kind,
 		Payload: clipboard.PayloadRef{BlobID: ids.BlobID(in.Payload), Len: uint64(len(in.Payload)), Mime: &mime},
 		Blob:    &clipboard.PayloadRef{Inline: append([]byte(nil), listBytes...), Len: uint64(len(listBytes))},
 		Preview: preview, Mime: &mime, Ts: ev.CreatedAtMs, Schema: clipboard.ClipPutSchema,
@@ -394,7 +395,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 		return nil
 	}
 	ev, err := s.store.InsertRemoteContent(ctx, localstore.RemoteContent{
-		EventID: p.clip.EventID, Origin: p.clip.Origin, Seq: p.clip.Seq, ContentID: p.clip.ContentID,
+		EventID: p.clip.EventID, Origin: p.clip.Origin, OriginID: p.clip.OriginID, GroupID: p.env.GroupID, Seq: p.clip.Seq, ContentID: p.clip.ContentID,
 		Kind: int(p.clip.Kind), Payload: data, Preview: preview,
 		CreatedAtMs: p.clip.CreatedAtMs, ReceivedAtMs: s.now().UnixMilli(), ApplyState: 0,
 		Sensitive: p.clip.Sensitive, DegradedFrom: degradedKind(p.clip.DegradedFrom),

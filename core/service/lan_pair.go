@@ -142,7 +142,7 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		URL: uri.HubURL, QUICURL: uri.HubQUICURL,
 		DeviceID: append([]byte(nil), uri.HubDeviceID...),
 		IDPub:    append([]byte(nil), uri.HubEd25519Public...),
-		GroupID:   append([]byte(nil), uri.GroupID...),
+		GroupID:  append([]byte(nil), uri.GroupID...),
 	}
 	if binding.URL == "" {
 		// HubBinding requires a URL. A QUIC-only hub uses the same endpoint

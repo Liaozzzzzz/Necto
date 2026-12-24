@@ -216,6 +216,7 @@ func TestSealedFrameVectors(t *testing.T) {
 type clipPutVector struct {
 	EventIDHex   string  `json:"event_id_hex"`
 	OriginHex    string  `json:"origin_hex"`
+	OriginIDHex  string  `json:"origin_id_hex"`
 	Seq          uint64  `json:"seq"`
 	CreatedAtMs  int64   `json:"created_at_ms"`
 	ContentHex   string  `json:"content_hex"`
@@ -243,6 +244,7 @@ func readClipPutVector(t *testing.T, name string) (clipPutVector, clipboard.Clip
 	c := clipboard.ClipPut{
 		EventID:     mustHex(t, v.EventIDHex),
 		Origin:      mustHex(t, v.OriginHex),
+		OriginID:    mustHex(t, v.OriginIDHex),
 		Seq:         v.Seq,
 		CreatedAtMs: v.CreatedAtMs,
 		ContentID:   mustHex(t, v.ContentIDHex),
@@ -420,9 +422,9 @@ type envelopeVector struct {
 	SenderSeedHex string   `json:"sender_seed_hex"`
 	SenderPubHex  string   `json:"sender_pub_hex"`
 	SenderIDHex   string   `json:"sender_device_id_hex"`
-	GroupKeyHex    string   `json:"group_key_hex"`
+	GroupKeyHex   string   `json:"group_key_hex"`
 	NonceHex      string   `json:"nonce_hex"`
-	GroupIDHex     string   `json:"group_id_hex"`
+	GroupIDHex    string   `json:"group_id_hex"`
 	Epoch         uint32   `json:"epoch"`
 	MsgIDHex      string   `json:"msg_id_hex"`
 	SentAtMs      int64    `json:"sent_at_ms"`
@@ -460,7 +462,7 @@ func TestEnvelopeVector(t *testing.T) {
 	}
 	header := envelope.Header{
 		Version:    1,
-		GroupID:     mustHex(t, v.GroupIDHex),
+		GroupID:    mustHex(t, v.GroupIDHex),
 		Epoch:      v.Epoch,
 		Sender:     deviceID,
 		MsgID:      mustHex(t, v.MsgIDHex),
@@ -505,7 +507,7 @@ func TestEnvelopeVector(t *testing.T) {
 }
 
 type pairingVector struct {
-	GroupIDHex        string `json:"group_id_hex"`
+	GroupIDHex       string `json:"group_id_hex"`
 	CSeedReaderHex   string `json:"c_identity_seed_reader_hex"`
 	TSeedReaderHex   string `json:"t_identity_seed_reader_hex"`
 	NonceCHex        string `json:"nonce_c_hex"`
@@ -543,7 +545,7 @@ func TestPairingVector(t *testing.T) {
 		t.Fatalf("join_token_hash = %s, want %s", got, v.JoinTokenHashHex)
 	}
 	in := pairing.TranscriptInput{
-		GroupID:        mustHex(t, v.GroupIDHex),
+		GroupID:       mustHex(t, v.GroupIDHex),
 		CDeviceID:     c.DeviceID,
 		CIDPub:        c.Ed25519Public,
 		CXPub:         c.X25519Public,
@@ -608,7 +610,7 @@ func TestPairingVector(t *testing.T) {
 }
 
 type cidVector struct {
-	GroupKeyHex    string `json:"group_key_hex"`
+	GroupKeyHex   string `json:"group_key_hex"`
 	TransferIDHex string `json:"transfer_id_hex"`
 	Index         uint32 `json:"index"`
 	Offset        uint64 `json:"offset"`
@@ -690,7 +692,7 @@ type keyGrantVector struct {
 	RecipientSeedReaderHex string          `json:"recipient_seed_reader_hex"`
 	RecipientDeviceIDHex   string          `json:"recipient_device_id_hex"`
 	RecipientXPubHex       string          `json:"recipient_x_pub_hex"`
-	GroupIDHex              string          `json:"group_id_hex"`
+	GroupIDHex             string          `json:"group_id_hex"`
 	Epoch                  uint32          `json:"epoch"`
 	Entries                []keyGrantEntry `json:"entries"`
 	RandomReaderHex        string          `json:"random_reader_hex"`
@@ -779,7 +781,7 @@ func TestKeyGrantVector(t *testing.T) {
 type pairWrapVector struct {
 	CSeedReaderHex  string          `json:"c_identity_seed_reader_hex"`
 	TSeedReaderHex  string          `json:"t_identity_seed_reader_hex"`
-	GroupIDHex       string          `json:"group_id_hex"`
+	GroupIDHex      string          `json:"group_id_hex"`
 	Epoch           uint32          `json:"epoch"`
 	Entries         []keyGrantEntry `json:"entries"`
 	RandomReaderHex string          `json:"random_reader_hex"`
@@ -845,7 +847,7 @@ func TestPairWrapVector(t *testing.T) {
 }
 
 type rotationVector struct {
-	GroupIDHex          string `json:"group_id_hex"`
+	GroupIDHex         string `json:"group_id_hex"`
 	RevokedDeviceIDHex string `json:"revoked_device_id_hex"`
 	Rotate             struct {
 		Epoch         uint32 `json:"epoch"`
@@ -914,7 +916,7 @@ type firstTimeHandshakeVector struct {
 	CapabilitiesC   uint64 `json:"capabilities_c"`
 	CapabilitiesS   uint64 `json:"capabilities_s"`
 	ServerTimeMs    int64  `json:"server_time_ms"`
-	GroupIDHex       string `json:"group_id_hex"`
+	GroupIDHex      string `json:"group_id_hex"`
 	NonceCHex       string `json:"nonce_c_hex"`
 	NonceSHex       string `json:"nonce_s_hex"`
 	BindingDataHex  string `json:"binding_data_hex"`
@@ -928,7 +930,7 @@ type firstTimeHandshakeVector struct {
 
 type pairingURIVector struct {
 	InviterSeedReaderHex string          `json:"inviter_identity_seed_reader_hex"`
-	GroupIDHex            string          `json:"group_id_hex"`
+	GroupIDHex           string          `json:"group_id_hex"`
 	KeyEntries           []keyGrantEntry `json:"key_entries"`
 	CurrentEpoch         uint32          `json:"current_epoch"`
 	InvitationRandReader string          `json:"invitation_rand_reader_hex"`

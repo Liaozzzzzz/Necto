@@ -260,7 +260,7 @@ func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, t
 		return err
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, Kind: kind, Payload: payload, CreatedAtMs: now,
+		MsgID: msgID, GroupID: append([]byte(nil), s.hub.GroupID...), Kind: kind, Payload: payload, CreatedAtMs: now,
 	}); err != nil {
 		return err
 	}

@@ -67,8 +67,13 @@ const (
 	// sender's own member row and broadcasts the updated DevList.
 	MsgMemberProfile MessageType = 0x0055
 
-	MsgClipPin      MessageType = 0x0060
-	MsgClipDelete   MessageType = 0x0061
+	// MsgClipPin/MsgClipDelete are retired by the multi-group protocol. The
+	// constants stay for diagnostics/tests, but Known() rejects them.
+	MsgClipPin    MessageType = 0x0060
+	MsgClipDelete MessageType = 0x0061
+	// MsgItemState is the signed, encrypted item-level pin/unpin/delete/read
+	// control message (appendix A.8).
+	MsgItemState    MessageType = 0x0062
 	MsgManifestExch MessageType = 0x0070
 	MsgSyncConflict MessageType = 0x0071
 
@@ -100,7 +105,7 @@ func (t MessageType) Known() bool {
 		MsgDevList, MsgPing, MsgPong, MsgPresence, MsgDeliveredAck, MsgError,
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
 		MsgMemberAdmit, MsgMemberProfile,
-		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply,
+		MsgItemState, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply,
 		MsgFolderDelete, MsgPeerPolicy:
 		return true
 	default:
@@ -184,6 +189,8 @@ func (t MessageType) String() string {
 		return "ClipPin"
 	case MsgClipDelete:
 		return "ClipDelete"
+	case MsgItemState:
+		return "ItemState"
 	case MsgManifestExch:
 		return "ManifestExchange"
 	case MsgSyncConflict:

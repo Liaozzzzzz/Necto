@@ -135,6 +135,7 @@ func DecodePayloadRef(data []byte) (PayloadRef, error) {
 type ClipPut struct {
 	EventID      []byte
 	Origin       []byte
+	OriginID     []byte
 	Seq          uint64
 	CreatedAtMs  int64
 	ContentID    []byte
@@ -159,6 +160,9 @@ func (c ClipPut) Validate() error {
 	}
 	if len(c.Origin) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: origin is %d bytes, want %d", ErrBadMessage, len(c.Origin), ids.DeviceIDSize)
+	}
+	if len(c.OriginID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: origin_id is %d bytes, want %d", ErrBadMessage, len(c.OriginID), ids.GroupIDSize)
 	}
 	if len(c.ContentID) != ids.ContentIDSize {
 		return fmt.Errorf("%w: content_id is %d bytes, want %d", ErrBadMessage, len(c.ContentID), ids.ContentIDSize)
@@ -234,6 +238,7 @@ func (c ClipPut) toMap() map[uint8]any {
 		14: c.TTLMs,
 		15: c.Ts,
 		16: c.Schema,
+		17: c.OriginID,
 	}
 }
 
@@ -327,6 +332,9 @@ func DecodeClipPut(data []byte) (ClipPut, error) {
 	if c.Schema, err = codec.GetUint8(m, 16); err != nil {
 		return c, fmt.Errorf("%w: %v", ErrBadMessage, err)
 	}
+	if c.OriginID, err = codec.GetBytes(m, 17); err != nil {
+		return c, fmt.Errorf("%w: %v", ErrBadMessage, err)
+	}
 	if err := c.Validate(); err != nil {
 		return c, err
 	}
@@ -373,6 +381,7 @@ func (r AckResult) String() string {
 type ClipAck struct {
 	EventID     []byte
 	Origin      []byte
+	OriginID    []byte
 	Seq         uint64
 	Result      AckResult
 	Reason      *string
@@ -395,14 +404,18 @@ func (a ClipAck) Encode() ([]byte, error) {
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
-	b, err := codec.Encode(map[uint8]any{
+	m := map[uint8]any{
 		1: a.EventID,
 		2: a.Origin,
 		3: a.Seq,
 		4: uint8(a.Result),
 		5: optionalText(a.Reason),
 		6: a.AppliedAtMs,
-	})
+	}
+	if len(a.OriginID) != 0 {
+		m[7] = a.OriginID
+	}
+	b, err := codec.Encode(m)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadMessage, err)
 	}
@@ -439,6 +452,14 @@ func DecodeClipAck(data []byte) (ClipAck, error) {
 	}
 	if a.AppliedAtMs, err = codec.GetInt(m, 6); err != nil {
 		return a, fmt.Errorf("%w: %v", ErrBadMessage, err)
+	}
+	if v, ok := m[7]; ok && v != nil {
+		if a.OriginID, err = codec.AsBytes(v); err != nil {
+			return a, fmt.Errorf("%w: %v", ErrBadMessage, err)
+		}
+		if len(a.OriginID) != ids.GroupIDSize {
+			return a, fmt.Errorf("%w: origin_id is %d bytes", ErrBadMessage, len(a.OriginID))
+		}
 	}
 	if err := a.Validate(); err != nil {
 		return a, err
