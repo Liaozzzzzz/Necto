@@ -1,11 +1,13 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -22,7 +24,7 @@ type HubBinding struct {
 	QUICURL  string `json:"quic_url,omitempty"`
 	DeviceID []byte `json:"device_id"`
 	IDPub    []byte `json:"id_pub"`
-	GroupID   []byte `json:"group_id"`
+	GroupID  []byte `json:"group_id"`
 }
 
 // Validate checks field lengths and that DeviceID derives from IDPub.
@@ -55,12 +57,25 @@ func (b HubBinding) Validate() error {
 	return nil
 }
 
-// SaveHubBinding stores or replaces the one hub binding for this device. The
-// fields are public keys/identifiers, so they live in the local meta table,
-// not in the encrypted keystore.
+// SaveHubBinding stores or replaces the single active shared-group binding.
+// The fields are public keys/identifiers, so they live in the local meta table
+// as well as the groups registry, not in the encrypted keystore.
 func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
 	if err := b.Validate(); err != nil {
 		return err
+	}
+	old, _, _ := s.SharedGroup(ctx, false)
+	if err := s.UpsertGroup(ctx, Group{
+		GroupID: b.GroupID, Kind: GroupShared, State: GroupActive,
+		CreatedAtMs: time.Now().UnixMilli(), HubURL: b.URL, HubQUICURL: b.QUICURL,
+		HubDeviceID: b.DeviceID, HubIDPub: b.IDPub,
+	}); err != nil {
+		return err
+	}
+	// At most one shared group per device. Changing to a different shared group
+	// leaves the old one instead of silently merging memberships.
+	if old.GroupID != nil && !bytes.Equal(old.GroupID, b.GroupID) {
+		_ = s.DeleteGroup(ctx, old.GroupID)
 	}
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -69,12 +84,21 @@ func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
 	return s.SetMeta(ctx, metaHubBinding, string(raw))
 }
 
-// GetHubBinding returns the stored binding, if any. A malformed value is an
-// error rather than silently returning "not configured".
+// GetHubBinding returns the active shared-group binding, if any. A malformed
+// legacy meta value is reported as an error instead of silently "not
+// configured"; new installations read the groups registry.
 func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
 	var b HubBinding
-	raw, ok, err := s.GetMeta(ctx, metaHubBinding)
-	if err != nil || !ok {
+	g, ok, err := s.SharedGroup(ctx, false)
+	if err != nil {
+		return b, false, err
+	}
+	if ok && len(g.HubDeviceID) == 32 {
+		return HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL, DeviceID: g.HubDeviceID,
+			IDPub: g.HubIDPub, GroupID: g.GroupID}, true, nil
+	}
+	raw, metaOK, err := s.GetMeta(ctx, metaHubBinding)
+	if err != nil || !metaOK {
 		return b, false, err
 	}
 	if err := json.Unmarshal([]byte(raw), &b); err != nil {
@@ -86,9 +110,20 @@ func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
 	return b, true, nil
 }
 
-// DeleteHubBinding removes the persisted hub binding. The desktop calls this
-// when the hub revokes this device, so a restart stays in the unpaired state.
+// DeleteHubBinding removes the persisted shared-group binding (and its group
+// rows). Local-pair groups are unaffected.
 func (s *Store) DeleteHubBinding(ctx context.Context) error {
+	groups, err := s.ListGroups(ctx, true)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if g.Kind == GroupShared {
+			if err := s.DeleteGroup(ctx, g.GroupID); err != nil {
+				return err
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, metaHubBinding); err != nil {

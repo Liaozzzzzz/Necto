@@ -25,7 +25,9 @@ func (s *Store) ResetGroupData(ctx context.Context) error {
 	defer func() { _ = tx.Rollback() }()
 	tables := []string{
 		"deliveries", "outbox", "key_grants_out", "transfers",
-		"folder_files", "file_versions", "peer_permissions", "peers",
+		"folder_files", "file_versions", "peer_permissions", "group_members", "groups",
+		"devices", "item_groups", "item_state", "tombstones", "pending_item_states",
+		"item_state_actions", "items",
 		"seen_messages", "applied_fingerprints", "clip_fts",
 		"clip_events", "clip_contents",
 	}

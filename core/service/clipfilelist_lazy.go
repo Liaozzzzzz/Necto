@@ -80,8 +80,8 @@ func (s *Service) handleLazyFileListClip(ctx context.Context, client hubClient, 
 	if err := s.store.MarkApplied(ctx, eventID, appliedAtMs); err != nil {
 		return err
 	}
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
-	_ = s.guard.RecordApplied(ctx, p.clip.ContentID)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.RecordApplied(ctx, p.env.GroupID, p.clip.ContentID)
 	if err := s.completeClipEnvelope(ctx, client, p.env, p.clip, p.key, clipboard.AckApplied, "", appliedAtMs); err != nil {
 		return err
 	}

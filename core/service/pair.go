@@ -74,7 +74,7 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 	if err := ctx.Err(); err != nil {
 		return InvitationView{}, err
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return InvitationView{}, err
 	}

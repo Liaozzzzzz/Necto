@@ -11,6 +11,8 @@ import (
 	"github.com/liaozzzzzz/necto/core/localstore"
 )
 
+var testGroup = seq(0x33, 16)
+
 func openSyncStore(t *testing.T) *localstore.Store {
 	t.Helper()
 	st, err := localstore.Open(context.Background(), filepath.Join(t.TempDir(), "necto.db"))
@@ -42,24 +44,24 @@ func TestDurableGuardSeenPersistsAcrossGuards(t *testing.T) {
 	origin := seq(0x20, 16)
 	contentID := ids.ContentID(0, []byte("hello"))
 
-	d, err := g.Evaluate(ctx, msgID, origin, contentID, 1)
+	d, err := g.Evaluate(ctx, testGroup, msgID, origin, contentID, 1)
 	if err != nil || d != clipboard.DecisionAccept {
 		t.Fatalf("fresh Evaluate = %v, %v", d, err)
 	}
-	if err := g.MarkSeen(ctx, msgID, origin, 1); err != nil {
+	if err := g.MarkSeen(ctx, testGroup, msgID, origin, 1); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := g.Evaluate(ctx, msgID, origin, contentID, 1); d != clipboard.DecisionDuplicate {
+	if d, _ := g.Evaluate(ctx, testGroup, msgID, origin, contentID, 1); d != clipboard.DecisionDuplicate {
 		t.Fatalf("in-memory duplicate = %v", d)
 	}
 	// A new guard with an empty in-memory map still finds the persistent row.
 	g2 := newDurable(t, st, &now)
-	if d, err := g2.Evaluate(ctx, msgID, origin, contentID, 1); err != nil || d != clipboard.DecisionDuplicate {
+	if d, err := g2.Evaluate(ctx, testGroup, msgID, origin, contentID, 1); err != nil || d != clipboard.DecisionDuplicate {
 		t.Fatalf("persistent duplicate = %v, %v", d, err)
 	}
 	// At TTL expiry the persistent row no longer matches.
 	now += clipboard.DefaultSeenTTLMs
-	if d, err := g2.Evaluate(ctx, msgID, origin, contentID, 1); err != nil || d != clipboard.DecisionAccept {
+	if d, err := g2.Evaluate(ctx, testGroup, msgID, origin, contentID, 1); err != nil || d != clipboard.DecisionAccept {
 		t.Fatalf("expired seen row = %v, %v", d, err)
 	}
 }
@@ -70,15 +72,15 @@ func TestDurableGuardAppliedFingerprintPersists(t *testing.T) {
 	var now int64 = 2_000_000
 	contentID := ids.ContentID(0, []byte("hello"))
 	g := newDurable(t, st, &now)
-	if err := g.RecordApplied(ctx, contentID); err != nil {
+	if err := g.RecordApplied(ctx, testGroup, contentID); err != nil {
 		t.Fatal(err)
 	}
 	g2 := newDurable(t, st, &now)
-	if d, err := g2.Evaluate(ctx, seq(2, 16), seq(0x20, 16), contentID, 2); err != nil || d != clipboard.DecisionRecentlyApplied {
+	if d, err := g2.Evaluate(ctx, testGroup, seq(2, 16), seq(0x20, 16), contentID, 2); err != nil || d != clipboard.DecisionRecentlyApplied {
 		t.Fatalf("persistent applied fingerprint = %v, %v", d, err)
 	}
 	now += clipboard.DefaultAppliedTTLMs
-	if d, err := g2.Evaluate(ctx, seq(3, 16), seq(0x20, 16), contentID, 3); err != nil || d != clipboard.DecisionAccept {
+	if d, err := g2.Evaluate(ctx, testGroup, seq(3, 16), seq(0x20, 16), contentID, 3); err != nil || d != clipboard.DecisionAccept {
 		t.Fatalf("expired applied fingerprint = %v, %v", d, err)
 	}
 }
@@ -89,13 +91,13 @@ func TestDurableGuardSelfOriginAndCleanup(t *testing.T) {
 	var now int64 = 3_000_000
 	g := newDurable(t, st, &now)
 	// Self origin is rejected before any store lookup, even with junk ids.
-	if d, err := g.Evaluate(ctx, nil, seq(0x10, 16), nil, 0); err != nil || d != clipboard.DecisionSelfOrigin {
+	if d, err := g.Evaluate(ctx, testGroup, nil, seq(0x10, 16), nil, 0); err != nil || d != clipboard.DecisionSelfOrigin {
 		t.Fatalf("self origin = %v, %v", d, err)
 	}
-	if err := g.MarkSeen(ctx, seq(1, 16), seq(0x20, 16), 1); err != nil {
+	if err := g.MarkSeen(ctx, testGroup, seq(1, 16), seq(0x20, 16), 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.RecordApplied(ctx, ids.ContentID(0, []byte("hello"))); err != nil {
+	if err := g.RecordApplied(ctx, testGroup, ids.ContentID(0, []byte("hello"))); err != nil {
 		t.Fatal(err)
 	}
 	now += clipboard.DefaultSeenTTLMs + clipboard.DefaultAppliedTTLMs + 1

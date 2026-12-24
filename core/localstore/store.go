@@ -59,6 +59,7 @@ type Event struct {
 	ApplyState    int    `json:"apply_state"`
 	AppliedAtMs   int64  `json:"applied_at_ms"`
 	Origin        string `json:"origin"`
+	OriginID      string `json:"origin_id"`
 	Seq           uint64 `json:"seq"`
 	Sensitive     bool   `json:"sensitive"`
 	SensitiveRule string `json:"sensitive_rule,omitempty"`
@@ -385,6 +386,10 @@ func (s *Store) InsertContentWithFlags(ctx context.Context, kind int, payload []
 		return Event{}, fmt.Errorf("localstore: generate event id: %w", err)
 	}
 	evBytes := eventID[:]
+	originID, err := ids.RandomID(ids.GroupIDSize)
+	if err != nil {
+		return Event{}, fmt.Errorf("localstore: generate origin id: %w", err)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -436,10 +441,15 @@ func (s *Store) InsertContentWithFlags(ctx context.Context, kind int, payload []
 		return Event{}, err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO clip_events(event_id,origin,seq,content_id,kind,created_at_ms,received_at_ms,pinned,preview)
-		 VALUES (?,?,?,?,?,?,?,0,?)`,
-		evBytes, origin, seq, cid, kind, nowMs, nowMs, preview); err != nil {
+		`INSERT INTO clip_events(event_id,origin,origin_device,origin_id,seq,content_id,kind,created_at_ms,received_at_ms,pinned,preview)
+		 VALUES (?,?,?,?,?,?,?,?,?,0,?)`,
+		evBytes, origin, origin, originID, seq, cid, kind, nowMs, nowMs, preview); err != nil {
 		return Event{}, fmt.Errorf("localstore: insert event: %w", err)
+	}
+	if err := createItemTx(ctx, tx, Item{
+		OriginDevice: origin, OriginID: originID, EventID: evBytes, ContentID: cid, CreatedAtMs: nowMs,
+	}); err != nil {
+		return Event{}, fmt.Errorf("localstore: create local item: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO meta(key,value) VALUES ('seq.next',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -457,6 +467,7 @@ func (s *Store) InsertContentWithFlags(ctx context.Context, kind int, payload []
 		CreatedAtMs:  nowMs,
 		ReceivedAtMs: nowMs,
 		Origin:       originHex,
+		OriginID:     hex.EncodeToString(originID),
 		Seq:          seq,
 		Sensitive:    flags.Sensitive, SensitiveRule: flags.SensitiveRule, DegradedFrom: flags.DegradedFrom,
 	}, nil
@@ -501,13 +512,14 @@ func metaLockedTx(ctx context.Context, tx *sql.Tx, key string) (string, bool, er
 }
 
 const eventColumns = `e.event_id, e.kind, e.preview, c.size_bytes, e.created_at_ms, e.received_at_ms,
-	e.pinned, e.apply_state, COALESCE(e.applied_at_ms, 0), e.origin, e.seq,
+	e.pinned, e.apply_state, COALESCE(e.applied_at_ms, 0), e.origin, e.origin_id, e.seq,
 	c.sensitive, c.sensitive_rule, c.degraded_from`
 
 func scanEvent(scanner interface{ Scan(...any) error }) (Event, error) {
 	var (
 		eventID   []byte
 		origin    []byte
+		originID  []byte
 		ev        Event
 		pinned    int
 		sensitive int
@@ -515,7 +527,7 @@ func scanEvent(scanner interface{ Scan(...any) error }) (Event, error) {
 	)
 	err := scanner.Scan(
 		&eventID, &ev.Kind, &ev.Preview, &ev.SizeBytes, &ev.CreatedAtMs, &ev.ReceivedAtMs,
-		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &seq,
+		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &originID, &seq,
 		&sensitive, &ev.SensitiveRule, &ev.DegradedFrom,
 	)
 	if err != nil {
@@ -528,6 +540,7 @@ func scanEvent(scanner interface{ Scan(...any) error }) (Event, error) {
 	ev.ID = id.String()
 	ev.Pinned = pinned != 0
 	ev.Origin = hex.EncodeToString(origin)
+	ev.OriginID = hex.EncodeToString(originID)
 	ev.Seq = uint64(seq)
 	ev.Sensitive = sensitive != 0
 	return ev, nil
@@ -621,6 +634,7 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 	var (
 		eventID   []byte
 		origin    []byte
+		originID  []byte
 		pinned    int
 		sensitive int
 		seq       int64
@@ -629,7 +643,7 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 	)
 	err := row.Scan(
 		&eventID, &ev.Kind, &ev.Preview, &ev.SizeBytes, &ev.CreatedAtMs, &ev.ReceivedAtMs,
-		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &seq,
+		&pinned, &ev.ApplyState, &ev.AppliedAtMs, &origin, &originID, &seq,
 		&sensitive, &ev.SensitiveRule, &ev.DegradedFrom, &inline,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -645,6 +659,7 @@ func (s *Store) GetEvent(ctx context.Context, id string) (EventDetail, error) {
 	ev.ID = uid.String()
 	ev.Pinned = pinned != 0
 	ev.Origin = hex.EncodeToString(origin)
+	ev.OriginID = hex.EncodeToString(originID)
 	ev.Seq = uint64(seq)
 	ev.Sensitive = sensitive != 0
 	detail.Event = ev

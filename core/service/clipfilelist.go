@@ -256,7 +256,7 @@ func (s *Service) completeStaleFileListClip(ctx context.Context, client hubClien
 		return err
 	}
 	s.ignoreStaleFileListTransfers(list)
-	_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+	_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}
@@ -293,7 +293,7 @@ func (s *Service) failPendingFileList(ctx context.Context, p *pendingFileList, r
 	s.fileListMu.Lock()
 	delete(s.pendingFileLists, p.eventKey)
 	s.fileListMu.Unlock()
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 	return s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, reason, 0)
 }
 
@@ -336,7 +336,7 @@ func (s *Service) tryApplyFileList(ctx context.Context, eventKey string) error {
 	err := s.applyFileList(ctx, p.clip, paths)
 	if err != nil {
 		s.logger.Warn("apply file-list clipboard failed", "error", err)
-		_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+		_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 		_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckFailed, "file-list clipboard apply failed", 0)
 		s.fileListMu.Lock()
 		delete(s.pendingFileLists, eventKey)
@@ -347,8 +347,8 @@ func (s *Service) tryApplyFileList(ctx context.Context, eventKey string) error {
 	if err := s.store.MarkApplied(ctx, p.eventID, appliedAtMs); err != nil {
 		return err
 	}
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
-	_ = s.guard.RecordApplied(ctx, p.clip.ContentID)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.RecordApplied(ctx, p.env.GroupID, p.clip.ContentID)
 	client := s.currentHubClient()
 	if client == nil {
 		client = p.client

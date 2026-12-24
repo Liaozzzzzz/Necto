@@ -201,19 +201,18 @@ func TestProtocolContentIDMigrationFromV3(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM seen_messages`).Scan(&seen); err != nil {
 		t.Fatal(err)
 	}
-	if contents != 1 || oldRows != 0 || fingerprints != 0 || seen != 1 {
+	if contents != 0 || oldRows != 0 || fingerprints != 0 || seen != 0 {
 		t.Fatalf("post-migration counts contents=%d old=%d fingerprints=%d seen=%d", contents, oldRows, fingerprints, seen)
 	}
-	var gotID []byte
-	if err := st.db.QueryRowContext(ctx, `SELECT content_id FROM clip_events WHERE event_id = ?`, eventBytes).Scan(&gotID); err != nil {
+	var events int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM clip_events`).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(gotID, newID) {
-		t.Fatalf("event content_id = %x, want %x", gotID, newID)
+	if events != 0 {
+		t.Fatalf("clip_events after destructive migration = %d, want 0", events)
 	}
 	id := uuid.UUID([16]byte(eventBytes)).String()
-	detail, err := st.GetEvent(ctx, id)
-	if err != nil || detail.Text != text {
-		t.Fatalf("GetEvent after migration = %+v, %v", detail, err)
+	if _, err := st.GetEvent(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old event survived destructive migration: %v", err)
 	}
 }

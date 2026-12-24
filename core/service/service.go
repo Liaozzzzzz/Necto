@@ -52,9 +52,9 @@ var (
 	ErrClipboardUnsupported = errors.New("service: clipboard content kind is not supported on this platform")
 )
 
-// KeyRing returns group_key[epoch]. core/keystore is the production source.
+// KeyRing returns the group's group_key[epoch]. core/keystore is the production source.
 type KeyRing interface {
-	GroupKey(epoch uint32) ([]byte, error)
+	GroupKey(groupID []byte, epoch uint32) ([]byte, error)
 }
 
 // MapKeyRing is an in-memory KeyRing used by tests and temporary callers. The
@@ -67,8 +67,9 @@ type MapKeyRing map[uint32][]byte
 // after sharing the ring.
 var mapKeyRingMu sync.RWMutex
 
-// GroupKey implements KeyRing.
-func (m MapKeyRing) GroupKey(epoch uint32) ([]byte, error) {
+// GroupKey implements KeyRing. MapKeyRing is single-group test scaffolding: it
+// ignores groupID. Multi-group callers use GroupKeyRing.
+func (m MapKeyRing) GroupKey(_ []byte, epoch uint32) ([]byte, error) {
 	mapKeyRingMu.RLock()
 	defer mapKeyRingMu.RUnlock()
 	key, ok := m[epoch]
@@ -79,7 +80,7 @@ func (m MapKeyRing) GroupKey(epoch uint32) ([]byte, error) {
 }
 
 // InstallGroupKeys adds keys from a received KeyGrant to the in-memory ring.
-func (m MapKeyRing) InstallGroupKeys(entries []keygrant.KeyEntry) error {
+func (m MapKeyRing) InstallGroupKeys(_ []byte, entries []keygrant.KeyEntry) error {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for _, e := range entries {
@@ -94,7 +95,7 @@ func (m MapKeyRing) InstallGroupKeys(entries []keygrant.KeyEntry) error {
 // PruneGroupKeysBelow removes in-memory keys for epochs strictly below the
 // supplied epoch. It is used after the keystore's age-based cleanup; epochs
 // below current-1 are outside the protocol's accepted epoch window.
-func (m MapKeyRing) PruneGroupKeysBelow(epoch uint32) {
+func (m MapKeyRing) PruneGroupKeysBelow(_ []byte, epoch uint32) {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for keyEpoch, key := range m {
@@ -110,7 +111,7 @@ func (m MapKeyRing) PruneGroupKeysBelow(epoch uint32) {
 // It lets the in-memory ring follow the keystore's age-based retention: an
 // old epoch stays usable until the persisted copy expires, so envelopes and
 // ClipAcks sealed under it are still decryptable during the retention window.
-func (m MapKeyRing) PruneGroupKeysExcept(keep map[uint32]struct{}) {
+func (m MapKeyRing) PruneGroupKeysExcept(_ []byte, keep map[uint32]struct{}) {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for keyEpoch, key := range m {
@@ -122,8 +123,68 @@ func (m MapKeyRing) PruneGroupKeysExcept(keep map[uint32]struct{}) {
 	}
 }
 
+// GroupKeyRing is an in-memory per-group KeyRing for tests and multi-group
+// runtimes. Keys are indexed by hex(group_id) then epoch.
+type GroupKeyRing map[string]map[uint32][]byte
+
+// GroupKey implements KeyRing.
+func (m GroupKeyRing) GroupKey(groupID []byte, epoch uint32) ([]byte, error) {
+	mapKeyRingMu.RLock()
+	defer mapKeyRingMu.RUnlock()
+	key, ok := m[hex.EncodeToString(groupID)][epoch]
+	if !ok || len(key) != 32 {
+		return nil, fmt.Errorf("%w: group %x epoch %d", ErrMissingKey, groupID, epoch)
+	}
+	return append([]byte(nil), key...), nil
+}
+
+// InstallGroupKeys installs keys for one group in the in-memory ring.
+func (m GroupKeyRing) InstallGroupKeys(groupID []byte, entries []keygrant.KeyEntry) error {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
+	k := hex.EncodeToString(groupID)
+	if m[k] == nil {
+		m[k] = map[uint32][]byte{}
+	}
+	for _, e := range entries {
+		if len(e.Key) != 32 {
+			return fmt.Errorf("service: keygrant entry epoch %d has %d-byte key", e.Epoch, len(e.Key))
+		}
+		m[k][e.Epoch] = append([]byte(nil), e.Key...)
+	}
+	return nil
+}
+
+// PruneGroupKeysBelow removes keys for epochs strictly below epoch in one group.
+func (m GroupKeyRing) PruneGroupKeysBelow(groupID []byte, epoch uint32) {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
+	k := hex.EncodeToString(groupID)
+	for keyEpoch, key := range m[k] {
+		if keyEpoch >= epoch {
+			continue
+		}
+		clear(key)
+		delete(m[k], keyEpoch)
+	}
+}
+
+// PruneGroupKeysExcept keeps only the listed epochs for one group.
+func (m GroupKeyRing) PruneGroupKeysExcept(groupID []byte, keep map[uint32]struct{}) {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
+	k := hex.EncodeToString(groupID)
+	for keyEpoch, key := range m[k] {
+		if _, ok := keep[keyEpoch]; ok {
+			continue
+		}
+		clear(key)
+		delete(m[k], keyEpoch)
+	}
+}
+
 type keyInstaller interface {
-	InstallGroupKeys(entries []keygrant.KeyEntry) error
+	InstallGroupKeys(groupID []byte, entries []keygrant.KeyEntry) error
 }
 
 // hubClient is the common API of the WSS and QUIC device transports.
@@ -813,7 +874,7 @@ func (s *Service) PublishCaptured(ctx context.Context, ev localstore.Event, text
 }
 
 func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID []byte, clip clipboard.ClipPut) error {
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}
@@ -950,11 +1011,11 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 // the "LAN first, server only on failure" ordering without parallel uploads.
 const lanRelayFallbackDelay = 10 * time.Second
 
-func (s *Service) keyForSend() (uint32, []byte, error) {
+func (s *Service) keyForSend(groupID []byte) (uint32, []byte, error) {
 	s.mu.Lock()
 	epoch := s.epoch
 	s.mu.Unlock()
-	key, err := s.keys.GroupKey(epoch)
+	key, err := s.keys.GroupKey(groupID, epoch)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -1231,7 +1292,7 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	// A KeyGrant may already have advanced this device beyond the epoch the
 	// hub still reports; never downgrade to AuthOk.KeyEpoch.
 	if res.KeyEpoch > s.epoch {
-		if _, keyErr := s.keys.GroupKey(res.KeyEpoch); keyErr == nil {
+		if _, keyErr := s.keys.GroupKey(s.hub.GroupID, res.KeyEpoch); keyErr == nil {
 			s.epoch = res.KeyEpoch
 		} else {
 			// A member offline during a rotation has no key for the hub's
@@ -1567,7 +1628,7 @@ func (s *Service) handleKeyGrant(ctx context.Context, client hubClient, payload 
 		}
 	}
 	if installer, ok := s.keys.(keyInstaller); ok {
-		if err := installer.InstallGroupKeys(entries); err != nil {
+		if err := installer.InstallGroupKeys(g.GroupID, entries); err != nil {
 			return err
 		}
 	}
@@ -1615,14 +1676,14 @@ func (s *Service) pruneExpiredEpochKeys(ctx context.Context) {
 			for _, entry := range entries {
 				keep[entry.Epoch] = struct{}{}
 			}
-			if pruner, ok := s.keys.(interface{ PruneGroupKeysExcept(map[uint32]struct{}) }); ok {
-				pruner.PruneGroupKeysExcept(keep)
+			if pruner, ok := s.keys.(interface{ PruneGroupKeysExcept([]byte, map[uint32]struct{}) }); ok {
+				pruner.PruneGroupKeysExcept(s.hub.GroupID, keep)
 			}
 			return
 		}
 	}
-	if pruner, ok := s.keys.(interface{ PruneGroupKeysBelow(uint32) }); ok {
-		pruner.PruneGroupKeysBelow(below)
+	if pruner, ok := s.keys.(interface{ PruneGroupKeysBelow([]byte, uint32) }); ok {
+		pruner.PruneGroupKeysBelow(s.hub.GroupID, below)
 	}
 }
 
@@ -1924,7 +1985,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if !bytes.Equal(env.GroupID, s.hub.GroupID) {
 		return s.settleUnusable(ctx, client, env.MsgID, "group does not match hub")
 	}
-	key, err := s.keys.GroupKey(env.Epoch)
+	key, err := s.keys.GroupKey(env.GroupID, env.Epoch)
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "unknown epoch")
 	}
@@ -1966,18 +2027,18 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if clip.Kind == protocol.KindFileList {
 		if clip.Blob == nil || clip.Blob.Inline == nil {
-			_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+			_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 				"file-list manifest is missing", 0)
 		}
 	} else if clip.Payload.Inline == nil {
 		if !largeRichClipKindSupported(clip.Kind) || clip.Blob == nil || clip.Blob.Inline == nil {
-			_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+			_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 			return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 				"unsupported clip kind or payload", 0)
 		}
 	} else if !inlineClipKindSupported(clip.Kind) {
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 			"unsupported clip kind or payload", 0)
 	}
@@ -1985,7 +2046,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	// an envelope this device already handled is answered with its original
 	// outcome. Checking policy first let a later policy change flip an applied
 	// delivery to "rejected" on the sender's ledger.
-	decision, err := s.guard.Evaluate(ctx, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
+	decision, err := s.guard.Evaluate(ctx, env.GroupID, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
 	if err != nil {
 		return err
 	}
@@ -2007,7 +2068,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		s.logger.Debug("reused origin seq carries new content; storing",
 			"origin", hex.EncodeToString(clip.Origin), "seq", clip.Seq)
 	case clipboard.DecisionRecentlyApplied:
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied,
 			"already at clipboard", 0)
 	}
@@ -2056,7 +2117,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		result, reason, appliedAtMs, _, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
 		if outcomeErr != nil {
 			return outcomeErr
@@ -2066,7 +2127,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return err
 	}
-	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
+	if err := s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
@@ -2096,7 +2157,7 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
 		return err
 	}
-	_ = s.guard.RecordApplied(ctx, clip.ContentID)
+	_ = s.guard.RecordApplied(ctx, env.GroupID, clip.ContentID)
 	ev.ApplyState = 1
 	ev.AppliedAtMs = appliedAtMs
 	if s.onEvent != nil {

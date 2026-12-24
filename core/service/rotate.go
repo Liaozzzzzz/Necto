@@ -97,7 +97,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		}
 	}
 	if installer, ok := s.keys.(keyInstaller); ok {
-		if err := installer.InstallGroupKeys([]keygrant.KeyEntry{entry}); err != nil {
+		if err := installer.InstallGroupKeys(s.hub.GroupID, []keygrant.KeyEntry{entry}); err != nil {
 			return previous, err
 		}
 	}

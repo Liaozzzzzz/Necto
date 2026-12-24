@@ -145,7 +145,7 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 	if client == nil {
 		return nil, nil, ErrNotConnected
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -206,7 +206,7 @@ func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ pr
 // so a durable hub queue entry would be both pointless and unavailable when
 // the NAS is offline.
 func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, recipient []byte, typ protocol.MessageType, body []byte, threadID []byte) error {
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}
@@ -237,7 +237,7 @@ func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, 
 }
 
 func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}
@@ -473,7 +473,7 @@ func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer tran
 }
 
 func (s *Service) currentEpochKey(epoch uint32) []byte {
-	key, _ := s.keys.GroupKey(epoch)
+	key, _ := s.keys.GroupKey(s.hub.GroupID, epoch)
 	return key
 }
 
@@ -1084,7 +1084,7 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored manifest: %w", err))
 				continue
 			}
-			key, err := s.keys.GroupKey(m.Epoch)
+			key, err := s.keys.GroupKey(s.hub.GroupID, m.Epoch)
 			if err != nil {
 				// A late KeyGrant can arrive later; keep the row for the next
 				// connection instead of destroying a valid pending transfer.

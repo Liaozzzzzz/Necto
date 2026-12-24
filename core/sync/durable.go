@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
@@ -27,7 +28,10 @@ type DurableGuardOptions struct {
 // seen_messages / applied_fingerprints tables in localstore. Evaluate checks
 // memory first (fast path, self-origin ordering), then the database.
 type DurableGuard struct {
-	mem        *clipboard.LoopGuard
+	mu         sync.Mutex
+	self       []byte
+	mem        map[string]*clipboard.LoopGuard
+	opts       DurableGuardOptions
 	store      *localstore.Store
 	now        func() int64
 	appliedTTL int64
@@ -51,25 +55,48 @@ func NewDurableGuard(opts DurableGuardOptions) (*DurableGuard, error) {
 	if seenTTL == 0 {
 		seenTTL = clipboard.DefaultSeenTTLMs
 	}
+	self := append([]byte(nil), opts.SelfDeviceID...)
 	mem, err := clipboard.NewLoopGuard(clipboard.LoopGuardOptions{
-		SelfDeviceID: opts.SelfDeviceID, Now: now,
+		SelfDeviceID: self, Now: now,
 		AppliedTTLMs: appliedTTL, SeenTTLMs: seenTTL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadDurableGuard, err)
 	}
-	return &DurableGuard{mem: mem, store: opts.Store, now: now, appliedTTL: appliedTTL, seenTTL: seenTTL}, nil
+	return &DurableGuard{self: self, mem: map[string]*clipboard.LoopGuard{"": mem},
+		opts: opts, store: opts.Store, now: now, appliedTTL: appliedTTL, seenTTL: seenTTL}, nil
+}
+
+func (g *DurableGuard) guardFor(groupID []byte) (*clipboard.LoopGuard, error) {
+	key := string(groupID)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if lg, ok := g.mem[key]; ok {
+		return lg, nil
+	}
+	lg, err := clipboard.NewLoopGuard(clipboard.LoopGuardOptions{
+		SelfDeviceID: g.self, Now: g.now, AppliedTTLMs: g.appliedTTL, SeenTTLMs: g.seenTTL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	g.mem[key] = lg
+	return lg, nil
 }
 
 // Evaluate applies the anti-loop checks: self origin, in-memory dedupe,
 // persistent msg_id dedupe, then persistent applied-fingerprint check.
-func (g *DurableGuard) Evaluate(ctx context.Context, msgID, origin, contentID []byte, seq uint64) (clipboard.Decision, error) {
-	decision, err := g.mem.Evaluate(msgID, origin, contentID, seq)
+func (g *DurableGuard) Evaluate(ctx context.Context, groupID, msgID, origin, contentID []byte, seq uint64) (clipboard.Decision, error) {
+	mem, err := g.guardFor(groupID)
+	if err != nil {
+		return clipboard.DecisionAccept, err
+	}
+	decision, err := mem.Evaluate(msgID, origin, contentID, seq)
 	if err != nil || decision != clipboard.DecisionAccept {
 		return decision, err
 	}
 	now := g.now()
-	seen, err := g.store.HasSeen(ctx, msgID, now)
+	seen, err := g.store.HasGroupSeen(ctx, groupID, msgID, now)
 	if err != nil {
 		return clipboard.DecisionAccept, err
 	}
@@ -88,18 +115,26 @@ func (g *DurableGuard) Evaluate(ctx context.Context, msgID, origin, contentID []
 }
 
 // MarkSeen writes both in-memory keys and the persistent msg_id row.
-func (g *DurableGuard) MarkSeen(ctx context.Context, msgID, origin []byte, seq uint64) error {
-	if err := g.mem.MarkSeen(msgID, origin, seq); err != nil {
+func (g *DurableGuard) MarkSeen(ctx context.Context, groupID, msgID, origin []byte, seq uint64) error {
+	mem, err := g.guardFor(groupID)
+	if err != nil {
+		return err
+	}
+	if err := mem.MarkSeen(msgID, origin, seq); err != nil {
 		return err
 	}
 	now := g.now()
-	return g.store.RecordSeen(ctx, msgID, now, now+g.seenTTL)
+	return g.store.RecordGroupSeen(ctx, groupID, msgID, now, now+g.seenTTL)
 }
 
 // RecordApplied records a recently applied content fingerprint in memory and
 // in localstore.
-func (g *DurableGuard) RecordApplied(ctx context.Context, contentID []byte) error {
-	if err := g.mem.RecordApplied(contentID); err != nil {
+func (g *DurableGuard) RecordApplied(ctx context.Context, groupID, contentID []byte) error {
+	mem, err := g.guardFor(groupID)
+	if err != nil {
+		return err
+	}
+	if err := mem.RecordApplied(contentID); err != nil {
 		return err
 	}
 	fp := clipboard.AppliedFingerprint(contentID)

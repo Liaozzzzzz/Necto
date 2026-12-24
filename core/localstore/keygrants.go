@@ -23,7 +23,7 @@ const (
 // Body is opaque ciphertext; the hub never sees its plaintext.
 type OutgoingKeyGrant struct {
 	GrantID     []byte
-	GroupID      []byte
+	GroupID     []byte
 	Epoch       uint32
 	GrantTo     []byte
 	Body        []byte

@@ -292,7 +292,7 @@ func (s *Service) sendFolderFile(ctx context.Context, folder *folderRuntime, ent
 	if s.chunks == nil {
 		return fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}

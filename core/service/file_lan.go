@@ -100,7 +100,7 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 	if peer.State != localstore.PeerActive {
 		return nil, errors.New("service: LAN peer is not active")
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return nil, err
 	}

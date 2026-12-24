@@ -18,6 +18,10 @@ import (
 // (origin, seq). Callers may treat it as an idempotent redelivery.
 var ErrDuplicateEvent = errors.New("localstore: event already exists")
 
+// ErrItemTombstoned means the item was deleted; a late content copy must not
+// recreate it. Callers only add the group id and resend the delete state.
+var ErrItemTombstoned = errors.New("localstore: item is tombstoned")
+
 // RemoteText is one authenticated ClipPut text event received from a peer.
 // EventID, Origin and ContentID are protocol byte strings, not hex text.
 type RemoteText struct {
@@ -41,6 +45,8 @@ type RemoteText struct {
 type RemoteContent struct {
 	EventID       []byte
 	Origin        []byte
+	OriginID      []byte
+	GroupID       []byte
 	Seq           uint64
 	ContentID     []byte
 	Kind          int
@@ -84,6 +90,18 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	}
 	if len(in.Origin) != ids.DeviceIDSize {
 		return out, fmt.Errorf("localstore: remote origin is %d bytes, want %d", len(in.Origin), ids.DeviceIDSize)
+	}
+	legacy := len(in.OriginID) == 0
+	if legacy {
+		// Compatibility for callers/tests that predate origin_id: use the
+		// local event id as the item identity.
+		in.OriginID = append([]byte(nil), in.EventID...)
+	}
+	if len(in.OriginID) != ids.GroupIDSize {
+		return out, fmt.Errorf("localstore: remote origin_id is %d bytes, want %d", len(in.OriginID), ids.GroupIDSize)
+	}
+	if len(in.GroupID) != 0 && len(in.GroupID) != ids.GroupIDSize {
+		return out, fmt.Errorf("localstore: remote group_id is %d bytes, want %d", len(in.GroupID), ids.GroupIDSize)
 	}
 	if len(in.ContentID) != ids.ContentIDSize {
 		return out, fmt.Errorf("localstore: remote content_id is %d bytes, want %d", len(in.ContentID), ids.ContentIDSize)
@@ -131,15 +149,41 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The same (origin, seq) with a different content_id is not a replay:
-	// the sender restarted its local sequence counter (fresh install or a
-	// cleared history database). Rejecting it as a duplicate would silently
-	// drop every new clip up to the counter the receiver already saw.
-	var existing []byte
+	// Item identity is (origin_device, origin_id). A second group's copy only
+	// adds the group id; it never creates a history row or rewrites content.
+	var existingContent []byte
 	err = tx.QueryRowContext(ctx, `
-		SELECT event_id FROM clip_events
-		 WHERE event_id = ? OR (origin = ? AND seq = ? AND content_id = ?)
-		 LIMIT 1`, in.EventID, in.Origin, in.Seq, in.ContentID).Scan(&existing)
+		SELECT content_id FROM items WHERE origin_device = ? AND origin_id = ?`,
+		in.Origin, in.OriginID).Scan(&existingContent)
+	if err == nil {
+		if !bytes.Equal(existingContent, in.ContentID) {
+			return out, ErrItemContentMismatch
+		}
+		return out, ErrDuplicateEvent
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return out, fmt.Errorf("localstore: check existing item: %w", err)
+	}
+	var tomb int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT expires_at_ms FROM tombstones WHERE origin_device = ? AND origin_id = ?`,
+		in.Origin, in.OriginID).Scan(&tomb)
+	if err == nil && tomb > in.ReceivedAtMs {
+		return out, ErrItemTombstoned
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, fmt.Errorf("localstore: check tombstone: %w", err)
+	}
+	// The same event_id is always a replay, and legacy (origin, seq) rows keep
+	// their old replay semantics.
+	var existing []byte
+	query := `SELECT event_id FROM clip_events WHERE event_id = ?`
+	args := []any{in.EventID}
+	if legacy {
+		query += ` OR (origin = ? AND seq = ? AND content_id = ?)`
+		args = append(args, in.Origin, in.Seq, in.ContentID)
+	}
+	err = tx.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&existing)
 	if err == nil {
 		return out, ErrDuplicateEvent
 	}
@@ -168,12 +212,20 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 		appliedAt = *in.AppliedAtMs
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO clip_events(event_id, origin, seq, content_id, kind, created_at_ms,
+		INSERT INTO clip_events(event_id, origin, origin_device, origin_id, seq, content_id, kind, created_at_ms,
 		                        received_at_ms, pinned, apply_state, applied_at_ms, preview)
-		VALUES (?,?,?,?,?,?,?,0,?,?,?)`,
-		in.EventID, in.Origin, in.Seq, in.ContentID, in.Kind, in.CreatedAtMs, in.ReceivedAtMs,
+		VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?)`,
+		in.EventID, in.Origin, in.Origin, in.OriginID, in.Seq, in.ContentID, in.Kind, in.CreatedAtMs, in.ReceivedAtMs,
 		in.ApplyState, appliedAt, in.Preview); err != nil {
 		return out, fmt.Errorf("localstore: insert remote event: %w", err)
+	}
+	item := Item{OriginDevice: in.Origin, OriginID: in.OriginID, EventID: in.EventID,
+		ContentID: in.ContentID, CreatedAtMs: in.CreatedAtMs}
+	if len(in.GroupID) == ids.GroupIDSize {
+		item.Groups = [][]byte{in.GroupID}
+	}
+	if err := createItemTx(ctx, tx, item); err != nil {
+		return out, fmt.Errorf("localstore: create item: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("localstore: commit remote insert: %w", err)
@@ -182,7 +234,7 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 		ID: eventUUID.String(), Kind: in.Kind, Preview: in.Preview, SizeBytes: int64(len(inline)),
 		CreatedAtMs: in.CreatedAtMs, ReceivedAtMs: in.ReceivedAtMs, Pinned: false,
 		ApplyState: in.ApplyState,
-		Origin:     fmt.Sprintf("%x", in.Origin), Seq: in.Seq,
+		Origin:     fmt.Sprintf("%x", in.Origin), OriginID: fmt.Sprintf("%x", in.OriginID), Seq: in.Seq,
 		Sensitive: in.Sensitive, SensitiveRule: in.SensitiveRule, DegradedFrom: in.DegradedFrom,
 	}
 	if in.AppliedAtMs != nil {

@@ -102,7 +102,7 @@ func (s *Service) sendNotificationEnvelope(
 	if client == nil {
 		return ErrNotConnected
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}

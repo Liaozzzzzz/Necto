@@ -116,7 +116,7 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 	if client == nil && !s.localOnlyGroup {
 		return ErrNotConnected
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}
@@ -305,7 +305,7 @@ func (s *Service) failPendingBlobClip(ctx context.Context, p *pendingBlobClip, r
 	s.fileListMu.Lock()
 	delete(s.pendingBlobClips, p.eventKey)
 	s.fileListMu.Unlock()
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 	return s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, reason, 0)
 }
 
@@ -357,7 +357,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 			return nil
 		}
 		if s.apply == nil {
-			_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+			_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 			_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, "no clipboard applier configured", 0)
 			s.fileListMu.Lock()
 			delete(s.pendingBlobClips, eventKey)
@@ -365,7 +365,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 			return nil
 		}
 		if err := s.apply(ctx, string(data)); err != nil {
-			_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+			_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 			_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckFailed, "clipboard apply failed", 0)
 			s.fileListMu.Lock()
 			delete(s.pendingBlobClips, eventKey)
@@ -376,8 +376,8 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 		if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
 			return err
 		}
-		_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
-		_ = s.guard.RecordApplied(ctx, p.clip.ContentID)
+		_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+		_ = s.guard.RecordApplied(ctx, p.env.GroupID, p.clip.ContentID)
 		client := s.currentHubClient()
 		if client == nil {
 			client = p.client
@@ -418,7 +418,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 	applyClip.Blob = nil
 	if err := s.applyClip(ctx, applyClip); err != nil {
 		s.logger.Warn("apply blob rich clip failed", "kind", p.clip.Kind, "error", err)
-		_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+		_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 		_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckFailed, "clipboard apply failed", 0)
 		s.fileListMu.Lock()
 		delete(s.pendingBlobClips, eventKey)
@@ -429,8 +429,8 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 	if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
 		return err
 	}
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
-	_ = s.guard.RecordApplied(ctx, p.clip.ContentID)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.RecordApplied(ctx, p.env.GroupID, p.clip.ContentID)
 	client := s.currentHubClient()
 	if client == nil {
 		client = p.client
@@ -452,7 +452,7 @@ func (s *Service) finishStaleBlobClip(ctx context.Context, p *pendingBlobClip, e
 	if client == nil {
 		client = p.client
 	}
-	_ = s.guard.MarkSeen(ctx, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+	_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
 	_ = s.completeClipEnvelope(ctx, client, p.env, p.clip, p.key, clipboard.AckStored, staleClipReason, 0)
 	if s.onEvent != nil {
 		s.onEvent(ev)

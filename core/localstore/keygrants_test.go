@@ -9,7 +9,7 @@ import (
 func outgoingGrantFixture(recipient byte, epoch uint32, now int64) OutgoingKeyGrant {
 	return OutgoingKeyGrant{
 		GrantID:     bytes.Repeat([]byte{recipient}, 16),
-		GroupID:      bytes.Repeat([]byte{0x11}, 16),
+		GroupID:     bytes.Repeat([]byte{0x11}, 16),
 		Epoch:       epoch,
 		GrantTo:     bytes.Repeat([]byte{recipient}, 16),
 		Body:        []byte{0xa1, 0x01, 0x02},

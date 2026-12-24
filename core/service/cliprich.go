@@ -89,7 +89,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 		Sensitive: clip.Sensitive, DegradedFrom: degradedKind(clip.DegradedFrom),
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		result, reason, appliedAtMs, _, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
 		if outcomeErr != nil {
 			return outcomeErr
@@ -99,7 +99,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	if err != nil {
 		return err
 	}
-	if err := s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq); err != nil {
+	if err := s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq); err != nil {
 		return err
 	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
@@ -124,7 +124,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 					if err := s.store.MarkAppliedDegraded(ctx, ev.ID, int(clip.Kind), appliedAtMs); err != nil {
 						return err
 					}
-					_ = s.guard.RecordApplied(ctx, clip.ContentID)
+					_ = s.guard.RecordApplied(ctx, env.GroupID, clip.ContentID)
 					ev.ApplyState = 1
 					ev.AppliedAtMs = appliedAtMs
 					ev.DegradedFrom = int(clip.Kind)
@@ -155,7 +155,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	if err := s.store.MarkApplied(ctx, ev.ID, appliedAtMs); err != nil {
 		return err
 	}
-	_ = s.guard.RecordApplied(ctx, clip.ContentID)
+	_ = s.guard.RecordApplied(ctx, env.GroupID, clip.ContentID)
 	ev.ApplyState = 1
 	ev.AppliedAtMs = appliedAtMs
 	if s.onEvent != nil {

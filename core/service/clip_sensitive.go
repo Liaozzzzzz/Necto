@@ -20,7 +20,7 @@ import (
 func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClient, env envelope.Envelope,
 	clip clipboard.ClipPut, key []byte, nowMs int64) error {
 	if clip.Payload.Inline == nil || clip.Kind == protocol.KindFileList {
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 			"sensitive content needs manual confirmation", 0)
 	}
@@ -46,12 +46,12 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 			Sensitive: true, SensitiveRule: "peer", DegradedFrom: degradedKind(clip.DegradedFrom),
 		})
 	default:
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped,
 			"sensitive content needs manual confirmation", 0)
 	}
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
-		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+		_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 		result, reason, appliedAtMs, _, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
 		if outcomeErr != nil {
 			return outcomeErr
@@ -61,7 +61,7 @@ func (s *Service) handleSensitiveRemoteClip(ctx context.Context, client hubClien
 	if err != nil {
 		return err
 	}
-	_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
+	_ = s.guard.MarkSeen(ctx, env.GroupID, env.MsgID, clip.Origin, clip.Seq)
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}

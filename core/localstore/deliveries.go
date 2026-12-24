@@ -39,6 +39,7 @@ type Delivery struct {
 	EventID     []byte
 	PeerID      []byte
 	MsgID       []byte
+	GroupID     []byte
 	State       DeliveryState
 	Attempts    int
 	NextTryMs   int64
@@ -123,11 +124,11 @@ func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []b
 		}
 		seen[string(peer)] = struct{}{}
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO deliveries(event_id, peer_id, msg_id, state, attempts, next_try_ms,
+			INSERT INTO deliveries(msg_id, peer_id, event_id, group_id, state, attempts, next_try_ms,
 			                       created_at_ms, updated_at_ms, expires_at_ms, acked_at_ms, reason)
-			VALUES (?,?,?,?,0,0,?,?,?,?,?)
-			ON CONFLICT(event_id, peer_id) DO NOTHING`,
-			eventID, peer, msgID, int(DeliveryRejected), nowMs, nowMs, expiresAtMs, nowMs, reason)
+			VALUES (?,?,?,?,?,0,0,?,?,?,?,?)
+			ON CONFLICT(msg_id, peer_id) DO NOTHING`,
+			msgID, peer, eventID, s.groupForMessageLocked(ctx, tx, msgID), int(DeliveryRejected), nowMs, nowMs, expiresAtMs, nowMs, reason)
 		if err != nil {
 			return 0, fmt.Errorf("localstore: insert rejected delivery: %w", err)
 		}
@@ -140,12 +141,22 @@ func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []b
 	return total, nil
 }
 
+func (s *Store) groupForMessageLocked(ctx context.Context, tx *sql.Tx, msgID []byte) []byte {
+	var groupID []byte
+	err := tx.QueryRowContext(ctx, `SELECT group_id FROM outbox WHERE msg_id = ?`, msgID).Scan(&groupID)
+	if err != nil || len(groupID) != ids.GroupIDSize {
+		return zeroGroupID
+	}
+	return groupID
+}
+
 func (s *Store) insertDeliveriesLocked(ctx context.Context, eventID, msgID []byte, peers [][]byte, nowMs, nextTryMs, expiresAtMs int64) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("localstore: begin deliveries: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	groupID := s.groupForMessageLocked(ctx, tx, msgID)
 	seen := make(map[string]struct{}, len(peers))
 	total := 0
 	for _, peer := range peers {
@@ -157,11 +168,11 @@ func (s *Store) insertDeliveriesLocked(ctx context.Context, eventID, msgID []byt
 		}
 		seen[string(peer)] = struct{}{}
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO deliveries(event_id, peer_id, msg_id, state, attempts, next_try_ms,
+			INSERT INTO deliveries(msg_id, peer_id, event_id, group_id, state, attempts, next_try_ms,
 			                       created_at_ms, updated_at_ms, expires_at_ms)
-			VALUES (?,?,?,0,0,?,?,?,?)
-			ON CONFLICT(event_id, peer_id) DO NOTHING`,
-			eventID, peer, msgID, nextTryMs, nowMs, nowMs, expiresAtMs)
+			VALUES (?,?,?,?,0,0,?,?,?,?)
+			ON CONFLICT(msg_id, peer_id) DO NOTHING`,
+			msgID, peer, eventID, groupID, nextTryMs, nowMs, nowMs, expiresAtMs)
 		if err != nil {
 			return 0, fmt.Errorf("localstore: insert delivery: %w", err)
 		}
@@ -209,10 +220,10 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO outbox(msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms, last_error)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		e.MsgID, e.Kind, len(peers), e.Payload, e.CreatedAtMs, e.State, e.Attempts,
-		nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError)); err != nil {
+		INSERT INTO outbox(msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms, last_error)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		e.MsgID, normalizeOutboxGroup(e), e.Kind, len(peers), e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
+		e.State, e.Attempts, nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError)); err != nil {
 		if isUniqueConstraint(err) {
 			return fmt.Errorf("localstore: outbox message %x already exists", e.MsgID)
 		}
@@ -241,7 +252,7 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 	return nil
 }
 
-const deliveryColumns = `event_id, peer_id, msg_id, state, attempts, next_try_ms,
+const deliveryColumns = `event_id, peer_id, msg_id, group_id, state, attempts, next_try_ms,
 	created_at_ms, updated_at_ms, expires_at_ms, acked_at_ms, reason, last_error`
 
 func scanDelivery(scanner interface{ Scan(...any) error }) (Delivery, error) {
@@ -249,7 +260,7 @@ func scanDelivery(scanner interface{ Scan(...any) error }) (Delivery, error) {
 	var state int
 	var acked sql.NullInt64
 	var reason, lastError sql.NullString
-	err := scanner.Scan(&d.EventID, &d.PeerID, &d.MsgID, &state, &d.Attempts, &d.NextTryMs,
+	err := scanner.Scan(&d.EventID, &d.PeerID, &d.MsgID, &d.GroupID, &state, &d.Attempts, &d.NextTryMs,
 		&d.CreatedAtMs, &d.UpdatedAtMs, &d.ExpiresAtMs, &acked, &reason, &lastError)
 	if err != nil {
 		return d, err
@@ -513,6 +524,15 @@ func (s *Store) ExpireDeliveries(ctx context.Context, nowMs int64) (int64, error
 // only updates a non-terminal row for the matching (event, peer), and returns
 // false for duplicates, unknown events, or acks from a device not targeted.
 func (s *Store) AckDelivery(ctx context.Context, eventID, peerID []byte, result uint8, reason string, nowMs int64) (bool, error) {
+	return s.ackDelivery(ctx, eventID, nil, peerID, result, reason, nowMs)
+}
+
+// AckDeliveryForGroup applies one ClipAck to the copy delivered in one group.
+func (s *Store) AckDeliveryForGroup(ctx context.Context, eventID, groupID, peerID []byte, result uint8, reason string, nowMs int64) (bool, error) {
+	return s.ackDelivery(ctx, eventID, groupID, peerID, result, reason, nowMs)
+}
+
+func (s *Store) ackDelivery(ctx context.Context, eventID, groupID, peerID []byte, result uint8, reason string, nowMs int64) (bool, error) {
 	if len(eventID) != ids.MsgIDSize {
 		return false, fmt.Errorf("localstore: delivery event_id is %d bytes", len(eventID))
 	}
@@ -543,13 +563,18 @@ func (s *Store) AckDelivery(ctx context.Context, eventID, peerID []byte, result 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.ExecContext(ctx, `
+	query := `
 		UPDATE deliveries
 		   SET state = ?, acked_at_ms = ?, updated_at_ms = ?, next_try_ms = 0,
 		       reason = CASE WHEN ? <> '' THEN ? ELSE reason END,
 		       last_error = NULLIF(?, '')
-		 WHERE event_id = ? AND peer_id = ? AND state IN (0,1)`,
-		int(state), nowMs, nowMs, reason, reason, lastError, eventID, peerID)
+		 WHERE event_id = ? AND peer_id = ? AND state IN (0,1)`
+	args := []any{int(state), nowMs, nowMs, reason, reason, lastError, eventID, peerID}
+	if len(groupID) == ids.GroupIDSize {
+		query += ` AND group_id = ?`
+		args = append(args, groupID)
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, fmt.Errorf("localstore: ack delivery: %w", err)
 	}
@@ -561,6 +586,15 @@ func (s *Store) AckDelivery(ctx context.Context, eventID, peerID []byte, result 
 // resend, clearing its terminal state and giving it a fresh retry window. The
 // caller is responsible for sending the original outbox payload.
 func (s *Store) RetryDelivery(ctx context.Context, eventID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
+	return s.retryDelivery(ctx, eventID, nil, peerID, nowMs, nextTryMs, expiresAtMs)
+}
+
+// RetryDeliveryForGroup resets one recipient's copy in one group.
+func (s *Store) RetryDeliveryForGroup(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
+	return s.retryDelivery(ctx, eventID, groupID, peerID, nowMs, nextTryMs, expiresAtMs)
+}
+
+func (s *Store) retryDelivery(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
 	if len(eventID) != ids.MsgIDSize {
 		return false, fmt.Errorf("localstore: delivery event_id is %d bytes", len(eventID))
 	}
@@ -572,12 +606,17 @@ func (s *Store) RetryDelivery(ctx context.Context, eventID, peerID []byte, nowMs
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.ExecContext(ctx, `
+	query := `
 		UPDATE deliveries
 		   SET state = 0, attempts = 0, next_try_ms = ?, updated_at_ms = ?,
 		       expires_at_ms = ?, acked_at_ms = NULL, reason = NULL, last_error = NULL
-		 WHERE event_id = ? AND peer_id = ?`,
-		nextTryMs, nowMs, expiresAtMs, eventID, peerID)
+		 WHERE event_id = ? AND peer_id = ?`
+	args := []any{nextTryMs, nowMs, expiresAtMs, eventID, peerID}
+	if len(groupID) == ids.GroupIDSize {
+		query += ` AND group_id = ?`
+		args = append(args, groupID)
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, fmt.Errorf("localstore: retry delivery: %w", err)
 	}

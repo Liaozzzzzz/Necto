@@ -38,7 +38,7 @@ func TestQueuedKeyGrantIsInstalledAndAckedOnConnect(t *testing.T) {
 	defer stopB()
 	waitConnected(t, b.svc)
 	waitFor(t, func() bool {
-		k, err := b.keys.GroupKey(2)
+		k, err := b.keys.GroupKey(nil, 2)
 		return err == nil && bytes.Equal(k, newKey) && b.svc.Status().Epoch == 2
 	}, "B to install epoch 2 key from queued KeyGrant")
 	waitFor(t, func() bool {
@@ -89,7 +89,7 @@ func TestOnlineKeyGrantPushFromMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		k, err := b.keys.GroupKey(3)
+		k, err := b.keys.GroupKey(nil, 3)
 		return err == nil && bytes.Equal(k, newKey) && b.svc.Status().Epoch == 3
 	}, "online KeyGrant push to install epoch 3")
 	waitFor(t, func() bool {

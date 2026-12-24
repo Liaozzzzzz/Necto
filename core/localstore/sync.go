@@ -7,7 +7,48 @@ import (
 	"fmt"
 )
 
-// RecordSeen records an inbound message id until expiresAtMs. Re-recording the
+// RecordGroupSeen records an inbound message id for one group until expiresAtMs.
+func (s *Store) RecordGroupSeen(ctx context.Context, groupID, msgID []byte, seenAtMs, expiresAtMs int64) error {
+	if len(groupID) != 16 {
+		return fmt.Errorf("localstore: group_id is %d bytes, want 16", len(groupID))
+	}
+	if len(msgID) != 16 {
+		return fmt.Errorf("localstore: msg_id is %d bytes, want 16", len(msgID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO seen_messages(group_id, msg_id, seen_at_ms, expires_at_ms)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(group_id, msg_id) DO UPDATE SET
+		  seen_at_ms = excluded.seen_at_ms,
+		  expires_at_ms = excluded.expires_at_ms`,
+		groupID, msgID, seenAtMs, expiresAtMs)
+	if err != nil {
+		return fmt.Errorf("localstore: record seen message: %w", err)
+	}
+	return nil
+}
+
+// HasGroupSeen reports whether (group_id, msg_id) is present and unexpired.
+func (s *Store) HasGroupSeen(ctx context.Context, groupID, msgID []byte, nowMs int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var one int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM seen_messages WHERE group_id = ? AND msg_id = ? AND expires_at_ms > ?`,
+		groupID, msgID, nowMs).Scan(&one)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("localstore: query seen message: %w", err)
+	}
+	return true, nil
+}
+
+// RecordSeen records an inbound message id until expiresAtMs. It uses the
+// legacy zero group for callers that do not yet carry a group context. Re-recording the
 // same id extends its expiry (upsert).
 func (s *Store) RecordSeen(ctx context.Context, msgID []byte, seenAtMs, expiresAtMs int64) error {
 	if len(msgID) != 16 {
@@ -16,12 +57,12 @@ func (s *Store) RecordSeen(ctx context.Context, msgID []byte, seenAtMs, expiresA
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO seen_messages(msg_id, seen_at_ms, expires_at_ms)
-		VALUES (?, ?, ?)
-		ON CONFLICT(msg_id) DO UPDATE SET
+		INSERT INTO seen_messages(group_id, msg_id, seen_at_ms, expires_at_ms)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(group_id, msg_id) DO UPDATE SET
 		  seen_at_ms = excluded.seen_at_ms,
 		  expires_at_ms = excluded.expires_at_ms`,
-		msgID, seenAtMs, expiresAtMs)
+		zeroGroupID, msgID, seenAtMs, expiresAtMs)
 	if err != nil {
 		return fmt.Errorf("localstore: record seen message: %w", err)
 	}
@@ -34,7 +75,8 @@ func (s *Store) HasSeen(ctx context.Context, msgID []byte, nowMs int64) (bool, e
 	defer s.mu.Unlock()
 	var one int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT 1 FROM seen_messages WHERE msg_id = ? AND expires_at_ms > ?`, msgID, nowMs).Scan(&one)
+		`SELECT 1 FROM seen_messages WHERE group_id = ? AND msg_id = ? AND expires_at_ms > ?`,
+		zeroGroupID, msgID, nowMs).Scan(&one)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

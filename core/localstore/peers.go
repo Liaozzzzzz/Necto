@@ -35,7 +35,7 @@ var (
 // the clear (they are public); private identity material lives in keystore.
 type Peer struct {
 	DeviceID     []byte
-	GroupID       []byte
+	GroupID      []byte
 	Name         string
 	Platform     uint8
 	IDPub        []byte
@@ -77,10 +77,10 @@ func (p Peer) Validate() error {
 	return nil
 }
 
-// UpsertPeer adds or updates one member. Mutable display/routing fields may be
-// updated, but public keys and group_id cannot change. Revoked rows are never
-// resurrected by this method; callers must not silently undo a removal.
-func (s *Store) UpsertPeer(ctx context.Context, p Peer) error {
+// UpsertMember adds or updates one group member. Mutable display fields may be
+// updated, but public keys cannot change for the same (group, device) pair.
+// Revoked rows are never resurrected by this method.
+func (s *Store) UpsertMember(ctx context.Context, p Peer) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -88,30 +88,29 @@ func (s *Store) UpsertPeer(ctx context.Context, p Peer) error {
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("localstore: begin peer upsert: %w", err)
+		return fmt.Errorf("localstore: begin member upsert: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var oldGroup, oldIDPub, oldXPub []byte
+	var oldIDPub, oldXPub []byte
 	var oldState int
 	err = tx.QueryRowContext(ctx,
-		`SELECT group_id, id_pub, x_pub, state FROM peers WHERE device_id = ?`, p.DeviceID).
-		Scan(&oldGroup, &oldIDPub, &oldXPub, &oldState)
+		`SELECT id_pub, x_pub, state FROM group_members WHERE group_id = ? AND device_id = ?`,
+		p.GroupID, p.DeviceID).Scan(&oldIDPub, &oldXPub, &oldState)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO peers(device_id, group_id, name, platform, id_pub, x_pub,
-			                  capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms)
+			INSERT INTO group_members(group_id, device_id, name, platform, id_pub, x_pub,
+			                          capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), ?, NULLIF(?, 0))`,
-			p.DeviceID, p.GroupID, p.Name, p.Platform, p.IDPub, p.XPub,
+			p.GroupID, p.DeviceID, p.Name, p.Platform, p.IDPub, p.XPub,
 			p.Capabilities, p.JoinedAtMs, p.LastSeenMs, int(p.State), p.RevokedAtMs)
 		if err != nil {
-			return fmt.Errorf("localstore: insert peer: %w", err)
+			return fmt.Errorf("localstore: insert member: %w", err)
 		}
 	case err != nil:
-		return fmt.Errorf("localstore: read peer for upsert: %w", err)
+		return fmt.Errorf("localstore: read member for upsert: %w", err)
 	default:
-		if string(oldGroup) != string(p.GroupID) || string(oldIDPub) != string(p.IDPub) ||
-			string(oldXPub) != string(p.XPub) {
+		if !bytes.Equal(oldIDPub, p.IDPub) || !bytes.Equal(oldXPub, p.XPub) {
 			return ErrPeerConflict
 		}
 		if PeerState(oldState) == PeerRevoked && p.State == PeerActive {
@@ -122,23 +121,85 @@ func (s *Store) UpsertPeer(ctx context.Context, p Peer) error {
 		}
 		// JoinedAtMs is authoritative once set; LastSeenMs only moves forward.
 		_, err = tx.ExecContext(ctx, `
-			UPDATE peers SET name = ?, platform = ?, capabilities = ?,
+			UPDATE group_members SET name = ?, platform = ?, capabilities = ?,
 			       last_seen_ms = CASE
 			           WHEN last_seen_ms IS NULL OR last_seen_ms < ? THEN NULLIF(?, 0)
 			           ELSE last_seen_ms END
-			WHERE device_id = ?`,
-			p.Name, p.Platform, p.Capabilities, p.LastSeenMs, p.LastSeenMs, p.DeviceID)
+			WHERE group_id = ? AND device_id = ?`,
+			p.Name, p.Platform, p.Capabilities, p.LastSeenMs, p.LastSeenMs, p.GroupID, p.DeviceID)
 		if err != nil {
-			return fmt.Errorf("localstore: update peer: %w", err)
+			return fmt.Errorf("localstore: update member: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("localstore: commit peer upsert: %w", err)
+		return fmt.Errorf("localstore: commit member upsert: %w", err)
+	}
+	// Keep the device display row in sync (best effort; the member row is the
+	// authorization record).
+	if err := s.upsertDevice(ctx, p); err != nil {
+		return err
 	}
 	return nil
 }
 
-// GetPeer returns one member (active or revoked).
+func (s *Store) upsertDevice(ctx context.Context, p Peer) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO devices(device_id, name, platform, capabilities, last_seen_ms)
+		VALUES (?, ?, ?, ?, NULLIF(?, 0))
+		ON CONFLICT(device_id) DO UPDATE SET
+		  name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE devices.name END,
+		  platform = CASE WHEN excluded.platform <> 0 THEN excluded.platform ELSE devices.platform END,
+		  capabilities = excluded.capabilities,
+		  last_seen_ms = CASE WHEN excluded.last_seen_ms IS NULL THEN devices.last_seen_ms
+		                      ELSE MAX(COALESCE(devices.last_seen_ms, 0), excluded.last_seen_ms) END`,
+		p.DeviceID, p.Name, p.Platform, p.Capabilities, p.LastSeenMs)
+	if err != nil {
+		return fmt.Errorf("localstore: upsert device: %w", err)
+	}
+	return nil
+}
+
+// UpsertPeer is the device-unscoped compatibility entry point. The peer's
+// GroupID selects the membership row.
+func (s *Store) UpsertPeer(ctx context.Context, p Peer) error { return s.UpsertMember(ctx, p) }
+
+// GetMember returns one member of one group (active or revoked).
+func (s *Store) GetMember(ctx context.Context, groupID, deviceID []byte) (Peer, error) {
+	var p Peer
+	if len(deviceID) != ids.DeviceIDSize {
+		return p, fmt.Errorf("localstore: member device_id is %d bytes", len(deviceID))
+	}
+	if len(groupID) != ids.GroupIDSize {
+		return p, fmt.Errorf("localstore: member group_id is %d bytes", len(groupID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var lastSeen, revokedAt sql.NullInt64
+	var state int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT group_id, device_id, name, platform, id_pub, x_pub,
+		       capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms
+		FROM group_members WHERE group_id = ? AND device_id = ?`, groupID, deviceID).
+		Scan(&p.GroupID, &p.DeviceID, &p.Name, &p.Platform, &p.IDPub, &p.XPub,
+			&p.Capabilities, &p.JoinedAtMs, &lastSeen, &state, &revokedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, ErrNotFound
+	}
+	if err != nil {
+		return p, fmt.Errorf("localstore: get member: %w", err)
+	}
+	p.State = PeerState(state)
+	if lastSeen.Valid {
+		p.LastSeenMs = lastSeen.Int64
+	}
+	if revokedAt.Valid {
+		p.RevokedAtMs = revokedAt.Int64
+	}
+	return p, nil
+}
+
+// GetPeer returns the first membership row for a device across all groups.
+// New group-scoped code should use GetMember.
 func (s *Store) GetPeer(ctx context.Context, deviceID []byte) (Peer, error) {
 	var p Peer
 	if len(deviceID) != ids.DeviceIDSize {
@@ -149,10 +210,11 @@ func (s *Store) GetPeer(ctx context.Context, deviceID []byte) (Peer, error) {
 	var lastSeen, revokedAt sql.NullInt64
 	var state int
 	err := s.db.QueryRowContext(ctx, `
-		SELECT device_id, group_id, name, platform, id_pub, x_pub,
+		SELECT group_id, device_id, name, platform, id_pub, x_pub,
 		       capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms
-		FROM peers WHERE device_id = ?`, deviceID).
-		Scan(&p.DeviceID, &p.GroupID, &p.Name, &p.Platform, &p.IDPub, &p.XPub,
+		FROM group_members WHERE device_id = ?
+		ORDER BY state, joined_at_ms, group_id LIMIT 1`, deviceID).
+		Scan(&p.GroupID, &p.DeviceID, &p.Name, &p.Platform, &p.IDPub, &p.XPub,
 			&p.Capabilities, &p.JoinedAtMs, &lastSeen, &state, &revokedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
@@ -170,20 +232,42 @@ func (s *Store) GetPeer(ctx context.Context, deviceID []byte) (Peer, error) {
 	return p, nil
 }
 
-// ListPeers returns active members ordered by join time and device_id. If
-// includeRevoked is true, revoked rows are included at the end.
+// ListGroupMembers returns the members of one group ordered by join time.
+func (s *Store) ListGroupMembers(ctx context.Context, groupID []byte, includeRevoked bool) ([]Peer, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("localstore: member group_id is %d bytes", len(groupID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	query := `
+		SELECT group_id, device_id, name, platform, id_pub, x_pub,
+		       capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms
+		FROM group_members WHERE group_id = ?`
+	if !includeRevoked {
+		query += ` AND state = 0`
+	}
+	query += ` ORDER BY (state != 0), joined_at_ms, device_id`
+	return s.queryMembers(ctx, query, groupID)
+}
+
+// ListPeers returns members across all groups. The group-unscoped view is kept
+// for compatibility; group-aware callers use ListGroupMembers.
 func (s *Store) ListPeers(ctx context.Context, includeRevoked bool) ([]Peer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	query := `
-		SELECT device_id, group_id, name, platform, id_pub, x_pub,
+		SELECT group_id, device_id, name, platform, id_pub, x_pub,
 		       capabilities, joined_at_ms, last_seen_ms, state, revoked_at_ms
-		FROM peers`
+		FROM group_members`
 	if !includeRevoked {
 		query += ` WHERE state = 0`
 	}
-	query += ` ORDER BY (state != 0), joined_at_ms, device_id`
-	rows, err := s.db.QueryContext(ctx, query)
+	query += ` ORDER BY (state != 0), joined_at_ms, device_id, group_id`
+	return s.queryMembers(ctx, query)
+}
+
+func (s *Store) queryMembers(ctx context.Context, query string, args ...any) ([]Peer, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("localstore: list peers: %w", err)
 	}
@@ -193,7 +277,7 @@ func (s *Store) ListPeers(ctx context.Context, includeRevoked bool) ([]Peer, err
 		var p Peer
 		var lastSeen, revokedAt sql.NullInt64
 		var state int
-		if err := rows.Scan(&p.DeviceID, &p.GroupID, &p.Name, &p.Platform, &p.IDPub, &p.XPub,
+		if err := rows.Scan(&p.GroupID, &p.DeviceID, &p.Name, &p.Platform, &p.IDPub, &p.XPub,
 			&p.Capabilities, &p.JoinedAtMs, &lastSeen, &state, &revokedAt); err != nil {
 			return nil, fmt.Errorf("localstore: scan peer: %w", err)
 		}
@@ -215,9 +299,68 @@ func (s *Store) ListPeers(ctx context.Context, includeRevoked bool) ([]Peer, err
 	return out, nil
 }
 
-// RevokePeer marks a member revoked at revokedAtMs. Revoking an already
-// revoked peer is a no-op; a missing peer returns ErrNotFound. The row is kept
-// so the UI can show its history and so it is not silently re-added.
+// SetMemberState transitions one group membership row. Revoking is idempotent.
+func (s *Store) SetMemberState(ctx context.Context, groupID, deviceID []byte, state PeerState, revokedAtMs int64) error {
+	if len(groupID) != ids.GroupIDSize || len(deviceID) != ids.DeviceIDSize {
+		return errors.New("localstore: invalid member state key")
+	}
+	if state == PeerRevoked && revokedAtMs <= 0 {
+		return errors.New("localstore: revoked_at_ms must be positive")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if state == PeerActive {
+		res, err := s.db.ExecContext(ctx,
+			`UPDATE group_members SET state = 0, revoked_at_ms = NULL
+			  WHERE group_id = ? AND device_id = ?`, groupID, deviceID)
+		if err != nil {
+			return fmt.Errorf("localstore: activate member: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE group_members SET state = 1, revoked_at_ms = ?
+		  WHERE group_id = ? AND device_id = ? AND state = 0`,
+		revokedAtMs, groupID, deviceID)
+	if err != nil {
+		return fmt.Errorf("localstore: revoke member: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 0 {
+		return nil
+	}
+	var exists int
+	err = s.db.QueryRowContext(ctx, `SELECT 1 FROM group_members WHERE group_id = ? AND device_id = ?`,
+		groupID, deviceID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("localstore: check revoked member: %w", err)
+	}
+	return nil
+}
+
+// DeleteMember removes one membership row outright (used when a local pair
+// is dissolved or a stale group is dropped).
+func (s *Store) DeleteMember(ctx context.Context, groupID, deviceID []byte) error {
+	if len(groupID) != ids.GroupIDSize || len(deviceID) != ids.DeviceIDSize {
+		return errors.New("localstore: invalid member key")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM group_members WHERE group_id = ? AND device_id = ?`, groupID, deviceID); err != nil {
+		return fmt.Errorf("localstore: delete member: %w", err)
+	}
+	return nil
+}
+
+// RevokePeer marks every active membership row for a device revoked. It is
+// the group-unscoped compatibility helper; group-aware callers use
+// SetMemberState.
 func (s *Store) RevokePeer(ctx context.Context, deviceID []byte, revokedAtMs int64) error {
 	if len(deviceID) != ids.DeviceIDSize {
 		return fmt.Errorf("localstore: peer device_id is %d bytes", len(deviceID))
@@ -228,7 +371,7 @@ func (s *Store) RevokePeer(ctx context.Context, deviceID []byte, revokedAtMs int
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE peers SET state = 1, revoked_at_ms = ? WHERE device_id = ? AND state = 0`,
+		`UPDATE group_members SET state = 1, revoked_at_ms = ? WHERE device_id = ? AND state = 0`,
 		revokedAtMs, deviceID)
 	if err != nil {
 		return fmt.Errorf("localstore: revoke peer: %w", err)
@@ -238,7 +381,7 @@ func (s *Store) RevokePeer(ctx context.Context, deviceID []byte, revokedAtMs int
 		return nil
 	}
 	var exists int
-	err = s.db.QueryRowContext(ctx, `SELECT 1 FROM peers WHERE device_id = ?`, deviceID).Scan(&exists)
+	err = s.db.QueryRowContext(ctx, `SELECT 1 FROM group_members WHERE device_id = ?`, deviceID).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -249,9 +392,7 @@ func (s *Store) RevokePeer(ctx context.Context, deviceID []byte, revokedAtMs int
 }
 
 // ReactivatePeer makes a revoked peer active again after the hub's active
-// DevList or a fresh pairing confirms the same group and public keys. It is
-// intentionally separate from UpsertPeer so silent resurrection stays
-// impossible; callers must have received a new trusted admission.
+// DevList or a fresh pairing confirms the same group and public keys.
 func (s *Store) ReactivatePeer(ctx context.Context, p Peer) error {
 	if p.State != PeerActive || p.RevokedAtMs != 0 {
 		return errors.New("localstore: reactivated peer must be active")
@@ -266,18 +407,19 @@ func (s *Store) ReactivatePeer(ctx context.Context, p Peer) error {
 		return fmt.Errorf("localstore: begin peer reactivate: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var oldGroup, oldIDPub, oldXPub []byte
+	var oldIDPub, oldXPub []byte
 	var oldState int
 	err = tx.QueryRowContext(ctx,
-		`SELECT group_id, id_pub, x_pub, state FROM peers WHERE device_id = ?`, p.DeviceID).
-		Scan(&oldGroup, &oldIDPub, &oldXPub, &oldState)
+		`SELECT id_pub, x_pub, state FROM group_members WHERE group_id = ? AND device_id = ?`,
+		p.GroupID, p.DeviceID).
+		Scan(&oldIDPub, &oldXPub, &oldState)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("localstore: read peer for reactivation: %w", err)
 	}
-	if !bytes.Equal(oldGroup, p.GroupID) || !bytes.Equal(oldIDPub, p.IDPub) || !bytes.Equal(oldXPub, p.XPub) {
+	if !bytes.Equal(oldIDPub, p.IDPub) || !bytes.Equal(oldXPub, p.XPub) {
 		return ErrPeerConflict
 	}
 	if PeerState(oldState) == PeerActive {
@@ -287,10 +429,10 @@ func (s *Store) ReactivatePeer(ctx context.Context, p Peer) error {
 		return fmt.Errorf("localstore: unknown peer state %d", oldState)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE peers SET state = 0, revoked_at_ms = NULL, name = ?, platform = ?,
+		`UPDATE group_members SET state = 0, revoked_at_ms = NULL, name = ?, platform = ?,
 		        capabilities = ?, joined_at_ms = ?, last_seen_ms = ?
-		  WHERE device_id = ? AND state = 1`,
-		p.Name, p.Platform, p.Capabilities, p.JoinedAtMs, p.LastSeenMs, p.DeviceID); err != nil {
+		  WHERE group_id = ? AND device_id = ? AND state = 1`,
+		p.Name, p.Platform, p.Capabilities, p.JoinedAtMs, p.LastSeenMs, p.GroupID, p.DeviceID); err != nil {
 		return fmt.Errorf("localstore: reactivate peer: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

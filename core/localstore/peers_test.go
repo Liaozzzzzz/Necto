@@ -83,10 +83,15 @@ func TestPeerUpsertListRevoke(t *testing.T) {
 
 	// Different public key material / group cannot overwrite an existing row.
 	otherGroup := seqBytes(0x55, 16)
+	// The same device may belong to several groups: a second membership row
+	// is a different (group_id, device_id) key, not a conflict.
 	conflict := p1
 	conflict.GroupID = otherGroup
-	if err := st.UpsertPeer(ctx, conflict); !errors.Is(err, ErrPeerConflict) {
-		t.Fatalf("group conflict error = %v", err)
+	if err := st.UpsertPeer(ctx, conflict); err != nil {
+		t.Fatalf("second group membership error = %v", err)
+	}
+	if err := st.DeleteMember(ctx, otherGroup, p1.DeviceID); err != nil {
+		t.Fatalf("delete second group membership: %v", err)
 	}
 	id2, _ := identity.Generate(bytes.NewReader(seqBytes(0x20, 64)))
 	conflict = p1

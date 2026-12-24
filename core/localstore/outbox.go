@@ -17,7 +17,10 @@ const (
 	OutboxSent    int = 1
 	OutboxAcked   int = 2
 	OutboxFailed  int = 3
+	OutboxExpired int = 4
 )
+
+var zeroGroupID = make([]byte, ids.GroupIDSize)
 
 // ErrOutboxNotFound means no outbox row exists for the requested message id.
 var ErrOutboxNotFound = errors.New("localstore: outbox message not found")
@@ -26,14 +29,23 @@ var ErrOutboxNotFound = errors.New("localstore: outbox message not found")
 // canonical Envelope CBOR; the local store never tries to decrypt it.
 type OutboxEntry struct {
 	MsgID       []byte
+	GroupID     []byte
 	Kind        string
 	Recipients  int
 	Payload     []byte
 	CreatedAtMs int64
+	ExpiresAtMs int64
 	State       int
 	Attempts    int
 	NextTryMs   *int64
 	LastError   string
+}
+
+func normalizeOutboxGroup(e OutboxEntry) []byte {
+	if len(e.GroupID) == ids.GroupIDSize {
+		return e.GroupID
+	}
+	return zeroGroupID
 }
 
 // EnqueueOutbox inserts a pending outbox row. A duplicate msg_id is rejected
@@ -48,16 +60,16 @@ func (s *Store) EnqueueOutbox(ctx context.Context, e OutboxEntry) error {
 	if e.CreatedAtMs <= 0 {
 		e.CreatedAtMs = time.Now().UnixMilli()
 	}
-	if e.State < 0 || e.State > 3 {
+	if e.State < 0 || e.State > 4 {
 		return fmt.Errorf("localstore: invalid outbox state %d", e.State)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO outbox(msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms, last_error)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		e.MsgID, e.Kind, e.Recipients, e.Payload, e.CreatedAtMs, e.State, e.Attempts,
-		nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError))
+		INSERT INTO outbox(msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms, last_error)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		e.MsgID, normalizeOutboxGroup(e), e.Kind, e.Recipients, e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
+		e.State, e.Attempts, nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError))
 	if err != nil {
 		if isUniqueConstraint(err) {
 			return fmt.Errorf("localstore: outbox message %x already exists", e.MsgID)
@@ -79,12 +91,13 @@ func (s *Store) PendingOutbox(ctx context.Context, nowMs int64, limit int) ([]Ou
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms,
+		SELECT msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms,
 		       COALESCE(last_error, '')
 		  FROM outbox
 		 WHERE state = 0 AND (next_try_ms IS NULL OR next_try_ms <= ?)
+		   AND (expires_at_ms = 0 OR expires_at_ms > ?)
 		 ORDER BY created_at_ms, msg_id
-		 LIMIT ?`, nowMs, limit)
+		 LIMIT ?`, nowMs, nowMs, limit)
 	if err != nil {
 		return nil, fmt.Errorf("localstore: list pending outbox: %w", err)
 	}
@@ -93,7 +106,7 @@ func (s *Store) PendingOutbox(ctx context.Context, nowMs int64, limit int) ([]Ou
 	for rows.Next() {
 		var e OutboxEntry
 		var next sql.NullInt64
-		if err := rows.Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs,
+		if err := rows.Scan(&e.MsgID, &e.GroupID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.ExpiresAtMs,
 			&e.State, &e.Attempts, &next, &e.LastError); err != nil {
 			return nil, fmt.Errorf("localstore: scan outbox: %w", err)
 		}
@@ -109,6 +122,77 @@ func (s *Store) PendingOutbox(ctx context.Context, nowMs int64, limit int) ([]Ou
 	return out, nil
 }
 
+// PendingOutboxForGroup returns due pending rows for one group, oldest first.
+func (s *Store) PendingOutboxForGroup(ctx context.Context, groupID []byte, nowMs int64, limit int) ([]OutboxEntry, error) {
+	if limit <= 0 {
+		limit = 64
+	}
+	if nowMs <= 0 {
+		nowMs = time.Now().UnixMilli()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms,
+		       COALESCE(last_error, '')
+		  FROM outbox
+		 WHERE state = 0 AND group_id = ? AND (next_try_ms IS NULL OR next_try_ms <= ?)
+		   AND (expires_at_ms = 0 OR expires_at_ms > ?)
+		 ORDER BY created_at_ms, msg_id
+		 LIMIT ?`, groupID, nowMs, nowMs, limit)
+	if err != nil {
+		return nil, fmt.Errorf("localstore: list pending outbox for group: %w", err)
+	}
+	defer rows.Close()
+	out := make([]OutboxEntry, 0)
+	for rows.Next() {
+		var e OutboxEntry
+		var next sql.NullInt64
+		if err := rows.Scan(&e.MsgID, &e.GroupID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.ExpiresAtMs,
+			&e.State, &e.Attempts, &next, &e.LastError); err != nil {
+			return nil, fmt.Errorf("localstore: scan outbox: %w", err)
+		}
+		if next.Valid {
+			v := next.Int64
+			e.NextTryMs = &v
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("localstore: read outbox: %w", err)
+	}
+	return out, nil
+}
+
+// ExpireOutbox marks pending rows whose copy TTL has elapsed as expired.
+func (s *Store) ExpireOutbox(ctx context.Context, nowMs int64) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox SET state = 4, next_try_ms = NULL, last_error = 'expired'
+		 WHERE state = 0 AND expires_at_ms > 0 AND expires_at_ms <= ?`, nowMs)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: expire outbox: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// CountOutboxAwaitingAckForGroup bounds one group's send window.
+func (s *Store) CountOutboxAwaitingAckForGroup(ctx context.Context, groupID []byte, nowMs int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM outbox
+		 WHERE state = 0 AND group_id = ? AND last_error IS NULL
+		   AND next_try_ms IS NOT NULL AND next_try_ms > ?`, groupID, nowMs).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: count outbox awaiting ack: %w", err)
+	}
+	return n, nil
+}
+
 // GetOutbox returns one row for diagnostics/tests.
 func (s *Store) GetOutbox(ctx context.Context, msgID []byte) (OutboxEntry, error) {
 	var e OutboxEntry
@@ -120,9 +204,9 @@ func (s *Store) GetOutbox(ctx context.Context, msgID []byte) (OutboxEntry, error
 	var next sql.NullInt64
 	var last sql.NullString
 	err := s.db.QueryRowContext(ctx, `
-		SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts, next_try_ms, last_error
+		SELECT msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms, last_error
 		  FROM outbox WHERE msg_id = ?`, msgID).
-		Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.State,
+		Scan(&e.MsgID, &e.GroupID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.ExpiresAtMs, &e.State,
 			&e.Attempts, &next, &last)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrOutboxNotFound
@@ -150,7 +234,7 @@ func (s *Store) ListOutbox(ctx context.Context, kind string, limit int) ([]Outbo
 	if limit > 500 {
 		limit = 500
 	}
-	query := `SELECT msg_id, kind, recipients, payload, created_at_ms, state, attempts,
+	query := `SELECT msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts,
 	                 next_try_ms, COALESCE(last_error, '')
 	            FROM outbox`
 	args := []any{}
@@ -171,7 +255,7 @@ func (s *Store) ListOutbox(ctx context.Context, kind string, limit int) ([]Outbo
 	for rows.Next() {
 		var e OutboxEntry
 		var next sql.NullInt64
-		if err := rows.Scan(&e.MsgID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs,
+		if err := rows.Scan(&e.MsgID, &e.GroupID, &e.Kind, &e.Recipients, &e.Payload, &e.CreatedAtMs, &e.ExpiresAtMs,
 			&e.State, &e.Attempts, &next, &e.LastError); err != nil {
 			return nil, fmt.Errorf("localstore: scan outbox: %w", err)
 		}

@@ -241,7 +241,7 @@ func (s *Service) sendPolicyToClient(ctx context.Context, client hubClient, peer
 	if err != nil {
 		return err
 	}
-	epoch, key, err := s.keyForSend()
+	epoch, key, err := s.keyForSend(s.hub.GroupID)
 	if err != nil {
 		return err
 	}
