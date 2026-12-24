@@ -55,7 +55,7 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	// by sending under it, and a just-rotated current epoch might not yet be
 	// available on the other side.
 	ackEnv, err := clipsync.SealClipAck(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
+		Version: envelope.Version, GroupID: append([]byte(nil), env.GroupID...),
 		Epoch: env.Epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
 		SentAtMs: nowMs, TTLMs: 0, Recipients: [][]byte{append([]byte(nil), clip.Origin...)},
 		BodyType: protocol.MsgClipAck,
@@ -79,13 +79,15 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 		// path is still useful, so fall through to the durable outbox.
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, GroupID: append([]byte(nil), s.hub.GroupID...), Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
+		MsgID: msgID, GroupID: append([]byte(nil), env.GroupID...), Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
+		ExpiresAtMs: nowMs + clipDeliveryTTLMs,
 	}); err != nil {
 		return err
 	}
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("ClipAck queued; immediate send deferred", "error", err)
 	}
+	s.flushLocalOutbox(ctx)
 	return nil
 }
 
@@ -105,7 +107,7 @@ func (s *Service) handleClipAckEnvelope(ctx context.Context, client hubClient, e
 	if ack.Reason != nil {
 		reason = *ack.Reason
 	}
-	changed, err := s.store.AckDelivery(ctx, ack.EventID, env.Sender, uint8(ack.Result), reason, s.now().UnixMilli())
+	changed, err := s.store.AckDeliveryForGroup(ctx, ack.EventID, env.GroupID, env.Sender, uint8(ack.Result), reason, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -164,6 +166,11 @@ func (s *Service) retryPendingDeliveries(ctx context.Context, force bool) {
 		}
 		if err != nil {
 			s.logger.Warn("read outbox for delivery retry failed", "error", err)
+			continue
+		}
+		if len(entry.GroupID) == 16 && !bytes.Equal(entry.GroupID, s.hub.GroupID) {
+			// Local-pair copies never travel through the server; the LAN
+			// transport owns their retries.
 			continue
 		}
 		if entry.State == localstore.OutboxFailed {

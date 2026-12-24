@@ -22,6 +22,8 @@ export interface HistoryEntry {
   id: string;
   direction: 'in' | 'out';
   kind: 'text' | 'file';
+  /** Item identity shared by every group's copy of this content. */
+  originId?: string;
   /** Clipboard representation for kind="text" rows: text/html/rtf/png. */
   clipKind?: 'text' | 'html' | 'rtf' | 'png';
   /** Rich payload (base64) kept so a history row can be copied back later. */

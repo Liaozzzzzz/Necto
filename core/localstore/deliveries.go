@@ -239,10 +239,11 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 		}
 		seen[string(peer)] = struct{}{}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO deliveries(event_id, peer_id, msg_id, state, attempts, next_try_ms,
+			INSERT INTO deliveries(event_id, peer_id, msg_id, group_id, state, attempts, next_try_ms,
 			                       created_at_ms, updated_at_ms, expires_at_ms)
-			VALUES (?,?,?,0,0,?,?,?,?)`,
-			eventID, peer, e.MsgID, nextTryMs, e.CreatedAtMs, e.CreatedAtMs, expiresAtMs); err != nil {
+			VALUES (?,?,?,?,0,0,?,?,?,?)
+			ON CONFLICT(msg_id, peer_id) DO NOTHING`,
+			eventID, peer, e.MsgID, normalizeOutboxGroup(e), nextTryMs, e.CreatedAtMs, e.CreatedAtMs, expiresAtMs); err != nil {
 			return fmt.Errorf("localstore: insert event delivery: %w", err)
 		}
 	}

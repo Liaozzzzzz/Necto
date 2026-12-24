@@ -85,6 +85,7 @@ export interface SendClipOptions {
 export interface SendClipResult {
   msgId: Uint8Array;
   eventId: Uint8Array;
+  originId: Uint8Array;
   seq: number;
   epoch: number;
   contentId: Uint8Array;
@@ -573,7 +574,7 @@ export class MemberSession {
     for (;;) {
       const message = await this.transport.receiveMessage();
       if (await this.dispatch(message, msgId) === "ack") {
-        return { msgId, eventId, seq, epoch, contentId: cid };
+        return { msgId, eventId, originId, seq, epoch, contentId: cid };
       }
     }
   }

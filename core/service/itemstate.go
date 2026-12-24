@@ -118,6 +118,7 @@ func (s *Service) sendItemStateToGroup(ctx context.Context, groupID []byte, m it
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("item state queued; immediate send deferred", "error", err)
 	}
+	s.flushLocalOutbox(ctx)
 	return nil
 }
 

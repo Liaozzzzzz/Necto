@@ -1146,7 +1146,7 @@ export class DeviceSession {
     this.emitState();
     try { options.onQueued?.({msgId: msgId.slice(), eventId: eventId.slice(), seq}); } catch (err) { this.noteError(err); }
     await ack;
-    return { msgId, eventId, seq, epoch, contentId: cid };
+    return { msgId, eventId, originId, seq, epoch, contentId: cid };
   }
 
   /** Alias with the protocol's name; the mobile UI calls it sendText. */

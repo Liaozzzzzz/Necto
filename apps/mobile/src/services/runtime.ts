@@ -38,6 +38,7 @@ import {
   type PairingResult,
   type DeviceClipRecord,
   type DeviceClipAck,
+  type ItemState,
   type DeviceFileRecord,
   type DeviceIdentity,
   type DeviceNotificationReply,
@@ -2071,6 +2072,7 @@ export class MobileRuntime {
       onClip: (record) => this.handleIncomingClip(record),
       onClipPin: (record) => this.handleRemoteClipPin(record),
       onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
+      onItemState: (state) => this.handleRemoteItemState(state),
       onClipAck: (record) => this.handleRemoteClipAck(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onNotificationReply: (record) => this.handleNotificationReply(record),
@@ -2249,6 +2251,7 @@ export class MobileRuntime {
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
         onClipPin: (record) => this.handleRemoteClipPin(record),
         onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
+        onItemState: (state) => this.handleRemoteItemState(state),
         onClipAck: (record: DeviceClipAck) => this.handleRemoteClipAck(record),
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
@@ -3177,6 +3180,30 @@ export class MobileRuntime {
     void this.connect();
   }
 
+  private async handleRemoteItemState(state: ItemState): Promise<void> {
+    const originId = toHex(state.originId);
+    const index = this.history.findIndex(entry => entry.originId === originId || entry.id === originId);
+    if (index < 0) return;
+    switch (state.op) {
+      case 0: // pin
+      case 1: { // unpin
+        const pinned = state.op === 0;
+        this.history = this.history.map((entry, i) => i === index ? {...entry, pinned} : entry);
+        await this.persistHistory();
+        this.emit();
+        return;
+      }
+      case 3: { // delete
+        this.history = this.history.filter((_, i) => i !== index);
+        await this.persistHistory();
+        this.emit();
+        return;
+      }
+      default:
+        return; // read is protocol-reserved only
+    }
+  }
+
   private async handleRemoteClipPin(record: {eventId: Uint8Array; pinned: boolean}): Promise<void> {
     const id = toHex(record.eventId);
     const index = this.history.findIndex(entry => entry.id === id);
@@ -3278,6 +3305,7 @@ export class MobileRuntime {
     }
     this.appendHistory({
       id, direction: 'in', kind: 'text', clipKind, payloadBase64, text: historyText,
+      originId: record.originId ? toHex(record.originId) : undefined,
       atMs: Date.now(), from: toHex(record.origin).slice(0, 8),
       pinned: record.pinned || undefined, sensitive: record.sensitive || undefined,
       sensitiveRule: record.sensitive ? 'peer' : undefined,
@@ -3468,6 +3496,12 @@ export class MobileRuntime {
         queuedId = toHex(sent.eventId);
         this.appendHistory({...row, id: queuedId, atMs: Date.now(), deliveryState: 'pending'});
       });
+      const sentOriginId = (result as {originId?: Uint8Array} | null)?.originId;
+      if (sentOriginId && queuedId !== null) {
+        const originId = toHex(sentOriginId);
+        this.history = this.history.map(entry => entry.id === queuedId ? {...entry, originId} : entry);
+        void this.persistHistory();
+      }
       if (queuedId === null) {
         // The session did not report the queued id (no onQueued support);
         // record the row from the send result instead.
@@ -3792,7 +3826,7 @@ export class MobileRuntime {
 
   private appendSentClip(
     eventId: string, kind: number, payload: Uint8Array, text: string,
-    extra?: Pick<HistoryEntry, 'sensitive' | 'sensitiveRule'>,
+    extra?: Pick<HistoryEntry, 'sensitive' | 'sensitiveRule'> & {originId?: string},
   ): void {
     const history: HistoryEntry = {
       id: eventId, direction: 'out', kind: 'text', text, atMs: Date.now(),
