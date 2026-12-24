@@ -51,12 +51,12 @@ func TestCreateLocalGroupCreatesUsableLANInvitation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.HubURL == "" || len(parsed.HubDeviceID) != 16 || len(parsed.HubEd25519Public) != 32 {
-		t.Fatalf("local invitation is missing the LAN hub binding hints: %+v", parsed)
+	if parsed.HubURL != "" || len(parsed.HubDeviceID) != 0 || len(parsed.HubEd25519Public) != 0 {
+		t.Fatalf("local invitation must not carry server coordinates: %+v", parsed)
 	}
-	binding, ok, err := app.store.GetHubBinding(context.Background())
-	if err != nil || !ok || !isLocalGroupBinding(binding) {
-		t.Fatalf("local group binding = %+v, ok=%v, err=%v", binding, ok, err)
+	g, err := app.store.GetGroup(context.Background(), parsed.GroupID)
+	if err != nil || g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupActive {
+		t.Fatalf("local group = %+v, err=%v", g, err)
 	}
 }
 
@@ -69,12 +69,12 @@ func TestRevokeFromLocalGroupRemovesDeviceFromLocalStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, ok, err := env.app.store.GetHubBinding(context.Background())
-	if err != nil || !ok {
-		t.Fatalf("local binding = %+v, ok=%v, err=%v", binding, ok, err)
+	groups, err := env.app.store.ListGroups(context.Background(), false)
+	if err != nil || len(groups) != 1 {
+		t.Fatalf("local groups = %+v, err=%v", groups, err)
 	}
-	if err := env.app.store.UpsertPeer(context.Background(), localstore.Peer{
-		DeviceID: peer.DeviceID, GroupID: binding.GroupID, Name: "Phone", Platform: 3,
+	if err := env.app.store.UpsertMember(context.Background(), localstore.Peer{
+		DeviceID: peer.DeviceID, GroupID: groups[0].GroupID, Name: "Phone", Platform: 3,
 		IDPub: peer.Ed25519Public, XPub: peer.X25519Public, Capabilities: 1, JoinedAtMs: 1,
 	}); err != nil {
 		t.Fatal(err)

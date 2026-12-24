@@ -82,6 +82,7 @@ function decodePayloadRefMap(map: CborMap): PayloadRef {
 export interface ClipPut {
   eventId: Uint8Array;
   origin: Uint8Array;
+  originId: Uint8Array;
   seq: number | bigint;
   createdAtMs: number;
   contentId: Uint8Array;
@@ -101,6 +102,7 @@ export interface ClipPut {
 export function validateClipPut(c: ClipPut): void {
   if (c.eventId.length !== 16) throw new ClipboardError("clipboard: event_id must be 16 bytes");
   if (c.origin.length !== 16) throw new ClipboardError("clipboard: origin must be 16 bytes");
+  if (!c.originId || c.originId.length !== 16) throw new ClipboardError("clipboard: origin_id must be 16 bytes");
   if (c.contentId.length !== 32) throw new ClipboardError("clipboard: content_id must be 32 bytes");
   validatePayload(c.payload);
   if (c.blob) {
@@ -145,7 +147,7 @@ export function encodeClipPut(c: ClipPut): Uint8Array {
     [1, c.eventId], [2, c.origin], [3, c.seq], [4, c.createdAtMs], [5, c.contentId],
     [6, c.kind], [7, payloadToMap(c.payload)], [8, c.sensitive], [9, c.degradedFrom ?? null],
     [10, c.preview ?? null], [11, c.mime ?? null], [12, c.blob ? payloadToMap(c.blob) : null],
-    [13, c.pinned], [14, c.ttlMs], [15, c.ts], [16, c.schema],
+    [13, c.pinned], [14, c.ttlMs], [15, c.ts], [16, c.schema], [17, c.originId],
   ]);
   return encodeCbor(map);
 }
@@ -162,7 +164,7 @@ export function decodeClipPut(data: Uint8Array): ClipPut {
     blob = decodePayloadRefMap(rawBlob as CborMap);
   }
   const c: ClipPut = {
-    eventId: getBytes(map, 1), origin: getBytes(map, 2), seq: getBigUint(map, 3),
+    eventId: getBytes(map, 1), origin: getBytes(map, 2), originId: getBytes(map, 17), seq: getBigUint(map, 3),
     createdAtMs: getInt(map, 4), contentId: getBytes(map, 5), kind: getUint(map, 6),
     payload, sensitive: getBool(map, 8), degradedFrom: map.get(9) === null || map.get(9) === undefined ? undefined : getUint(map, 9),
     preview: getOptionalText(map, 10), mime: getOptionalText(map, 11), blob,
@@ -193,6 +195,7 @@ export const ClipAckResult = {
 export interface ClipAck {
   eventId: Uint8Array;
   origin: Uint8Array;
+  originId?: Uint8Array;
   seq: number | bigint;
   result: number;
   reason?: string;
@@ -212,10 +215,12 @@ export function validateClipAck(a: ClipAck): void {
 
 export function encodeClipAck(a: ClipAck): Uint8Array {
   validateClipAck(a);
-  return encodeCbor(new Map<number, CborValue>([
+  const map: CborMap = new Map<number, CborValue>([
     [1, a.eventId], [2, a.origin], [3, a.seq], [4, a.result],
     [5, a.reason ?? null], [6, a.appliedAtMs],
-  ]));
+  ]);
+  if (a.originId && a.originId.length > 0) map.set(7, a.originId);
+  return encodeCbor(map);
 }
 
 export function decodeClipAck(data: Uint8Array): ClipAck {
@@ -223,6 +228,7 @@ export function decodeClipAck(data: Uint8Array): ClipAck {
   const a: ClipAck = {
     eventId: getBytes(map, 1), origin: getBytes(map, 2), seq: getBigUint(map, 3),
     result: getUint(map, 4), reason: getOptionalText(map, 5), appliedAtMs: getInt(map, 6),
+    originId: getOptionalBytes(map, 7),
   };
   validateClipAck(a);
   return a;

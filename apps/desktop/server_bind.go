@@ -31,7 +31,7 @@ type localGroupBindMember struct {
 
 type localGroupBindRequest struct {
 	Token   string                 `json:"token"`
-	GroupID  []byte                 `json:"group_id"`
+	GroupID []byte                 `json:"group_id"`
 	Epoch   uint32                 `json:"epoch"`
 	Members []localGroupBindMember `json:"members"`
 }
@@ -42,7 +42,7 @@ type serverBindResponse struct {
 }
 
 type serverGroupInfo struct {
-	GroupID        []byte `json:"group_id"`
+	GroupID       []byte `json:"group_id"`
 	DeviceID      []byte `json:"device_id"`
 	Ed25519Public []byte `json:"ed25519_public"`
 }

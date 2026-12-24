@@ -109,7 +109,7 @@ function clipEnvelope(
   const inline = new TextEncoder().encode(text);
   const cid = contentId(ClipKind.Text, inline);
   let body = encodeClipPut({
-    eventId, origin: sender.deviceId.slice(), seq, createdAtMs: NOW,
+    eventId, origin: sender.deviceId.slice(), originId: new Uint8Array(16).fill(0x5a), seq, createdAtMs: NOW,
     contentId: cid, kind: ClipKind.Text,
     payload: { inline, len: inline.length },
     sensitive, preview: text, mime: "text/plain", pinned: false, ttlMs: 0, ts: NOW, schema: 1,

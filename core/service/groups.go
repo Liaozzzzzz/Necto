@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/liaozzzzzz/necto/core/localstore"
 )
@@ -120,11 +119,10 @@ func (s *Service) ensureSharedGroupFromConfig(ctx context.Context) error {
 	if len(s.hub.GroupID) != 16 {
 		return nil
 	}
-	g, err := s.store.GetGroup(ctx, s.hub.GroupID)
+	_, err := s.store.GetGroup(ctx, s.hub.GroupID)
 	if err == nil {
-		if g.Kind != localstore.GroupShared {
-			return fmt.Errorf("service: hub group %x is not a shared group", s.hub.GroupID)
-		}
+		// A synthetic local-only binding uses the first local group's id as
+		// its transport hint. It must not be rewritten into a shared group.
 		return nil
 	}
 	if !errors.Is(err, localstore.ErrNotFound) {
@@ -144,3 +142,7 @@ func (s *Service) sharedGroupIDFor() []byte {
 	}
 	return s.SharedGroupID()
 }
+
+// RefreshGroups reloads the active group contexts from the store. Desktop
+// callers use it after group lifecycle operations.
+func (s *Service) RefreshGroups(ctx context.Context) error { return s.refreshGroups(ctx) }

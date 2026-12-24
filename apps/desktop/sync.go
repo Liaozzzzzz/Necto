@@ -88,27 +88,50 @@ func (a *DesktopApp) ensureLocalIdentity(ctx context.Context) error {
 // binding (normally written by pairing) and the hub is enabled. The KEK is an
 // explicitly local keyfile until OS keystore adapters replace it.
 func (a *DesktopApp) initSync(ctx context.Context) error {
-	if !a.cfg.Hub.Enabled {
-		return nil
-	}
 	a.mu.RLock()
 	revoked := a.revoked
+	hubEnabled := a.cfg.Hub.Enabled
 	a.mu.RUnlock()
 	if revoked {
 		return nil
 	}
-	binding, ok, err := a.store.GetHubBinding(ctx)
+	allGroups, err := a.store.ListGroups(ctx, false)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	var activeGroups []localstore.Group
+	var binding localstore.HubBinding
+	foundShared, localOnly := false, false
+	for _, g := range allGroups {
+		if g.Kind == localstore.GroupShared && !hubEnabled {
+			continue
+		}
+		activeGroups = append(activeGroups, g)
+		if g.Kind == localstore.GroupShared && !foundShared && len(g.HubDeviceID) == 16 {
+			binding = localstore.HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL,
+				DeviceID: g.HubDeviceID, IDPub: g.HubIDPub, GroupID: g.GroupID}
+			foundShared = true
+		}
+	}
+	if len(activeGroups) == 0 {
 		return nil
+	}
+	if !foundShared {
+		localOnly = true
+		first := activeGroups[0]
+		for _, g := range activeGroups {
+			if g.Kind == localstore.GroupLocalPair {
+				first = g
+				break
+			}
+		}
+		binding = localstore.HubBinding{URL: localGroupURI, GroupID: first.GroupID}
 	}
 	// LAN discovery is the P0 zero-config path: if this binding predates the
 	// QUIC endpoint (or nectod moved address), look the hub up by its pinned
 	// device id before dialing. Discovery is only a hint; the QUIC handshake
 	// still pins the expected Ed25519 identity.
-	if binding.QUICURL == "" && a.cfg.Network.MDNS && !isLocalGroupBinding(binding) {
+	if binding.QUICURL == "" && a.cfg.Network.MDNS && !localOnly {
 		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 900*time.Millisecond)
 		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(binding.DeviceID), 900*time.Millisecond)
 		cancelDiscover()
@@ -146,19 +169,29 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
 		return fmt.Errorf("bind desktop device id: %w", err)
 	}
-	entries, err := ks.LoadGroupKeys(ctx, binding.GroupID)
-	if err != nil {
-		return fmt.Errorf("读取本机设备组密钥失败：%w", err)
+	if localOnly {
+		binding.DeviceID = append([]byte(nil), id.DeviceID...)
+		binding.IDPub = append([]byte(nil), id.Ed25519Public...)
 	}
-	if len(entries) == 0 {
-		return errors.New("找不到该设备组的密钥，请重新配对这台设备。")
-	}
-	keys := make(service.MapKeyRing, len(entries))
+	keys := make(service.GroupKeyRing)
 	var epoch uint32
-	for _, entry := range entries {
-		keys[entry.Epoch] = entry.Key
-		if entry.Epoch > epoch {
-			epoch = entry.Epoch
+	for _, g := range activeGroups {
+		entries, err := ks.LoadGroupKeys(ctx, g.GroupID)
+		if err != nil {
+			return fmt.Errorf("读取本机设备组密钥失败：%w", err)
+		}
+		if len(entries) == 0 {
+			return errors.New("找不到该设备组的密钥，请重新配对这台设备。")
+		}
+		groupHex := hex.EncodeToString(g.GroupID)
+		if keys[groupHex] == nil {
+			keys[groupHex] = make(map[uint32][]byte)
+		}
+		for _, entry := range entries {
+			keys[groupHex][entry.Epoch] = entry.Key
+			if g.Kind == localstore.GroupShared && entry.Epoch > epoch {
+				epoch = entry.Epoch
+			}
 		}
 	}
 	chunks, err := cas.Open(filepath.Join(root, "chunks"))
@@ -234,7 +267,6 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnTransferChanged: a.notifyTransferChanged,
 		OnNotification:    a.queueNotification,
 		LANAvailable:      a.hasLANRouteTo,
-		LocalOnlyGroup:    isLocalGroupBinding(binding),
 		RetryMin:          2 * time.Second, RetryMax: 5 * time.Minute,
 	})
 	if err != nil {
@@ -295,20 +327,27 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	a.stopLanDiscovery()
 	a.stopLanPeerServer()
 	a.stopLanFallbackWorker()
-	if err := a.store.DeleteHubBinding(ctx); err != nil {
-		log.Printf("necto: clear revoked hub binding: %v", err)
+	// Revocation is group-scoped: only the shared group is removed. Local-pair
+	// groups keep working and keep their history.
+	shared, hadShared, sharedErr := a.store.SharedGroup(ctx, false)
+	if sharedErr != nil {
+		log.Printf("necto: read shared group on revoke: %v", sharedErr)
 	}
-	// Revocation means this device no longer belongs to the group. Drop every
-	// group-scoped record so a later local group cannot show old peers,
-	// clipboard history, permissions or transfer rows. Local files stay on
-	// disk; only the store's records of them are removed.
-	if err := a.store.ResetGroupData(ctx); err != nil {
-		log.Printf("necto: reset revoked group data: %v", err)
-	}
-	if rt.keyStore != nil {
-		if _, err := rt.keyStore.DeleteGroupKeys(ctx, rt.binding.GroupID); err != nil {
+	if hadShared && rt.keyStore != nil {
+		if _, err := rt.keyStore.DeleteGroupKeys(ctx, shared.GroupID); err != nil {
 			log.Printf("necto: delete revoked group keys: %v", err)
 		}
+	}
+	if hadShared {
+		if err := a.store.DeleteGroup(ctx, shared.GroupID); err != nil {
+			log.Printf("necto: delete revoked shared group: %v", err)
+		}
+	}
+	if err := a.store.DeleteHubBinding(ctx); err != nil && !hadShared {
+		log.Printf("necto: clear revoked hub binding: %v", err)
+	}
+	if rt.service != nil {
+		_ = rt.service.RefreshGroups(ctx)
 	}
 	if err := a.store.SetMeta(ctx, metaHubRevoked, "1"); err != nil {
 		log.Printf("necto: persist revoked state: %v", err)

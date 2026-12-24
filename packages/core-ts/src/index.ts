@@ -10,6 +10,7 @@ export * from "./handshake_server";
 export * from "./envelope";
 export * from "./clipboard";
 export * from "./clipcontrol";
+export * from "./itemstate";
 export * from "./session";
 export * from "./wss_client";
 export * from "./pairing_uri";

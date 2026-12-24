@@ -87,6 +87,10 @@ type desktopDevice struct {
 	ReceiveMask    int  `json:"receive_mask"`
 	RemoteSendMask int  `json:"remote_send_mask"`
 	RemoteRecvMask int  `json:"remote_recv_mask"`
+	// Connection kinds merged from group memberships. The UI shows only the
+	// device and these badges, never group names or ids.
+	ViaServer bool `json:"via_server"`
+	ViaLAN    bool `json:"via_lan"`
 }
 
 type desktopTransferResult struct {

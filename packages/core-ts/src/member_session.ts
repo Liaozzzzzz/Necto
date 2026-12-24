@@ -555,8 +555,9 @@ export class MemberSession {
     const msgId = uuidV7(now, this.random(10));
     const cid = contentId(ClipKind.Text, textBytes);
     const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
+    const originId = this.random(16);
     const clip: ClipPut = {
-      eventId, origin: this.identity.deviceId.slice(), seq, createdAtMs: now, contentId: cid,
+      eventId, origin: this.identity.deviceId.slice(), originId, seq, createdAtMs: now, contentId: cid,
       kind: ClipKind.Text, payload: { inline: textBytes, len: textBytes.length }, sensitive: options.sensitive ?? false,
       preview, mime: "text/plain", pinned: options.pinned ?? false, ttlMs: options.ttlMs ?? 0, ts: now, schema: 1,
     };

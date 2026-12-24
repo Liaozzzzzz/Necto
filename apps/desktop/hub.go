@@ -22,6 +22,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
+	"github.com/liaozzzzzz/necto/core/wss"
 	qrcode "github.com/skip2/go-qrcode"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -210,27 +211,15 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	}, nil
 }
 
-// CreateLocalGroup initializes a server-independent device group on this
-// device. It uses the same keys, peer table, encrypted envelopes and direct
-// QUIC transport as a server-backed group; the only difference is a
-// necto-local:// binding that tells the runtime not to dial a server. The
-// user can then generate a normal pairing invitation (QR or copy) and another
-// LAN device can join without any server.
+// CreateLocalGroup adds a new two-device local-pair group. It never resets
+// shared-group state and never blocks on other local groups: a device may be in
+// one shared group and several local groups at the same time. The user then
+// generates a LAN pairing invitation for the new group.
 func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	a.joinMu.Lock()
 	defer a.joinMu.Unlock()
 
 	ctx := context.Background()
-	if _, ok, err := a.store.GetHubBinding(ctx); err != nil {
-		return DesktopStatus{}, err
-	} else if ok {
-		return DesktopStatus{}, errors.New("这台设备已经加入一个设备组，不能重复创建。")
-	}
-	// Creating a group is a fresh start: no old peer rows, clipboard history
-	// or transfer metadata may reappear in the new group.
-	if err := a.store.ResetGroupData(ctx); err != nil {
-		return DesktopStatus{}, fmt.Errorf("清理旧设备组数据失败: %w", err)
-	}
 	ks, err := keystore.Open(ctx, filepath.Join(a.cfg.Storage.Root, "keys.db"),
 		keystore.KeyfileProvider{Path: filepath.Join(a.cfg.Storage.Root, "master.key")})
 	if err != nil {
@@ -242,6 +231,9 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 		return DesktopStatus{}, fmt.Errorf("读取本机设备身份失败: %w", err)
 	}
 	defer id.Wipe()
+	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
+		return DesktopStatus{}, fmt.Errorf("保存本机设备身份失败: %w", err)
+	}
 	groupID, err := ids.NewGroupID()
 	if err != nil {
 		return DesktopStatus{}, err
@@ -253,12 +245,19 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	if err := ks.StoreGroupKeys(ctx, groupID, []keygrant.KeyEntry{{Epoch: 1, Key: key}}); err != nil {
 		return DesktopStatus{}, fmt.Errorf("保存本地设备组密钥失败: %w", err)
 	}
-	binding := localstore.HubBinding{
-		URL: localGroupURI, DeviceID: append([]byte(nil), id.DeviceID...),
-		IDPub: append([]byte(nil), id.Ed25519Public...), GroupID: append([]byte(nil), groupID...),
-	}
-	if err := a.store.SaveHubBinding(ctx, binding); err != nil {
+	nowMs := a.now().UnixMilli()
+	if err := a.store.UpsertGroup(ctx, localstore.Group{
+		GroupID: groupID, Kind: localstore.GroupLocalPair, State: localstore.GroupActive,
+		CreatedAtMs: nowMs,
+	}); err != nil {
 		return DesktopStatus{}, fmt.Errorf("保存本地设备组失败: %w", err)
+	}
+	if err := a.store.UpsertMember(ctx, localstore.Peer{
+		DeviceID: id.DeviceID, GroupID: groupID, Name: a.cfg.Device.Name,
+		Platform: localPlatform(), Capabilities: wss.DefaultCapabilities,
+		IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: nowMs,
+	}); err != nil {
+		return DesktopStatus{}, fmt.Errorf("保存本地设备组成员失败: %w", err)
 	}
 	if err := a.store.SetMeta(ctx, metaHubRevoked, "0"); err != nil {
 		return DesktopStatus{}, err
@@ -268,6 +267,8 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	a.lastError = ""
 	wailsCtx := a.wailsCtx
 	a.mu.Unlock()
+	// Rebuild the runtime so the new group's key and members are loaded.
+	a.stopSync()
 	if err := a.initSync(ctx); err != nil {
 		return DesktopStatus{}, fmt.Errorf("启动本地设备组失败: %w", err)
 	}
@@ -377,7 +378,13 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	// the server returns.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	view, err := rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})
+	var view service.InvitationView
+	var err error
+	if isLocalGroupBinding(rt.binding) {
+		view, err = rt.service.CreateLocalInvitation(ctx, nil, service.InvitationOptions{TTL: 5 * time.Minute})
+	} else {
+		view, err = rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})
+	}
 	if err != nil {
 		return out, err
 	}
@@ -410,9 +417,15 @@ func (a *DesktopApp) PendingPairings() []desktopPairingPending {
 // the latest authenticated DevList; it is never fabricated from last-seen time.
 func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 	ctx := context.Background()
-	peers, err := a.store.ListPeers(ctx, false)
+	devices, err := a.store.ListDevices(ctx)
 	if err != nil {
 		return nil, err
+	}
+	groupKinds := map[string]localstore.GroupKind{}
+	if gs, gerr := a.store.ListGroups(ctx, false); gerr == nil {
+		for _, g := range gs {
+			groupKinds[string(g.GroupID)] = g.Kind
+		}
 	}
 	a.mu.RLock()
 	cfg := a.cfg
@@ -434,31 +447,38 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]desktopDevice, 0, len(peers)+1)
+	out := make([]desktopDevice, 0, len(devices)+1)
 	out = append(out, desktopDevice{
 		DeviceID: localID, Name: cfg.Device.Name, Platform: localPlatform(),
 		Online: onlineSelf, Local: true,
 	})
-	for _, p := range peers {
-		perms, permErr := a.store.GetPeerPermissions(ctx, p.DeviceID)
+	for _, d := range devices {
+		perms, permErr := a.store.GetPeerPermissions(ctx, d.DeviceID)
 		if permErr != nil {
-			perms = localstore.DefaultPeerPermissions(p.DeviceID)
+			perms = localstore.DefaultPeerPermissions(d.DeviceID)
 		}
-		serverOnline := onlinePeers[string(p.DeviceID)]
-		directOnlineNow := directOnline[string(p.DeviceID)]
-		lanDiscoveredNow := lanDiscovered[hexID(p.DeviceID)]
+		serverOnline := onlinePeers[string(d.DeviceID)]
+		directOnlineNow := directOnline[string(d.DeviceID)]
+		lanDiscoveredNow := lanDiscovered[hexID(d.DeviceID)]
+		viaServer, viaLAN := false, false
+		for _, gid := range d.Groups {
+			switch groupKinds[string(gid)] {
+			case localstore.GroupShared:
+				viaServer = true
+			case localstore.GroupLocalPair:
+				viaLAN = true
+			}
+		}
 		out = append(out, desktopDevice{
-			DeviceID: hexID(p.DeviceID), Name: p.Name, Platform: p.Platform,
-			// mDNS/discovery is an unauthenticated address hint, not a live
-			// path. Only an authenticated server or direct session counts as
-			// online; the discovery flag is exposed separately for the UI.
-			Online:       serverOnline || directOnlineNow,
+			DeviceID: hexID(d.DeviceID), Name: d.Name, Platform: d.Platform,
+			Online:       serverOnline || directOnlineNow || (viaLAN && lanDiscoveredNow),
 			ServerOnline: serverOnline, DirectOnline: directOnlineNow,
 			LanDiscovered: lanDiscoveredNow,
-			JoinedAtMs:    p.JoinedAtMs, LastSeenMs: p.LastSeenMs,
-			LanAddress: a.lanAddress(hexID(p.DeviceID)), LanLastSuccessMs: a.lanLastSuccessAt(hexID(p.DeviceID)),
+			JoinedAtMs:    d.LastSeenMs, LastSeenMs: d.LastSeenMs,
+			LanAddress: a.lanAddress(hexID(d.DeviceID)), LanLastSuccessMs: a.lanLastSuccessAt(hexID(d.DeviceID)),
 			SendMask: int(perms.SendMask), ReceiveMask: int(perms.RecvMask),
 			RemoteSendMask: int(perms.RemoteSendMask), RemoteRecvMask: int(perms.RemoteRecvMask),
+			ViaServer: viaServer, ViaLAN: viaLAN,
 		})
 	}
 	return out, nil

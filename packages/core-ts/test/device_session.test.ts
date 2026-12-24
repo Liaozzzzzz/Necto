@@ -113,7 +113,7 @@ function clipEnvelope(sender: DeviceIdentity, text: string, seq: number, sensiti
   const inline = new TextEncoder().encode(text);
   const cid = contentId(ClipKind.Text, inline);
   const body = encodeClipPut({
-    eventId, origin: sender.deviceId.slice(), seq, createdAtMs: now,
+    eventId, origin: sender.deviceId.slice(), originId: new Uint8Array(16).fill(0x5a), seq, createdAtMs: now,
     contentId: cid, kind: ClipKind.Text, payload: { inline, len: inline.length },
     sensitive, preview: text, mime: "text/plain", pinned: false, ttlMs: 0, ts: now, schema: 1,
   });
@@ -927,7 +927,7 @@ function richClipEnvelope(sender: DeviceIdentity, kind: number, inline: Uint8Arr
   const msgId = uuidV7(now, new Uint8Array(10).fill(seq + 90));
   const cid = contentId(kind, inline);
   const body = encodeClipPut({
-    eventId, origin: sender.deviceId.slice(), seq, createdAtMs: now,
+    eventId, origin: sender.deviceId.slice(), originId: new Uint8Array(16).fill(0x5a), seq, createdAtMs: now,
     contentId: cid, kind, payload: { inline, len: inline.length },
     sensitive: false, preview: "rich preview", mime: undefined, pinned: false, ttlMs: 0, ts: now, schema: 1,
   });

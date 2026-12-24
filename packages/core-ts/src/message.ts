@@ -100,6 +100,7 @@ export const MessageTypes = {
   MemberProfile: 0x0055,
   ClipPin: 0x0060,
   ClipDelete: 0x0061,
+  ItemState: 0x0062,
   NotifyPut: 0x0080,
   NotifyReply: 0x0081,
   PeerPolicy: 0x00a0,

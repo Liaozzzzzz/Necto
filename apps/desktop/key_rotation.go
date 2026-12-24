@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/rotation"
 	"github.com/liaozzzzzz/necto/core/service"
 )
@@ -76,59 +77,102 @@ func (a *DesktopApp) RotateKey() (uint32, error) {
 // revoked device cannot decrypt future content. The local peer row is
 // revoked by the service; the hub revokes membership and drops its queues.
 func (a *DesktopApp) RevokeDevice(deviceID string) (uint32, error) {
+	// Compatibility entry point: remove the device from every group it appears
+	// in. The two explicit actions below let the UI state them separately.
+	if err := a.UnpairLocalDevice(deviceID); err != nil && !errors.Is(err, errNotLocalPair) {
+		return 0, err
+	}
+	epoch, err := a.RemoveServerAccess(deviceID)
+	if errors.Is(err, errNotInSharedGroup) {
+		return 0, nil
+	}
+	return epoch, err
+}
+
+// errNotInSharedGroup reports that the device has no shared-group membership.
+var errNotInSharedGroup = errors.New("设备不在服务器设备组中")
+
+// errNotLocalPair reports that the device is not in any local-pair group.
+var errNotLocalPair = errors.New("该设备不在局域网直连设备中")
+
+// RemoveServerAccess removes the device from the single shared group (server
+// key rotation). Local-pair groups are untouched.
+func (a *DesktopApp) RemoveServerAccess(deviceID string) (uint32, error) {
 	id, err := hex.DecodeString(strings.TrimSpace(deviceID))
 	if err != nil || len(id) != 16 {
 		return 0, errors.New("无效的设备 ID")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	shared, ok, err := a.store.SharedGroup(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, errNotInSharedGroup
+	}
+	member, mErr := a.store.GetMember(ctx, shared.GroupID, id)
+	if mErr != nil || member.State != localstore.PeerActive {
+		return 0, errNotInSharedGroup
 	}
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return 0, errors.New("请先完成配对，再管理密钥。")
 	}
-	svc := rt.service
-	localOnly := isLocalGroupBinding(rt.binding)
-	if !localOnly {
-		var securityErr error
-		svc, securityErr = a.securitySyncService()
-		if securityErr != nil {
-			return 0, securityErr
-		}
+	svc, securityErr := a.securitySyncService()
+	if securityErr != nil {
+		return 0, securityErr
 	}
 	if strings.EqualFold(strings.TrimSpace(deviceID), svc.DeviceIDHex()) {
 		return 0, errors.New("不能移除本机设备")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if !localOnly {
-		if err := waitForMembersSynced(ctx, svc); err != nil {
-			return 0, err
-		}
+	if err := waitForMembersSynced(ctx, svc); err != nil {
+		return 0, err
 	}
-	rotateOpts := service.RotateOptions{RevokedDeviceID: id, Reason: rotation.ReasonDeviceRemoved}
-	var epoch uint32
-	if localOnly {
-		epoch, err = svc.RotateLocal(ctx, rotateOpts)
-	} else {
-		epoch, err = svc.Rotate(ctx, rotateOpts)
-	}
+	epoch, err := svc.Rotate(ctx, service.RotateOptions{RevokedDeviceID: id, Reason: rotation.ReasonDeviceRemoved})
 	if err != nil {
-		if localOnly {
-			// RotateLocal can remove the local peer and only then fail while
-			// waiting for acknowledgements. Refresh every device view even in
-			// that case so the revoked row does not remain on screen.
-			a.emit(eventDevicesChanged, nil)
-			a.notifyStatus()
-		}
-		switch {
-		case errors.Is(err, service.ErrUnknownMember):
-			return 0, errors.New("该设备不在成员列表中或已被移除")
-		case errors.Is(err, service.ErrMembersNotSynced):
-			return 0, errors.New("设备列表尚未同步，请稍后重试。")
-		case localOnly && errors.Is(err, service.ErrNotConnected):
-			return 0, errors.New("无法安全移出：纯局域网组需要其余成员都有活动的局域网直连，请稍后重试")
-		}
-		return 0, fmt.Errorf("移除设备失败：%w", err)
+		return 0, fmt.Errorf("移除服务器访问失败：%w", err)
 	}
 	a.emit(eventDevicesChanged, nil)
 	a.notifyStatus()
 	return epoch, nil
+}
+
+// UnpairLocalDevice dissolves every local-pair group this device shares with
+// the target device. Shared-group membership and other local groups stay.
+func (a *DesktopApp) UnpairLocalDevice(deviceID string) error {
+	id, err := hex.DecodeString(strings.TrimSpace(deviceID))
+	if err != nil || len(id) != 16 {
+		return errors.New("无效的设备 ID")
+	}
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return errors.New("请先完成配对，再管理密钥。")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	groups, err := a.store.ListGroups(ctx, false)
+	if err != nil {
+		return err
+	}
+	removedAny := false
+	for _, g := range groups {
+		if g.Kind != localstore.GroupLocalPair {
+			continue
+		}
+		m, merr := a.store.GetMember(ctx, g.GroupID, id)
+		if merr != nil || m.State != localstore.PeerActive {
+			continue
+		}
+		if err := rt.service.LeaveLocalGroup(ctx, g.GroupID); err != nil {
+			return fmt.Errorf("解除局域网直连失败：%w", err)
+		}
+		removedAny = true
+	}
+	if !removedAny {
+		return errNotLocalPair
+	}
+	a.emit(eventDevicesChanged, nil)
+	a.notifyStatus()
+	return nil
 }

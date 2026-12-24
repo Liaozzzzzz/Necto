@@ -4,6 +4,7 @@ import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
+import { decodeItemState, type ItemState } from "./itemstate";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
@@ -93,6 +94,7 @@ export interface DeviceSessionState {
 export interface DeviceClipRecord {
   eventId: Uint8Array;
   origin: Uint8Array;
+  originId?: Uint8Array;
   seq: number;
   contentId: Uint8Array;
   createdAtMs: number;
@@ -298,6 +300,8 @@ export interface DeviceSessionConfig {
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
+  /** Multi-group item-level state (pin/unpin/delete) addressed by origin_id. */
+  onItemState?: (state: ItemState) => void | Promise<void>;
   onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -488,6 +492,7 @@ export class DeviceSession {
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   private readonly onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   private readonly onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
+  private readonly onItemState?: (state: ItemState) => void | Promise<void>;
   private readonly onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -553,6 +558,7 @@ export class DeviceSession {
     this.onClip = config.onClip;
     this.onClipPin = config.onClipPin;
     this.onClipDelete = config.onClipDelete;
+    this.onItemState = config.onItemState;
     this.onClipAck = config.onClipAck;
     this.onNotification = config.onNotification;
     this.onNotificationReply = config.onNotificationReply;
@@ -1115,8 +1121,9 @@ export class DeviceSession {
     const eventId = uuidV7(now, this.random(10));
     const msgId = uuidV7(now, this.random(10));
     const cid = contentId(kind, payload);
+    const originId = this.random(16);
     const clip: ClipPut = {
-      eventId, origin: this.identity.deviceId.slice(), seq, createdAtMs: now, contentId: cid,
+      eventId, origin: this.identity.deviceId.slice(), originId, seq, createdAtMs: now, contentId: cid,
       kind, payload: { inline: payload.slice(), len: payload.length },
       sensitive: options.sensitive ?? false, preview: options.preview, mime: options.mime,
       pinned: options.pinned ?? false, ttlMs: options.ttlMs ?? 0, ts: now, schema: 1,
@@ -1708,6 +1715,13 @@ export class DeviceSession {
       case MessageTypes.FileCancel:
         this.handleFileCancel(opened.msgBytes);
         return;
+      case MessageTypes.ItemState: {
+        const state = decodeItemState(opened.msgBytes);
+        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+        this.rememberMessage(env.msgId);
+        if (this.onItemState) await this.onItemState(state);
+        return;
+      }
       case MessageTypes.ClipPin: {
         const pin = decodeClipPin(opened.msgBytes);
         if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
@@ -1822,7 +1836,7 @@ export class DeviceSession {
     }
     const text = clip.kind === ClipKind.Text ? new TextDecoder().decode(clip.payload.inline) : "";
     const record: DeviceClipRecord = {
-      eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: Number(clip.seq),
+      eventId: clip.eventId.slice(), origin: clip.origin.slice(), originId: clip.originId.slice(), seq: Number(clip.seq),
       contentId: clip.contentId.slice(), createdAtMs: clip.createdAtMs, receivedAtMs: this.now(),
       kind: clip.kind, text, inline: clip.payload.inline.slice(),
       preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive, pinned: clip.pinned,
@@ -1846,13 +1860,13 @@ export class DeviceSession {
   }
 
   private sendClipAck(
-    env: Envelope, clip: Pick<ClipPut, "eventId" | "origin" | "seq">,
+    env: Envelope, clip: {eventId: Uint8Array; origin: Uint8Array; seq: number | bigint; originId?: Uint8Array},
     result: number, reason?: string, appliedAtMs = this.now(),
   ): void {
     const key = this.keys.get(env.epoch);
     if (!key) return;
     const ack: ClipAck = {
-      eventId: clip.eventId.slice(), origin: clip.origin.slice(), seq: clip.seq,
+      eventId: clip.eventId.slice(), origin: clip.origin.slice(), originId: clip.originId?.slice(), seq: clip.seq,
       result, reason, appliedAtMs,
     };
     const now = this.now();
