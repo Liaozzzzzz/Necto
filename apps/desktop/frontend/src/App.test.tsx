@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
@@ -228,6 +228,30 @@ describe("Necto desktop App", () => {
     expect(bindings.GetHistory).not.toHaveBeenCalled();
   });
 
+  it("loads settings when a LAN join flips status through the status event", async () => {
+    const bindings = installFakeWails({
+      initialStatus: { paired: false, online: false, sync_available: false, hub_url: "" },
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: /连接这台电脑到服务器/ });
+
+    bindings.GetStatus.mockImplementation(async () => makeStatus({
+      paired: true, online: false, sync_available: true, local_only: true, hub_url: "",
+      sync_note: "这是仅局域网设备组：不连接服务器，局域网内的成员可直接同步。",
+    }));
+    const runtime = window.runtime as unknown as {
+      EventsOn: { mock: { calls: Array<[string, () => void]> } };
+    };
+    const listeners = runtime.EventsOn.mock.calls.filter(([name]) => name === "status:changed");
+    expect(listeners.length).toBeGreaterThan(0);
+
+    await act(async () => { listeners[listeners.length - 1][1](); });
+    await waitFor(() => {
+      expect(screen.queryByText("读取本机剪贴板历史与设置。")).not.toBeInTheDocument();
+    });
+    expect(bindings.GetSettings).toHaveBeenCalled();
+  });
+
   it("uses named source devices in history filters and can return to all sources", async () => {
     const user = userEvent.setup();
     const localId = makeStatus().device_id;
@@ -336,6 +360,7 @@ describe("Necto desktop App", () => {
       download_dir: "C:/Users/test/Downloads",
       auto_apply_max_age_minutes: 10,
       max_concurrent_incoming: 3,
+      catch_up_enabled: true,
     });
   });
 

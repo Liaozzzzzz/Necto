@@ -7,7 +7,12 @@ import { NONCE_SIZE, TAG_SIZE } from "./crypto";
 import { x25519SharedSecret } from "./identity";
 import { PairingError } from "./pairing";
 
-export interface KeyEntry { epoch: number; key: Uint8Array; }
+export interface KeyEntry {
+  epoch: number;
+  key: Uint8Array;
+  /** When this device received the key; used to prune old epochs. */
+  receivedAtMs?: number;
+}
 
 function validateKeyEntries(entries: KeyEntry[]): void {
   if (entries.length === 0) throw new PairingError("keygrant: empty key material");
@@ -138,4 +143,3 @@ export function openPairWrap(
   for (const e of entries) if (!listed.has(e.epoch)) throw new PairingError("pairwrap: key material epoch is not listed");
   return entries;
 }
-

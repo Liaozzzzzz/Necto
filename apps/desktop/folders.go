@@ -116,7 +116,7 @@ func (a *DesktopApp) GetFolderVersions(folderName, path string, trashedOnly bool
 // folder. Folder sync is only active while paired, so the caller must have a
 // sync runtime; the restored file is then picked up by the normal scanner.
 func (a *DesktopApp) RestoreFolderVersion(id string) (string, error) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return "", errors.New("尚未连接同步服务，无法恢复文件夹版本")
 	}
@@ -141,7 +141,7 @@ func (a *DesktopApp) PurgeFolderVersion(id string) error {
 	if strings.HasPrefix(path, root) {
 		_ = os.Remove(path)
 	}
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 		_ = rt.service.SyncFoldersNow(context.Background())
 	}
 	a.emit("folders:changed", nil)
@@ -150,7 +150,7 @@ func (a *DesktopApp) PurgeFolderVersion(id string) error {
 
 // SyncFoldersNow requests an immediate local scan/send pass.
 func (a *DesktopApp) SyncFoldersNow() error {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return errors.New("尚未连接同步服务，无法同步文件夹")
 	}

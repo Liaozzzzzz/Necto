@@ -127,6 +127,9 @@ func run(args []string) int {
 		}
 		ctx := getCtx()
 		if ctx == nil {
+			// No Wails context means the shutdown callback will not run for
+			// us; stop the background runtime and close the store first.
+			_ = app.close()
 			os.Exit(0)
 			return
 		}

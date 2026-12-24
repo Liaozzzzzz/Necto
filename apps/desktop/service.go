@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -34,6 +35,7 @@ const (
 	eventHistoryChanged = "history:changed"
 	metaHubRevoked      = "hub.revoked"
 	metaReconnectPaused = "reconnect.paused_until_ms"
+	metaSyncCatchUp     = "sync.catch_up"
 )
 
 // Keep OS integration behind package vars so unit tests never touch the real
@@ -72,6 +74,19 @@ type desktopDevice struct {
 	LastSeenMs       int64  `json:"last_seen_ms"`
 	LanAddress       string `json:"lan_address,omitempty"`
 	LanLastSuccessMs int64  `json:"lan_last_success_ms,omitempty"`
+	// Online is true when an authenticated path is live or the device is
+	// visible in the current LAN scan. The path fields let the UI explain
+	// which signal produced that state.
+	ServerOnline bool `json:"server_online"`
+	DirectOnline bool `json:"direct_online"`
+	// LanDiscovered means the most recent mDNS scan still sees this paired
+	// device on the local network. It counts as online even without a live
+	// server/direct session.
+	LanDiscovered  bool `json:"lan_discovered,omitempty"`
+	SendMask       int  `json:"send_mask"`
+	ReceiveMask    int  `json:"receive_mask"`
+	RemoteSendMask int  `json:"remote_send_mask"`
+	RemoteRecvMask int  `json:"remote_recv_mask"`
 }
 
 type desktopTransferResult struct {
@@ -91,6 +106,20 @@ type desktopInvitation struct {
 type desktopPairingPending struct {
 	DeviceID string `json:"device_id"`
 	SAS      string `json:"sas"`
+}
+
+// desktopPairRequest is a LAN click-pairing request awaiting the local user's
+// decision. Name is self-declared and only a display hint; DeviceID is the
+// authenticated handshake identity the decision is bound to.
+type desktopPairRequest struct {
+	DeviceID      string `json:"device_id"`
+	Name          string `json:"name"`
+	RequestedAtMs int64  `json:"requested_at_ms"`
+}
+
+type desktopPendingPairRequest struct {
+	request desktopPairRequest
+	answer  chan bool
 }
 
 // DesktopApp is the Wails-bound facade over the local desktop runtime. An
@@ -133,17 +162,35 @@ type DesktopApp struct {
 	pairConfirmMu sync.Mutex
 	pairConfirmCh chan bool
 
-	// syncRT is nil unless the local store has a hub binding and sync is enabled.
-	syncRT *desktopSync
+	// syncRT is nil unless the local store has a hub binding and sync is
+	// enabled. It is replaced by JoinHub / CreateLocalGroup / server binding
+	// while background goroutines keep reading it, so access goes through an
+	// atomic pointer instead of a.mu.
+	syncRT atomic.Pointer[desktopSync]
+
+	// joinMu serializes the public entry points that replace syncRT (JoinHub,
+	// CreateLocalGroup and ConnectLocalGroupToServer) so two concurrent joins
+	// cannot both pass the "already paired" check and overwrite each other.
+	joinMu sync.Mutex
 
 	// LAN discovery cache: device_id (lowercase hex) -> mDNS QUIC address.
-	lanMu             sync.RWMutex
-	lanAddresses      map[string]string
-	lanLastSuccess    map[string]int64
-	lanCancel         context.CancelFunc
-	lanDone           chan struct{}
-	lanPeerCancel     context.CancelFunc
-	lanPeerDone       chan struct{}
+	lanMu          sync.RWMutex
+	lanAddresses   map[string]string
+	lanLastSuccess map[string]int64
+	lanCancel      context.CancelFunc
+	lanDone        chan struct{}
+	lanPeerCancel  context.CancelFunc
+	lanPeerDone    chan struct{}
+	lanListenPort  int
+	unpairedMu     sync.Mutex
+	unpairedCancel context.CancelFunc
+	unpairedDone   chan struct{}
+	// A click-pairing request received while this desktop is still unpaired.
+	// It is surfaced through PendingPairRequests and only answered by the
+	// local user; the network requester can never answer it itself.
+	unpairedPairReqMu sync.Mutex
+	unpairedPairReq   *desktopPendingPairRequest
+	lanNetWatchOnce   sync.Once
 	lanFallbackCancel context.CancelFunc
 	lanFallbackDone   chan struct{}
 	lanFallbackKick   chan struct{}
@@ -246,8 +293,8 @@ func (a *DesktopApp) loadReconnectPauseState(ctx context.Context) error {
 		_ = a.store.SetMeta(ctx, metaReconnectPaused, "0")
 		return nil
 	}
-	if a.syncRT != nil && a.syncRT.service != nil {
-		a.syncRT.service.PauseReconnectUntil(until)
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
+		rt.service.PauseReconnectUntil(until)
 	}
 	return nil
 }
@@ -323,6 +370,7 @@ func (a *DesktopApp) onStartup(ctx context.Context) {
 	a.wailsCtx = ctx
 	a.mu.Unlock()
 	a.startPairedRuntime(ctx)
+	a.startLanNetworkWatcher(ctx)
 }
 
 // startPairedRuntime starts the local background work for a usable device. An
@@ -336,7 +384,8 @@ func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 	if revoked {
 		return
 	}
-	if a.syncRT != nil {
+	if a.syncRT.Load() != nil {
+		a.stopUnpairedPairServer()
 		a.startWatcher()
 		a.startSync()
 		fallbackCtx := ctx
@@ -346,15 +395,17 @@ func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 		a.startLanFallbackWorker(fallbackCtx)
 	}
 	if ctx != nil {
-		if a.syncRT != nil {
+		if a.syncRT.Load() != nil {
 			// The unpaired browse may have started before this device had an
 			// identity in syncRT and therefore had no self-id to filter. Restart
 			// it now so its own mDNS advertisement is ignored.
 			a.stopLanDiscovery()
 		}
 		a.startLanDiscovery(ctx)
-		if a.syncRT != nil {
+		if a.syncRT.Load() != nil {
 			a.startLanPeerServer(ctx)
+		} else {
+			a.startUnpairedPairServer(ctx)
 		}
 	}
 }
@@ -367,6 +418,7 @@ func (a *DesktopApp) onShutdown(context.Context) {
 // close stops the watcher and closes necto.db once.
 func (a *DesktopApp) close() error {
 	a.closeOnce.Do(func() {
+		a.stopUnpairedPairServer()
 		a.stopLanDiscovery()
 		a.stopLanPeerServer()
 		a.stopLanFallbackWorker()
@@ -545,6 +597,10 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	}
 	lanCandidates := a.lanCandidateIDs()
 	lanDevices := a.lanCandidates()
+	localOnly := false
+	if rt := a.syncRT.Load(); rt != nil {
+		localOnly = isLocalGroupBinding(rt.binding)
+	}
 	return DesktopStatus{
 		Version:                version.Version,
 		DeviceID:               deviceID,
@@ -578,6 +634,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 		SyncNote:               syncNote,
 		ReconnectPausedUntilMs: syncInfo.reconnectPausedUntilMs,
 		LanCandidates:          lanCandidates,
+		LocalOnly:              localOnly,
 		LanDevices:             lanDevices,
 	}, nil
 }
@@ -663,7 +720,7 @@ func (a *DesktopApp) GetEvent(id string) (HistoryDetail, error) {
 
 // SetPinned updates an event's pin flag.
 func (a *DesktopApp) SetPinned(id string, pinned bool) (HistoryEvent, error) {
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 		ev, err := rt.service.SetPinned(context.Background(), id, pinned)
 		if err != nil {
 			return HistoryEvent{}, err
@@ -681,7 +738,7 @@ func (a *DesktopApp) SetPinned(id string, pinned bool) (HistoryEvent, error) {
 
 // DeleteEvent removes one local clipboard event.
 func (a *DesktopApp) DeleteEvent(id string) (bool, error) {
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 		if err := rt.service.DeleteClipboardEvent(context.Background(), id); err != nil {
 			return false, err
 		}
@@ -699,7 +756,7 @@ func (a *DesktopApp) DeleteEvent(id string) (bool, error) {
 // captures that were deliberately not auto-published at capture time. The
 // decision applies only to this one send.
 func (a *DesktopApp) ShareEvent(id string) (HistoryEvent, error) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return HistoryEvent{}, errors.New("尚未连接同步服务，无法发送这条记录。")
 	}
@@ -853,7 +910,7 @@ func (a *DesktopApp) PauseReconnect(minutes int) (DesktopStatus, error) {
 	if minutes <= 0 || minutes > 7*24*60 {
 		return DesktopStatus{}, errors.New("暂停自动重连时长必须在 1 分钟到 7 天之间。")
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return DesktopStatus{}, errors.New("尚未连接同步服务，无法暂停自动重连。")
 	}
@@ -869,7 +926,7 @@ func (a *DesktopApp) PauseReconnect(minutes int) (DesktopStatus, error) {
 
 // ResumeReconnect clears a reconnect pause and lets the sync loop retry now.
 func (a *DesktopApp) ResumeReconnect() (DesktopStatus, error) {
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 		rt.service.ResumeReconnect()
 	}
 	if err := a.store.SetMeta(context.Background(), metaReconnectPaused, "0"); err != nil {
@@ -909,7 +966,16 @@ func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
 		RetainItems:            cfg.Retention.ClipMaxItems,
 		AutoApplyMaxAgeMinutes: cfg.Clipboard.AutoApplyMaxAgeMinutes,
 		MaxConcurrentIncoming:  cfg.File.MaxConcurrentIncoming,
+		CatchUpEnabled:         a.catchUpEnabled(context.Background()),
 	}, nil
+}
+
+func (a *DesktopApp) catchUpEnabled(ctx context.Context) bool {
+	raw, ok, err := a.store.GetMeta(ctx, metaSyncCatchUp)
+	if err != nil || !ok {
+		return true
+	}
+	return raw != "0" && raw != "false"
 }
 
 // UpdateSettings validates and persists the editable subset of necto.toml,
@@ -984,6 +1050,16 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		revertAutostart()
 		return DesktopSettings{}, err
 	}
+	if input.CatchUpEnabled != nil {
+		value := "1"
+		if !*input.CatchUpEnabled {
+			value = "0"
+		}
+		if err := a.store.SetMeta(context.Background(), metaSyncCatchUp, value); err != nil {
+			revertAutostart()
+			return DesktopSettings{}, err
+		}
+	}
 	newCfg, warnings, err := config.LoadDesktop(a.configPath, true)
 	if err != nil {
 		revertAutostart()
@@ -997,7 +1073,7 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	a.cfg = newCfg
 	a.mu.Unlock()
 	if oldCfg.Device.Name != newCfg.Device.Name {
-		if rt := a.syncRT; rt != nil && rt.service != nil {
+		if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 			if err := rt.service.SetDeviceName(newCfg.Device.Name); err != nil {
 				log.Printf("necto: announce device name failed: %v", err)
 			}
@@ -1008,11 +1084,14 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		a.restartWatcher()
 	}
 	if oldCfg.File.DownloadDir != newCfg.File.DownloadDir {
-		if rt := a.syncRT; rt != nil && rt.service != nil {
+		if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 			rt.service.SetDownloadDir(newCfg.File.DownloadDir)
 		}
 	}
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
+		if input.CatchUpEnabled != nil {
+			rt.service.SetCatchUpEnabled(*input.CatchUpEnabled)
+		}
 		if oldCfg.Clipboard.AutoApplyMaxAgeMinutes != newCfg.Clipboard.AutoApplyMaxAgeMinutes {
 			rt.service.SetAutoApplyMaxAge(time.Duration(newCfg.Clipboard.AutoApplyMaxAgeMinutes) * time.Minute)
 		}

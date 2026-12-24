@@ -117,7 +117,10 @@ describe("DevicesPage", () => {
     expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
-    expect(await screen.findByDisplayValue("necto://pair?v=1&knot=test")).toBeInTheDocument();
+    expect(await screen.findByAltText("配对二维码")).toBeInTheDocument();
+    // The pairing URI is deliberately absent from the rendered document; the
+    // copy button can still place it on the clipboard.
+    expect(document.body.textContent).not.toContain("necto://pair");
     expect(screen.getByText(/等待新设备使用配对码连接/)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /选择文件/ })).not.toBeInTheDocument();
@@ -185,7 +188,7 @@ describe("DevicesPage", () => {
     await waitFor(
       () =>
         expect(onToast).toHaveBeenCalledWith(
-          expect.stringMatching(/新设备未完成配对，这个配对码已失效/),
+          "新设备拒绝加入，这个配对码已失效。请重新生成配对码。",
           "danger",
         ),
       { timeout: 8000 },

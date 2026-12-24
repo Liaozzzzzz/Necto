@@ -109,11 +109,39 @@ func (s *Service) HandleDirectEnvelope(ctx context.Context, client *quictranspor
 	return s.handleEnvelope(withDirectPeerReply(ctx, client), client, payload)
 }
 
+// HandleDirectControl applies a control frame received on an outbound direct
+// peer session (for example a DevList roster pushed by the accepted side).
+func (s *Service) HandleDirectControl(ctx context.Context, client hubClient, c frame.Control) error {
+	if c.Type == protocol.MsgDevList && !s.localOnlyGroup {
+		// Server-backed groups take membership exclusively from the hub's
+		// authoritative snapshots. A direct peer must not be able to shrink
+		// another member's roster by sending a DevList on the side channel.
+		return nil
+	}
+	return s.handleControl(withDirectPeerReply(ctx, client), client, c)
+}
+
 // serveDirectPeer is shared by LAN listeners and the relay listener: both
 // produce an end-to-end direct session that bypasses the hub's queue.
 func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Client) {
 	defer func() { _ = client.Close() }()
-	peerCtx := withDirectPeerReply(ctx, client)
+	peerID := client.Result().PeerDeviceID
+	s.setDirectPeerOnline(peerID, true)
+	defer s.setDirectPeerOnline(peerID, false)
+	s.addDirectClient(peerID, client)
+	defer s.removeDirectClient(peerID, client)
+	peerCtx := withConnectionStart(withDirectPeerReply(ctx, client), s.now().UnixMilli())
+	if s.localOnlyGroup {
+		s.sendLocalRoster(peerCtx, client)
+	}
+	if peerID := client.Result().PeerDeviceID; len(peerID) == 16 {
+		// Exchange the latest per-peer consent on every fresh authenticated
+		// session. This also makes an offline LAN-only pair converge without
+		// relying on the server queue.
+		if err := s.announcePolicyToPeer(peerCtx, client, peerID); err != nil {
+			s.logger.Debug("direct peer policy announcement failed", "error", err)
+		}
+	}
 	client.SetChunkHandler(func(payload []byte) error {
 		return s.handleChunkFrame(peerCtx, payload)
 	})
@@ -144,6 +172,102 @@ func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Cli
 			return
 		}
 	}
+}
+
+func (s *Service) setDirectPeerOnline(peerID []byte, online bool) {
+	if len(peerID) != 16 {
+		return
+	}
+	s.mu.Lock()
+	if s.directOnlinePeers == nil {
+		s.directOnlinePeers = make(map[string]bool)
+	}
+	if online {
+		s.directOnlinePeers[string(peerID)] = true
+	} else {
+		delete(s.directOnlinePeers, string(peerID))
+	}
+	s.mu.Unlock()
+	if s.onPeersChanged != nil {
+		s.onPeersChanged()
+	}
+}
+
+// addDirectClient tracks the authenticated direct session so a later
+// permission change can be announced over that live link immediately rather
+// than waiting for the next reconnect.
+func (s *Service) addDirectClient(peerID []byte, client hubClient) {
+	if len(peerID) != 16 || client == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.directClients == nil {
+		s.directClients = make(map[string]map[hubClient]struct{})
+	}
+	key := string(peerID)
+	if s.directClients[key] == nil {
+		s.directClients[key] = make(map[hubClient]struct{})
+	}
+	s.directClients[key][client] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Service) removeDirectClient(peerID []byte, client hubClient) {
+	if len(peerID) != 16 {
+		return
+	}
+	key := string(peerID)
+	s.mu.Lock()
+	if set := s.directClients[key]; set != nil {
+		delete(set, client)
+		if len(set) == 0 {
+			delete(s.directClients, key)
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) directClientsFor(peerID []byte) []hubClient {
+	if len(peerID) != 16 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.directClients[string(peerID)]
+	out := make([]hubClient, 0, len(set))
+	for client := range set {
+		out = append(out, client)
+	}
+	return out
+}
+
+// announcePolicyToDirectPeers pushes the current local snapshot over every
+// live authenticated direct session with the given peer.
+func (s *Service) announcePolicyToDirectPeers(ctx context.Context, peerID []byte) {
+	s.mu.Lock()
+	clients := make([]hubClient, 0, len(s.directClients[string(peerID)]))
+	for client := range s.directClients[string(peerID)] {
+		clients = append(clients, client)
+	}
+	s.mu.Unlock()
+	for _, client := range clients {
+		if err := s.sendPolicyToClient(ctx, client, peerID); err != nil {
+			s.logger.Debug("direct peer policy announcement failed", "error", err)
+		}
+	}
+}
+
+// DirectOnlineDevices returns peers with a currently authenticated direct
+// session (LAN or server relay). It is intentionally separate from
+// OnlineDevices, which is the hub's presence list.
+func (s *Service) DirectOnlineDevices() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]bool, len(s.directOnlinePeers))
+	for id := range s.directOnlinePeers {
+		out[id] = true
+	}
+	return out
 }
 
 func sleepContext(ctx context.Context, d time.Duration) bool {

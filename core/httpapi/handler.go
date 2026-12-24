@@ -42,6 +42,12 @@ type Options struct {
 	// Settings, when non-nil, exposes GET/POST /api/settings for the queue
 	// retention limits shown in the admin console.
 	Settings *SettingsHooks
+	// BindGroup, when non-nil, allows an administrator-generated one-time token
+	// to import a client-created local group into an otherwise empty server.
+	BindGroup BindGroupFunc
+	// GroupInfo exposes only the server's public group identity so an already
+	// admitted local-group member can attach by server URL without a token.
+	GroupInfo func(context.Context) (GroupInfoResult, error)
 }
 
 // Handler owns routing, CORS, authentication middleware, and static serving.
@@ -57,6 +63,8 @@ type Handler struct {
 	logger         *slog.Logger
 	webSocket      http.Handler
 	settings       *SettingsHooks
+	bindGroup      BindGroupFunc
+	groupInfo      func(context.Context) (GroupInfoResult, error)
 	mux            *http.ServeMux
 	static         *staticSite
 }

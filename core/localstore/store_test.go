@@ -3,6 +3,8 @@ package localstore
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -151,6 +153,23 @@ func TestPruneHonorsPinnedAndRetention(t *testing.T) {
 	}
 }
 
+// latestLocalMigrationVersion reads the highest embedded migration so the
+// assertions do not need editing each time a migration is added.
+func latestLocalMigrationVersion() int {
+	entries, _ := fs.ReadDir(migrations, "migrations")
+	latest := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".sql") || len(name) < 6 || name[0] != 'v' {
+			continue
+		}
+		if v, err := strconv.Atoi(name[1:5]); err == nil && v > latest {
+			latest = v
+		}
+	}
+	return latest
+}
+
 func TestNewerSchemaRefusedAndDeviceIDStable(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
@@ -163,7 +182,7 @@ func TestNewerSchemaRefusedAndDeviceIDStable(t *testing.T) {
 		t.Fatalf("device id changed: %q %q", id1, id2)
 	}
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 11 {
+	if err != nil || version != latestLocalMigrationVersion() {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if _, err := st.db.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {

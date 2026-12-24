@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +39,12 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	peerHex := hex.EncodeToString(peer.DeviceID)
 
 	oldBrowse, oldWindow, oldInterval := lanBrowse, lanScanWindow, lanScanInterval
-	defer func() { lanBrowse, lanScanWindow, lanScanInterval = oldBrowse, oldWindow, oldInterval }()
+	oldAllowed := lanDiscoveredAddressAllowed
+	defer func() {
+		lanBrowse, lanScanWindow, lanScanInterval = oldBrowse, oldWindow, oldInterval
+		lanDiscoveredAddressAllowed = oldAllowed
+	}()
+	lanDiscoveredAddressAllowed = func(*DesktopApp, string) bool { return true }
 	lanScanWindow = 10 * time.Millisecond
 	lanScanInterval = 10 * time.Millisecond
 	lanBrowse = func(_ context.Context, callback func(discovery.Entry)) error {
@@ -50,7 +57,7 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	discoveryCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Populate the cached candidate with a paired-device peer table.
-	env.app.syncRT = &desktopSync{}
+	env.app.syncRT.Store(&desktopSync{})
 	env.app.startLanDiscovery(discoveryCtx)
 	defer env.app.stopLanDiscovery()
 
@@ -69,6 +76,9 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	for _, device := range devices {
 		if device.DeviceID == peerHex {
 			found = true
+			if device.Online || !device.LanDiscovered {
+				t.Fatalf("LAN-discovered paired device presence = online:%v lan_discovered:%v", device.Online, device.LanDiscovered)
+			}
 			if device.LanAddress != "192.0.2.44:4433" {
 				t.Fatalf("device LAN address = %q, want mDNS candidate", device.LanAddress)
 			}
@@ -141,9 +151,12 @@ func TestLanDiscoveryPublishesFirstCandidateBeforeScanWindow(t *testing.T) {
 	peerHex := hex.EncodeToString(peer.DeviceID)
 
 	oldBrowse, oldWindow, oldInterval := lanBrowse, lanScanWindow, lanScanInterval
+	oldAllowed := lanDiscoveredAddressAllowed
 	t.Cleanup(func() {
 		lanBrowse, lanScanWindow, lanScanInterval = oldBrowse, oldWindow, oldInterval
+		lanDiscoveredAddressAllowed = oldAllowed
 	})
+	lanDiscoveredAddressAllowed = func(*DesktopApp, string) bool { return true }
 	lanScanWindow = 5 * time.Second
 	lanScanInterval = 5 * time.Second
 	lanBrowse = func(_ context.Context, callback func(discovery.Entry)) error {
@@ -193,7 +206,7 @@ func TestProbeLanPeerUsesCandidateAndPinnedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	peerHex := hex.EncodeToString(peer.DeviceID)
-	env.app.syncRT = &desktopSync{identity: local}
+	env.app.syncRT.Store(&desktopSync{identity: local})
 	env.app.setLanAddresses(map[string]string{peerHex: "192.0.2.77:4433"})
 
 	oldDial := lanProbeDial
@@ -248,7 +261,7 @@ func TestLANFallbackUsesPendingOutboxEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	peerHex := hex.EncodeToString(peer.DeviceID)
-	env.app.syncRT = &desktopSync{identity: local} // no hub service => offline
+	env.app.syncRT.Store(&desktopSync{identity: local}) // no hub service => offline
 	env.app.setLanAddresses(map[string]string{peerHex: "192.0.2.81:4433"})
 	ev, err := env.app.store.InsertText(ctx, "lan fallback text", 1000)
 	if err != nil {
@@ -316,7 +329,7 @@ func TestLANFallbackRetriesUntilDiscoveryFindsAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	peerHex := hex.EncodeToString(peer.DeviceID)
-	env.app.syncRT = &desktopSync{identity: local}
+	env.app.syncRT.Store(&desktopSync{identity: local})
 	ev, err := env.app.store.InsertText(ctx, "late LAN candidate", 1000)
 	if err != nil {
 		t.Fatal(err)
@@ -383,5 +396,144 @@ func TestSendFilesViaLANNeedsCandidate(t *testing.T) {
 	env := newAppTestEnv(t)
 	if _, err := env.app.sendFilesViaLAN(&desktopSync{}, []string{"/tmp/example.bin"}); err == nil {
 		t.Fatal("LAN file fallback without candidates succeeded")
+	}
+}
+
+// TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer covers a direct peer
+// that answers with DeliveredAck instead of EnvelopeAck: the envelope is
+// unusable on that peer, the ledger row is settled as failed and the fallback
+// worker must not re-dial it on every later tick.
+func TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer(t *testing.T) {
+	env := newAppTestEnv(t)
+	ctx := context.Background()
+	// The app's own identity is already bound to its store, so the real
+	// service can share that store and FailDirectDelivery settles the same
+	// ledger rows the fallback worker scans.
+	ks, local, err := env.app.loadDesktopIdentityForPairing(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ks.Close()
+	defer local.Wipe()
+	hub, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := service.New(ctx, service.Options{
+		Store: env.app.store, Identity: local, Keys: service.MapKeyRing{1: bytes.Repeat([]byte{0x5c}, 32)},
+		Hub: service.HubConfig{
+			URL: "ws://127.0.0.1:1/ws/v1", DeviceID: hub.DeviceID, Ed25519Public: hub.Ed25519Public,
+			KnotID: bytes.Repeat([]byte{0x5c}, 16), Epoch: 1,
+		},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	env.app.syncRT.Store(&desktopSync{identity: local, service: svc, binding: localstore.HubBinding{KnotID: bytes.Repeat([]byte{0x5c}, 16)}})
+
+	peer, err := identity.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
+		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x69}, 16), Name: "Phone",
+		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
+		Capabilities: 0x1b, JoinedAtMs: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peerHex := hex.EncodeToString(peer.DeviceID)
+	env.app.setLanAddresses(map[string]string{peerHex: "192.0.2.83:4433"})
+	ev, err := env.app.store.InsertText(ctx, "discarded by peer", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventUUID, err := uuid.Parse(ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgID := bytes.Repeat([]byte{0x79}, 16)
+	payload := []byte{0xa1, 0x01, 0x04}
+	nowMs := time.Now().UnixMilli()
+	if err := env.app.store.EnqueueOutboxWithDeliveries(ctx, localstore.OutboxEntry{
+		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: 1000,
+	}, eventUUID[:], [][]byte{peer.DeviceID}, nowMs, nowMs+int64(time.Hour/time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+
+	oldSend := lanSendEnvelope
+	defer func() { lanSendEnvelope = oldSend }()
+	calls := 0
+	lanSendEnvelope = func(_ context.Context, _ *identity.Identity, _ localstore.Peer, _ string, gotMsgID, _ []byte, gotSvc *service.Service) error {
+		calls++
+		if gotSvc == nil || !bytes.Equal(gotMsgID, msgID) {
+			t.Fatalf("LAN fallback args = svc=%v msg=%x", gotSvc, gotMsgID)
+		}
+		// This is what sendLanEnvelope does after a DeliveredAck.
+		if err := gotSvc.FailDirectDelivery(ctx, gotMsgID, "对方无法处理这条消息（已拒绝）"); err != nil {
+			t.Fatal(err)
+		}
+		return errLanPeerDiscarded
+	}
+	delivered := make(map[string]map[string]bool)
+	failures := make(map[string]lanFallbackFailure)
+	env.app.drainLanFallback(ctx, delivered, failures)
+	if calls != 1 {
+		t.Fatalf("first drain: LAN fallback calls = %d, want 1", calls)
+	}
+	rows, err := env.app.store.DeliveriesForMessage(ctx, msgID)
+	if err != nil || len(rows) != 1 || rows[0].State != localstore.DeliveryFailed {
+		t.Fatalf("delivery rows after discard = %+v, %v", rows, err)
+	}
+	env.app.drainLanFallback(ctx, delivered, failures)
+	env.app.drainLanFallback(ctx, delivered, failures)
+	if calls != 1 {
+		t.Fatalf("discarded envelope was retried: LAN fallback calls = %d, want 1", calls)
+	}
+}
+
+func TestDeliveredAckContainsMsgID(t *testing.T) {
+	msgID := bytes.Repeat([]byte{0x7a}, 16)
+	other := bytes.Repeat([]byte{0x7b}, 16)
+	ack := map[uint8]any{1: bytes.Repeat([]byte{0x01}, 16), 2: []any{other, msgID}}
+	if !deliveredAckContains(ack, msgID) {
+		t.Fatal("DeliveredAck naming msgID was not recognised")
+	}
+	if deliveredAckContains(ack, bytes.Repeat([]byte{0x7c}, 16)) {
+		t.Fatal("DeliveredAck without msgID was recognised")
+	}
+	if deliveredAckContains(map[uint8]any{1: other}, msgID) {
+		t.Fatal("DeliveredAck without an id array was recognised")
+	}
+}
+
+func TestLanDiscoveryClearsStaleAddressesWhenBrowseKeepsFailing(t *testing.T) {
+	env := newAppTestEnv(t)
+	peerHex := strings.Repeat("a5", 16)
+	env.app.setLanAddresses(map[string]string{peerHex: "192.0.2.90:4433"})
+
+	oldBrowse, oldWindow, oldInterval, oldGrace := lanBrowse, lanScanWindow, lanScanInterval, lanAddressGrace
+	t.Cleanup(func() {
+		lanBrowse, lanScanWindow, lanScanInterval, lanAddressGrace = oldBrowse, oldWindow, oldInterval, oldGrace
+	})
+	lanScanWindow = 5 * time.Millisecond
+	lanScanInterval = 5 * time.Millisecond
+	lanAddressGrace = 40 * time.Millisecond
+	lanBrowse = func(context.Context, func(discovery.Entry)) error {
+		return errors.New("multicast unavailable")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.app.startLanDiscovery(ctx)
+	defer env.app.stopLanDiscovery()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && env.app.lanAddress(peerHex) != "" {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := env.app.lanAddress(peerHex); got != "" {
+		t.Fatalf("LAN address kept after browse failed past the grace window: %q", got)
 	}
 }

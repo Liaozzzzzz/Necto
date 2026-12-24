@@ -319,7 +319,13 @@ func (s *Server) handleRelayOffer(wc *wsConn, offer *relayOffer) bool {
 	if err := wc.writeFrame(frame.Frame{Type: frame.TypeRelayOpen, Payload: payload}); err != nil {
 		return false
 	}
+	// The offer must be answered within the same window the requester waits
+	// for. The listener connection has no other read deadline, so without
+	// this an unresponsive invitee blocks the listener goroutine forever and
+	// takes that device's relay function down until it reconnects.
+	_ = wc.c.SetReadDeadline(s.now().Add(s.relay.timeout))
 	f, err := wc.readFrame()
+	_ = wc.c.SetReadDeadline(time.Time{})
 	if err != nil || f.Type != frame.TypeRelayOpened {
 		return false
 	}

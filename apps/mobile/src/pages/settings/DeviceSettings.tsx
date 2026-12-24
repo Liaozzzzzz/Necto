@@ -21,7 +21,7 @@ export function DeviceSection({
       card>
       <InfoRow label="设备名称" value={snapshot.deviceName} />
       <InfoRow label="设备型号" value={snapshot.model} />
-      <InfoRow label="设备 ID" value={snapshot.deviceId || '—'} mono />
+      <InfoRow label="设备 ID" value={snapshot.deviceId || '—'} mono last />
       <Text style={ui.footnote}>
         设备名称会显示在其他设备的列表中。设备密钥由系统安全存储加密，只保存在这台手机上。
       </Text>

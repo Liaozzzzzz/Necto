@@ -13,6 +13,12 @@
     "dev:admin": "pnpm --filter @necto/admin dev",
     "dev:desktop": "pnpm --filter @necto/desktop-frontend dev",
     "test:core-ts": "pnpm --filter @necto/core-ts test",
-    "typecheck:core-ts": "pnpm --filter @necto/core-ts typecheck"
+    "typecheck:core-ts": "pnpm --filter @necto/core-ts typecheck",
+    "dev:mobile": "pnpm --dir apps/mobile run dev",
+    "run:mobile": "pnpm --dir apps/mobile run android",
+    "build:mobile": "pnpm --dir apps/mobile run build:android",
+    "build:mobile:release": "pnpm --dir apps/mobile run build:android:release",
+    "test:mobile": "pnpm --dir apps/mobile run test",
+    "typecheck:mobile": "pnpm --dir apps/mobile run typecheck"
   }
 }

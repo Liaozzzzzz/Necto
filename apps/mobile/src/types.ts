@@ -13,6 +13,7 @@ export type RootStackParamList = {
   Tabs: NavigatorScreenParams<MainTabParamList> | undefined;
   ClipboardDetail: {entryId: string};
   SettingsSection: {section: SettingsSectionKey};
+  DeviceDetail: {deviceId: string; lanAddress?: string};
 };
 
 declare global {

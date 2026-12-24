@@ -13,6 +13,8 @@ import {
 import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from "./pairing_uri";
 import type { DeviceIdentity, RandomBytes } from "./identity";
 
+const PAIRING_PEER_CLOSE_WAIT_MS = 3_000;
+
 /** Subset of WssClient needed by the pairing client flow (also usable in tests). */
 export interface PairingTransport {
   readonly needsPairing: boolean;
@@ -21,10 +23,23 @@ export interface PairingTransport {
   close(): void;
 }
 
+/** Display metadata about the inviter known when the SAS dialog opens. */
+export interface PairingPeerInfo {
+  deviceId: Uint8Array;
+  name?: string;
+  platform?: number;
+}
+
 export interface JoinPairingOptions {
-  nowMs?: number;
+  /**
+   * Optional clock used by tests or callers that want a local early-expiry
+   * check. Normal clients leave this unset and let the inviter decide: phone
+   * and computer clocks can differ by more than an invitation's remaining
+   * lifetime, and the inviter is the authority for a one-time code's expiry.
+   */
+  nowMs?: number | (() => number);
   timeoutMs?: number;
-  confirmSAS?: (sas: string) => boolean | Promise<boolean>;
+  confirmSAS?: (sas: string, peer: PairingPeerInfo) => boolean | Promise<boolean>;
   capabilities?: number | bigint;
   random?: RandomBytes;
   handshakeTimeoutMs?: number;
@@ -67,6 +82,10 @@ function controlBody(msg: Map<number, any>): Uint8Array {
   return encodeCbor(msg);
 }
 
+function joinNow(options: JoinPairingOptions): number {
+  return typeof options.nowMs === "function" ? options.nowMs() : options.nowMs ?? Date.now();
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   if (!Number.isFinite(ms) || ms <= 0) return p;
   return new Promise<T>((resolve, reject) => {
@@ -86,7 +105,15 @@ export async function performPairingOverTransport(
   identity: DeviceIdentity,
   options: JoinPairingOptions = {},
 ): Promise<PairingResult> {
-  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  const initialNow = joinNow(options);
+  if (options.nowMs !== undefined && pairingURIExpired(uri, initialNow)) {
+    throw new PairingError("pairing: invitation expired");
+  }
+  // If this clock sees a future invitation deadline, keep it as a local
+  // guard for a user who leaves the SAS dialog open past that deadline. A
+  // clock far ahead of the inviter sees a past deadline at the start; it is
+  // deliberately left to the inviter's authority in that case.
+  const localDeadline = uri.expiresAtMs > initialNow ? uri.expiresAtMs : null;
   if (!transport.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
   const pclient = new PairingClient({
     identity, knotId: uri.knotId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token,
@@ -134,7 +161,11 @@ export async function performPairingOverTransport(
     if (options.confirmSAS) {
       let ok = false;
       try {
-        ok = await options.confirmSAS(sas);
+        ok = await options.confirmSAS(sas, {
+          deviceId: accepted.result.peerDeviceId.slice(),
+          name: accepted.result.peerName,
+          platform: accepted.result.peerPlatform,
+        });
       } catch (err) {
         sendPairCancel(transport, uri, identity);
         throw err;
@@ -143,6 +174,10 @@ export async function performPairingOverTransport(
         sendPairCancel(transport, uri, identity);
         throw new PairingError("pairing: aborted by SAS confirmation");
       }
+    }
+    if (localDeadline !== null && joinNow(options) >= localDeadline) {
+      sendPairCancel(transport, uri, identity);
+      throw new PairingError("pairing: invitation expired");
     }
     transport.sendControl(MessageTypes.PairConfirm, asMap(decodeCbor(accepted.confirm)));
     return accepted.result;
@@ -174,7 +209,9 @@ export async function joinPairingViaWss(
   options: JoinPairingOptions = {},
 ): Promise<PairingJoinResult> {
   const uri = parsePairingURI(uriText);
-  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  if (options.nowMs !== undefined && pairingURIExpired(uri, joinNow(options))) {
+    throw new PairingError("pairing: invitation expired");
+  }
   const hubUrl = options.hubUrl ?? uri.hubUrl ?? (uri.host !== undefined
     ? `ws://${uri.host}/ws/v1`
     : `ws://127.0.0.1:${webPortOrDefault(uri)}/ws/v1`);
@@ -228,7 +265,9 @@ export async function joinPairingViaLan(
   options: JoinPairingLanOptions,
 ): Promise<PairingJoinResult> {
   const uri = parsePairingURI(uriText);
-  if (pairingURIExpired(uri, options.nowMs ?? Date.now())) throw new PairingError("pairing: invitation expired");
+  if (options.nowMs !== undefined && pairingURIExpired(uri, joinNow(options))) {
+    throw new PairingError("pairing: invitation expired");
+  }
   if (!uri.hubUrl || !uri.hubDeviceId || !uri.hubEd25519Public) {
     throw new PairingError("pairing: this invitation does not include the NAS identity");
   }
@@ -253,6 +292,13 @@ export async function joinPairingViaLan(
       close: () => client.close(),
     };
     const result = await performPairingOverTransport(transport, uri, identity, options);
+    // PairConfirm has no protocol-level ack. The inviter closes this QUIC
+    // connection after it has processed the confirmation and persisted the
+    // new peer. Wait briefly for that close before tearing the transport
+    // down; otherwise closing immediately can discard the final confirm and
+    // make the inviter report a failed pairing while this side succeeded.
+    // This mirrors Go's service.JoinLAN waitForPairingPeerClose.
+    await waitForPairingPeerClose(client, PAIRING_PEER_CLOSE_WAIT_MS);
     const hub: PairingHubInfo = {
       url: uri.hubUrl, deviceId: uri.hubDeviceId.slice(), ed25519Public: uri.hubEd25519Public.slice(),
       capabilities: client.result.capabilities, sessionId: client.result.sessionId.slice(),
@@ -269,6 +315,37 @@ export async function joinPairingViaLan(
   } finally {
     client.close();
   }
+}
+
+/**
+ * Give a pairing peer a chance to receive its final control frame before this
+ * QUIC connection is torn down. It returns true when the peer closed the
+ * connection within the timeout. The timeout keeps a dead or non-closing peer
+ * from blocking a local pairing forever.
+ */
+export async function waitForPairingPeerClose(client: QuicClient, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let peerClosed = false;
+  try {
+    await Promise.race([
+      (async () => {
+        for (;;) {
+          try {
+            await client.receiveMessage();
+          } catch {
+            peerClosed = true;
+            return;
+          }
+        }
+      })(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  return peerClosed;
 }
 
 /**

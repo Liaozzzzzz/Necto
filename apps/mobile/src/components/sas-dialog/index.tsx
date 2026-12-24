@@ -13,6 +13,10 @@ export function SasDialog({
   mode,
   sas,
   candidateId = null,
+  candidateName = null,
+  inviterName = null,
+  inviterId = null,
+  viaInvitation = false,
   busy = false,
   onConfirm,
   onCancel,
@@ -20,12 +24,19 @@ export function SasDialog({
   mode: 'join' | 'invite';
   sas: string | null;
   candidateId?: string | null;
+  candidateName?: string | null;
+  inviterName?: string | null;
+  inviterId?: string | null;
+  /** True only when another device actively invited this one. */
+  viaInvitation?: boolean;
   busy?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }) {
   const joining = mode === 'join';
   const showCancel = joining && typeof onCancel === 'function';
+  const inviter = inviterName?.trim() || (inviterId ? `设备 ${shortId(inviterId)}` : '');
+  const candidate = candidateName?.trim() || shortId(candidateId);
   return (
     <Modal
       transparent
@@ -42,12 +53,17 @@ export function SasDialog({
           <Text style={styles.title}>
             {joining ? '核对另一台设备上的验证码' : '请核对新设备的验证码'}
           </Text>
+          {joining && inviter ? (
+            <Text style={styles.inviter}>
+              {viaInvitation
+                ? `来自 ${inviter} 的邀请`
+                : `加入「${inviter}」的设备组`}
+            </Text>
+          ) : null}
           <Text style={styles.body}>
             {joining
               ? '这台手机正在加入设备组。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消，以免连到错误的设备。'
-              : `新设备 ${shortId(
-                  candidateId,
-                )} 请求加入这个设备组。请确认它显示的 6 位验证码与下方一致。`}
+              : `新设备 ${candidate} 请求加入这个设备组。请确认它显示的 6 位验证码与下方一致。`}
           </Text>
           <View style={styles.codeBox}>
             <Text style={styles.codeLabel}>

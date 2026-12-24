@@ -21,11 +21,16 @@ const (
 	// DeliveryStored means the receiver saved a sensitive clip to its history
 	// for manual confirmation. It is terminal: the content did arrive.
 	DeliveryStored DeliveryState = 5
+	// DeliveryRejected means the receiver deliberately refused the content
+	// (permission or catch-up policy). It is terminal and distinct from a
+	// transport failure.
+	DeliveryRejected DeliveryState = 6
 )
 
 // Terminal reports whether no further retry should be scheduled.
 func (s DeliveryState) Terminal() bool {
-	return s == DeliveryAcked || s == DeliverySkipped || s == DeliveryFailed || s == DeliveryStored
+	return s == DeliveryAcked || s == DeliverySkipped || s == DeliveryFailed ||
+		s == DeliveryStored || s == DeliveryRejected
 }
 
 // Delivery is one per-recipient state for a local event. MsgID links it back
@@ -57,7 +62,8 @@ func (d Delivery) Validate() error {
 		return fmt.Errorf("localstore: delivery msg_id is %d bytes", len(d.MsgID))
 	}
 	switch d.State {
-	case DeliveryQueued, DeliverySent, DeliveryAcked, DeliverySkipped, DeliveryFailed, DeliveryStored:
+	case DeliveryQueued, DeliverySent, DeliveryAcked, DeliverySkipped, DeliveryFailed,
+		DeliveryStored, DeliveryRejected:
 	default:
 		return fmt.Errorf("localstore: unknown delivery state %d", d.State)
 	}
@@ -83,6 +89,55 @@ func (s *Store) InsertDeliveries(ctx context.Context, eventID, msgID []byte, pee
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.insertDeliveriesLocked(ctx, eventID, msgID, peers, nowMs, nextTryMs, expiresAtMs)
+}
+
+// InsertRejectedDeliveries records recipients that were deliberately not sent
+// content because of a local permission decision. The rows are already
+// terminal and share the event's message id so the normal delivery view can
+// show the reason without an outbox row existing for them.
+func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []byte, peers [][]byte, reason string, nowMs, expiresAtMs int64) (int, error) {
+	if len(eventID) != ids.MsgIDSize {
+		return 0, fmt.Errorf("localstore: delivery event_id is %d bytes", len(eventID))
+	}
+	if len(msgID) != ids.MsgIDSize {
+		return 0, fmt.Errorf("localstore: delivery msg_id is %d bytes", len(msgID))
+	}
+	if nowMs <= 0 || expiresAtMs <= nowMs {
+		return 0, errors.New("localstore: delivery timestamps are invalid")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: begin rejected deliveries: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	seen := make(map[string]struct{}, len(peers))
+	total := 0
+	for _, peer := range peers {
+		if len(peer) != ids.DeviceIDSize {
+			return 0, fmt.Errorf("localstore: delivery peer_id is %d bytes", len(peer))
+		}
+		if _, ok := seen[string(peer)]; ok {
+			continue
+		}
+		seen[string(peer)] = struct{}{}
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO deliveries(event_id, peer_id, msg_id, state, attempts, next_try_ms,
+			                       created_at_ms, updated_at_ms, expires_at_ms, acked_at_ms, reason)
+			VALUES (?,?,?,?,0,0,?,?,?,?,?)
+			ON CONFLICT(event_id, peer_id) DO NOTHING`,
+			eventID, peer, msgID, int(DeliveryRejected), nowMs, nowMs, expiresAtMs, nowMs, reason)
+		if err != nil {
+			return 0, fmt.Errorf("localstore: insert rejected delivery: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		total += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("localstore: commit rejected deliveries: %w", err)
+	}
+	return total, nil
 }
 
 func (s *Store) insertDeliveriesLocked(ctx context.Context, eventID, msgID []byte, peers [][]byte, nowMs, nextTryMs, expiresAtMs int64) (int, error) {
@@ -254,6 +309,21 @@ func (s *Store) DeliveriesForMessage(ctx context.Context, msgID []byte) ([]Deliv
 		FROM deliveries WHERE msg_id = ? ORDER BY created_at_ms, peer_id`, msgID)
 }
 
+// PendingDeliveriesForPeer lists every non-terminal recipient row aimed at
+// one peer. It is used when a permission changes: already-delivered content
+// stays terminal, while not-yet-delivered content must be re-evaluated before
+// the next retry.
+func (s *Store) PendingDeliveriesForPeer(ctx context.Context, peerID []byte) ([]Delivery, error) {
+	if len(peerID) != ids.DeviceIDSize {
+		return nil, fmt.Errorf("localstore: delivery peer_id is %d bytes", len(peerID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.queryDeliveries(ctx, `SELECT `+deliveryColumns+`
+		FROM deliveries WHERE peer_id = ? AND state IN (0,1)
+		ORDER BY created_at_ms, event_id`, peerID)
+}
+
 // ListEventsSentTo returns local history events that were addressed to one
 // peer, newest first. It backs the per-recipient history filter; the caller
 // can then call DeliveriesForEvent to inspect each recipient's state.
@@ -405,6 +475,24 @@ func (s *Store) FailDeliveriesByMessage(ctx context.Context, msgID []byte, reaso
 	return n, nil
 }
 
+// FailDeliveriesForPeer marks every non-terminal delivery aimed at one peer
+// as failed. It is used when the hub no longer lists that device (removed or
+// revoked) so the retry sweep stops resending envelopes for a device that can
+// never fetch them.
+func (s *Store) FailDeliveriesForPeer(ctx context.Context, peerID []byte, reason string, nowMs int64) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE deliveries
+		   SET state = 4, next_try_ms = 0, updated_at_ms = ?, last_error = ?
+		 WHERE peer_id = ? AND state IN (0, 1)`, nowMs, reason, peerID)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: fail deliveries for peer: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // ExpireDeliveries marks pending deliveries past their retry window failed.
 func (s *Store) ExpireDeliveries(ctx context.Context, nowMs int64) (int64, error) {
 	s.mu.Lock()
@@ -441,6 +529,8 @@ func (s *Store) AckDelivery(ctx context.Context, eventID, peerID []byte, result 
 		state = DeliveryFailed
 	case 3:
 		state = DeliveryStored
+	case 4:
+		state = DeliveryRejected
 	default:
 		state = DeliveryFailed
 		if reason == "" {

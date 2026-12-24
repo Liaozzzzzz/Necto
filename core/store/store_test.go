@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/liaozzzzzz/necto/core/identity"
@@ -19,11 +22,28 @@ func openTestStore(t *testing.T) *Store {
 	return st
 }
 
+// latestMigrationVersion reads the highest embedded migration so the check
+// does not need editing each time a migration is added.
+func latestMigrationVersion() int {
+	entries, _ := fs.ReadDir(migrations, "migrations")
+	latest := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".sql") || len(name) < 6 || name[0] != 'v' {
+			continue
+		}
+		if v, err := strconv.Atoi(name[1:5]); err == nil && v > latest {
+			latest = v
+		}
+	}
+	return latest
+}
+
 func TestOpenMigrationAndNewerSchemaRefusal(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 4 {
+	if err != nil || version != latestMigrationVersion() {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if _, err := st.db.ExecContext(ctx, "PRAGMA user_version = 99"); err != nil {

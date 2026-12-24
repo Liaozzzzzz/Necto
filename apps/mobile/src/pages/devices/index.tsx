@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {Image, Pressable, Text, View} from 'react-native';
 import type {DevicePeerRecord} from '@necto/core-ts';
 import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
@@ -6,11 +7,13 @@ import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
 import {
   SasDialog,
+  ServerBindDialog,
   Button,
   ErrorBanner,
   Panel,
   PageHeading,
   StatusBadge,
+  useAppToast,
 } from '@/components';
 import {C} from '@/constants/theme';
 import {errorText, hexOf, platformLabel, shortId} from '@/utils';
@@ -29,11 +32,13 @@ function PeerRow({
   last,
   lanLine,
   lanFound = false,
+  onOpen,
 }: {
   device: DevicePeerRecord;
   last: boolean;
   lanLine?: string;
   lanFound?: boolean;
+  onOpen?: (device: DevicePeerRecord) => void;
 }) {
   const id = hexOf(device.deviceId);
   const name = device.name || shortId(id);
@@ -73,6 +78,16 @@ function PeerRow({
           {device.online ? '在线' : '离线'}
         </Text>
       </View>
+      {onOpen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`查看设备详情 ${name}`}
+          hitSlop={8}
+          onPress={() => onOpen(device)}
+          style={styles.manageButton}>
+          <Text style={styles.manageButtonText}>详情</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -86,18 +101,30 @@ function Detail({label, value}: {label: string; value: string}) {
   );
 }
 
-export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
+export function DevicesPage({
+  snapshot,
+  onOpenDevice,
+}: {
+  snapshot: RuntimeSnapshot;
+  onOpenDevice?: (deviceId: string, lanAddress?: string) => void;
+}) {
+  const {showToast} = useAppToast();
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bindOpen, setBindOpen] = useState(false);
+  const [bindBusy, setBindBusy] = useState(false);
+  const [bindError, setBindError] = useState<string | null>(null);
   const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
   const [lanError, setLanError] = useState<string | null>(null);
   const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
+  const [invitingLanId, setInvitingLanId] = useState<string | null>(null);
+  const [hideOffline, setHideOffline] = useState(false);
+  const [loadedHideOffline, setLoadedHideOffline] = useState(false);
   const lanScanningRef = useRef(false);
   const lanScanRun = useRef(0);
   const lanMounted = useRef(true);
   const lanSupported = typeof nectoNative?.discoverLanDevices === 'function';
-  const onlinePeers = snapshot.devices.filter(device => device.online).length;
 
   useEffect(() => {
     lanMounted.current = true;
@@ -108,6 +135,18 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
     // The supported native module does not change while the app is running.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lanSupported]);
+
+  useEffect(() => {
+    void AsyncStorage.getItem('necto.hideOffline.mobile')
+      .then(value => setHideOffline(value === '1'))
+      .catch(() => undefined)
+      .finally(() => setLoadedHideOffline(true));
+  }, []);
+
+  useEffect(() => {
+    if (!loadedHideOffline) return;
+    void AsyncStorage.setItem('necto.hideOffline.mobile', hideOffline ? '1' : '0').catch(() => undefined);
+  }, [hideOffline, loadedHideOffline]);
 
   async function scanLan() {
     if (!lanSupported || lanScanningRef.current) return;
@@ -134,6 +173,14 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
 
   const reconnect = async () => {
     if (reconnecting || snapshot.phase === 'paused') return;
+    if (snapshot.localOnly) {
+      // A LAN-only group has no server details to reconnect to. Ask for the
+      // same address and bind-token fields as the settings page first.
+      setError(null);
+      setBindError(null);
+      setBindOpen(true);
+      return;
+    }
     setReconnecting(true);
     setError(null);
     try {
@@ -145,7 +192,49 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
     }
   };
 
+  const connectServer = async (serverURL: string, token: string) => {
+    if (bindBusy) return;
+    setBindBusy(true);
+    setBindError(null);
+    try {
+      const hadToken = Boolean(token.trim());
+      await runtime.connectLocalGroupToServer(serverURL.trim(), token.trim());
+      setBindOpen(false);
+      showToast(hadToken ? '已把局域网设备组绑定到服务器。' : '已连接到服务器上的设备组。');
+    } catch (caught) {
+      setBindError(errorText(caught));
+    } finally {
+      setBindBusy(false);
+    }
+  };
+
+  const closeBind = () => {
+    if (bindBusy) return;
+    setBindOpen(false);
+    setBindError(null);
+  };
+
+  const inviteLan = async (deviceId: string) => {
+    if (invitingLanId) return;
+    setInvitingLanId(deviceId);
+    try {
+      await runtime.inviteLanDiscovered(deviceId);
+      showToast('已向该设备发出配对邀请，等待对方确认后核对 6 位验证码。');
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setInvitingLanId(null);
+    }
+  };
+
   const lanById = new Map((lanDevices ?? []).map(device => [device.deviceId, device]));
+  // LAN discovery is only a hint that direct dialing may work. It does not
+  // make the device online; the row already shows "局域网 · address" below.
+  const devicesWithPresence = snapshot.devices;
+  const onlinePeers = devicesWithPresence.filter(device => device.online).length;
+  const visibleDevices = hideOffline
+    ? devicesWithPresence.filter(device => device.online)
+    : devicesWithPresence;
 
   return (
     <>
@@ -213,7 +302,13 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
         {error ? <ErrorBanner message={error} /> : null}
 
         <Button
-          label={reconnecting ? '正在重连…' : '立即重连'}
+          label={
+            reconnecting
+              ? '正在重连…'
+              : snapshot.localOnly
+              ? '连接服务器'
+              : '立即重连'
+          }
           variant="secondary"
           disabled={reconnecting || snapshot.phase === 'paused'}
           onPress={() => void reconnect()}
@@ -242,7 +337,7 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
             />
           </View>
           <Text style={ui.body}>
-            这里只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备仅显示设备 ID 和地址。
+            这里只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备会显示对方声明的名称、设备 ID 和地址。
           </Text>
           {lanError ? <ErrorBanner message={lanError} /> : null}
           {lanDevices === null ? (
@@ -266,6 +361,8 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
               const paired = snapshot.devices.find(
                 device => hexOf(device.deviceId) === lan.deviceId,
               );
+              const displayName =
+                paired?.name || lan.name?.trim() || '未配对设备';
               return (
                 <View
                   key={lan.deviceId}
@@ -280,12 +377,12 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
                   </View>
                   <View style={styles.peerBody}>
                     <Text style={styles.peerName} numberOfLines={1}>
-                      {paired?.name || '未配对设备'}
+                      {displayName}
                     </Text>
                     <Text style={styles.peerMeta}>
                       {paired
                         ? `${platformLabel(paired.platform)} · 已配对`
-                        : '未加入当前设备组'}
+                        : `未加入当前设备组 · ${shortId(lan.deviceId)}`}
                     </Text>
                     <Text style={styles.lanAddress}>{lan.address}</Text>
                   </View>
@@ -302,6 +399,18 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
                       {paired ? '已配对' : '未配对'}
                     </Text>
                   </View>
+                  {!paired && snapshot.paired && !snapshot.revoked ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`邀请该局域网设备加入当前设备组`}
+                      disabled={invitingLanId !== null}
+                      onPress={() => void inviteLan(lan.deviceId)}
+                      style={styles.inviteInlineButton}>
+                      <Text style={styles.inviteInlineText}>
+                        {invitingLanId === lan.deviceId ? '发送中…' : '邀请'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               );
             })
@@ -321,8 +430,19 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
             <Text style={ui.eyebrow}>PEERS · 已配对设备</Text>
             <Text style={ui.sectionTitle}>同一设备组的其他设备</Text>
           </View>
-          <Text style={styles.peerCount}>{snapshot.devices.length} 台</Text>
+          <Text style={styles.peerCount}>{visibleDevices.length} / {snapshot.devices.length} 台</Text>
         </View>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{checked: hideOffline}}
+          accessibilityLabel="隐藏离线设备"
+          onPress={() => setHideOffline(current => !current)}
+          style={styles.hideOfflineRow}>
+          <View style={[styles.hideOfflineCheck, hideOffline && styles.hideOfflineCheckOn]}>
+            <Text style={styles.hideOfflineCheckText}>{hideOffline ? '✓' : ''}</Text>
+          </View>
+          <Text style={styles.hideOfflineText}>隐藏离线设备</Text>
+        </Pressable>
         {snapshot.devices.length === 0 ? (
           <View style={styles.peerEmpty}>
             <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
@@ -330,8 +450,15 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
               连接服务器后，这里会显示同一设备组的其他设备。
             </Text>
           </View>
+        ) : visibleDevices.length === 0 ? (
+          <View style={styles.peerEmpty}>
+            <Text style={styles.peerEmptyTitle}>当前没有在线的其他设备。</Text>
+            <Pressable onPress={() => setHideOffline(false)} hitSlop={8}>
+              <Text style={styles.reviewLink}>显示离线设备</Text>
+            </Pressable>
+          </View>
         ) : (
-          snapshot.devices.map((device, index) => {
+          visibleDevices.map((device, index) => {
             const id = hexOf(device.deviceId);
             const lan = lanById.get(id);
             const lanLine = lanSupported
@@ -349,7 +476,13 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
               <PeerRow
                 key={id}
                 device={device}
-                last={index === snapshot.devices.length - 1}
+                last={index === visibleDevices.length - 1}
+                onOpen={onOpenDevice
+                  ? target => {
+                      const targetId = hexOf(target.deviceId);
+                      onOpenDevice(targetId, lanById.get(targetId)?.address);
+                    }
+                  : undefined}
                 lanLine={lanLine}
                 lanFound={Boolean(lan)}
               />
@@ -359,13 +492,20 @@ export function DevicesPage({snapshot}: {snapshot: RuntimeSnapshot}) {
       </Panel>
 
       <AddDevicePanel snapshot={snapshot} />
+      <ServerBindDialog
+        visible={bindOpen}
+        busy={bindBusy}
+        error={bindError}
+        onCancel={closeBind}
+        onConfirm={(serverURL, token) => void connectServer(serverURL, token)}
+      />
     </>
   );
 }
 
 /**
  * Phone-side inviter. The one-time code is short-lived and only kept in
- * memory; a new computer on the same Wi-Fi can pair without the server.
+ * memory; a new device on the same Wi-Fi can pair without the server.
  */
 function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   const [invite, setInvite] = useState<{
@@ -393,6 +533,8 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   const seconds = Math.floor((remaining % 60000) / 1000);
   const sas = invite ? snapshot.pairingSas : null;
   const sasAcknowledged = sas !== null && acknowledgedSas === sas;
+  const candidateName =
+    snapshot.pairingCandidateName?.trim() || shortId(snapshot.pairingCandidateId);
 
   useEffect(() => {
     // A confirmed or abandoned invitation closes its code card, just like the
@@ -451,10 +593,10 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   return (
     <Panel>
       <Text style={ui.eyebrow}>ADD DEVICE · 添加设备</Text>
-      <Text style={ui.sectionTitle}>让新电脑加入设备组</Text>
+      <Text style={ui.sectionTitle}>让新设备加入设备组</Text>
       <Text style={ui.body}>
-        新电脑与这台手机连接同一个 Wi-Fi 时，即使连不上服务器也能完成配对。
-        让新电脑打开 Necto 的“加入设备组”，粘贴下方配对码，再核对 6 位验证码。
+        新设备与这台手机连接同一个 Wi-Fi 时，即使连不上服务器也能完成配对。
+        让新设备打开 Necto 扫描下方二维码；无法扫码时，可复制配对码粘贴到新设备，再核对 6 位验证码。
       </Text>
       {snapshot.phase === 'paused' ? (
         <Text style={ui.footnote}>
@@ -471,17 +613,13 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
       />
       {invite ? (
         <View style={styles.inviteBox}>
-          {invite.png ? (
+          {invite.png && !expired ? (
             <Image
               accessibilityLabel="配对二维码"
               source={{uri: `data:image/png;base64,${invite.png}`}}
               style={styles.inviteQr}
             />
           ) : null}
-          <Text style={styles.inviteLabel}>配对码</Text>
-          <Text selectable style={styles.inviteUri} numberOfLines={6}>
-            {invite.uri}
-          </Text>
           <View style={styles.inviteMetaRow}>
             <Text style={[styles.inviteMeta, expired && {color: C.danger}]}>
               {expired
@@ -499,8 +637,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
           {sas ? (
             <View style={styles.pendingRow}>
               <Text style={styles.pendingText}>
-                新设备 {shortId(snapshot.pairingCandidateId)} 正在配对，请核对 6
-                位验证码。
+                {`新设备「${candidateName}」正在配对，请核对 6 位验证码。`}
               </Text>
               {sasAcknowledged ? (
                 <Pressable
@@ -529,12 +666,13 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
       ) : null}
       <Text style={ui.footnote}>
         配对码只在本机保留 5
-        分钟、只能使用一次。配对成功后，新电脑会出现在已配对设备列表里，服务器恢复后会自动登记。
+        分钟、只能使用一次，每台新设备都需要单独生成一个配对码。配对成功后，新设备会出现在已配对设备列表里，服务器恢复后会自动登记。
       </Text>
       <SasDialog
         mode="invite"
         sas={sas && !sasAcknowledged ? sas : null}
         candidateId={snapshot.pairingCandidateId}
+        candidateName={snapshot.pairingCandidateName}
         onConfirm={() => {
           if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
         }}

@@ -43,6 +43,9 @@ type DesktopStatus struct {
 	// They are address hints only; the pairing handshake still pins the
 	// invited inviter identity from the one-time code.
 	LanCandidates []string `json:"lan_candidates"`
+	// LocalOnly means this device belongs to a group created without a server;
+	// it is waiting for an administrator bind token to attach to a hub.
+	LocalOnly bool `json:"local_only"`
 	// LanDevices is the richer devices-page form of LanCandidates. Addresses
 	// are likewise untrusted mDNS hints, shown only to make LAN visibility
 	// explicit (in particular for devices that are not paired yet).
@@ -178,6 +181,9 @@ type DesktopSettings struct {
 	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
 	// MaxConcurrentIncoming bounds simultaneous incoming file downloads.
 	MaxConcurrentIncoming int `json:"max_concurrent_incoming"`
+	// CatchUpEnabled accepts content queued while this device had no path on
+	// reconnect. When false the backlog is rejected without a body download.
+	CatchUpEnabled bool `json:"catch_up_enabled"`
 }
 
 type SettingsUpdate struct {
@@ -189,4 +195,15 @@ type SettingsUpdate struct {
 	// Zero disables the limit (always apply / unlimited concurrent files).
 	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
 	MaxConcurrentIncoming  int `json:"max_concurrent_incoming"`
+	// nil keeps the existing preference for older clients/tests.
+	CatchUpEnabled *bool `json:"catch_up_enabled,omitempty"`
+}
+
+// DesktopPeerPermissions is the editable content-consent matrix for one peer.
+type DesktopPeerPermissions struct {
+	DeviceID       string `json:"device_id"`
+	SendMask       int    `json:"send_mask"`
+	ReceiveMask    int    `json:"receive_mask"`
+	RemoteSendMask int    `json:"remote_send_mask"`
+	RemoteRecvMask int    `json:"remote_recv_mask"`
 }

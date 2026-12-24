@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FoldersPage } from "./FoldersPage";
 import type { DesktopFileVersion, DesktopFolder } from "../lib/types";
@@ -71,4 +71,28 @@ test("shows config guidance when no folders are configured", async () => {
   );
   render(<FoldersPage onToast={vi.fn()} />);
   expect(await screen.findByText(/还没有配置文件夹/)).toBeInTheDocument();
+});
+
+test("purges a version only after the in-app confirmation dialog", async () => {
+  const bridge = installBridge();
+  const toast = vi.fn();
+  render(<FoldersPage onToast={toast} />);
+  await screen.findByText("Notes");
+  await userEvent.click(screen.getByRole("button", { name: "版本历史" }));
+  await screen.findByText("docs/a.txt");
+
+  await userEvent.click(screen.getByRole("button", { name: "彻底删除" }));
+  const dialog = screen.getByRole("dialog", { name: "彻底删除这个本地版本？" });
+  expect(dialog).toHaveTextContent("docs/a.txt");
+  expect(bridge.PurgeFolderVersion).not.toHaveBeenCalled();
+
+  await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  expect(screen.queryByRole("dialog", { name: "彻底删除这个本地版本？" })).not.toBeInTheDocument();
+  expect(bridge.PurgeFolderVersion).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "彻底删除" }));
+  const confirmed = screen.getByRole("dialog", { name: "彻底删除这个本地版本？" });
+  await userEvent.click(within(confirmed).getByRole("button", { name: "彻底删除" }));
+  await waitFor(() => expect(bridge.PurgeFolderVersion).toHaveBeenCalledWith("v-1"));
+  expect(toast).toHaveBeenCalledWith("已彻底删除这个本地版本。", "success");
 });

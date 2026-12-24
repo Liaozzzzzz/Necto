@@ -90,7 +90,7 @@ export class Session {
 
 const UNPAIRED_ALLOWED = new Set<number>([
   MessageTypes.PairHello, MessageTypes.PairAccept, MessageTypes.PairConfirm, MessageTypes.PairReject,
-  MessageTypes.DevList,
+  MessageTypes.PairRequest, MessageTypes.PairOffer, MessageTypes.DevList,
 ]);
 
 /** Enforce the needs_pairing rule: only Pair* or DevList Control messages. */

@@ -156,7 +156,8 @@ func CheckPairingPolicy(m frame.Message, needsPairing bool) error {
 		return fmt.Errorf("%w: %v", ErrBadSession, err)
 	}
 	switch c.Type {
-	case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgPairReject, protocol.MsgDevList:
+	case protocol.MsgPairHello, protocol.MsgPairAccept, protocol.MsgPairConfirm, protocol.MsgPairReject,
+		protocol.MsgPairRequest, protocol.MsgPairOffer, protocol.MsgDevList:
 		return nil
 	default:
 		return fmt.Errorf("%w: control type %s is not allowed before pairing", ErrPairingRequired, c.Type)

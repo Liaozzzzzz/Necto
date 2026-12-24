@@ -58,6 +58,13 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 		transferID []byte
 		body       []byte
 	}
+	allowed, _, err := s.contentRecipients(ctx, protocol.ContentTypeFile, nil)
+	if err != nil {
+		return zero, err
+	}
+	if len(allowed) == 0 {
+		return zero, errors.New("service: no active recipient allows this file list")
+	}
 	offers := make([]preparedOffer, 0, len(paths))
 	failAll := func() {
 		for _, p := range offers {
@@ -65,7 +72,7 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 		}
 	}
 	for _, path := range paths {
-		id, body, err := s.prepareFileTransfer(ctx, path, nil, policy)
+		id, body, err := s.prepareFileTransfer(ctx, path, allowed, policy)
 		if err != nil {
 			failAll()
 			return zero, err
@@ -116,7 +123,7 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 	// ClipPut before the companion FileOffer so they can defer acceptance
 	// until the user pastes instead of triggering an eager download.
 	for _, p := range offers {
-		if err := s.sendFileEnvelopeTo(ctx, nil, protocol.MsgFileOffer, p.body, "file", p.transferID); err != nil {
+		if err := s.sendFileEnvelopeTo(ctx, allowed, protocol.MsgFileOffer, p.body, "file", p.transferID); err != nil {
 			s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
 			return zero, err
 		}

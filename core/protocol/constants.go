@@ -23,6 +23,13 @@ const (
 	MsgPairConfirm MessageType = 0x0007
 	MsgPairReject  MessageType = 0x0008
 	MsgBye         MessageType = 0x0009
+	// MsgPairRequest asks a LAN-reachable inviter to issue a one-time pairing
+	// invitation. MsgPairOffer carries the resulting necto://pair URI back on
+	// the same authenticated, NeedsPairing transport. They are only valid
+	// before pairing and make clicking a discovered device start the normal
+	// PairHello/PairAccept/PairConfirm flow with its SAS verification intact.
+	MsgPairRequest MessageType = 0x000A
+	MsgPairOffer   MessageType = 0x000B
 
 	MsgClipPut         MessageType = 0x0010
 	MsgClipAck         MessageType = 0x0011
@@ -74,6 +81,11 @@ const (
 	// ModeSync/ModeBackup and the folder metadata fields; delete tombstones
 	// use this dedicated signed envelope body.
 	MsgFolderDelete MessageType = 0x0090
+
+	// MsgPeerPolicy is an E2EE body carrying one device's per-peer content
+	// permissions. It rides the normal envelope queue and is never interpreted
+	// by the server.
+	MsgPeerPolicy MessageType = 0x00A0
 )
 
 // Known reports whether t is a defined message type in this version.
@@ -81,6 +93,7 @@ func (t MessageType) Known() bool {
 	switch t {
 	case MsgHello, MsgHelloAck, MsgAuth, MsgAuthOk,
 		MsgPairHello, MsgPairAccept, MsgPairConfirm, MsgPairReject, MsgBye,
+		MsgPairRequest, MsgPairOffer,
 		MsgClipPut, MsgClipAck, MsgClipFetch, MsgClipFetchResult, MsgChunkFetch,
 		MsgEnvelopeAck, MsgEnvelopeReject,
 		MsgFileOffer, MsgFileAccept, MsgFileChunk, MsgFileDone, MsgFileCancel,
@@ -88,7 +101,7 @@ func (t MessageType) Known() bool {
 		MsgKeyGrant, MsgKeyRotate, MsgRevoke, MsgKeyAck,
 		MsgMemberAdmit, MsgMemberProfile,
 		MsgClipPin, MsgClipDelete, MsgManifestExch, MsgSyncConflict, MsgNotifyPut, MsgNotifyReply,
-		MsgFolderDelete:
+		MsgFolderDelete, MsgPeerPolicy:
 		return true
 	default:
 		return false
@@ -115,6 +128,10 @@ func (t MessageType) String() string {
 		return "PairReject"
 	case MsgBye:
 		return "Bye"
+	case MsgPairRequest:
+		return "PairRequest"
+	case MsgPairOffer:
+		return "PairOffer"
 	case MsgClipPut:
 		return "ClipPut"
 	case MsgClipAck:
@@ -173,6 +190,8 @@ func (t MessageType) String() string {
 		return "SyncConflict"
 	case MsgFolderDelete:
 		return "FolderDelete"
+	case MsgPeerPolicy:
+		return "PeerPolicy"
 	case MsgNotifyPut:
 		return "NotifyPut"
 	case MsgNotifyReply:
@@ -274,7 +293,10 @@ const (
 	CapPin          Capability = 1 << 8
 	CapSync         Capability = 1 << 9
 	CapCompressZstd Capability = 1 << 10
-	CapExperimental Capability = 1 << 63
+	// CapContentPolicy advertises user-facing content categories and the
+	// directional per-peer permission exchange.
+	CapContentPolicy Capability = 1 << 11
+	CapExperimental  Capability = 1 << 63
 )
 
 // Has reports whether all bits in want are set. Unknown higher bits are ignored
@@ -306,6 +328,18 @@ const (
 	KindFileList ClipKind = 4
 	KindBinary   ClipKind = 5
 )
+
+// ErrorRetryable reports whether an EnvelopeReject carrying this code
+// describes a transient hub condition (storage busy, quota, rate limit) that
+// a later resend can overcome. Codes such as NOT_MEMBER, REVOKED or
+// INVALID_CONTENT are permanent for the envelope.
+func ErrorRetryable(code ErrorCode) bool {
+	switch code {
+	case ErrInternal, ErrQuota, ErrRateLimit, ErrTimeout, ErrTooManyConns:
+		return true
+	}
+	return false
+}
 
 // InlineThreshold is the maximum payload.inline length. Anything larger must
 // be stored as a blob before it is referenced by ClipPut.

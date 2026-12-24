@@ -66,6 +66,17 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	if err != nil {
 		return err
 	}
+	// When this ClipPut arrived over an authenticated direct session, send
+	// the application acknowledgement back on that same session. Waiting for
+	// the hub outbox would mean a LAN-only receiver never reports acceptance
+	// to the sender, leaving its ledger stuck even though it applied the clip.
+	if direct := directPeerReply(ctx); direct != nil {
+		if err := direct.SendEnvelope(payload); err == nil {
+			return nil
+		}
+		// The session may have just dropped. Persisting the ack for the server
+		// path is still useful, so fall through to the durable outbox.
+	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
 		MsgID: msgID, Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
 	}); err != nil {
@@ -102,6 +113,9 @@ func (s *Service) handleClipAckEnvelope(ctx context.Context, client hubClient, e
 			"result", ack.Result.String())
 		if s.onDeliveryChanged != nil {
 			s.onDeliveryChanged()
+		}
+		if ack.Result == clipboard.AckRejected && s.onPeersChanged != nil {
+			s.onPeersChanged()
 		}
 	}
 	return s.sendDeliveredAck(ctx, client, env.MsgID)
@@ -155,9 +169,10 @@ func (s *Service) retryPendingDeliveries(ctx context.Context, force bool) {
 			_, _ = s.store.FailDeliveriesByMessage(ctx, msgID, "outbox entry failed", nowMs)
 			continue
 		}
-		if force && entry.State == localstore.OutboxPending {
-			// flushOutbox just offered this envelope on the same connection;
-			// its EnvelopeAck will advance the delivery state shortly.
+		// flushOutbox (which runs just before this sweep on the same ticker)
+		// owns every row the hub has not acknowledged yet; resending it here
+		// would bypass the outbox send window and double the attempts counter.
+		if entry.State == localstore.OutboxPending {
 			continue
 		}
 		rows, err := s.store.DeliveriesForMessage(ctx, msgID)
@@ -236,26 +251,35 @@ func (s *Service) RetryDelivery(ctx context.Context, eventID string, peerID []by
 // clipAckOutcomeForStoredClip reconstructs the application result for a
 // duplicate ClipPut. A previously applied event can be acknowledged again as
 // applied; an event that was never stored (sensitive/unsupported) is skipped.
-func (s *Service) clipAckOutcomeForStoredClip(ctx context.Context, clip clipboard.ClipPut) (clipboard.AckResult, string, int64, error) {
+// The stored flag reports whether an event with this clip's event_id exists
+// locally; when it is false the (origin, seq) hit came from different content
+// and the caller may treat the clip as new.
+func (s *Service) clipAckOutcomeForStoredClip(ctx context.Context, clip clipboard.ClipPut) (clipboard.AckResult, string, int64, bool, error) {
 	u, err := uuid.FromBytes(clip.EventID)
 	if err != nil {
-		return clipboard.AckSkipped, "malformed event id", 0, nil
+		return clipboard.AckSkipped, "malformed event id", 0, false, nil
 	}
 	ev, err := s.store.GetEvent(ctx, u.String())
 	if errors.Is(err, localstore.ErrNotFound) {
-		return clipboard.AckSkipped, "duplicate or already handled", 0, nil
+		return clipboard.AckSkipped, "duplicate or already handled", 0, false, nil
 	}
 	if err != nil {
-		return clipboard.AckSkipped, "", 0, err
+		return clipboard.AckSkipped, "", 0, false, err
 	}
 	if ev.ApplyState == 1 {
-		return clipboard.AckApplied, "", ev.AppliedAtMs, nil
+		return clipboard.AckApplied, "", ev.AppliedAtMs, true, nil
 	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
-		return clipboard.AckStored, staleClipReason, 0, nil
+		return clipboard.AckStored, staleClipReason, 0, true, nil
 	}
 	if ev.ApplyState == 2 && ev.Sensitive {
-		return clipboard.AckStored, "sensitive: stored; manual confirmation required", 0, nil
+		return clipboard.AckStored, "sensitive: stored; manual confirmation required", 0, true, nil
 	}
-	return clipboard.AckFailed, "clipboard apply did not complete", 0, nil
+	if ev.ApplyState == 0 {
+		// Stored in history but never written to the clipboard (the device
+		// had no applier or went offline before applying). The content is
+		// present on the receiver, so report it as stored rather than failed.
+		return clipboard.AckStored, "stored in history; not applied", 0, true, nil
+	}
+	return clipboard.AckFailed, "clipboard apply did not complete", 0, true, nil
 }

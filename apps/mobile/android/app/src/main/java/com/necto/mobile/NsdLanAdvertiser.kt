@@ -21,6 +21,7 @@ class NsdLanAdvertiser(context: Context) {
         deviceIdHex: String,
         port: Int,
         fingerprintHex: String,
+        deviceName: String,
         callback: (Boolean, String?) -> Unit,
     ): Boolean {
         synchronized(lock) {
@@ -38,6 +39,8 @@ class NsdLanAdvertiser(context: Context) {
             setAttribute("id", deviceIdHex.lowercase())
             setAttribute("v", "1")
             setAttribute("fp", fingerprintHex.lowercase())
+            val name = cleanDeviceName(deviceName)
+            if (name.isNotEmpty()) setAttribute("name", name)
         }
         val registrationListener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
@@ -117,4 +120,10 @@ class NsdLanAdvertiser(context: Context) {
             false
         }
     }
+
+    private fun cleanDeviceName(raw: String): String = raw
+        .trim()
+        .filter { it >= ' ' && it != '\u007f' }
+        .take(64)
+        .trim()
 }

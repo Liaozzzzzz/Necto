@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/codec"
@@ -87,13 +88,33 @@ func (s *Service) SendFileTo(ctx context.Context, path string, recipients [][]by
 }
 
 func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipients [][]byte, policy string) ([]byte, error) {
+	allowed, blocked, err := s.contentRecipients(ctx, protocol.ContentTypeFile, recipients)
+	if err != nil {
+		return nil, err
+	}
+	if len(allowed) == 0 {
+		if len(blocked) > 0 {
+			for reason := range blocked {
+				return nil, fmt.Errorf("service: no recipient allows this file (%s)", reason)
+			}
+		}
+		return nil, errors.New("service: no active recipient for this file")
+	}
+	// From here on the concrete recipient list is carried in the envelope.
+	// Passing nil would mean broadcast and could bypass the permission filter.
+	recipients = allowed
 	tid, offerBody, err := s.prepareFileTransfer(ctx, path, recipients, policy)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.sendFileEnvelopeTo(ctx, recipients, protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
-		s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
-		return nil, err
+	// One FileOffer per recipient lets each receiver apply its own permission
+	// and catch-up decision. It also lets the sender set the backlog hint for
+	// exactly that recipient instead of one shared envelope guessing.
+	for _, recipient := range recipients {
+		if err := s.sendFileEnvelopeTo(ctx, [][]byte{recipient}, protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
+			s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
+			return nil, err
+		}
 	}
 	return tid, nil
 }
@@ -203,6 +224,7 @@ func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, 
 		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
+		Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
 	}, key, s.identity.Ed25519Private, body, s.random)
 	if err != nil {
 		return err
@@ -296,6 +318,18 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 }
 
 func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, offer transfer.FileOffer) error {
+	if offer.Mode == transfer.ModeDrop {
+		allowed, err := s.contentReceiveAllowed(ctx, env.Sender, protocol.ContentTypeFile)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return s.rejectFileOffer(ctx, env.Sender, offer, protocol.ReceiveDisabledReason(protocol.ContentTypeFile))
+		}
+		if s.isBacklog(env.Backlog) {
+			return s.rejectFileOffer(ctx, env.Sender, offer, protocol.RejectReasonCatchUpDisabled)
+		}
+	}
 	if s.isStaleFileListTransfer(offer.TransferID) {
 		// The descriptor was a stale file-list clipboard item that was stored
 		// for history only. Reject its companion file offers so the sender's
@@ -402,6 +436,20 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	}
 	if !accept.Accept {
 		s.dropIncoming(keyID, state)
+		return nil
+	}
+	// Consent may have been narrowed after the offer/accept round trip. Do
+	// not upload (or continue uploading) chunks for a category this device or
+	// the peer no longer allows; treat it as a terminal rejection, not a
+	// transient network failure.
+	if allowed, reason, permErr := s.contentSendAllowed(ctx, env.Sender, protocol.ContentTypeFile); permErr == nil && !allowed {
+		cancelBody, encodeErr := transfer.FileCancel{
+			TransferID: append([]byte(nil), accept.TransferID...), Reason: transfer.CancelRejected,
+		}.Encode()
+		if encodeErr == nil {
+			_ = s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileCancel, cancelBody, "file", accept.TransferID)
+		}
+		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferRejected, nil, nil, errors.New(reason))
 		return nil
 	}
 	if accept.NeedManifest {
@@ -656,7 +704,13 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		if accept.Reason != nil && *accept.Reason != "" {
 			reason += ": " + *accept.Reason
 		}
-		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, fmt.Errorf("%s", reason))
+		state := localstore.TransferFailed
+		if accept.Reason != nil &&
+			(strings.HasPrefix(*accept.Reason, protocol.RejectReasonReceiveDisabled) ||
+				*accept.Reason == protocol.RejectReasonCatchUpDisabled) {
+			state = localstore.TransferRejected
+		}
+		s.finishOutgoingTransfer(ctx, keyID, state, nil, nil, fmt.Errorf("%s", reason))
 		s.logger.Debug("file offer rejected", "transfer_id", keyID)
 		return nil
 	}
@@ -742,6 +796,19 @@ func (s *Service) handleChunkFrame(ctx context.Context, payload []byte) error {
 	s.filesMu.Unlock()
 	if state == nil {
 		return nil
+	}
+	// Permission is not a one-time check at FileOffer: the receiver may have
+	// narrowed it after accepting. Stop the next chunk boundary and answer
+	// with the same structured rejection the sender understands as terminal.
+	if state.sync == nil {
+		allowed, err := s.contentReceiveAllowed(ctx, state.sender, protocol.ContentTypeFile)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return s.rejectIncomingAfterAccept(ctx, state,
+				protocol.ReceiveDisabledReason(protocol.ContentTypeFile))
+		}
 	}
 	if err := state.receiver.HandleChunk(cf); err != nil {
 		s.logger.Warn("received chunk failed validation", "error", err)
@@ -901,6 +968,30 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 		return err
 	}
 	return nil
+}
+
+// rejectIncomingAfterAccept terminates an already-accepted transfer when a
+// content permission is withdrawn mid-flight. A FileAccept with accept=false
+// carries the stable structured reason, so the sender's outgoing transfer
+// enters the terminal rejected state instead of looking like a network error.
+func (s *Service) rejectIncomingAfterAccept(ctx context.Context, state *incomingFile, reason string) error {
+	keyID := hex.EncodeToString(state.transferID)
+	state.record.State = localstore.TransferRejected
+	state.record.Error = reason
+	state.record.UpdatedAtMs = s.now().UnixMilli()
+	if err := s.saveTransfer(ctx, state.record); err != nil {
+		return fmt.Errorf("service: persist rejected incoming transfer: %w", err)
+	}
+	s.dropIncoming(keyID, state)
+	reject := transfer.FileAccept{
+		TransferID: append([]byte(nil), state.transferID...), Accept: false,
+		Reason: &reason, Concurrency: 1,
+	}
+	body, err := reject.Encode()
+	if err != nil {
+		return nil
+	}
+	return s.sendFileEnvelope(ctx, state.sender, protocol.MsgFileAccept, body, "file", state.transferID)
 }
 
 func (s *Service) dropIncoming(keyID string, state *incomingFile) {

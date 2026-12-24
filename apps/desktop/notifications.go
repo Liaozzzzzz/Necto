@@ -102,7 +102,8 @@ func (a *DesktopApp) GetPendingNotifications() []desktopNotification {
 // ReplyNotification sends a NotifyReply back to the phone that posted the
 // notification. The reply is encrypted like any other envelope.
 func (a *DesktopApp) ReplyNotification(notificationID, origin, text string) (bool, error) {
-	if a.syncRT == nil || a.syncRT.service == nil {
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
 		return false, errors.New("尚未连接同步服务，无法回复通知")
 	}
 	id, err := hex.DecodeString(notificationID)
@@ -116,7 +117,7 @@ func (a *DesktopApp) ReplyNotification(notificationID, origin, text string) (boo
 	if strings.TrimSpace(text) == "" {
 		return false, errors.New("回复内容不能为空")
 	}
-	if err := a.syncRT.service.SendNotificationReply(context.Background(), id, originID, text); err != nil {
+	if err := rt.service.SendNotificationReply(context.Background(), id, originID, text); err != nil {
 		return false, err
 	}
 	return true, nil

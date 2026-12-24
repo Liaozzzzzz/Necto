@@ -36,9 +36,13 @@ export interface HubBindingInfo {
 export interface MemberTransport {
   readonly result: { peerDeviceId: Uint8Array; peerEd25519Public: Uint8Array; capabilities: number | bigint };
   sendControl(type: number, msg: Map<number, any>): void;
+  /** Optional raw sealed-frame write, needed for rotation KeyGrants. */
+  sendMessage?(message: SealedMessage): void;
   sendEnvelope(envelopeBytes: Uint8Array): void;
   sendChunkFrame?(payload: Uint8Array): void | Promise<void>;
   sendDeliveredAck(msgIds: Uint8Array[]): void;
+  /** Optional transport keepalive; the WSS client implements this. */
+  sendTransportPing?(payload: Uint8Array): void;
   receiveMessage(): Promise<SealedMessage>;
   close(): void;
   setChunkHandler(handler: ((payload: Uint8Array) => void | Promise<void>) | undefined): void;
@@ -137,6 +141,7 @@ export class MemberSession {
   private closed = false;
   private readonly peers = new Map<string, PeerKey>();
   private fileWaiter: PendingFile | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private constructor(
     readonly identity: DeviceIdentity,
@@ -152,6 +157,21 @@ export class MemberSession {
     this.nextSeq = nextSeq;
     this.random = random;
     transport.setChunkHandler(() => undefined);
+    // A browser member has no receive loop of its own. Without transport PINGs
+    // the hub's authenticated-session idle deadline (120 s) would close a
+    // perfectly healthy, idle Send page after two minutes.
+    if (typeof transport.sendTransportPing === "function") {
+      this.pingTimer = setInterval(() => {
+        if (this.closed) return;
+        try {
+          const payload = this.random(8);
+          if (payload.length === 8) transport.sendTransportPing?.(payload);
+        } catch {
+          // A send error surfaces on the next real operation; keep the timer
+          // from becoming an unhandled exception in the browser console.
+        }
+      }, 30_000);
+    }
   }
 
   static async connect(config: MemberSessionConfig): Promise<MemberSession> {
@@ -560,6 +580,10 @@ export class MemberSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
     this.transport.close();
     for (const key of this.keys.values()) key.fill(0);
   }

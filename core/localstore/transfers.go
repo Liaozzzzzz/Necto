@@ -27,6 +27,10 @@ const (
 	TransferDone      TransferState = 2
 	TransferFailed    TransferState = 3
 	TransferCancelled TransferState = 4
+	// TransferRejected means the receiver deliberately refused the offer
+	// because of a policy or catch-up setting. It is terminal and is not a
+	// transport failure.
+	TransferRejected TransferState = 5
 )
 
 // Transfer is the durable local view of one file drop. Offer and Manifest are
@@ -95,7 +99,7 @@ func (t Transfer) Validate() error {
 		return fmt.Errorf("localstore: unknown transfer direction %d", t.Direction)
 	}
 	switch t.State {
-	case TransferOffer, TransferActive, TransferDone, TransferFailed, TransferCancelled:
+	case TransferOffer, TransferActive, TransferDone, TransferFailed, TransferCancelled, TransferRejected:
 	default:
 		return fmt.Errorf("localstore: unknown transfer state %d", t.State)
 	}

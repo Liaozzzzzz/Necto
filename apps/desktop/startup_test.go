@@ -101,7 +101,7 @@ func TestPairedStartupStartsWatcherAndLANDiscovery(t *testing.T) {
 		return ctx.Err()
 	}
 
-	env.app.syncRT = &desktopSync{}
+	env.app.syncRT.Store(&desktopSync{})
 	env.app.onStartup(nil)
 	t.Cleanup(func() { _ = env.app.close() })
 
@@ -139,11 +139,11 @@ func TestPairedRuntimeStartsAndStopsLANPeerListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.app.syncRT = &desktopSync{
+	env.app.syncRT.Store(&desktopSync{
 		identity: id,
 		service:  &service.Service{},
 		binding:  localstore.HubBinding{KnotID: make([]byte, 16)},
-	}
+	})
 	oldAdvertise := lanAdvertise
 	t.Cleanup(func() { lanAdvertise = oldAdvertise })
 	advertisement := &fakeLanAdvertisement{stopped: make(chan struct{})}
@@ -156,7 +156,8 @@ func TestPairedRuntimeStartsAndStopsLANPeerListener(t *testing.T) {
 	env.app.startLanPeerServer(context.Background())
 	select {
 	case options := <-advertised:
-		if options.Port <= 0 || len(options.DeviceID) != 16 || len(options.Fingerprint) != 8 {
+		if options.Port <= 0 || len(options.DeviceID) != 16 || len(options.Fingerprint) != 8 ||
+			options.Name != env.app.cfg.Device.Name {
 			t.Fatalf("LAN advertisement = %+v", options)
 		}
 	case <-time.After(time.Second):

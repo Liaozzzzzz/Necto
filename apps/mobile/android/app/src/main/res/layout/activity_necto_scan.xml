@@ -19,13 +19,15 @@
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
+            android:contentDescription="返回"
+            android:drawableStart="@drawable/ic_scan_back"
             android:focusable="true"
             android:fontFamily="sans-serif-medium"
             android:gravity="center_vertical"
             android:minWidth="72dp"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:text="‹ 返回"
+            android:text="返回"
             android:textColor="#FFFDF6"
             android:textSize="15sp" />
 

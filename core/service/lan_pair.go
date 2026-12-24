@@ -45,6 +45,9 @@ type JoinLANOptions struct {
 	// ConfirmSAS is called after PairAccept and before PairConfirm. Returning
 	// false aborts and tells the inviter the attempt was cancelled.
 	ConfirmSAS func(sas string) (bool, error)
+	// ConfirmSASWithInviter is ConfirmSAS with the inviter's display name from
+	// PairAccept. It takes precedence over ConfirmSAS when non-nil.
+	ConfirmSASWithInviter func(sas, inviterName string) (bool, error)
 }
 
 // JoinLAN pairs this (new) device with an already-trusted inviter reachable on
@@ -110,7 +113,8 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	if !client.Result().NeedsPairing {
 		return out, errors.New("service: the LAN inviter did not accept a new device; it may already be a member")
 	}
-	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform, opts.ConfirmSAS)
+	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform,
+		opts.ConfirmSAS, opts.ConfirmSASWithInviter)
 	if err != nil {
 		return out, err
 	}

@@ -346,6 +346,10 @@ const (
 	// user can apply it manually. This is the acknowledgement for a
 	// peer-confirmed sensitive clip.
 	AckStored AckResult = 3
+	// AckRejected means the receiver deliberately refused this content, for
+	// example because its local permission or reconnect catch-up policy says
+	// no. It is terminal and is not a transport failure.
+	AckRejected AckResult = 4
 )
 
 func (r AckResult) String() string {
@@ -358,6 +362,8 @@ func (r AckResult) String() string {
 		return "failed"
 	case AckStored:
 		return "stored"
+	case AckRejected:
+		return "rejected"
 	default:
 		return fmt.Sprintf("unknown(%d)", uint8(r))
 	}

@@ -115,11 +115,22 @@ class NsdLanBrowser(context: Context) {
         val port = info.port
         if (port <= 0) return
         val formattedHost = if (host.contains(":") && !host.startsWith("[")) "[$host]" else host
+        val name = try {
+            info.attributes?.get("name")?.toString(Charsets.UTF_8)
+                ?.trim()
+                ?.filter { it >= ' ' && it != '\u007f' }
+                ?.take(64)
+                ?.trim()
+                ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
         found[id] = mapOf(
             "address" to "$formattedHost:$port",
             "host" to host,
             "port" to port,
             "deviceId" to id,
+            "name" to name,
         )
     }
 

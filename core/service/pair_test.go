@@ -21,7 +21,9 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 	trustedID := newIdentity(t)
 	addHubMember(t, h, trustedID, "Trusted laptop")
 	knotKey := bytes.Repeat([]byte{0x5c}, 32)
-	trusted := newDevice(t, h, trustedID, nil, knotKey)
+	trusted := newDevice(t, h, trustedID, nil, knotKey, func(opts *Options) {
+		opts.DeviceName = "Trusted laptop"
+	})
 	stopTrusted := startService(t, trusted.svc)
 	defer stopTrusted()
 	waitConnected(t, trusted.svc)
@@ -62,12 +64,13 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cls.Close()
-	var candidateSAS, trustedSAS string
+	var candidateSAS, trustedSAS, inviterName string
 	sasMatched := false
 	joinRes, err := Join(ctx, JoinOptions{
 		Store: cls, KeyStore: cks, Identity: cID, URI: view.URI,
-		ConfirmSAS: func(s string) (bool, error) {
+		ConfirmSASWithInviter: func(s, name string) (bool, error) {
 			candidateSAS = s
+			inviterName = name
 			if code, ok := trusted.svc.PendingPairingSAS(cID.DeviceID); ok {
 				trustedSAS = code
 				sasMatched = code == s
@@ -80,6 +83,9 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 	}
 	if len(candidateSAS) != 6 || candidateSAS != trustedSAS || !sasMatched {
 		t.Fatalf("SAS mismatch: candidate=%q trusted=%q matched=%v", candidateSAS, trustedSAS, sasMatched)
+	}
+	if inviterName != "Trusted laptop" {
+		t.Fatalf("inviter name = %q, want Trusted laptop", inviterName)
 	}
 	if joinRes.SAS != candidateSAS || joinRes.KeyEpoch != h.rt.Epoch() {
 		t.Fatalf("JoinResult = %+v, want SAS %q epoch %d", joinRes, candidateSAS, h.rt.Epoch())

@@ -19,7 +19,7 @@ func (a *DesktopApp) SendText(text string) (HistoryEvent, error) {
 	if strings.TrimSpace(text) == "" {
 		return HistoryEvent{}, errors.New("请输入要发送的文字。")
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return HistoryEvent{}, errors.New("请先完成配对，再发送内容。")
 	}

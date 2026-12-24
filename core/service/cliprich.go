@@ -90,7 +90,7 @@ func (s *Service) handleRichClip(ctx context.Context, client hubClient, env enve
 	})
 	if errors.Is(err, localstore.ErrDuplicateEvent) {
 		_ = s.guard.MarkSeen(ctx, env.MsgID, clip.Origin, clip.Seq)
-		result, reason, appliedAtMs, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
+		result, reason, appliedAtMs, _, outcomeErr := s.clipAckOutcomeForStoredClip(ctx, clip)
 		if outcomeErr != nil {
 			return outcomeErr
 		}

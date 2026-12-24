@@ -266,7 +266,7 @@ func (s *Store) ListQueuedEnvelopes(ctx context.Context, deviceID []byte, nowMs 
 		   JOIN envelope_recipients r ON r.envelope_id = e.envelope_id
 		  WHERE r.device_id = ? AND r.state = 0 AND e.state = 0
 		    AND (e.expires_at_ms IS NULL OR e.expires_at_ms > ?)
-		  ORDER BY e.sent_at_ms, e.envelope_id
+		  ORDER BY e.received_at_ms, e.envelope_id
 		  LIMIT ?`, deviceID, nowMs, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list queued envelopes: %w", err)
@@ -329,7 +329,7 @@ func (s *Store) TrimQueuedEnvelopes(ctx context.Context, deviceID []byte, maxCou
 		  JOIN envelope_recipients r ON r.envelope_id = e.envelope_id
 		 WHERE r.device_id = ? AND r.state = 0 AND e.state = 0
 		   AND (e.expires_at_ms IS NULL OR e.expires_at_ms > ?)
-		 ORDER BY e.sent_at_ms, e.envelope_id`, deviceID, nowMs)
+		 ORDER BY e.received_at_ms, e.envelope_id`, deviceID, nowMs)
 	if err != nil {
 		return 0, fmt.Errorf("store: list inbox for trim: %w", err)
 	}
@@ -523,6 +523,27 @@ func (s *Store) ExpireEnvelopes(ctx context.Context, nowMs int64) (int64, error)
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("store: commit envelope expiry: %w", err)
 	}
+	return n, nil
+}
+
+// ClearExpiredEnvelopeBodies zeroes the ciphertext of envelopes that expired
+// at least retentionMs ago. The row itself stays as the idempotency
+// tombstone for (sender, msg_id), but the body (up to 256 KiB of inline
+// clipboard content per envelope) is no longer needed: queued delivery only
+// reads state=0 rows and a late duplicate re-supplies its own bytes. Without
+// this sweep the envelopes table only ever grows.
+func (s *Store) ClearExpiredEnvelopeBodies(ctx context.Context, nowMs, retentionMs int64) (int64, error) {
+	if retentionMs < 0 {
+		retentionMs = 0
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE envelopes SET body = X'', body_len = 0
+		 WHERE state = 1 AND body_len > 0
+		   AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?`, nowMs-retentionMs)
+	if err != nil {
+		return 0, fmt.Errorf("store: clear expired envelope bodies: %w", err)
+	}
+	n, _ := res.RowsAffected()
 	return n, nil
 }
 

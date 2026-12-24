@@ -34,12 +34,19 @@ type pairState struct {
 	invitations   []*pairing.Invitation
 	servers       map[string]*pairing.Server
 	pendingAdmits map[string]map[uint8]any
+	// requests holds inbound LAN click-pairing requests that are waiting for
+	// the local user to allow or deny them. A remote request must never spend
+	// an invitation token (and therefore the group key) on its own.
+	requests    map[string]*pendingPairRequest
+	requestSeen map[string]int64
 }
 
 func newPairState() *pairState {
 	return &pairState{
 		servers:       make(map[string]*pairing.Server),
 		pendingAdmits: make(map[string]map[uint8]any),
+		requests:      make(map[string]*pendingPairRequest),
+		requestSeen:   make(map[string]int64),
 	}
 }
 
@@ -128,18 +135,12 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 	if err != nil {
 		return InvitationView{}, err
 	}
-	now := s.now()
 	s.pair.mu.Lock()
-	kept := s.pair.invitations[:0]
-	for _, old := range s.pair.invitations {
-		// Keep consumed invitations until their original expiry so a repeated
-		// PairHello can be rejected with "already used" instead of waiting for
-		// the PairAccept timeout. Only the token hash is retained.
-		if now.UnixMilli() < old.ExpiresAtMs() {
-			kept = append(kept, old)
-		}
-	}
-	s.pair.invitations = append(kept, inv)
+	// Generating a new code invalidates every earlier code immediately (the
+	// plan's "重新生成会让旧码立即作废"). Also drop in-flight servers so a
+	// candidate that already consumed an old code cannot still confirm it.
+	s.pair.invitations = []*pairing.Invitation{inv}
+	s.pair.servers = make(map[string]*pairing.Server)
 	s.pair.mu.Unlock()
 	return InvitationView{URI: uri, ExpiresAtMs: inv.ExpiresAtMs()}, nil
 }
@@ -316,7 +317,12 @@ func (s *Service) handlePairConfirm(ctx context.Context, client hubClient, c fra
 	var confirmedKey string
 	var confirmedServer *pairing.Server
 	s.pair.mu.Lock()
+	nowMs := s.now().UnixMilli()
 	for key, srv := range s.pair.servers {
+		if srv.InvitationExpiresAtMs() <= nowMs {
+			delete(s.pair.servers, key)
+			continue
+		}
 		res, err := srv.HandleConfirmControl(c)
 		if err != nil {
 			// PairConfirm is broadcast to all trusted devices; a non-matching
@@ -354,7 +360,11 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 		return err
 	}
 	result.Wipe()
-	return s.flushPendingAdmits(ctx, client)
+	if err := s.flushPendingAdmits(ctx, client); err != nil {
+		return err
+	}
+	s.notifyPeersChanged()
+	return nil
 }
 
 // persistPairedPeer stores the newly paired member locally and queues its
@@ -488,6 +498,10 @@ type JoinOptions struct {
 	// SAS. Returning false aborts before PairConfirm is sent. QR pairing can
 	// leave it nil.
 	ConfirmSAS func(sas string) (bool, error)
+	// ConfirmSASWithInviter is the same confirmation with the inviter's
+	// self-declared name from PairAccept, for dialogs that should say who sent
+	// the invitation. It takes precedence over ConfirmSAS when both are set.
+	ConfirmSASWithInviter func(sas, inviterName string) (bool, error)
 }
 
 // JoinResult describes the persisted pairing outcome without exposing keys.
@@ -552,7 +566,8 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 	if !client.Result().NeedsPairing {
 		return out, errors.New("service: hub did not mark this device needs_pairing; it may already be a member")
 	}
-	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform, opts.ConfirmSAS)
+	pairResult, err := pairOverTransport(client, uri, opts.Identity, random, now, timeout, opts.DeviceName, opts.Platform,
+		opts.ConfirmSAS, opts.ConfirmSASWithInviter)
 	if err != nil {
 		return out, err
 	}
@@ -616,7 +631,8 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 // pairOverTransport drives PairHello -> PairAccept -> PairConfirm on an
 // authenticated connection where the hub (or a LAN inviter) marked this
 // device as needing pairing. It is shared by hub relay and LAN pairing.
-func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Identity, random io.Reader, now func() time.Time, timeout time.Duration, deviceName string, platform uint8, confirmSAS func(string) (bool, error)) (*pairing.Result, error) {
+func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Identity, random io.Reader, now func() time.Time, timeout time.Duration, deviceName string, platform uint8,
+	confirmSAS func(string) (bool, error), confirmSASWithInviter func(string, string) (bool, error)) (*pairing.Result, error) {
 	pclient, err := pairing.NewClient(pairing.ClientConfig{
 		Identity: identity, KnotID: uri.KnotID, InviterDeviceID: uri.InviterDeviceID,
 		JoinToken: uri.Token, Name: deviceName, Platform: platform, Rand: random,
@@ -680,8 +696,14 @@ func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Ide
 			}
 			return nil, err
 		}
-		if confirmSAS != nil {
-			ok, err := confirmSAS(pairing.SAS(res.Transcript))
+		if confirmSASWithInviter != nil || confirmSAS != nil {
+			ok := false
+			var err error
+			if confirmSASWithInviter != nil {
+				ok, err = confirmSASWithInviter(pairing.SAS(res.Transcript), res.PeerName)
+			} else {
+				ok, err = confirmSAS(pairing.SAS(res.Transcript))
+			}
 			if err != nil {
 				res.Wipe()
 				sendPairCancel(client, identity, uri.InviterDeviceID)
@@ -692,6 +714,14 @@ func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Ide
 				sendPairCancel(client, identity, uri.InviterDeviceID)
 				return nil, errors.New("service: pairing aborted by SAS confirmation")
 			}
+		}
+		// The user may leave the SAS prompt open past the invitation deadline.
+		// The inviter has already refused (or will refuse) this PairConfirm,
+		// so never report success locally after that point.
+		if uri.Expired(now()) {
+			res.Wipe()
+			sendPairCancel(client, identity, uri.InviterDeviceID)
+			return nil, pairing.ErrInvitationExpired
 		}
 		if err := client.SendControl(confirm.Type, confirm.Msg); err != nil {
 			res.Wipe()

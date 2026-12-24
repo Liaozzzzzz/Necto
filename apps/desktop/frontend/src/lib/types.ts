@@ -34,6 +34,7 @@ export interface DesktopStatus {
   lan_candidates: string[];
   /** LAN devices with their current address hints for the devices page. */
   lan_devices: DesktopLanDevice[];
+  local_only?: boolean;
 }
 
 export interface DesktopLanDevice {
@@ -68,7 +69,7 @@ export interface HistoryDetail extends HistoryEvent {
 export interface DesktopDelivery {
   peer_id: string;
   peer_name: string;
-  state: "queued" | "sent" | "acked" | "stored" | "skipped" | "failed" | "unknown";
+  state: "queued" | "sent" | "acked" | "stored" | "skipped" | "failed" | "rejected" | "unknown";
   state_code: number;
   attempts: number;
   next_try_ms: number;
@@ -91,7 +92,7 @@ export interface HistoryQuery {
 }
 
 export type FileDirection = "all" | "in" | "out";
-export type FileStatus = "all" | "active" | "done" | "failed" | "cancelled";
+export type FileStatus = "all" | "active" | "done" | "failed" | "rejected" | "cancelled";
 export type FileTimeRange = "all" | "today" | "7d" | "30d";
 
 export interface FileHistoryQuery {
@@ -106,7 +107,7 @@ export interface FileHistoryQuery {
 export interface FileHistoryItem {
   transfer_id: string;
   direction: "in" | "out";
-  state: "waiting" | "active" | "done" | "failed" | "cancelled" | "unknown";
+  state: "waiting" | "active" | "done" | "failed" | "rejected" | "cancelled" | "unknown";
   name: string;
   size_bytes: number;
   mime: string;
@@ -159,6 +160,7 @@ export interface DesktopSettings {
   retain_items: number;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
+  catch_up_enabled?: boolean;
 }
 
 export interface SettingsUpdate {
@@ -169,6 +171,7 @@ export interface SettingsUpdate {
   download_dir: string;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
+  catch_up_enabled?: boolean;
 }
 
 export interface DesktopDevice {
@@ -181,6 +184,42 @@ export interface DesktopDevice {
   last_seen_ms: number;
   lan_address?: string;
   lan_last_success_ms?: number;
+  server_online?: boolean;
+  direct_online?: boolean;
+  lan_discovered?: boolean;
+  /** Seven-bit content masks; see CONTENT_TYPES in lib/content.ts. */
+  send_mask?: number;
+  receive_mask?: number;
+  remote_send_mask?: number;
+  remote_recv_mask?: number;
+}
+
+export interface DesktopPeerPermissions {
+  device_id: string;
+  send_mask: number;
+  receive_mask: number;
+  remote_send_mask: number;
+  remote_recv_mask: number;
+}
+
+export interface DesktopLanNetwork {
+  id: string;
+  name: string;
+  kind: string;
+  addresses: string[];
+  selected: boolean;
+  up: boolean;
+}
+
+export interface DesktopLanSettings {
+  enabled: boolean;
+  networks: DesktopLanNetwork[];
+  port: number;
+}
+
+export interface DesktopLanSettingsUpdate {
+  enabled: boolean;
+  network_ids: string[];
 }
 
 export interface DesktopPairingView {
@@ -199,6 +238,12 @@ export interface DesktopInvitation {
 export interface DesktopPairingPending {
   device_id: string;
   sas: string;
+}
+
+export interface DesktopPairRequest {
+  device_id: string;
+  name: string;
+  requested_at_ms: number;
 }
 
 export interface DesktopTransferResult {

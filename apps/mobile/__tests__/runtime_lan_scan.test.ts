@@ -20,6 +20,7 @@ beforeEach(() => {
 
 test('LAN scanning excludes self, invalid records and duplicate device IDs', async () => {
   const runtime = new MobileRuntime();
+  (runtime as unknown as {settings: {lanNetworks: string[]}}).settings.lanNetworks = ['wlan0'];
   const identity = generateIdentity();
   (runtime as unknown as {identity: typeof identity}).identity = identity;
   const selfId = toHex(identity.deviceId);
@@ -28,17 +29,17 @@ test('LAN scanning excludes self, invalid records and duplicate device IDs', asy
   discover.mockResolvedValue([
     {deviceId: selfId, host: '192.168.1.2', port: 1234, address: '192.168.1.2:1234'},
     {deviceId: 'not-a-device', host: '192.168.1.3', port: 1234, address: '192.168.1.3:1234'},
-    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433'},
+    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433', name: '  书房电脑  '},
     {deviceId: firstId.toUpperCase(), host: '192.168.1.41', port: 4433, address: '192.168.1.41:4433'},
-    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000'},
+    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000', name: '手机'},
   ]);
 
   const found = await runtime.scanLanDevices(500);
 
   expect(discover).toHaveBeenCalledWith(500);
   expect(found).toEqual([
-    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000'},
-    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433'},
+    {deviceId: secondId, host: '192.168.1.50', port: 51000, address: '192.168.1.50:51000', name: '手机'},
+    {deviceId: firstId, host: '192.168.1.40', port: 4433, address: '192.168.1.40:4433', name: '书房电脑'},
   ]);
   // The same address is reused by the send path so a device shown on the
   // devices page does not require a second, timing-sensitive mDNS lookup.
@@ -46,4 +47,13 @@ test('LAN scanning excludes self, invalid records and duplicate device IDs', asy
     cachedLanAddress(deviceIdHex: string): string | undefined;
   }).cachedLanAddress(firstId);
   expect(cached).toBe('192.168.1.40:4433');
+});
+
+test('LAN defaults to all networks when no selection is stored', async () => {
+  const runtime = new MobileRuntime();
+  discover.mockClear();
+  discover.mockResolvedValue([]);
+  expect(await runtime.scanLanDevices(500)).toEqual([]);
+  expect(discover).toHaveBeenCalledWith(500);
+  expect(runtime.getSnapshot().lanNetworks).toBeNull();
 });

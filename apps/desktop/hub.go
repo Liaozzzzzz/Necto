@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/discovery"
+	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/keystore"
+	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/service"
@@ -47,6 +50,9 @@ func hexID(id []byte) string { return hex.EncodeToString(id) }
 // successful join persists the binding and keys, then starts the normal sync
 // loop without restarting the desktop process.
 func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
+	a.joinMu.Lock()
+	defer a.joinMu.Unlock()
+
 	var out desktopPairingView
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
@@ -57,7 +63,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	} else if ok {
 		return out, errors.New("这台设备已经加入一个设备组，不能重复配对。")
 	}
-	if a.syncRT != nil {
+	if a.syncRT.Load() != nil {
 		a.mu.RLock()
 		revoked := a.revoked
 		a.mu.RUnlock()
@@ -65,11 +71,17 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 			return out, errors.New("同步服务已启动，不能重复配对。")
 		}
 		a.stopSync()
-		a.syncRT = nil
+		a.syncRT.Store(nil)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	// The SAS prompt must not outlive the join deadline; JoinLAN itself
+	// gives up after 35s, so a 40s prompt here would otherwise report a
+	// timeout after the caller has already moved on.
+	confirmSAS := func(sas, inviterName string) (bool, error) {
+		return a.confirmPairingSASWithWait(sas, inviterName, sasWaitWithin(ctx, 40*time.Second))
+	}
 	root := a.cfg.Storage.Root
 	ks, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
 		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
@@ -128,7 +140,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 				Store: a.store, KeyStore: ks, Identity: id, URI: uri,
 				DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
 				Endpoint: attempts[i], Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
-				ConfirmSAS: a.confirmPairingSAS,
+				ConfirmSASWithInviter: confirmSAS,
 			})
 			if err == nil {
 				break
@@ -162,7 +174,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 			Store: a.store, KeyStore: ks, Identity: id, URI: uri,
 			DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
 			Rand: rand.Reader, Now: time.Now, Timeout: 35 * time.Second,
-			ConfirmSAS: a.confirmPairingSAS,
+			ConfirmSASWithInviter: confirmSAS,
 		})
 	}
 	if err != nil {
@@ -198,11 +210,102 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	}, nil
 }
 
-// confirmPairingSAS shows the six-digit code while the candidate waits before
-// sending PairConfirm. It is the desktop candidate's equivalent of the phone's
-// SAS dialog. Without a Wails context (tests or headless callers) the pairing
-// continues, matching the previous behavior.
-func (a *DesktopApp) confirmPairingSAS(sas string) (bool, error) {
+// CreateLocalGroup initializes a server-independent device group on this
+// device. It uses the same keys, peer table, encrypted envelopes and direct
+// QUIC transport as a server-backed group; the only difference is a
+// necto-local:// binding that tells the runtime not to dial a server. The
+// user can then generate a normal pairing invitation (QR or copy) and another
+// LAN device can join without any server.
+func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
+	a.joinMu.Lock()
+	defer a.joinMu.Unlock()
+
+	ctx := context.Background()
+	if _, ok, err := a.store.GetHubBinding(ctx); err != nil {
+		return DesktopStatus{}, err
+	} else if ok {
+		return DesktopStatus{}, errors.New("这台设备已经加入一个设备组，不能重复创建。")
+	}
+	// Creating a group is a fresh start: no old peer rows, clipboard history
+	// or transfer metadata may reappear in the new group.
+	if err := a.store.ResetGroupData(ctx); err != nil {
+		return DesktopStatus{}, fmt.Errorf("清理旧设备组数据失败: %w", err)
+	}
+	ks, err := keystore.Open(ctx, filepath.Join(a.cfg.Storage.Root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(a.cfg.Storage.Root, "master.key")})
+	if err != nil {
+		return DesktopStatus{}, fmt.Errorf("打开本机密钥库失败: %w", err)
+	}
+	defer ks.Close()
+	id, err := ks.LoadIdentity(ctx)
+	if err != nil {
+		return DesktopStatus{}, fmt.Errorf("读取本机设备身份失败: %w", err)
+	}
+	defer id.Wipe()
+	knotID, err := ids.NewKnotID()
+	if err != nil {
+		return DesktopStatus{}, err
+	}
+	key, err := keygrant.NewKnotKey(rand.Reader)
+	if err != nil {
+		return DesktopStatus{}, err
+	}
+	if err := ks.StoreKnotKeys(ctx, knotID, []keygrant.KeyEntry{{Epoch: 1, Key: key}}); err != nil {
+		return DesktopStatus{}, fmt.Errorf("保存本地设备组密钥失败: %w", err)
+	}
+	binding := localstore.HubBinding{
+		URL: localGroupURI, DeviceID: append([]byte(nil), id.DeviceID...),
+		IDPub: append([]byte(nil), id.Ed25519Public...), KnotID: append([]byte(nil), knotID...),
+	}
+	if err := a.store.SaveHubBinding(ctx, binding); err != nil {
+		return DesktopStatus{}, fmt.Errorf("保存本地设备组失败: %w", err)
+	}
+	if err := a.store.SetMeta(ctx, metaHubRevoked, "0"); err != nil {
+		return DesktopStatus{}, err
+	}
+	a.mu.Lock()
+	a.revoked = false
+	a.lastError = ""
+	wailsCtx := a.wailsCtx
+	a.mu.Unlock()
+	if err := a.initSync(ctx); err != nil {
+		return DesktopStatus{}, fmt.Errorf("启动本地设备组失败: %w", err)
+	}
+	a.startPairedRuntime(wailsCtx)
+	a.notifyStatus()
+	a.emit(eventDevicesChanged, nil)
+	return a.GetStatus()
+}
+
+// confirmPairingSAS shows the six-digit code and the inviter's display name
+// while the candidate waits before sending PairConfirm. It is the desktop
+// candidate's equivalent of the phone's SAS dialog. Without a Wails context
+// (tests or headless callers) the pairing continues, matching the previous
+// behavior.
+func (a *DesktopApp) confirmPairingSAS(sas, inviterName string) (bool, error) {
+	return a.confirmPairingSASWithWait(sas, inviterName, 0)
+}
+
+// sasWaitWithin bounds the SAS confirmation wait to at most maxWait and to
+// one second less than ctx's remaining time, so the prompt never outlives the
+// caller's deadline.
+func sasWaitWithin(ctx context.Context, maxWait time.Duration) time.Duration {
+	if maxWait <= 0 {
+		maxWait = 40 * time.Second
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return maxWait
+	}
+	if remaining := time.Until(deadline) - time.Second; remaining < maxWait {
+		return remaining
+	}
+	return maxWait
+}
+
+// confirmPairingSASWithWait is confirmPairingSAS with an explicit prompt
+// timeout. maxWait <= 0 selects the default 40s.
+func (a *DesktopApp) confirmPairingSASWithWait(sas, inviterName string, maxWait time.Duration) (bool, error) {
 	a.mu.RLock()
 	wailsCtx := a.wailsCtx
 	a.mu.RUnlock()
@@ -225,10 +328,14 @@ func (a *DesktopApp) confirmPairingSAS(sas string) (bool, error) {
 		a.pairConfirmMu.Unlock()
 	}()
 	// The renderer shows the custom modal and answers through
-	// AnswerPairingConfirmation. The event only carries the short code; the
-	// reply is a boolean and no key material crosses the bridge.
-	a.emit(eventPairingSAS, map[string]any{"sas": sas})
-	timer := time.NewTimer(40 * time.Second)
+	// AnswerPairingConfirmation. The event carries the short code and public
+	// display name only; the reply is a boolean and no key material crosses
+	// the bridge.
+	a.emit(eventPairingSAS, map[string]any{"sas": sas, "inviterName": inviterName})
+	if maxWait <= 0 {
+		maxWait = 40 * time.Second
+	}
+	timer := time.NewTimer(maxWait)
 	defer timer.Stop()
 	select {
 	case ok := <-answer:
@@ -261,7 +368,7 @@ func (a *DesktopApp) AnswerPairingConfirmation(accept bool) error {
 // payload. The caller displays it locally; it is never written to disk/logs.
 func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	var out desktopInvitation
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return out, errors.New("请先完成配对，再生成配对码。")
 	}
@@ -289,7 +396,7 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 // while the invitation dialog is open.
 func (a *DesktopApp) PendingPairings() []desktopPairingPending {
 	out := []desktopPairingPending{}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return out
 	}
@@ -312,10 +419,16 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 	a.mu.RUnlock()
 	onlineSelf := false
 	onlinePeers := map[string]bool{}
-	if rt := a.syncRT; rt != nil && rt.service != nil {
+	directOnline := map[string]bool{}
+	lanDiscovered := map[string]bool{}
+	if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 		st := rt.service.Status()
 		onlineSelf = st.Connected
 		onlinePeers = rt.service.OnlineDevices()
+		directOnline = rt.service.DirectOnlineDevices()
+	}
+	for _, id := range a.lanCandidateIDs() {
+		lanDiscovered[id] = true
 	}
 	localID, err := a.store.EnsureDeviceID(ctx)
 	if err != nil {
@@ -327,14 +440,57 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		Online: onlineSelf, Local: true,
 	})
 	for _, p := range peers {
+		perms, permErr := a.store.GetPeerPermissions(ctx, p.DeviceID)
+		if permErr != nil {
+			perms = localstore.DefaultPeerPermissions(p.DeviceID)
+		}
+		serverOnline := onlinePeers[string(p.DeviceID)]
+		directOnlineNow := directOnline[string(p.DeviceID)]
+		lanDiscoveredNow := lanDiscovered[hexID(p.DeviceID)]
 		out = append(out, desktopDevice{
 			DeviceID: hexID(p.DeviceID), Name: p.Name, Platform: p.Platform,
-			Online: onlinePeers[string(p.DeviceID)], Local: false,
-			JoinedAtMs: p.JoinedAtMs, LastSeenMs: p.LastSeenMs,
+			// mDNS/discovery is an unauthenticated address hint, not a live
+			// path. Only an authenticated server or direct session counts as
+			// online; the discovery flag is exposed separately for the UI.
+			Online:       serverOnline || directOnlineNow,
+			ServerOnline: serverOnline, DirectOnline: directOnlineNow,
+			LanDiscovered: lanDiscoveredNow,
+			JoinedAtMs:    p.JoinedAtMs, LastSeenMs: p.LastSeenMs,
 			LanAddress: a.lanAddress(hexID(p.DeviceID)), LanLastSuccessMs: a.lanLastSuccessAt(hexID(p.DeviceID)),
+			SendMask: int(perms.SendMask), ReceiveMask: int(perms.RecvMask),
+			RemoteSendMask: int(perms.RemoteSendMask), RemoteRecvMask: int(perms.RemoteRecvMask),
 		})
 	}
 	return out, nil
+}
+
+// SetPeerPermissions updates this device's content consent for one peer. A
+// changed snapshot is announced in the background; local consent is enforced
+// immediately even if the peer is offline.
+func (a *DesktopApp) SetPeerPermissions(deviceID string, sendMask, receiveMask int) (DesktopPeerPermissions, error) {
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return DesktopPeerPermissions{}, errors.New("请先完成配对，再设置设备权限。")
+	}
+	id, err := hex.DecodeString(strings.TrimSpace(deviceID))
+	if err != nil || len(id) != 16 {
+		return DesktopPeerPermissions{}, errors.New("无效的设备 ID")
+	}
+	if sendMask < 0 || sendMask > int(protocol.ContentMaskAll) ||
+		receiveMask < 0 || receiveMask > int(protocol.ContentMaskAll) {
+		return DesktopPeerPermissions{}, errors.New("内容权限包含未知类别")
+	}
+	perms, err := rt.service.SetPeerPermissions(context.Background(), id,
+		protocol.ContentMask(sendMask), protocol.ContentMask(receiveMask))
+	if err != nil {
+		return DesktopPeerPermissions{}, err
+	}
+	a.emit(eventStatusChanged, nil)
+	return DesktopPeerPermissions{
+		DeviceID: hexID(perms.PeerID), SendMask: int(perms.SendMask),
+		ReceiveMask: int(perms.RecvMask), RemoteSendMask: int(perms.RemoteSendMask),
+		RemoteRecvMask: int(perms.RemoteRecvMask),
+	}, nil
 }
 
 // SendFiles sends local files through the active sync service. All active
@@ -342,31 +498,14 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 // returned per path so the UI can show one row per file.
 func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) {
 	results := make([]desktopTransferResult, 0, len(paths))
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return results, errors.New("请先完成配对，再发送文件。")
 	}
 	if !rt.service.Status().Connected {
 		return a.sendFilesViaLAN(rt, paths)
 	}
-	for _, path := range paths {
-		path = strings.TrimSpace(path)
-		if path == "" {
-			continue
-		}
-		transferID, err := rt.service.SendFile(context.Background(), path)
-		if err != nil {
-			a.emit(eventTransferChanged, path)
-			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), err)
-		}
-		results = append(results, desktopTransferResult{
-			Path: path, Name: filepath.Base(path), TransferID: hexID(transferID),
-		})
-	}
-	if len(results) > 0 {
-		a.emit(eventTransferChanged, paths)
-	}
-	return results, nil
+	return a.sendFilesLANFirst(rt, paths)
 }
 
 // CancelTransfer cancels one in-flight incoming or outgoing file transfer.
@@ -378,7 +517,7 @@ func (a *DesktopApp) CancelTransfer(transferID string) (bool, error) {
 	if err != nil || len(id) != 16 {
 		return false, errors.New("无效的文件传输 ID")
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return false, errors.New("请先完成配对，再取消文件传输。")
 	}
@@ -399,7 +538,7 @@ func (a *DesktopApp) ChooseFilesToSend() ([]desktopTransferResult, error) {
 	if ctx == nil {
 		return nil, errors.New("桌面窗口尚未就绪")
 	}
-	if rt := a.syncRT; rt == nil || rt.service == nil {
+	if rt := a.syncRT.Load(); rt == nil || rt.service == nil {
 		return nil, errors.New("请先完成配对，再发送文件。")
 	}
 	paths, err := wailsruntime.OpenMultipleFilesDialog(ctx, wailsruntime.OpenDialogOptions{

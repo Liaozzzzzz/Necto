@@ -2,7 +2,7 @@ import { asMap, decodeCbor, getBool, getBytes, getText, getUint } from "./cbor";
 import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./message";
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
-import { ClipAckResult, ClipKind, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
+import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
@@ -13,8 +13,13 @@ import {
   type ChunkFetch, type ChunkWant, type FileAccept, type FileCancel, type FileDone, type FileOffer,
 } from "./transfer";
 import { blobId, contentId, manifestId, uuidV7 } from "./ids";
-import { decodeKeyGrant, keyGrantID, openKeyGrant } from "./keygrant";
+import { decodeBase64, encodeBase64 } from "./base64";
+import { decodeKeyGrant, encodeKeyGrant, keyGrantID, openKeyGrant, sealKeyGrant } from "./keygrant";
 import { decodeNotifyPut, decodeNotifyReply, encodeNotifyPut, encodeNotifyReply, type NotifyPut, type NotifyReply } from "./notify";
+import {
+  ContentType, RejectReason, contentTypeForClip, decodePeerPolicy, encodePeerPolicy, receiveDisabledReason,
+  type PeerPolicySnapshot,
+} from "./content_policy";
 import type { KeyEntry } from "./pairwrap";
 import type { DeviceIdentity, RandomBytes } from "./identity";
 import type { HubBindingInfo, MemberTransport, SendClipResult, SendFileResult } from "./member_session";
@@ -34,6 +39,7 @@ export const DeviceCapabilities = {
   Relay: 16,
   Manifest: 32,
   Notify: 128,
+  ContentPolicy: 2048,
 } as const;
 
 /** A member as carried in DevList. Keys are optional for pre-v0.12 hubs. */
@@ -47,6 +53,23 @@ export interface DevicePeerRecord {
   xPub?: Uint8Array;
 }
 
+/** One envelope that left the outbox queue but has no EnvelopeAck/Reject yet. */
+export interface PendingOutboxEntry {
+  /** Hex msg_id of the sealed envelope. */
+  msgId: string;
+  /** Base64 of the encoded envelope. */
+  payload: string;
+  createdAtMs: number;
+  attempts: number;
+  kind: "clip" | "clip_ack" | "control" | "notify" | "file";
+  /** Content-policy class of a queued clip/file; absent in older state. */
+  contentType?: number;
+  /** Hex recipient device ids; empty means an explicitly unknown/broadcast target. */
+  recipients?: string[];
+  /** Hex event id (clip) or msg id (file) used to settle the history row. */
+  eventId?: string;
+}
+
 /** Durable per-device sync state. Callers persist this between runs. */
 export interface DeviceSessionState {
   nextSeq: number;
@@ -54,6 +77,16 @@ export interface DeviceSessionState {
   seenMessageIds: string[];
   seenEventIds: string[];
   peers: DevicePeerRecord[];
+  /**
+   * Hex device ids removed from a server-less group. These tombstones are
+   * durable and win over a later stale active roster entry. A fresh
+   * pairing/reactivation removes the tombstone explicitly.
+   */
+  revokedPeerIds?: string[];
+  /** Highest clip seq accepted per origin device (hex device id). */
+  originSeqs?: Record<string, number>;
+  /** Envelopes still waiting for the hub's EnvelopeAck. */
+  outbox?: PendingOutboxEntry[];
 }
 
 /** One decrypted ClipPut delivered to the device. Text is already decoded. */
@@ -72,6 +105,16 @@ export interface DeviceClipRecord {
   mime?: string;
   sensitive: boolean;
   pinned: boolean;
+}
+
+/** One receiver application-level acknowledgement for an outgoing clip. */
+export interface DeviceClipAck {
+  sender: Uint8Array;
+  eventId: Uint8Array;
+  seq: number | bigint;
+  result: number;
+  reason?: string;
+  appliedAtMs: number;
 }
 
 /** A NotifyPut received from another member (notification mirror). */
@@ -115,6 +158,8 @@ export interface DeviceSendTextOptions {
   pinned?: boolean;
   sensitive?: boolean;
   timeoutMs?: number;
+  /** Called with the ids as soon as the envelope is queued, before the ack wait. */
+  onQueued?: (sent: {msgId: Uint8Array; eventId: Uint8Array; seq: number}) => void;
 }
 
 export interface DeviceSendClipOptions extends DeviceSendTextOptions {
@@ -220,10 +265,16 @@ export interface DeviceSessionConfig {
   seenMessageIds?: string[];
   seenEventIds?: string[];
   peers?: DevicePeerRecord[];
+  /** Durable server-less group tombstones carried from the runtime state. */
+  revokedPeerIds?: string[];
   capabilities?: number | bigint;
   deviceName?: string;
   /** Protocol platform id (0 win, 1 mac, 2 linux, 3 android, 4 server, 5 web). */
   platform?: number;
+  /** Per-origin max clip seq from a previous run. */
+  originSeqs?: Record<string, number>;
+  /** Outbox entries restored from a previous connection. */
+  outbox?: PendingOutboxEntry[];
   random?: RandomBytes;
   nowMs?: () => number;
   /** Pre-connected transport (WSS/QUIC); production callers normally omit it. */
@@ -235,6 +286,8 @@ export interface DeviceSessionConfig {
    * implemented yet and throw a clear error.
    */
   directPeer?: boolean;
+  /** Server-less group: direct sessions exchange the local member roster. */
+  localOnlyGroup?: boolean;
   /** Clipboard kinds this caller can apply. Defaults to plain text only. */
   acceptedClipKinds?: number[];
   /**
@@ -245,6 +298,7 @@ export interface DeviceSessionConfig {
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
+  onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   /** Called after an incoming FileOffer's bytes are fully verified. Defaults to dropping the data. */
@@ -259,8 +313,18 @@ export interface DeviceSessionConfig {
   fileResumeStore?: DeviceFileResumeStore;
   onStateChange?: (state: DeviceSessionState) => void;
   /** Called after the hub's authoritative DevList replaces the peer table. */
-  onDevicesChanged?: (peers: DevicePeerRecord[]) => void;
+  onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
+  /** A local-only peer directly told this device that it was removed. */
+  onSelfRevoked?: () => void;
+  /** Per-peer consent snapshot received from a verified envelope. */
+  onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
+  /** Receiver-side content consent check. Absent means all categories allowed. */
+  receiveAllowed?: (senderHex: string, contentType: number) => boolean | Promise<boolean>;
+  /** Reconnect catch-up preference; false rejects pre-connection backlog. */
+  catchUpEnabled?: boolean;
   onError?: (error: Error) => void;
+  /** Called once when the session is intentionally stopped. */
+  onStopped?: () => void;
 }
 
 interface PendingAck {
@@ -293,10 +357,26 @@ interface IncomingFile {
 const DEFAULT_MAX_INCOMING_FILE_BYTES = 128 * 1024 * 1024;
 
 const MAX_SEEN = 5000;
+const MAX_OUTBOX = 2000;
+/** Entries older than this are retried on every flush. */
+// Hub error codes that describe a transient condition (see Go
+// protocol.ErrorRetryable): the envelope is worth resending later.
+const RETRYABLE_ENVELOPE_REJECT_CODES = new Set([0x0007, 0x0008, 0x0009, 0x000a, 0x0102]);
+
+const OUTBOX_RETRY_MS = 30_000;
+const OUTBOX_FLUSH_INTERVAL_MS = 25_000;
+const TRANSPORT_PING_INTERVAL_MS = 20_000;
 
 function hexBytes(bytes: Uint8Array): string {
   let out = "";
   for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+
+function bytesFromHex(value: string): Uint8Array | undefined {
+  if (!/^[0-9a-f]{32}$/.test(value)) return undefined;
+  const out = new Uint8Array(value.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 
@@ -309,6 +389,27 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 function errorFrom(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
+}
+
+/** Message of the decode-time content_id check in clipboard.ts. */
+const CONTENT_ID_MISMATCH = "clipboard: content_id does not match inline payload";
+
+/**
+ * eventId/origin/seq of a ClipPut whose payload failed validation, so the
+ * receiver can still answer with a ClipAck instead of dropping it silently.
+ */
+function clipIdentityFields(msgBytes: Uint8Array): Pick<ClipPut, "eventId" | "origin" | "seq"> | null {
+  try {
+    const map = asMap(decodeCbor(msgBytes));
+    const eventId = getBytes(map, 1);
+    const origin = getBytes(map, 2);
+    const seq = map.get(3);
+    if (eventId.length !== 16 || origin.length !== 16) return null;
+    if (typeof seq !== "number" && typeof seq !== "bigint") return null;
+    return { eventId, origin, seq };
+  } catch {
+    return null;
+  }
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, what: string): Promise<T> {
@@ -387,6 +488,7 @@ export class DeviceSession {
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   private readonly onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   private readonly onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
+  private readonly onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
@@ -396,12 +498,24 @@ export class DeviceSession {
   private readonly incomingQueue: string[] = [];
   private readonly fileResumeStore?: DeviceFileResumeStore;
   private readonly directPeer: boolean;
+  private readonly localOnlyGroup: boolean;
+  private readonly localDeviceName: string;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
-  private readonly onDevicesChanged?: (peers: DevicePeerRecord[]) => void;
+  private readonly onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
+  private readonly onSelfRevoked?: () => void;
   private readonly onError?: (error: Error) => void;
+  private readonly onStopped?: () => void;
+  private readonly onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
+  private readonly receiveAllowed?: (senderHex: string, contentType: number) => boolean | Promise<boolean>;
+  private catchUpEnabled: boolean;
 
   private readonly keys = new Map<number, Uint8Array>();
+  private readonly keyReceivedAt = new Map<number, number>();
+  private hubEpoch = 0;
+  private epochWaiters: { epoch: number; resolve: () => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
+  private readonly lastSeqByOrigin = new Map<string, number>();
   private readonly peers = new Map<string, DevicePeerRecord>();
+  private readonly revokedPeers = new Set<string>();
   private readonly seenMessageSet = new Set<string>();
   private readonly seenEventSet = new Set<string>();
   private readonly clipOutcomes = new Map<string, { result: number; reason?: string; appliedAtMs: number }>();
@@ -412,10 +526,15 @@ export class DeviceSession {
   private readonly incomingFiles = new Map<string, IncomingFile>();
 
   private nextSeq: number;
+  private outbox: PendingOutboxEntry[] = [];
+  /** msgIds (hex) whose last transport write threw; retried on the next flush. */
+  private readonly failedWrites = new Set<string>();
   private running = false;
   private closed = false;
   private loopPromise: Promise<void> | null = null;
   private lastError: Error | null = null;
+  private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   private constructor(
     config: DeviceSessionConfig,
@@ -434,6 +553,7 @@ export class DeviceSession {
     this.onClip = config.onClip;
     this.onClipPin = config.onClipPin;
     this.onClipDelete = config.onClipDelete;
+    this.onClipAck = config.onClipAck;
     this.onNotification = config.onNotification;
     this.onNotificationReply = config.onNotificationReply;
     this.onFileReceived = config.onFileReceived;
@@ -444,20 +564,46 @@ export class DeviceSession {
     this.autoApplyMaxAgeMs = Number.isFinite(maxAge) && maxAge > 0 ? Math.floor(maxAge) : 0;
     this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
+    this.localOnlyGroup = config.localOnlyGroup ?? false;
+    this.localDeviceName = config.deviceName ?? "";
     this.onStateChange = config.onStateChange;
     this.onDevicesChanged = config.onDevicesChanged;
+    this.onSelfRevoked = config.onSelfRevoked;
+    this.onPeerPolicy = config.onPeerPolicy;
+    this.receiveAllowed = config.receiveAllowed;
+    this.catchUpEnabled = config.catchUpEnabled ?? true;
     this.onError = config.onError;
+    this.onStopped = config.onStopped;
     this.nextSeq = config.nextSeq ?? 1;
     this.seenMessages = [];
     this.seenEvents = [];
-    for (const entry of config.keys) this.keys.set(entry.epoch, entry.key.slice());
+    for (const entry of config.keys) {
+      this.keys.set(entry.epoch, entry.key.slice());
+      if (entry.receivedAtMs !== undefined) this.keyReceivedAt.set(entry.epoch, entry.receivedAtMs);
+    }
     if (this.keys.size === 0) throw new DeviceSessionError("device: at least one epoch key is required");
+    for (const [origin, seq] of Object.entries(config.originSeqs ?? {})) {
+      if (Number.isSafeInteger(seq) && seq >= 0) this.lastSeqByOrigin.set(origin, seq);
+    }
+    for (const entry of config.outbox ?? []) {
+      if (entry && typeof entry.msgId === "string" && typeof entry.payload === "string") {
+        this.outbox.push({...entry, attempts: 0});
+      }
+    }
     for (const peer of config.peers ?? []) {
       if (peer.deviceId.length !== 16 || equalBytes(peer.deviceId, this.identity.deviceId)) continue;
       this.peers.set(hexBytes(peer.deviceId), clonePeer(peer));
     }
+    for (const id of config.revokedPeerIds ?? []) {
+      if (/^[0-9a-f]{32}$/.test(id)) this.revokedPeers.add(id);
+    }
     for (const id of config.seenMessageIds ?? []) this.remember(this.seenMessageSet, this.seenMessages, id);
     for (const id of config.seenEventIds ?? []) this.remember(this.seenEventSet, this.seenEvents, id);
+  }
+
+  /** Change reconnect catch-up for future receive decisions in this session. */
+  setCatchUpEnabled(enabled: boolean): void {
+    this.catchUpEnabled = enabled;
   }
 
   static async connect(config: DeviceSessionConfig): Promise<DeviceSession> {
@@ -495,6 +641,26 @@ export class DeviceSession {
     if (this.running) return;
     this.running = true;
     this.loopPromise = this.loop();
+    if (this.directPeer && this.localOnlyGroup) this.sendLocalRoster(false);
+    // Retrying the outbox and pinging the transport keep this session alive.
+    this.flushTimer = setInterval(() => this.flushOutbox(), OUTBOX_FLUSH_INTERVAL_MS);
+    this.pingTimer = setInterval(() => this.sendTransportPing(), TRANSPORT_PING_INTERVAL_MS);
+    for (const timer of [this.flushTimer, this.pingTimer]) {
+      if (timer && typeof (timer as unknown as {unref?: () => void}).unref === "function") {
+        (timer as unknown as {unref: () => void}).unref();
+      }
+    }
+    this.flushOutbox();
+  }
+
+  /** Hub keep-alive: a transport-level ping that expects no application reply. */
+  private sendTransportPing(): void {
+    if (this.closed || !this.running) return;
+    const ping = (this.transport as {sendTransportPing?: (payload: Uint8Array) => void}).sendTransportPing;
+    if (typeof ping !== "function") return;
+    try {
+      ping.call(this.transport, this.random(8));
+    } catch { /* heartbeat is best effort */ }
   }
 
   /** Wait for one inbound message and dispatch it. Useful in tests and for a caller-owned pump. */
@@ -569,13 +735,20 @@ export class DeviceSession {
 
   /** A defensive snapshot of the durable sync state. */
   stateSnapshot(): DeviceSessionState {
-    return {
+    const state: DeviceSessionState = {
       nextSeq: this.nextSeq,
-      keys: [...this.keys.entries()].map(([epoch, key]) => ({ epoch, key: key.slice() })),
+      keys: [...this.keys.entries()].map(([epoch, key]) => {
+        const receivedAtMs = this.keyReceivedAt.get(epoch);
+        return receivedAtMs === undefined ? { epoch, key: key.slice() } : { epoch, key: key.slice(), receivedAtMs };
+      }),
       seenMessageIds: this.seenMessages.slice(),
       seenEventIds: this.seenEvents.slice(),
       peers: this.devices().map(clonePeer),
     };
+    if (this.revokedPeers.size > 0) state.revokedPeerIds = [...this.revokedPeers].sort();
+    if (this.lastSeqByOrigin.size > 0) state.originSeqs = Object.fromEntries(this.lastSeqByOrigin);
+    if (this.outbox.length > 0) state.outbox = this.outbox.map((entry) => ({...entry}));
+    return state;
   }
 
   /**
@@ -595,14 +768,266 @@ export class DeviceSession {
     if (changed) this.emitState();
   }
 
+  /** Never allocate a seq at or below n; used when another transport advanced the shared counter. */
+  bumpNextSeq(n: number): void {
+    if (!Number.isSafeInteger(n) || n < 0 || n <= this.nextSeq) return;
+    this.nextSeq = n;
+    this.emitState();
+  }
+
+  /**
+   * Merge per-origin max clip seqs observed on another transport. This is
+   * bookkeeping only; it must never drop a clip whose sequence counter
+   * restarted at the sender.
+   */
+  mergeOriginSeqs(record: Record<string, number> | undefined): void {
+    if (!record) return;
+    let changed = false;
+    for (const [origin, seq] of Object.entries(record)) {
+      if (!Number.isSafeInteger(seq) || seq < 0) continue;
+      if (seq > (this.lastSeqByOrigin.get(origin) ?? -1)) {
+        this.lastSeqByOrigin.set(origin, seq);
+        changed = true;
+      }
+    }
+    if (changed) this.emitState();
+  }
+
+  /**
+   * Adopt epoch keys learned by another transport. A LAN direct session is
+   * long-lived and otherwise keeps the key map it was constructed with: after
+   * a revocation/rotation it would silently drop every envelope sealed with
+   * the new epoch.
+   */
+  mergeKeys(entries: KeyEntry[]): void {
+    let changed = false;
+    for (const entry of entries) {
+      const current = this.keys.get(entry.epoch);
+      if (current && equalBytes(current, entry.key)) continue;
+      this.keys.set(entry.epoch, entry.key.slice());
+      if (entry.receivedAtMs !== undefined) this.keyReceivedAt.set(entry.epoch, entry.receivedAtMs);
+      changed = true;
+    }
+    if (changed) this.emitState();
+  }
+
+  /**
+   * Replace the peer view with the runtime's current one. In particular a
+   * revoked member must disappear from already-open direct sessions, which
+   * otherwise keep authorising its envelopes from the construction snapshot.
+   */
+  mergePeers(peers: DevicePeerRecord[]): void {
+    let changed = false;
+    const next = new Map<string, DevicePeerRecord>();
+    for (const peer of peers) {
+      if (peer.deviceId.length !== 16 || equalBytes(peer.deviceId, this.identity.deviceId)) continue;
+      const id = hexBytes(peer.deviceId);
+      // The runtime only passes peers after applying its own tombstone
+      // filter, so this is also the explicit evidence that a fresh pairing
+      // or a legitimate reactivation may clear an old tombstone.
+      if (this.revokedPeers.delete(id)) changed = true;
+      next.set(id, clonePeer(peer));
+    }
+    if (next.size !== this.peers.size) changed = true;
+    if (!changed) {
+      for (const [id, peer] of next) {
+        const current = this.peers.get(id);
+        if (!current || current.idPub === undefined && peer.idPub !== undefined ||
+            current.xPub === undefined && peer.xPub !== undefined ||
+            (peer.name ?? "") !== (current.name ?? "") ||
+            peer.online !== current.online) {
+          changed = true;
+          break;
+        }
+        if (current.idPub && peer.idPub && !equalBytes(current.idPub, peer.idPub) ||
+            current.xPub && peer.xPub && !equalBytes(current.xPub, peer.xPub)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    this.peers.clear();
+    for (const [id, peer] of next) this.peers.set(id, peer);
+    this.emitState();
+  }
+
+  /** Persist a local removal before/while the runtime drops the peer view. */
+  markPeerRevoked(deviceId: Uint8Array): void {
+    if (deviceId.length !== 16) return;
+    const id = hexBytes(deviceId);
+    if (id === hexBytes(this.identity.deviceId)) return;
+    const changed = this.revokedPeers.add(id);
+    const removed = this.peers.delete(id);
+    if (changed || removed) this.emitState();
+  }
+
+  /** Envelopes still waiting for an EnvelopeAck or EnvelopeReject. */
+  outboxEntries(): PendingOutboxEntry[] {
+    return this.outbox.map((entry) => ({...entry}));
+  }
+
+  /**
+   * Drop queued clip/file envelopes that no longer pass the current
+   * permission precheck. Returns the removed entries so the caller can settle
+   * its history row; a pending send waiter is rejected immediately instead of
+   * waiting for the envelope-ack timeout.
+   */
+  cancelOutboxEntries(allowed: (entry: PendingOutboxEntry) => boolean): PendingOutboxEntry[] {
+    const removed: PendingOutboxEntry[] = [];
+    for (const entry of this.outbox.slice()) {
+      if (entry.contentType === undefined || (entry.kind !== "clip" && entry.kind !== "file")) continue;
+      if (allowed(entry)) continue;
+      if (!this.removeOutbox(entry.msgId)) continue;
+      const waiter = this.pendingAcks.get(entry.msgId);
+      if (waiter) {
+        this.pendingAcks.delete(entry.msgId);
+        waiter.reject(new DeviceSessionError("device: send permission changed"));
+      }
+      removed.push({...entry});
+    }
+    if (removed.length > 0) this.emitState();
+    return removed;
+  }
+
+  /** Adopt outbox entries persisted by a previous connection. */
+  restoreOutbox(entries: PendingOutboxEntry[]): void {
+    for (const entry of entries) {
+      if (!entry || typeof entry.msgId !== "string" || typeof entry.payload !== "string") continue;
+      if (this.outbox.some((existing) => existing.msgId === entry.msgId)) continue;
+      // Writes counted by the previous connection say nothing about this one.
+      this.outbox.push({...entry, attempts: 0});
+    }
+    this.trimOutbox();
+  }
+
+  private removeOutbox(msgIdHex: string): boolean {
+    const index = this.outbox.findIndex((entry) => entry.msgId === msgIdHex);
+    if (index < 0) return false;
+    this.outbox.splice(index, 1);
+    this.failedWrites.delete(msgIdHex);
+    return true;
+  }
+
+  /** Cap the queue; redundant receiver acks are dropped before user content. */
+  private trimOutbox(): void {
+    while (this.outbox.length > MAX_OUTBOX) {
+      const ackIndex = this.outbox.findIndex((entry) => entry.kind === "clip_ack");
+      this.outbox.splice(ackIndex >= 0 ? ackIndex : 0, 1);
+    }
+  }
+
+  /**
+   * Queue an envelope durably, then write it once. A failed write leaves the
+   * entry for flushOutbox(); the caller still waits for the EnvelopeAck.
+   */
+  private sendReliable(
+    kind: PendingOutboxEntry["kind"],
+    envBytes: Uint8Array,
+    msgId: Uint8Array,
+    meta?: Pick<PendingOutboxEntry, "contentType" | "recipients" | "eventId">,
+  ): void {
+    const entry: PendingOutboxEntry = {
+      msgId: hexBytes(msgId), payload: encodeBase64(envBytes), createdAtMs: this.now(), attempts: 0, kind,
+      ...(meta ?? {}),
+    };
+    this.outbox.push(entry);
+    this.trimOutbox();
+    this.emitState();
+    this.writeOutboxEntry(entry);
+  }
+
+  /** One transport write; reports success instead of throwing. */
+  private writeOutboxEntry(entry: PendingOutboxEntry): boolean {
+    entry.attempts += 1;
+    try {
+      this.transport.sendEnvelope(decodeBase64(entry.payload));
+      this.failedWrites.delete(entry.msgId);
+      return true;
+    } catch (err) {
+      this.failedWrites.add(entry.msgId);
+      this.noteError(err);
+      return false;
+    }
+  }
+
+  /** Re-send entries the hub has not acknowledged; never throws. */
+  flushOutbox(): void {
+    if (this.closed || !this.running || this.outbox.length === 0) return;
+    const now = this.now();
+    for (const entry of this.outbox.slice()) {
+      if (this.closed || !this.running) return;
+      // A fresh entry that was written is left alone; one whose write failed
+      // or that has gone unacknowledged for OUTBOX_RETRY_MS is sent again.
+      const writtenRecently = !this.failedWrites.has(entry.msgId) &&
+        entry.attempts > 0 && now - entry.createdAtMs < OUTBOX_RETRY_MS;
+      if (writtenRecently) continue;
+      this.writeOutboxEntry(entry);
+    }
+  }
+
   /** Known members from the latest DevList (self excluded), in DevList order. */
   devices(): DevicePeerRecord[] {
-    return [...this.peers.values()].map(clonePeer);
+    return [...this.peers.values()]
+      .filter((peer) => !this.revokedPeers.has(hexBytes(peer.deviceId)))
+      .map(clonePeer);
   }
 
   private emitState(): void {
     if (!this.onStateChange) return;
     try { this.onStateChange(this.stateSnapshot()); } catch (err) { this.noteError(err); }
+  }
+
+  /** Wait for a hub DevList that confirms the requested epoch. */
+  private waitForHubEpoch(epoch: number, timeoutMs = 5000): Promise<void> {
+    if (this.hubEpoch >= epoch) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const waiter = {
+        epoch, resolve, reject,
+        timer: setTimeout(() => {
+          this.epochWaiters = this.epochWaiters.filter((item) => item !== waiter);
+          reject(new DeviceSessionError("device: waiting for server confirmation timed out"));
+        }, timeoutMs),
+      };
+      this.epochWaiters.push(waiter);
+    });
+  }
+
+  private resolveEpochWaiters(): void {
+    const remaining: typeof this.epochWaiters = [];
+    for (const waiter of this.epochWaiters) {
+      if (this.hubEpoch >= waiter.epoch) {
+        clearTimeout(waiter.timer);
+        waiter.resolve();
+      } else {
+        remaining.push(waiter);
+      }
+    }
+    this.epochWaiters = remaining;
+  }
+
+  /**
+   * Mark content created while every addressed peer is known to be offline
+   * on the hub. This replaces the old cross-device wall-clock comparison for
+   * the reconnect-catch-up policy. A direct authenticated session is live by
+   * construction, and an unknown/broadcast recipient is never guessed.
+   */
+  private backlogFor(recipients: Uint8Array[] | undefined): boolean {
+    if (this.directPeer || !recipients || recipients.length === 0) return false;
+    return recipients.every((recipient) => {
+      const peer = this.peers.get(hexBytes(recipient));
+      return peer !== undefined && peer.online === false;
+    });
+  }
+
+  private fileOutboxMeta(
+    options: {recipients?: Uint8Array[]}, msgId: Uint8Array,
+  ): Pick<PendingOutboxEntry, "contentType" | "recipients" | "eventId"> {
+    return {
+      contentType: ContentType.File,
+      recipients: (options.recipients ?? (this.directPeer ? [this.hub.deviceId] : [])).map(hexBytes),
+      eventId: hexBytes(msgId),
+    };
   }
 
   private remember(set: Set<string>, order: string[], value: string): boolean {
@@ -656,7 +1081,7 @@ export class DeviceSession {
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.transport.sendEnvelope(encodeEnvelope(env));
+    this.sendReliable("control", encodeEnvelope(env), msgId);
     await ack;
   }
 
@@ -701,13 +1126,18 @@ export class DeviceSession {
     const header: EnvelopeHeader = {
       knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.ClipPut,
+      bodyType: MessageTypes.ClipPut, backlog: this.backlogFor(options.recipients),
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.transport.sendEnvelope(encodeEnvelope(env));
+    this.sendReliable("clip", encodeEnvelope(env), msgId, {
+      contentType: contentTypeForClip(kind, payload),
+      recipients: (options.recipients ?? (this.directPeer ? [this.hub.deviceId] : [])).map(hexBytes),
+      eventId: hexBytes(eventId),
+    });
     this.nextSeq = Math.max(this.nextSeq + 1, seq + 1);
     this.emitState();
+    try { options.onQueued?.({msgId: msgId.slice(), eventId: eventId.slice(), seq}); } catch (err) { this.noteError(err); }
     await ack;
     return { msgId, eventId, seq, epoch, contentId: cid };
   }
@@ -780,7 +1210,7 @@ export class DeviceSession {
     const header: EnvelopeHeader = {
       knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
     };
     const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
     const transferKey = hexBytes(transferId);
@@ -806,13 +1236,13 @@ export class DeviceSession {
     };
     try {
       const ack = this.waitForAck(msgId, options.timeoutMs);
-      this.transport.sendEnvelope(encodeEnvelope(env));
+      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await ack;
       let done: FileDone;
       if (this.directPeer) {
         const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
         let accept = await withTimeout(accepted!, directTimeoutMs, "FileAccept");
-        if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
+        if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
         const retries = Math.max(0, Math.min(5, options.directRetries ?? 2));
         let completed: FileDone | undefined;
         for (let attempt = 0; attempt <= retries; attempt++) {
@@ -848,9 +1278,9 @@ export class DeviceSession {
             if (!pending) throw err;
             pending.resolveAccept = resolveRetry;
             pending.rejectAccept = rejectRetry;
-            this.transport.sendEnvelope(encodeEnvelope(env));
+            this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
             accept = await withTimeout(retryAccept, directTimeoutMs, "FileAccept");
-            if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
+            if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
           }
         }
         if (!completed) throw new DeviceSessionError("device: direct file send ended without FileDone");
@@ -858,7 +1288,7 @@ export class DeviceSession {
       } else {
         if (lazy) {
           const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
-          if (!accept.accept) throw new DeviceSessionError("device: file offer was rejected");
+          if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
           for (let i = 0; i < frames.length; i++) {
             const pending = this.transport.sendChunkFrame!(frames[i]);
             if (pending) await withAbort(pending, options.signal);
@@ -975,11 +1405,11 @@ export class DeviceSession {
       const header: EnvelopeHeader = {
         knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
         sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
-      this.transport.sendEnvelope(encodeEnvelope(env));
+      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
       const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
       if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
@@ -1100,11 +1530,11 @@ export class DeviceSession {
       const header: EnvelopeHeader = {
         knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
         sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
-      this.transport.sendEnvelope(encodeEnvelope(env));
+      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
       const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
       if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
@@ -1169,7 +1599,7 @@ export class DeviceSession {
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.transport.sendEnvelope(encodeEnvelope(env));
+    this.sendReliable("notify", encodeEnvelope(env), msgId);
     await ack;
     return {msgId, epoch};
   }
@@ -1193,7 +1623,7 @@ export class DeviceSession {
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.transport.sendEnvelope(encodeEnvelope(env));
+    this.sendReliable("notify", encodeEnvelope(env), msgId);
     await ack;
     return {msgId, epoch};
   }
@@ -1207,7 +1637,11 @@ export class DeviceSession {
     const grant = decodeKeyGrant(payload);
     if (!equalBytes(grant.knotId, this.hub.knotId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return;
     const entries = openKeyGrant(grant, this.identity.x25519Private);
-    for (const entry of entries) this.keys.set(entry.epoch, entry.key.slice());
+    const receivedAtMs = this.now();
+    for (const entry of entries) {
+      this.keys.set(entry.epoch, entry.key.slice());
+      this.keyReceivedAt.set(entry.epoch, receivedAtMs);
+    }
     this.emitState();
     this.transport.sendControl(MessageTypes.KeyAck, new Map<number, any>([
       [1, grant.epoch], [2, keyGrantID(grant)],
@@ -1252,6 +1686,16 @@ export class DeviceSession {
       case MessageTypes.ClipPut:
         await this.acceptClipPut(env, opened.msgBytes);
         return;
+      case MessageTypes.ClipAck: {
+        const ack = decodeClipAck(opened.msgBytes);
+        if (equalBytes(ack.origin, this.identity.deviceId) && this.onClipAck) {
+          await this.onClipAck({
+            sender: env.sender.slice(), eventId: ack.eventId.slice(), seq: ack.seq,
+            result: ack.result, reason: ack.reason, appliedAtMs: ack.appliedAtMs,
+          });
+        }
+        return;
+      }
       case MessageTypes.FileOffer:
         await this.handleFileOffer(env, opened.msgBytes);
         return;
@@ -1284,14 +1728,34 @@ export class DeviceSession {
       case MessageTypes.NotifyReply:
         await this.handleNotificationReply(env, opened.msgBytes);
         return;
+      case MessageTypes.PeerPolicy: {
+        const snapshot = decodePeerPolicy(opened.msgBytes);
+        if (this.onPeerPolicy) await this.onPeerPolicy(env.sender, snapshot);
+        return;
+      }
       default:
         return;
     }
   }
 
   private async acceptClipPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {
-    const clip = decodeClipPut(msgBytes);
+    let clip: ClipPut;
+    try {
+      clip = decodeClipPut(msgBytes);
+    } catch (err) {
+      // The decoder refuses a ClipPut whose content_id does not match its
+      // payload. Answer Rejected so the sender learns instead of timing out.
+      if (err instanceof Error && err.message === CONTENT_ID_MISMATCH) {
+        const fields = clipIdentityFields(msgBytes);
+        if (fields && equalBytes(fields.origin, env.sender)) {
+          this.sendClipAck(env, fields, ClipAckResult.Rejected, "content_id does not match payload");
+          return;
+        }
+      }
+      throw err;
+    }
     if (!equalBytes(clip.origin, env.sender)) throw new DeviceSessionError("device: ClipPut origin does not match envelope sender");
+    const contentType = contentTypeForClip(clip.kind, clip.payload.inline);
     const outcomeKey = hexBytes(clip.eventId);
     const sendOutcome = (result: number, reason?: string, appliedAtMs = this.now()) => {
       this.clipOutcomes.set(outcomeKey, { result, reason, appliedAtMs });
@@ -1317,8 +1781,24 @@ export class DeviceSession {
       // Older app builds marked sensitive clips as seen while dropping them.
       // Let the handler see them again; it ignores events already in history.
     }
+    // Dedupe on exact message/event ids above. A monotonic (origin, seq)
+    // high-water mark is NOT a duplicate key: a sender can restart its local
+    // sequence counter (fresh install / cleared history DB) while keeping
+    // its identity. The Go receiver was fixed to accept that case; dropping
+    // the same replay here would silently lose every clip up to the old max.
+    // The seq high-water mark is kept only as a diagnostic/merge value.
+    if (clip.payload.inline !== undefined && clip.kind !== ClipKind.FileList) {
+      const expected = contentId(clip.kind, clip.payload.inline);
+      if (!equalBytes(expected, clip.contentId)) {
+        sendOutcome(ClipAckResult.Rejected, "content_id does not match payload");
+        return;
+      }
+    }
     const freshMessage = this.rememberMessage(env.msgId);
     this.rememberEvent(clip.eventId);
+    const originKey = hexBytes(clip.origin);
+    const clipSeq = Number(clip.seq);
+    if (clipSeq > (this.lastSeqByOrigin.get(originKey) ?? -1)) this.lastSeqByOrigin.set(originKey, clipSeq);
     if (freshMessage) this.emitState();
     if (clip.payload.inline === undefined) {
       sendOutcome(ClipAckResult.Skipped, "unsupported clip kind or payload");
@@ -1326,6 +1806,14 @@ export class DeviceSession {
     }
     if (!this.acceptedClipKinds.has(clip.kind)) {
       sendOutcome(ClipAckResult.Skipped, "unsupported clip kind");
+      return;
+    }
+    if (this.receiveAllowed && !(await this.receiveAllowed(hexBytes(env.sender), contentType))) {
+      sendOutcome(ClipAckResult.Rejected, receiveDisabledReason(contentType));
+      return;
+    }
+    if (!this.catchUpEnabled && env.backlog === true) {
+      sendOutcome(ClipAckResult.Rejected, RejectReason.CatchUpDisabled);
       return;
     }
     if (!this.onClip) {
@@ -1357,7 +1845,10 @@ export class DeviceSession {
     }
   }
 
-  private sendClipAck(env: Envelope, clip: ClipPut, result: number, reason?: string, appliedAtMs = this.now()): void {
+  private sendClipAck(
+    env: Envelope, clip: Pick<ClipPut, "eventId" | "origin" | "seq">,
+    result: number, reason?: string, appliedAtMs = this.now(),
+  ): void {
     const key = this.keys.get(env.epoch);
     if (!key) return;
     const ack: ClipAck = {
@@ -1371,7 +1862,7 @@ export class DeviceSession {
       recipients: [clip.origin.slice()], bodyType: MessageTypes.ClipAck,
     };
     const ackEnv = sealEnvelopeCBOR(header, key, this.identity.ed25519Seed, encodeClipAck(ack));
-    this.transport.sendEnvelope(encodeEnvelope(ackEnv));
+    this.sendReliable("clip_ack", encodeEnvelope(ackEnv), header.msgId);
   }
 
   private async sendFileBody(
@@ -1387,6 +1878,120 @@ export class DeviceSession {
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     this.transport.sendEnvelope(encodeEnvelope(env));
+  }
+
+  /** Exchange this device's directional content consent with one peer. */
+  sendPeerPolicy(recipient: Uint8Array, snapshot: PeerPolicySnapshot): void {
+    this.ensureRunning();
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const msgId = uuidV7(now, this.random(10));
+    const header: EnvelopeHeader = {
+      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType: MessageTypes.PeerPolicy,
+    };
+    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, encodePeerPolicy(snapshot));
+    this.transport.sendEnvelope(encodeEnvelope(env));
+  }
+
+  /**
+   * Broadcast the local-group member roster over this authenticated direct
+   * session. Active entries are unioned and removed members travel as explicit
+   * tombstones in field 4; omission is never a removal signal.
+   */
+  private sendLocalRoster(authoritative = false): void {
+    if (!this.directPeer || !this.localOnlyGroup) return;
+    const now = this.now();
+    const epoch = this.currentEpoch();
+    const items: any[] = [];
+    const capabilities = typeof this.capabilities === "bigint"
+      ? Number(this.capabilities) : this.capabilities;
+    items.push(new Map<number, any>([
+      [1, this.identity.deviceId.slice()], [2, this.localDeviceName], [3, false],
+      [4, now], [5, capabilities], [6, this.platform], [8, epoch],
+      [9, this.identity.ed25519Public.slice()], [10, this.identity.x25519Public.slice()],
+    ]));
+    for (const peer of this.peers.values()) {
+      if (peer.deviceId.length !== 16 || !peer.idPub || !peer.xPub) continue;
+      if (this.revokedPeers.has(hexBytes(peer.deviceId))) continue;
+      items.push(new Map<number, any>([
+        [1, peer.deviceId.slice()], [2, peer.name ?? ""], [3, false], [4, 0],
+        [5, typeof peer.capabilities === "bigint" ? Number(peer.capabilities) : peer.capabilities],
+        [6, peer.platform], [8, epoch], [9, peer.idPub.slice()], [10, peer.xPub.slice()],
+      ]));
+    }
+    const tombstones = [...this.revokedPeers]
+      .map(bytesFromHex)
+      .filter((id): id is Uint8Array => id !== undefined);
+    try {
+      this.transport.sendControl(MessageTypes.DevList, new Map<number, any>([
+        [1, items], [2, authoritative], [3, now], [4, tombstones],
+      ]));
+    } catch (err) {
+      this.noteError(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  /**
+   * Revoke one active member and advance to the next epoch. This mirrors the
+   * Go service's rotate path: install a fresh key, send one sealed KeyGrant to
+   * every remaining peer, then announce KeyRotate and Revoke to the hub. A
+   * failed transport write aborts the call, but the new local key is retained
+   * exactly like the Go implementation so a retry is explicit rather than
+   * silently reusing a revoked epoch.
+   */
+  async revokePeer(deviceId: Uint8Array): Promise<number> {
+    this.ensureRunning();
+    if (!this.transport.sendMessage) {
+      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+    }
+    if (deviceId.length !== 16 || equalBytes(deviceId, this.identity.deviceId)) {
+      throw new DeviceSessionError("device: invalid revocation target");
+    }
+    const targetKey = hexBytes(deviceId);
+    if (!this.peers.has(targetKey)) {
+      throw new DeviceSessionError("device: revocation target is not an active peer");
+    }
+    const previousEpoch = this.currentEpoch();
+    if (previousEpoch === 0xffffffff) throw new DeviceSessionError("device: epoch overflow");
+    const newEpoch = previousEpoch + 1;
+    const now = this.now();
+    const newKey = this.random(32);
+    if (newKey.length !== 32) throw new DeviceSessionError("device: random source returned too few bytes");
+    const remaining: DevicePeerRecord[] = [];
+    for (const peer of this.peers.values()) {
+      if (equalBytes(peer.deviceId, deviceId) || equalBytes(peer.deviceId, this.identity.deviceId)) continue;
+      if (!peer.xPub || peer.xPub.length !== 32) {
+        throw new DeviceSessionError("device: remaining peer has no X25519 public key for rotation");
+      }
+      remaining.push(peer);
+    }
+    // Install the new key locally before the network writes, matching Go.
+    this.keys.set(newEpoch, newKey.slice());
+    for (const peer of remaining) {
+      const grant = sealKeyGrant({
+        knotId: this.hub.knotId.slice(), recipientDeviceId: peer.deviceId.slice(),
+        recipientXPub: peer.xPub!, epoch: newEpoch,
+        entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: this.random,
+      });
+      this.transport.sendMessage({kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant)});
+    }
+    this.transport.sendControl(MessageTypes.KeyRotate, new Map<number, any>([
+      [1, this.hub.knotId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
+    ]));
+    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
+      [1, this.hub.knotId.slice()], [2, deviceId.slice()], [3, newEpoch], [4, previousEpoch],
+      [5, now], [6, 4],
+    ]));
+    // Drop the member from the local view as soon as the revocation has been
+    // announced, so a lagging confirmation cannot leave it in the device list.
+    this.peers.delete(targetKey);
+    this.emitState();
+    // Match Go: wait for the hub's post-revoke DevList (new epoch) before
+    // reporting success. A dropped control frame must not look like a
+    // completed membership change.
+    await this.waitForHubEpoch(newEpoch);
+    return newEpoch;
   }
 
   /** Remove an incoming transfer from the map and wait queue (caller pumps slots). */
@@ -1436,6 +2041,14 @@ export class DeviceSession {
       this.incomingFiles.set(keyHex, state);
     } else {
       state.offer = offer;
+    }
+    if (this.receiveAllowed && !(await this.receiveAllowed(hexBytes(env.sender), ContentType.File))) {
+      await this.rejectIncoming(state, receiveDisabledReason(ContentType.File));
+      return;
+    }
+    if (!this.catchUpEnabled && env.backlog === true) {
+      await this.rejectIncoming(state, RejectReason.CatchUpDisabled);
+      return;
     }
     if (offer.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
     if (offer.size > this.maxIncomingFileBytes) { await this.rejectIncoming(state, "too large"); return; }
@@ -1563,6 +2176,13 @@ export class DeviceSession {
     const keyHex = hexBytes(frame.transferId);
     const state = this.incomingFiles.get(keyHex);
     if (!state || !state.manifest) return;
+    // File permission is checked when the offer arrives and again at every
+    // chunk boundary. A receiver that revokes "allow files" after accepting
+    // must not finalize the remaining chunks.
+    if (this.receiveAllowed && !(await this.receiveAllowed(hexBytes(state.sender), ContentType.File))) {
+      await this.rejectIncoming(state, receiveDisabledReason(ContentType.File));
+      return;
+    }
     const ref = state.manifest.chunks[frame.index];
     if (!ref) return;
     if (frame.offset !== ref.offset || frame.chunkLen !== ref.len + 16 || frame.chunk.length !== frame.chunkLen) return;
@@ -1693,25 +2313,39 @@ export class DeviceSession {
       case MessageTypes.Pong:
         return;
       case MessageTypes.EnvelopeAck: {
-        const id = getBytes(c.msg, 1);
-        const pending = this.pendingAcks.get(hexBytes(id));
+        const key = hexBytes(getBytes(c.msg, 1));
+        const pending = this.pendingAcks.get(key);
         if (pending) pending.resolve();
+        if (this.removeOutbox(key)) this.emitState();
         return;
       }
       case MessageTypes.EnvelopeReject: {
-        const id = getBytes(c.msg, 1);
-        const pending = this.pendingAcks.get(hexBytes(id));
-        if (!pending) return;
+        const key = hexBytes(getBytes(c.msg, 1));
         let code = 0;
         let reason = "";
         try { code = getUint(c.msg, 2); } catch { /* optional */ }
         try { reason = getText(c.msg, 3); } catch { /* optional */ }
+        // A transient hub refusal (storage busy, quota, rate limit) stays in
+        // the outbox so the retry timer offers it again; a permanent one
+        // will never be acknowledged, so drop it.
+        if (!RETRYABLE_ENVELOPE_REJECT_CODES.has(code) && this.removeOutbox(key)) this.emitState();
+        const pending = this.pendingAcks.get(key);
+        if (!pending) return;
         pending.reject(new DeviceSessionError(`device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
         return;
       }
       case MessageTypes.DevList:
         this.applyDevList(c.msg);
         return;
+      case MessageTypes.Revoke: {
+        if (!this.localOnlyGroup) return;
+        const target = c.msg.get(2);
+        if (!(target instanceof Uint8Array) || !equalBytes(target, this.identity.deviceId)) return;
+        const knotID = c.msg.get(1);
+        if (knotID instanceof Uint8Array && knotID.length === 16 && !equalBytes(knotID, this.hub.knotId)) return;
+        this.onSelfRevoked?.();
+        return;
+      }
       case MessageTypes.Error: {
         let code = 0;
         let reason = "";
@@ -1729,12 +2363,26 @@ export class DeviceSession {
     const rawDevices = msg.get(1);
     if (!Array.isArray(rawDevices)) return;
     const next = new Map<string, DevicePeerRecord>();
+    let listedEpoch = this.hubEpoch;
+    if (this.localOnlyGroup && Array.isArray(msg.get(4))) {
+      for (const raw of msg.get(4) as unknown[]) {
+        if (!(raw instanceof Uint8Array) || raw.length !== 16) continue;
+        const id = hexBytes(raw);
+        if (id === hexBytes(this.identity.deviceId)) continue;
+        // Explicit removal records are monotonic. Keeping them in the
+        // session state makes them survive reconnects and prevents an
+        // in-flight stale roster (which still contains the member as active)
+        // from bringing the removed device back.
+        this.revokedPeers.add(id);
+      }
+    }
     for (const raw of rawDevices) {
       try {
         const device = asMap(raw as never);
         const id = getBytes(device, 1);
         if (id.length !== 16 || equalBytes(id, this.identity.deviceId)) continue;
         const idKey = hexBytes(id);
+        if (this.revokedPeers.has(idKey)) continue;
         const previous = this.peers.get(idKey);
         let name: string | undefined;
         try { name = getText(device, 2); } catch { name = previous?.name; }
@@ -1748,14 +2396,45 @@ export class DeviceSession {
         const idPub = rawIdPub instanceof Uint8Array && rawIdPub.length === 32 ? rawIdPub.slice() : previous?.idPub?.slice();
         const xPub = rawXPub instanceof Uint8Array && rawXPub.length === 32 ? rawXPub.slice() : previous?.xPub?.slice();
         next.set(idKey, { deviceId: id.slice(), name, online, platform, capabilities, idPub, xPub });
+        try {
+          const epoch = getUint(device, 8);
+          if (epoch > listedEpoch) listedEpoch = epoch;
+        } catch { /* optional */ }
       } catch { /* skip malformed member */ }
     }
     this.peers.clear();
     for (const [id, peer] of next) this.peers.set(id, peer);
+    if (listedEpoch > this.hubEpoch) {
+      this.hubEpoch = listedEpoch;
+      this.resolveEpochWaiters();
+    }
     this.emitState();
     if (this.onDevicesChanged) {
-      try { this.onDevicesChanged(this.devices()); } catch (err) { this.noteError(err); }
+      try { this.onDevicesChanged(this.devices(), msg.get(2) === true); } catch (err) { this.noteError(err); }
     }
+  }
+
+  /** Tell a peer over this direct session that this group removed it. */
+  sendRevokeNotice(target: Uint8Array, epoch: number, previousEpoch: number): void {
+    this.ensureRunning();
+    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
+      [1, this.hub.knotId.slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
+      [5, this.now()], [6, 4],
+    ]));
+  }
+
+  /** Send one already-sealed KeyGrant over a live direct session. */
+  sendKeyGrantPayload(payload: Uint8Array): void {
+    this.ensureRunning();
+    if (!this.transport.sendMessage) {
+      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+    }
+    this.transport.sendMessage({kind: SealedKind.KeyGrant, payload});
+  }
+
+  /** Push the local-group roster; authoritative=true tells receivers to drop absent peers. */
+  sendLocalRosterNow(authoritative = false): void {
+    this.sendLocalRoster(authoritative);
   }
 
   /**
@@ -1779,6 +2458,10 @@ export class DeviceSession {
     if (this.closed) return;
     this.closed = true;
     this.running = false;
+    if (this.flushTimer !== null) clearInterval(this.flushTimer);
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    this.flushTimer = null;
+    this.pingTimer = null;
     try { this.transport.close(); } catch { /* best effort */ }
     const stopped = () => new DeviceSessionError("device: session stopped");
     for (const waiter of [...this.pendingAcks.values()]) waiter.reject(stopped());
@@ -1791,5 +2474,8 @@ export class DeviceSession {
     this.incomingFiles.clear();
     for (const key of this.keys.values()) key.fill(0);
     this.keys.clear();
+    this.keyReceivedAt.clear();
+    this.failedWrites.clear();
+    try { this.onStopped?.(); } catch { /* best effort */ }
   }
 }

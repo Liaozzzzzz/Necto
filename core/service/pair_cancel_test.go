@@ -72,3 +72,50 @@ func TestCanceledPairingRejectsReplayImmediately(t *testing.T) {
 		t.Fatalf("pending pairing prompts after replay = %d, want 0", got)
 	}
 }
+
+func TestSASConfirmAfterInvitationExpiryIsRejected(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	trustedID := newIdentity(t)
+	addHubMember(t, h, trustedID, "Trusted laptop")
+	trusted := newDevice(t, h, trustedID, nil, bytes.Repeat([]byte{0x7b}, 32))
+	stopTrusted := startService(t, trusted.svc)
+	defer stopTrusted()
+	waitConnected(t, trusted.svc)
+
+	view, err := trusted.svc.CreateInvitation(ctx, InvitationOptions{TTL: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	croot := t.TempDir()
+	cks, err := keystore.Open(ctx, filepath.Join(croot, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(croot, "master.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cks.Close()
+	candidateID, created, err := cks.LoadOrCreateIdentity(ctx, rand.Reader)
+	if err != nil || !created {
+		t.Fatalf("candidate identity: created=%v err=%v", created, err)
+	}
+	cls, err := localstore.Open(ctx, filepath.Join(croot, "necto.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cls.Close()
+
+	now := time.Now()
+	_, err = Join(ctx, JoinOptions{
+		Store: cls, KeyStore: cks, Identity: candidateID, URI: view.URI,
+		Now: func() time.Time { return now },
+		ConfirmSAS: func(string) (bool, error) {
+			// The user leaves the SAS prompt open until after the QR expires
+			// and only then clicks confirm.
+			now = now.Add(3 * time.Minute)
+			return true, nil
+		},
+	})
+	if !errors.Is(err, pairing.ErrInvitationExpired) {
+		t.Fatalf("late SAS confirmation error = %v, want ErrInvitationExpired", err)
+	}
+}

@@ -89,6 +89,23 @@ export function ClipboardDetail({
   const deleteBusy = actions.busy === `delete:${entry.id}`;
   const kind = clipboardKindLabel(entry.clipKind);
   const hasContent = Boolean(entry.text || entry.payloadBase64);
+  const deliveryLabel = entry.deliveryState === 'rejected'
+    ? '已拒绝'
+    : entry.deliveryState === 'delivered'
+      ? '已送达'
+      : entry.deliveryState === 'skipped'
+      ? '已跳过'
+      : entry.deliveryState === 'failed'
+        ? '发送失败'
+        : entry.direction === 'out' && entry.deliveryState === 'pending' ? '待发送' : '';
+  const deliveryReason = entry.deliveryReason?.startsWith('catch_up_disabled')
+    ? '接收方关闭了重连补齐。'
+    : entry.deliveryReason?.startsWith('receive_disabled')
+      ? '接收方关闭了这类内容的接收。'
+      : entry.deliveryReason?.startsWith('send_disabled')
+        ? '本机关闭了这类内容的发送。'
+        : entry.deliveryReason?.startsWith('recipient_removed')
+          ? '收件人已移出设备组。' : '';
 
   const deleteEntry = async () => {
     if (actions.busy !== null) return;
@@ -133,6 +150,12 @@ export function ClipboardDetail({
           <MetaRow label="来源" value={historySourceName(snapshot, entry)} />
           <MetaRow label="收录时间" value={formatDateTime(entry.atMs)} />
           <MetaRow label="格式" value={kind} />
+          {deliveryLabel ? (
+            <MetaRow
+              label="送达状态"
+              value={deliveryReason ? `${deliveryLabel} · ${deliveryReason}` : deliveryLabel}
+            />
+          ) : null}
         </View>
 
         <View style={styles.primaryAction}>

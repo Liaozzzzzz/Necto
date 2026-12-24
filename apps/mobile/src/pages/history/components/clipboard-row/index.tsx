@@ -56,6 +56,9 @@ export function ClipboardHistoryRow({
             : ''}
           {entry.sensitive ? ' · 敏感' : ''}
           {entry.pinned ? ' · 已置顶' : ''}
+          {entry.direction === 'out' && entry.deliveryState === 'rejected' ? ' · 已拒绝' : ''}
+          {entry.direction === 'out' && entry.deliveryState === 'delivered' ? ' · 已送达' : ''}
+          {entry.direction === 'out' && entry.deliveryState === 'pending' ? ' · 待发送' : ''}
         </Text>
       </Pressable>
       <View style={styles.entryActions}>

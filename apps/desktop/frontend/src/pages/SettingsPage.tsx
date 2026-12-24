@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "../lib/cn";
-import { errorText } from "../lib/bridge";
+import { desktop, errorText, hasDesktopBridge } from "../lib/bridge";
 import { formatDateTime } from "../lib/format";
-import type { DesktopSettings, DesktopStatus, SettingsUpdate } from "../lib/types";
+import type { DesktopLanSettings, DesktopSettings, DesktopStatus, SettingsUpdate } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
@@ -28,6 +28,7 @@ interface SettingsDraft {
   download_dir: string;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
+  catch_up_enabled: boolean;
 }
 
 const POLL_OPTIONS = [300, 500, 750, 1000, 1500, 2000];
@@ -49,6 +50,7 @@ function draftFrom(settings: DesktopSettings): SettingsDraft {
     download_dir: settings.download_dir,
     auto_apply_max_age_minutes: settings.auto_apply_max_age_minutes,
     max_concurrent_incoming: settings.max_concurrent_incoming,
+    catch_up_enabled: settings.catch_up_enabled ?? true,
   };
 }
 
@@ -104,6 +106,40 @@ export function SettingsPage({
     setFormError("");
   }, [settings]);
 
+  const [lanSettings, setLanSettings] = useState<DesktopLanSettings | null>(null);
+  const [lanBusy, setLanBusy] = useState(false);
+  const [lanError, setLanError] = useState("");
+
+  useEffect(() => {
+    if (!hasDesktopBridge()) return;
+    let cancelled = false;
+    try {
+      void desktop.getLanSettings().then((next) => {
+        if (!cancelled) setLanSettings(next);
+      }).catch((caught) => {
+        if (!cancelled) setLanError(errorText(caught));
+      });
+    } catch {
+      // Older desktop builds do not expose the LAN settings bridge.
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function applyLanSettings(enabled: boolean, networkIDs: string[]) {
+    if (lanBusy) return;
+    setLanBusy(true);
+    setLanError("");
+    try {
+      setLanSettings(await desktop.updateLanSettings({ enabled, network_ids: networkIDs }));
+    } catch (caught) {
+      setLanError(errorText(caught));
+    } finally {
+      setLanBusy(false);
+    }
+  }
+
   const dirty =
     draft.device_name !== settings.device_name ||
     draft.clipboard_enabled !== settings.clipboard_enabled ||
@@ -111,7 +147,8 @@ export function SettingsPage({
     draft.autostart_enabled !== settings.autostart_enabled ||
     draft.download_dir !== settings.download_dir ||
     draft.auto_apply_max_age_minutes !== settings.auto_apply_max_age_minutes ||
-    draft.max_concurrent_incoming !== settings.max_concurrent_incoming;
+    draft.max_concurrent_incoming !== settings.max_concurrent_incoming ||
+    draft.catch_up_enabled !== (settings.catch_up_enabled ?? true);
 
   function reset() {
     setDraft(draftFrom(settings));
@@ -132,6 +169,7 @@ export function SettingsPage({
         download_dir: draft.download_dir,
         auto_apply_max_age_minutes: draft.auto_apply_max_age_minutes,
         max_concurrent_incoming: draft.max_concurrent_incoming,
+        catch_up_enabled: draft.catch_up_enabled,
       });
     } catch (caught) {
       setFormError(errorText(caught));
@@ -298,11 +336,106 @@ export function SettingsPage({
                     <span className="text-[11px] text-muted">分钟</span>
                   </div>
                 </SettingRow>
+                <SettingRow
+                  title="重新连接后补齐错过的内容"
+                  description="开启后，服务器或局域网重连会接收离线期间产生的剪贴板内容和文件。关闭后，这些积压会在下载正文前直接拒绝，并在发送端显示「已拒绝」。"
+                >
+                  <Switch
+                    label="重新连接后补齐错过的内容"
+                    checked={draft.catch_up_enabled}
+                    onChange={(value) => setDraft((current) => ({ ...current, catch_up_enabled: value }))}
+                  />
+                </SettingRow>
               </div>
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-[11px] leading-relaxed text-pine-700">
                 <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
                 当前版本仅支持文本。暂停监听后不会读取新内容；已有历史和置顶条目不受影响。
               </p>
+            </section>
+
+            <section className={cn(panel, "p-6")}>
+              <p className={eyebrow}>LAN · 局域网直连</p>
+              <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">局域网模式</h2>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+                开启后只在你勾选的网络中监听、广播和接受直连。未勾选的网络不会启用监听；关闭局域网后服务器路径仍然可用。
+              </p>
+              {lanError && (
+                <div className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11px] text-danger" role="alert">
+                  {lanError}
+                </div>
+              )}
+              {!lanSettings ? (
+                <p className="mt-4 text-[11px] text-muted">正在读取局域网设置…</p>
+              ) : (
+                <>
+                  <div className="mt-4">
+                    <SettingRow
+                      title="局域网直连"
+                      description="关闭会立即停止发现广播、关闭当前局域网会话，并停止接受新的局域网配对；不会影响服务器连接。"
+                    >
+                      <Switch
+                        label="开启局域网直连"
+                        checked={lanSettings.enabled}
+                        onChange={(enabled) => {
+                          const ids = lanSettings.networks.filter((item) => item.selected).map((item) => item.id);
+                          void applyLanSettings(enabled, ids);
+                        }}
+                      />
+                    </SettingRow>
+                  </div>
+                  <div className="mt-3 overflow-hidden rounded-xl border border-line/70">
+                    <div className="flex items-center justify-between bg-paper-deep px-3.5 py-2">
+                      <p className="text-[11px] font-semibold text-ink-soft">允许使用的网络</p>
+                      <p className="text-[10px] text-faint">{lanSettings.port > 0 ? `UDP 端口 ${lanSettings.port}` : "当前未监听"}</p>
+                    </div>
+                    {lanSettings.networks.map((item) => {
+                      const ids = lanSettings.networks.filter((candidate) => candidate.selected).map((candidate) => candidate.id);
+                      const nextIds = item.selected ? ids.filter((id) => id !== item.id) : [...ids, item.id];
+                      return (
+                        <label
+                          key={item.id}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-3 border-t border-line/60 px-3.5 py-3",
+                            !item.up && "opacity-55",
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={item.selected}
+                            disabled={lanBusy || !item.up}
+                            onChange={() => {
+                              void applyLanSettings(lanSettings.enabled && nextIds.length > 0, nextIds);
+                            }}
+                            aria-label={`在网络 ${item.name} 上允许局域网直连`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="text-[12px] font-semibold text-ink-soft">{item.kind} · {item.name}</span>
+                              <span className="rounded-full bg-paper-deep px-2 py-0.5 text-[9.5px] text-muted">
+                                {item.up ? "已连接" : "等待该网络"}
+                              </span>
+                            </span>
+                            <span className="mt-1 block font-mono text-[10px] leading-relaxed text-muted">
+                              {item.addresses.length === 0
+                                ? "尚无地址"
+                                : item.addresses.map((address) => {
+                                  const host = address.includes(":") ? `[${address}]` : address;
+                                  return item.selected && lanSettings.enabled && lanSettings.port > 0
+                                    ? `${host}:${lanSettings.port}`
+                                    : address;
+                                }).join(" / ")}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
+                    端口是实际监听的 QUIC/UDP 端口。至少勾选一个已连接网络才会启用监听；网络恢复后可重新进入此页查看地址和端口。
+                  </p>
+                </>
+              )}
             </section>
 
             <section className={cn(panel, "p-6")}>

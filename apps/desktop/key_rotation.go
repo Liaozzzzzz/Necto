@@ -17,7 +17,7 @@ import (
 // securitySyncService returns the connected sync service for key-management
 // actions, or an error explaining why the action cannot run yet.
 func (a *DesktopApp) securitySyncService() (*service.Service, error) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return nil, errors.New("请先完成配对，再管理密钥。")
 	}
@@ -80,27 +80,51 @@ func (a *DesktopApp) RevokeDevice(deviceID string) (uint32, error) {
 	if err != nil || len(id) != 16 {
 		return 0, errors.New("无效的设备 ID")
 	}
-	svc, err := a.securitySyncService()
-	if err != nil {
-		return 0, err
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return 0, errors.New("请先完成配对，再管理密钥。")
+	}
+	svc := rt.service
+	localOnly := isLocalGroupBinding(rt.binding)
+	if !localOnly {
+		var securityErr error
+		svc, securityErr = a.securitySyncService()
+		if securityErr != nil {
+			return 0, securityErr
+		}
 	}
 	if strings.EqualFold(strings.TrimSpace(deviceID), svc.DeviceIDHex()) {
 		return 0, errors.New("不能移除本机设备")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := waitForMembersSynced(ctx, svc); err != nil {
-		return 0, err
+	if !localOnly {
+		if err := waitForMembersSynced(ctx, svc); err != nil {
+			return 0, err
+		}
 	}
-	epoch, err := svc.Rotate(ctx, service.RotateOptions{
-		RevokedDeviceID: id, Reason: rotation.ReasonDeviceRemoved,
-	})
+	rotateOpts := service.RotateOptions{RevokedDeviceID: id, Reason: rotation.ReasonDeviceRemoved}
+	var epoch uint32
+	if localOnly {
+		epoch, err = svc.RotateLocal(ctx, rotateOpts)
+	} else {
+		epoch, err = svc.Rotate(ctx, rotateOpts)
+	}
 	if err != nil {
+		if localOnly {
+			// RotateLocal can remove the local peer and only then fail while
+			// waiting for acknowledgements. Refresh every device view even in
+			// that case so the revoked row does not remain on screen.
+			a.emit(eventDevicesChanged, nil)
+			a.notifyStatus()
+		}
 		switch {
 		case errors.Is(err, service.ErrUnknownMember):
 			return 0, errors.New("该设备不在成员列表中或已被移除")
 		case errors.Is(err, service.ErrMembersNotSynced):
 			return 0, errors.New("设备列表尚未同步，请稍后重试。")
+		case localOnly && errors.Is(err, service.ErrNotConnected):
+			return 0, errors.New("无法安全移出：纯局域网组需要其余成员都有活动的局域网直连，请稍后重试")
 		}
 		return 0, fmt.Errorf("移除设备失败：%w", err)
 	}

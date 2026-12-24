@@ -1,7 +1,9 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
+import {encodePairingURI} from '@necto/core-ts';
 import Layout from '@/Layout';
 import {DevicesPage} from '@/pages/devices';
+import OnboardingPage from '@/pages/onboarding';
 import type {RuntimeSnapshot} from '@/services/runtime';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
@@ -9,16 +11,24 @@ const mockCreatePairingInvitation = jest.fn(async () => ({
   expiresAtMs: Date.now() + 300_000,
 }));
 const mockCancelPairingInvitation = jest.fn();
+const mockScanLanDevices = jest.fn(async (..._args: unknown[]) => []);
+const mockPair = jest.fn();
+const mockScanQrCode = jest.fn(async () => null as string | null);
 
 jest.mock('@/services/app-runtime', () => ({
   mobileRuntime: {
     createPairingInvitation: () => mockCreatePairingInvitation(),
     cancelPairingInvitation: () => mockCancelPairingInvitation(),
+    scanLanDevices: (...args: unknown[]) => mockScanLanDevices(...args),
+    pair: (...args: unknown[]) => mockPair(...args),
     reconnectNow: jest.fn(async () => undefined),
   },
 }));
 jest.mock('@/services/native', () => ({
-  nectoNative: {encodeQr: jest.fn(async () => '')},
+  nectoNative: {
+    encodeQr: jest.fn(async () => ''),
+    scanQrCode: () => mockScanQrCode(),
+  },
 }));
 
 function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
@@ -78,6 +88,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
   const pending = snapshot({
     pairingSas: '123456',
     pairingCandidateId: candidateId,
+    pairingCandidateName: '新手机',
     pairingInviteExpiresAtMs: Date.now() + 300_000,
   });
   await act(async () => {
@@ -85,6 +96,9 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
   });
   expect(JSON.stringify(renderer.toJSON())).toContain('请核对新设备的验证码');
   expect(JSON.stringify(renderer.toJSON())).toContain('123456');
+  expect(JSON.stringify(renderer.toJSON())).toContain('新手机');
+  expect(JSON.stringify(renderer.toJSON())).toContain('新设备「新手机」正在配对');
+  expect(JSON.stringify(renderer.toJSON())).toContain('新设备 新手机 请求加入');
 
   // "确认" only acknowledges the SAS locally (like the desktop); it does not
   // send the pairing confirmation for the candidate.
@@ -158,7 +172,7 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
           pairingOutcome: {
             id: 3,
             tone: 'success',
-            message: '配对成功。验证码：654321。正在开始同步。',
+            message: '配对成功。正在开始同步。',
           },
         })}
       />,
@@ -167,7 +181,7 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
   if (!renderer) throw new Error('renderer was not created');
 
   expect(JSON.stringify(renderer.toJSON())).toContain(
-    '配对成功。验证码：654321。正在开始同步。',
+    '配对成功。正在开始同步。',
   );
   const close = renderer.root.findAll(
     node =>
@@ -180,9 +194,107 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
     close.props.onPress();
   });
   expect(JSON.stringify(renderer.toJSON())).not.toContain(
-    '配对成功。验证码：654321。正在开始同步。',
+    '配对成功。正在开始同步。',
   );
 
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the unpaired pairing page does not list local network devices', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <OnboardingPage snapshot={snapshot({phase: 'unpaired', paired: false})} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('PAIR · 配对');
+  expect(page).not.toContain('LAN · 本地网络');
+  expect(page).not.toContain('在本地网络发现的设备');
+  expect(page).not.toContain('重新扫描局域网设备');
+  expect(mockScanLanDevices).not.toHaveBeenCalled();
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the join SAS dialog names the device that sent the invitation', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <OnboardingPage
+        snapshot={snapshot({
+          phase: 'unpaired',
+          paired: false,
+          pendingJoinSas: '123456',
+          pendingJoinInviterName: '书房电脑',
+          pendingJoinInviterId: 'b'.repeat(32),
+        })}
+      />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('来自 书房电脑 的邀请');
+  expect(page).toContain('123456');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a valid scanned pairing code starts pairing and is labelled as joining', async () => {
+  mockScanQrCode.mockReset();
+  mockPair.mockReset();
+  mockPair.mockImplementation(async (
+    _uri: string,
+    confirmSAS: (sas: string, peer: {deviceId: Uint8Array; name?: string}) => Promise<boolean>,
+  ) => {
+    await confirmSAS('123456', {
+      deviceId: new Uint8Array(16).fill(9), name: '书房电脑',
+    });
+  });
+  const pairingUri = encodePairingURI({
+    knotId: new Uint8Array(16).fill(1),
+    inviterDeviceId: new Uint8Array(16).fill(2),
+    token: new Uint8Array(32).fill(3),
+    expiresAtMs: Date.now() + 60_000,
+  });
+  mockScanQrCode.mockResolvedValue(pairingUri);
+
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <OnboardingPage snapshot={snapshot({phase: 'unpaired', paired: false})} />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  await act(async () => {
+    button(renderer!, '扫码').props.onPress();
+    await flush();
+  });
+  expect(mockPair).toHaveBeenCalledTimes(1);
+  expect(mockPair.mock.calls[0][0]).toBe(pairingUri);
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('加入「书房电脑」的设备组');
+  expect(page).not.toContain('来自 书房电脑 的邀请');
+  expect(page).toContain('123456');
+
+  await act(async () => {
+    button(renderer!, '不一致，取消').props.onPress();
+    await flush();
+  });
   await act(async () => {
     renderer?.unmount();
   });

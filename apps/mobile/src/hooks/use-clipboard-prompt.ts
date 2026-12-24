@@ -29,6 +29,7 @@ export interface ClipboardPrompt {
 export function useClipboardPrompt(
   snapshot: RuntimeSnapshot,
   onSynced?: () => void,
+  options?: {skipInitial?: boolean},
 ): ClipboardPrompt {
   const [candidate, setCandidate] = useState<ClipboardSyncCandidate | null>(
     null,
@@ -42,6 +43,16 @@ export function useClipboardPrompt(
   const checkSeq = useRef(0);
   const syncingRef = useRef(false);
   const dismissedRef = useRef<Set<string> | null>(null);
+  // Pairing mounts the connected shell for the first time. Do not interrupt
+  // that first home screen with a clipboard-share offer. Returning from the
+  // QR scanner can also emit a stray "active" event without a background
+  // transition; keep suppressing until the user has really left the app and
+  // come back.
+  const skipInitialRef = useRef(
+    options?.skipInitial ?? snapshot.pairingOutcome?.tone === 'success',
+  );
+  const suppressActiveRef = useRef(skipInitialRef.current);
+  const sawBackgroundRef = useRef(false);
 
   const checkClipboard = useCallback(async () => {
     const seq = ++checkSeq.current;
@@ -79,11 +90,18 @@ export function useClipboardPrompt(
   }, []);
 
   useEffect(() => {
-    void checkClipboard();
+    if (!skipInitialRef.current) void checkClipboard();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') {
+        // A camera activity closing can deliver "active" without a matching
+        // background event while this hook was mounted. Do not offer the
+        // clipboard until a real background -> active round trip has happened.
+        if (suppressActiveRef.current && !sawBackgroundRef.current) return;
+        suppressActiveRef.current = false;
+        sawBackgroundRef.current = false;
         void checkClipboard();
       } else {
+        sawBackgroundRef.current = true;
         // Ignore a read that started before the app lost focus.
         checkSeq.current += 1;
       }

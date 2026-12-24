@@ -33,6 +33,14 @@ export function generateIdentity(random: RandomBytes = randomBytes): DeviceIdent
   return identityFromSecrets(stream.slice(0, 32), stream.slice(32, 64));
 }
 
+/** Cryptographically secure bytes for callers that need ids or group keys. */
+export function secureRandomBytes(length: number): Uint8Array {
+  if (!Number.isSafeInteger(length) || length < 0) {
+    throw new Error("identity: invalid random byte length");
+  }
+  return randomBytes(length);
+}
+
 export function validateIdentity(identity: DeviceIdentity): void {
   const expected = identityFromSecrets(identity.ed25519Seed, identity.x25519Private);
   if (!equalBytes(identity.deviceId, expected.deviceId) ||

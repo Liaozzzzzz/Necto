@@ -67,15 +67,45 @@ describe("performPairingOverTransport", () => {
     const {v, w, c, t, uri, server} = makeFixture();
     const transport = new FakeTransport(server);
     let seenSAS = "";
+    let seenInviter = "";
     const result = await performPairingOverTransport(transport, uri, c, {
       nowMs: 1_000_001, timeoutMs: 1000, random: () => fromHex(v.nonce_c_hex),
-      confirmSAS: (sas) => { seenSAS = sas; return true; },
+      confirmSAS: (sas, peer) => { seenSAS = sas; seenInviter = hex(peer.deviceId); return true; },
     });
     expect(seenSAS).toBe(v.sas);
+    expect(seenInviter).toBe(hex(t.deviceId));
     expect(hex(result.transcript)).toBe(v.transcript_hex);
     expect(hex(result.peerDeviceId)).toBe(hex(t.deviceId));
     expect(result.keyEpoch).toBe(w.epoch);
     expect(transport.result?.transcript).toEqual(result.transcript);
+  });
+
+  it("lets the inviter decide expiry when this device's clock is far ahead", async () => {
+    const { v, c, uri, server } = makeFixture();
+    const transport = new FakeTransport(server);
+    // No local nowMs is supplied, so this device's real Date.now() (decades
+    // past the fixture invitation's expiry) cannot reject a code that the
+    // inviter's own clock still considers valid.
+    const result = await performPairingOverTransport(transport, uri, c, {
+      timeoutMs: 1000, random: () => fromHex(v.nonce_c_hex),
+      confirmSAS: () => true,
+    });
+    expect(hex(result.transcript)).toBe(v.transcript_hex);
+  });
+
+  it("does not confirm a pairing whose invitation expired while the SAS dialog was open", async () => {
+    const {v, c, uri, server} = makeFixture();
+    const transport = new FakeTransport(server);
+    let now = 1_000_002;
+    await expect(performPairingOverTransport(transport, uri, c, {
+      nowMs: () => now, timeoutMs: 1000, random: () => fromHex(v.nonce_c_hex),
+      confirmSAS: () => {
+        now = 1_300_001;
+        return true;
+      },
+    })).rejects.toThrow("invitation expired");
+    expect(transport.sent.some((item) => item.type === MessageTypes.PairConfirm)).toBe(false);
+    expect(transport.sent.some((item) => item.type === MessageTypes.PairReject)).toBe(true);
   });
 
   it("tells the inviter when the SAS dialog is declined", async () => {

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
-import type { DesktopStatus } from "../lib/types";
+import type { DesktopPairRequest, DesktopStatus } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Brand } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { WindowChromeOverlay } from "../components/WindowChrome";
 import { JoinSasDialog } from "../components/JoinSasDialog";
-import { LanCandidatesNotice } from "../components/LanCandidatesNotice";
+import { MessageDialog } from "../components/MessageDialog";
 
 interface ConnectionGateProps {
   status: DesktopStatus;
@@ -23,15 +23,52 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
   const [uri, setUri] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinSas, setJoinSas] = useState<string | null>(null);
+  const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [creatingLocal, setCreatingLocal] = useState(false);
+  const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
+  const [pairRequestBusy, setPairRequestBusy] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const next = await desktop.pendingPairRequests();
+        if (!stopped) setPairRequests(next);
+      } catch {
+        // Runtime not ready yet.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 1000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  async function answerPairRequest(accept: boolean) {
+    const request = pairRequests[0];
+    if (!request || pairRequestBusy) return;
+    setPairRequestBusy(true);
+    try {
+      await desktop.answerPairRequest(request.device_id, accept);
+      setPairRequests((current) => current.filter((item) => item.device_id !== request.device_id));
+      if (accept) await onConnected();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setPairRequestBusy(false);
+    }
+  }
 
   useEffect(() => {
     // JoinHub blocks while the user compares the six-digit code. The modal is
     // rendered here in the unpaired gate; no native OS message box is used.
-    return desktop.onPairingJoinSas((sas) => {
+    return desktop.onPairingJoinSas((sas, inviterName) => {
       setJoinConfirmBusy(false);
       setJoinSas(sas);
+      setJoinInviterName(inviterName ?? null);
     });
   }, []);
 
@@ -40,6 +77,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
     if (!candidate || joining) return;
     setJoining(true);
     setJoinSas(null);
+    setJoinInviterName(null);
     setError(null);
     try {
       await desktop.joinHub(candidate);
@@ -50,6 +88,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
     } finally {
       setJoining(false);
       setJoinSas(null);
+      setJoinInviterName(null);
       setJoinConfirmBusy(false);
     }
   }
@@ -78,6 +117,20 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
       setError(null);
     } catch {
       setError("无法读取系统剪贴板，请直接在框中粘贴配对码。");
+    }
+  }
+
+  async function createLocalGroup() {
+    if (creatingLocal || joining) return;
+    setCreatingLocal(true);
+    setError(null);
+    try {
+      await desktop.createLocalGroup();
+      await onConnected();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setCreatingLocal(false);
     }
   }
 
@@ -117,10 +170,6 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
             {status.revoked ? "已移除 · 等待重新配对" : "未连接服务器 · 未开始监听"}
           </div>
-          {!status.revoked && (
-            <LanCandidatesNotice candidates={status.lan_candidates} className="mb-4" />
-          )}
-
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
             <p className={eyebrow}>PAIR · 配对</p>
             <h1
@@ -186,6 +235,19 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             <p className="mt-3 text-[11px] leading-relaxed text-muted">
               配对码有效期 5 分钟，只能使用一次。配对成功后才会开始监听剪贴板并同步。
             </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-line/60 pt-4">
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={creatingLocal || joining}
+                onClick={() => void createLocalGroup()}
+              >
+                {creatingLocal ? "正在创建…" : "创建仅局域网设备组"}
+              </button>
+              <span className="text-[10.5px] leading-relaxed text-muted">
+                没有服务器也可以先创建。另一台设备仍可通过配对码加入。
+              </span>
+            </div>
           </section>
 
           <p className="mt-5 text-center text-[10.5px] leading-relaxed text-faint">
@@ -196,9 +258,31 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
 
       <JoinSasDialog
         sas={joinSas}
+        inviterName={joinInviterName}
         busy={joinConfirmBusy}
         onAnswer={(accept) => void answerJoinSas(accept)}
       />
+      <MessageDialog
+        open={pairRequests.length > 0}
+        title="允许这台设备发起配对？"
+        description={
+          pairRequests[0]
+            ? `${pairRequests[0].name || "未命名设备"} 想通过局域网与你配对。请核对设备 ID；允许后它仍需要完成验证码核对。`
+            : undefined
+        }
+        confirmLabel="允许配对"
+        cancelLabel="拒绝"
+        busy={pairRequestBusy}
+        dismissible={false}
+        onConfirm={() => void answerPairRequest(true)}
+        onCancel={() => void answerPairRequest(false)}
+      >
+        {pairRequests[0] && (
+          <p className="mt-3 break-all rounded-xl border border-line bg-paper px-3 py-2 text-center font-mono text-[11px] text-muted">
+            {pairRequests[0].device_id}
+          </p>
+        )}
+      </MessageDialog>
     </div>
   );
 }

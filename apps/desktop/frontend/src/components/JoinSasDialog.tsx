@@ -7,18 +7,29 @@ import { MessageDialog } from "./MessageDialog";
  */
 export function JoinSasDialog({
   sas,
+  inviterName,
+  viaInvitation = false,
   busy,
   onAnswer,
 }: {
   sas: string | null;
+  inviterName?: string | null;
+  viaInvitation?: boolean;
   busy: boolean;
   onAnswer: (accept: boolean) => void;
 }) {
+  const inviter = inviterName?.trim();
   return (
     <MessageDialog
       open={sas !== null}
       title="核对另一台设备上的验证码"
-      description="这台电脑正在加入设备组。请确认手机的“安全验证码”与下方 6 位数字完全一致；不一致时请取消，以免连到错误的设备。"
+      description={
+        inviter
+          ? viaInvitation
+            ? `「${inviter}」邀请这台电脑加入设备组。请确认另一台设备上显示的 6 位数字与下方完全一致；不一致时请取消，以免连到错误的设备。`
+            : `加入「${inviter}」的设备组。请确认另一台设备上显示的 6 位数字与下方完全一致；不一致时请取消，以免连到错误的设备。`
+          : "这台电脑正在加入设备组。请确认手机的“安全验证码”与下方 6 位数字完全一致；不一致时请取消，以免连到错误的设备。"
+      }
       dismissible={false}
       confirmLabel="确认一致"
       cancelLabel="不一致，取消"

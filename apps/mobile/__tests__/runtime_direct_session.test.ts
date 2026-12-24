@@ -209,7 +209,9 @@ test('an online sender falls back to the hub when no LAN peer answers', async ()
 
   await expect(runtime.sendText('hub fallback')).resolves.toBe('hub');
   expect(sendToPeer).toHaveBeenCalledTimes(1);
-  expect(sendHub).toHaveBeenCalledWith('hub fallback', {timeoutMs: 15_000});
+  expect(sendHub).toHaveBeenCalledWith('hub fallback', {
+    timeoutMs: 15_000, recipients: [peer.deviceId.slice()], onQueued: expect.any(Function),
+  });
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'out',
     kind: 'text',
@@ -228,4 +230,122 @@ test('sending while both the server and LAN are unavailable explains what to che
   await expect(runtime.sendText('nowhere to send')).rejects.toThrow(
     '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页查看当前 Wi-Fi 的 Necto 设备。',
   );
+});
+
+test('an online group sends text over LAN to every allowed peer before the hub', async () => {
+  const first = generateIdentity();
+  const second = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(first);
+  const sendHub = jest.fn(async () => ({eventId: new Uint8Array(16).fill(7)}));
+  const internal = runtime as unknown as {
+    phase: string;
+    session: {sendText: jest.Mock; devices: () => never[]} | null;
+    state: DeviceSessionState;
+    sendClipToPeer(
+      deviceIdHex: string,
+      kind: number,
+      payload: Uint8Array,
+      options: unknown,
+    ): Promise<{origin: 'lan'; eventId: string}>;
+  };
+  internal.phase = 'online';
+  internal.session = {sendText: sendHub, devices: () => []};
+  internal.state = {
+    ...internal.state,
+    peers: [first, second].map(peer => ({
+      deviceId: peer.deviceId,
+      name: 'Peer',
+      online: true,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    })),
+  };
+  const sendToPeer = jest.spyOn(internal, 'sendClipToPeer')
+    .mockImplementation(async deviceIdHex => ({
+      origin: 'lan', eventId: deviceIdHex,
+    }));
+
+  await expect(runtime.sendText('fast LAN broadcast')).resolves.toBe('lan');
+  expect(sendToPeer).toHaveBeenCalledTimes(2);
+  expect(sendHub).not.toHaveBeenCalled();
+  sendToPeer.mockRestore();
+});
+
+test('a partial LAN failure falls back to the hub only for the missed peer', async () => {
+  const missed = generateIdentity();
+  const reached = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(missed);
+  const sendHub = jest.fn(async () => ({eventId: new Uint8Array(16).fill(8)}));
+  const internal = runtime as unknown as {
+    phase: string;
+    session: {sendText: jest.Mock; devices: () => never[]} | null;
+    state: DeviceSessionState;
+    sendClipToPeer(
+      deviceIdHex: string,
+      kind: number,
+      payload: Uint8Array,
+      options: unknown,
+    ): Promise<{origin: 'lan'; eventId: string}>;
+  };
+  internal.phase = 'online';
+  internal.session = {sendText: sendHub, devices: () => []};
+  internal.state = {
+    ...internal.state,
+    peers: [missed, reached].map(peer => ({
+      deviceId: peer.deviceId,
+      name: 'Peer',
+      online: true,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    })),
+  };
+  const sendToPeer = jest.spyOn(internal, 'sendClipToPeer')
+    .mockImplementation(async deviceIdHex => {
+      if (deviceIdHex === toHex(missed.deviceId)) throw new Error('no route');
+      return {origin: 'lan', eventId: 'd'.repeat(32)};
+    });
+
+  await expect(runtime.sendText('partial LAN delivery')).resolves.toBe('lan');
+  expect(sendToPeer).toHaveBeenCalledTimes(2);
+  expect(sendHub).toHaveBeenCalledWith('partial LAN delivery', {
+    timeoutMs: 15_000, recipients: [missed.deviceId.slice()],
+  });
+  expect(runtime.getSnapshot().history).toHaveLength(1);
+  sendToPeer.mockRestore();
+});
+
+test('connectPeer reuses an already authenticated direct session', async () => {
+  const peer = generateIdentity();
+  const {runtime} = runtimeWithDirectPeer(peer);
+  const internal = runtime as unknown as {
+    state: DeviceSessionState;
+    directSessions: Set<DeviceSession>;
+    connectPeer(deviceIdHex: string): Promise<{session: DeviceSession; origin: string}>;
+  };
+  internal.state = {
+    ...internal.state,
+    peers: [{
+      deviceId: peer.deviceId,
+      name: 'Peer',
+      online: true,
+      platform: 1,
+      capabilities: 0x1f,
+      idPub: peer.ed25519Public,
+      xPub: peer.x25519Public,
+    }],
+  };
+  const live = {
+    isRunning: true,
+    hub: {deviceId: peer.deviceId},
+  } as unknown as DeviceSession;
+  internal.directSessions.add(live);
+
+  const connected = await internal.connectPeer(toHex(peer.deviceId));
+  expect(connected.session).toBe(live);
+  expect(connected.origin).toBe('lan');
+  internal.directSessions.delete(live);
 });

@@ -131,11 +131,15 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The same (origin, seq) with a different content_id is not a replay:
+	// the sender restarted its local sequence counter (fresh install or a
+	// cleared history database). Rejecting it as a duplicate would silently
+	// drop every new clip up to the counter the receiver already saw.
 	var existing []byte
 	err = tx.QueryRowContext(ctx, `
 		SELECT event_id FROM clip_events
-		 WHERE event_id = ? OR (origin = ? AND seq = ?)
-		 LIMIT 1`, in.EventID, in.Origin, in.Seq).Scan(&existing)
+		 WHERE event_id = ? OR (origin = ? AND seq = ? AND content_id = ?)
+		 LIMIT 1`, in.EventID, in.Origin, in.Seq, in.ContentID).Scan(&existing)
 	if err == nil {
 		return out, ErrDuplicateEvent
 	}

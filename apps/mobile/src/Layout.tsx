@@ -23,6 +23,7 @@ import {
   AppToastProvider,
   useAppToast,
   ClipboardSyncDialog,
+  SasDialog,
   PageScroll,
   ShareProgressBanner,
   StatusBadge,
@@ -41,6 +42,7 @@ import {
 } from '@/connected-context';
 import {useClipboardPrompt} from '@/hooks';
 import {DevicesPage} from '@/pages/devices';
+import {DeviceDetailScreen} from '@/pages/devices/DeviceDetail';
 import {ClipboardDetailScreen, HistoryPage} from '@/pages/history';
 import {OverviewPage} from '@/pages/overview';
 import {SendPage} from '@/pages/send';
@@ -113,6 +115,11 @@ type OverviewNavigationProp = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >;
 
+type DevicesNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'devices'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
 function OverviewTabScreen() {
   const snapshot = useConnectedSnapshot();
   const navigation = useNavigation<OverviewNavigationProp>();
@@ -154,10 +161,16 @@ function SendTabScreen() {
 
 function DevicesTabScreen() {
   const snapshot = useConnectedSnapshot();
+  const navigation = useNavigation<DevicesNavigationProp>();
 
   return (
     <PageScroll>
-      <DevicesPage snapshot={snapshot} />
+      <DevicesPage
+        snapshot={snapshot}
+        onOpenDevice={(deviceId, lanAddress) =>
+          navigation.navigate('DeviceDetail', {deviceId, lanAddress})
+        }
+      />
     </PageScroll>
   );
 }
@@ -195,6 +208,7 @@ function ConnectedNavigator() {
         name="ClipboardDetail"
         component={ClipboardDetailScreen}
       />
+      <RootStack.Screen name="DeviceDetail" component={DeviceDetailScreen} />
       <RootStack.Screen
         name="SettingsSection"
         component={SettingsSectionScreen}
@@ -218,9 +232,12 @@ export function Layout({snapshot}: {snapshot: RuntimeSnapshot}) {
 function LayoutContent({snapshot}: {snapshot: RuntimeSnapshot}) {
   const {showToast} = useAppToast();
   const [tab, setTab] = useState<ConnectedTab>('overview');
+  const [acknowledgedDiscoverySas, setAcknowledgedDiscoverySas] = useState<string | null>(null);
   const seenOutcome = useRef<number | null>(null);
-  const clipboardPrompt = useClipboardPrompt(snapshot, () =>
-    showToast('已同步当前剪贴板内容。'),
+  const clipboardPrompt = useClipboardPrompt(
+    snapshot,
+    () => showToast('已同步当前剪贴板内容。'),
+    {skipInitial: snapshot.pairingOutcome?.tone === 'success'},
   );
   const current =
     CONNECTED_TABS.find(item => item.key === tab) ?? CONNECTED_TABS[0];
@@ -276,6 +293,18 @@ function LayoutContent({snapshot}: {snapshot: RuntimeSnapshot}) {
             error={clipboardPrompt.error}
             onSync={() => void clipboardPrompt.sync()}
             onDismiss={clipboardPrompt.dismiss}
+          />
+          <SasDialog
+            mode="invite"
+            sas={snapshot.pairingFromDiscovery &&
+              snapshot.pairingSas &&
+              snapshot.pairingSas !== acknowledgedDiscoverySas
+              ? snapshot.pairingSas : null}
+            candidateId={snapshot.pairingCandidateId}
+            candidateName={snapshot.pairingCandidateName}
+            onConfirm={() => {
+              if (snapshot.pairingSas) setAcknowledgedDiscoverySas(snapshot.pairingSas);
+            }}
           />
         </View>
       </ConnectedProvider>

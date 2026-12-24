@@ -115,6 +115,8 @@ func (a *DesktopApp) fileHistoryFilter(q FileHistoryQuery) (localstore.TransferQ
 		f.States = []localstore.TransferState{localstore.TransferDone}
 	case "failed":
 		f.States = []localstore.TransferState{localstore.TransferFailed}
+	case "rejected":
+		f.States = []localstore.TransferState{localstore.TransferRejected}
 	case "cancelled":
 		f.States = []localstore.TransferState{localstore.TransferCancelled}
 	default:
@@ -156,6 +158,8 @@ func transferStateName(state localstore.TransferState) string {
 		return "failed"
 	case localstore.TransferCancelled:
 		return "cancelled"
+	case localstore.TransferRejected:
+		return "rejected"
 	default:
 		return "unknown"
 	}

@@ -7,6 +7,7 @@ import {
   type DeviceSessionState,
   type HubBindingInfo,
   type PairingJoinResult,
+  type PendingOutboxEntry,
 } from '@necto/core-ts';
 
 export interface StoredBinding {
@@ -35,6 +36,18 @@ export interface HistoryEntry {
   sensitive?: boolean;
   sensitiveRule?: string;
   degradedFrom?: number;
+  /** Latest application-level delivery feedback for an outgoing item. */
+  deliveryState?: 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
+  deliveryReason?: string;
+  deliveryUpdatedAtMs?: number;
+  /** Per-recipient delivery results for multi-recipient sends. */
+  deliveryPeers?: Record<string, {
+    state?: 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
+    reason?: string;
+    updatedAtMs?: number;
+  }>;
+  /** Map a per-peer event id (LAN fan-out) back to its recipient device id. */
+  deliveryEventPeers?: Record<string, string>;
 }
 
 export function toHex(bytes: Uint8Array): string {
@@ -135,13 +148,56 @@ function parseCapabilities(value: unknown): number | bigint {
 
 /** Serialize the durable DeviceSessionState to JSON-safe base64 strings. */
 export function serializeSyncState(state: DeviceSessionState): string {
-  return JSON.stringify({
+  const out = {
     nextSeq: state.nextSeq,
-    keys: state.keys.map(entry => ({epoch: entry.epoch, key: encodeBase64(entry.key)})),
+    keys: state.keys.map(entry => ({
+      epoch: entry.epoch, key: encodeBase64(entry.key),
+      ...(entry.receivedAtMs !== undefined ? {receivedAtMs: entry.receivedAtMs} : {}),
+    })),
     seenMessageIds: state.seenMessageIds,
     seenEventIds: state.seenEventIds,
     peers: state.peers.map(serializePeer),
-  });
+  } as Record<string, unknown>;
+  if (state.originSeqs && Object.keys(state.originSeqs).length > 0) out.originSeqs = state.originSeqs;
+  if (state.outbox && state.outbox.length > 0) out.outbox = state.outbox;
+  if (state.revokedPeerIds && state.revokedPeerIds.length > 0) out.revokedPeerIds = state.revokedPeerIds;
+  return JSON.stringify(out);
+}
+
+/** Keep only well-formed outbox rows so one bad record cannot break loading. */
+function parseOutbox(raw: unknown): PendingOutboxEntry[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PendingOutboxEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.msgId !== 'string' || typeof entry.payload !== 'string' ||
+        typeof entry.createdAtMs !== 'number' || typeof entry.attempts !== 'number' ||
+        typeof entry.kind !== 'string') continue;
+    const contentType = typeof entry.contentType === 'number' && Number.isInteger(entry.contentType)
+      ? entry.contentType : undefined;
+    const recipients = Array.isArray(entry.recipients)
+      ? entry.recipients.filter((id): id is string => typeof id === 'string')
+      : undefined;
+    const eventId = typeof entry.eventId === 'string' ? entry.eventId : undefined;
+    out.push({
+      msgId: entry.msgId, payload: entry.payload, createdAtMs: entry.createdAtMs,
+      attempts: entry.attempts, kind: entry.kind as PendingOutboxEntry['kind'],
+      ...(contentType === undefined ? {} : {contentType}),
+      ...(recipients === undefined ? {} : {recipients}),
+      ...(eventId === undefined ? {} : {eventId}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function parseOriginSeqs(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [origin, seq] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0) out[origin] = seq;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function deserializeSyncState(text: string | null): DeviceSessionState | null {
@@ -166,10 +222,19 @@ export function deserializeSyncState(text: string | null): DeviceSessionState | 
       nextSeq: raw.nextSeq,
       keys: raw.keys
         .filter((k: any) => k && typeof k.epoch === 'number' && typeof k.key === 'string')
-        .map((k: any) => ({epoch: k.epoch, key: decodeBase64(k.key)})),
+        .map((k: any) => ({
+          epoch: k.epoch, key: decodeBase64(k.key),
+          ...(typeof k.receivedAtMs === 'number' ? {receivedAtMs: k.receivedAtMs} : {}),
+        })),
       seenMessageIds: Array.isArray(raw.seenMessageIds) ? raw.seenMessageIds.filter(String) : [],
       seenEventIds: Array.isArray(raw.seenEventIds) ? raw.seenEventIds.filter(String) : [],
       peers,
+      originSeqs: parseOriginSeqs(raw.originSeqs),
+      outbox: parseOutbox(raw.outbox),
+      ...(Array.isArray(raw.revokedPeerIds) ? {
+        revokedPeerIds: raw.revokedPeerIds.filter(
+          (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)),
+      } : {}),
     };
   } catch {
     return null;

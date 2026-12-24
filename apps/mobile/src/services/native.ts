@@ -38,6 +38,16 @@ export interface DiscoveredHub {
   host: string;
   port: number;
   deviceId: string;
+  /** Self-declared display name from the mDNS TXT record; untrusted hint. */
+  name?: string;
+}
+
+export interface LanInterfaceInfo {
+  id: string;
+  name: string;
+  addresses: string[];
+  up: boolean;
+  active: boolean;
 }
 
 export interface NectoNativeModule {
@@ -79,7 +89,8 @@ export interface NectoNativeModule {
   discoverHubQuic(deviceIdHex: string, timeoutMs: number): Promise<DiscoveredHub | null>;
   /** Browse every `_necto._udp` node on this Wi-Fi; optional in older builds. */
   discoverLanDevices?(timeoutMs: number): Promise<DiscoveredHub[]>;
-  advertiseQuic(deviceIdHex: string, port: number, fingerprintHex: string): Promise<boolean>;
+  listLanInterfaces?(): Promise<LanInterfaceInfo[]>;
+  advertiseQuic(deviceIdHex: string, port: number, fingerprintHex: string, deviceName: string): Promise<boolean>;
   stopAdvertiseQuic(): Promise<boolean>;
 }
 

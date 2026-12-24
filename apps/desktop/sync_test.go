@@ -76,9 +76,11 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = app.close() }()
-	if app.syncRT == nil || app.syncRT.service == nil {
+	rt := app.syncRT.Load()
+	if rt == nil || rt.service == nil {
 		t.Fatal("hub binding did not initialize the sync engine")
 	}
+	svc := rt.service
 	status, err := app.GetStatus()
 	if err != nil {
 		t.Fatal(err)
@@ -90,10 +92,10 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	}
 	app.startSync()
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && app.syncRT.service.Status().LastError == "" {
+	for time.Now().Before(deadline) && svc.Status().LastError == "" {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if app.syncRT.service.Status().LastError == "" {
+	if svc.Status().LastError == "" {
 		t.Fatal("sync service did not report the refused connection")
 	}
 	failed, err := app.GetStatus()

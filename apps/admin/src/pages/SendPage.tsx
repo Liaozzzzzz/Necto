@@ -3,6 +3,9 @@ import type { MemberSession } from "@necto/core-ts";
 import type { DeviceItem } from "@necto/web-shared";
 import { Icon } from "../components/Icon";
 import { PageHeader, PanelHeading, StatusBadge } from "../components/Ui";
+import {
+  ConfirmSasDialog, type ConfirmSasPrompt,
+} from "../components/ConfirmSasDialog";
 import { buttonPrimary, buttonQuiet, eyebrowLight, panel } from "../components/uiStyles";
 import { cn } from "../lib/cn";
 import { fetchDevices } from "../lib/api";
@@ -64,6 +67,8 @@ export function SendPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sasPrompt, setSasPrompt] = useState<ConfirmSasPrompt | null>(null);
+  const sasAnswer = useRef<((accept: boolean) => void) | null>(null);
   const sessionRef = useRef<MemberSession | null>(null);
 
   useEffect(() => {
@@ -123,9 +128,10 @@ export function SendPage() {
       const unlocked = await unlockWithPairingUri(uri.trim(), {
         hubUrl: currentAdminHubUrl(),
         timeoutMs: 15_000,
-        confirmSAS: (sas) => window.confirm(
-          `请核对可信设备上显示的 6 位验证码：${sas}\n\n确认两边一致后继续。`,
-        ),
+        confirmSAS: (sas, peer) => new Promise<boolean>(resolve => {
+          sasAnswer.current = resolve;
+          setSasPrompt({sas, inviterName: peer.name});
+        }),
       });
       if (sessionRef.current) sessionRef.current.close();
       setMember(unlocked.state);
@@ -143,6 +149,13 @@ export function SendPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function answerSas(accept: boolean) {
+    const resolve = sasAnswer.current;
+    sasAnswer.current = null;
+    setSasPrompt(null);
+    resolve?.(accept);
   }
 
   async function handleForget() {
@@ -415,6 +428,7 @@ export function SendPage() {
           管理员登录凭据不能代替成员密钥。请先用可信设备完成配对；未配对时发送表单不可用。
         </p>
       </section>
+      <ConfirmSasDialog prompt={sasPrompt} onAnswer={answerSas} />
     </>
   );
 }

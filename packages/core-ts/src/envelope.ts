@@ -28,6 +28,12 @@ export interface EnvelopeHeader {
   bodyType: number;
   /** Optional 16-byte clear grouping hint, outside AAD (admin queue folding only). */
   threadId?: Uint8Array;
+  /**
+   * Clear queued-delivery hint, outside AAD: the sender had no live path to
+   * the recipient when this was created. Receivers use it for reconnect
+   * catch-up policy instead of comparing two devices' wall clocks.
+   */
+  backlog?: boolean;
 }
 
 export interface Envelope extends EnvelopeHeader {
@@ -80,6 +86,7 @@ export function encodeEnvelope(env: Envelope): Uint8Array {
     [10, env.nonce], [11, env.body],
   ]);
   if (env.threadId !== undefined && env.threadId.length > 0) map.set(12, env.threadId);
+  if (env.backlog === true) map.set(13, true);
   return encodeCbor(map);
 }
 
@@ -98,11 +105,13 @@ export function decodeEnvelope(data: Uint8Array): Envelope {
   const recipients = rawRecipients.map((r) => asBytes(r));
   const rawThread = map.get(12);
   const threadId = rawThread === undefined || rawThread === null ? undefined : asBytes(rawThread);
+  const backlog = map.get(13) === true;
   const env: Envelope = {
     version, knotId: getBytes(map, 2), epoch: getUint(map, 3), sender: getBytes(map, 4),
     msgId: getBytes(map, 5), sentAtMs: getInt(map, 6), ttlMs: typeof map.get(7) === "bigint" ? map.get(7) as bigint : getUint(map, 7),
     recipients, bodyType: getUint(map, 9), nonce: getBytes(map, 10), body: getBytes(map, 11),
     ...(threadId === undefined ? {} : { threadId }),
+    ...(backlog ? { backlog: true } : {}),
   };
   validateHeader(env);
   validateEnvelope(env);

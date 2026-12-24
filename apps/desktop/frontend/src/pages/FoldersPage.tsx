@@ -6,6 +6,7 @@ import { buttonGhost, buttonPrimary, buttonSecondary, panel } from "../lib/ui";
 import { cn } from "../lib/cn";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface FoldersPageProps {
   onToast: (message: string, tone?: ToastTone) => void;
@@ -42,6 +43,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
   const [trash, setTrash] = useState(false);
   const [versions, setVersions] = useState<DesktopFileVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState<DesktopFileVersion | null>(null);
 
   const loadFolders = useCallback(async () => {
     try {
@@ -98,13 +100,11 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
   }
 
   async function purge(version: DesktopFileVersion) {
-    if (typeof window !== "undefined" && !window.confirm(`彻底删除 ${version.path} 的这个本地版本？此操作无法撤销。`)) {
-      return;
-    }
     setBusy(version.id);
     try {
       await desktop.purgeFolderVersion(version.id);
       onToast("已彻底删除这个本地版本。", "success");
+      setPurgeTarget(null);
       if (active) await loadVersions(active, trash);
     } catch (caught) {
       onToast(errorText(caught), "danger");
@@ -252,7 +252,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                                   type="button"
                                   className={buttonGhost}
                                   disabled={busy === v.id}
-                                  onClick={() => void purge(v)}
+                                  onClick={() => setPurgeTarget(v)}
                                 >
                                   彻底删除
                                 </button>
@@ -269,6 +269,21 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
           );
         })}
       </div>
+
+      <ConfirmDialog
+        open={purgeTarget !== null}
+        title="彻底删除这个本地版本？"
+        description={`将彻底删除 ${purgeTarget?.path ?? "这个文件"} 的这个本地版本，此操作无法撤销。`}
+        confirmLabel="彻底删除"
+        danger
+        busy={purgeTarget !== null && busy === purgeTarget.id}
+        onConfirm={() => {
+          if (purgeTarget) void purge(purgeTarget);
+        }}
+        onCancel={() => {
+          if (busy === null) setPurgeTarget(null);
+        }}
+      />
     </div>
   );
 }

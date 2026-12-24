@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -35,6 +36,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.Executors
+import java.net.NetworkInterface
+import java.util.Collections
 
 /**
  * Small React Native boundary for Android system integration only: clipboard,
@@ -496,6 +499,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
                             putString("host", item["host"] as String)
                             putDouble("port", (item["port"] as Int).toDouble())
                             putString("deviceId", item["deviceId"] as String)
+                            putString("name", item["name"] as? String ?: "")
                         })
                     }
                     promise.resolve(devices)
@@ -508,7 +512,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
-    fun advertiseQuic(deviceIdHex: String, port: Double, fingerprintHex: String, promise: Promise) {
+    fun advertiseQuic(deviceIdHex: String, port: Double, fingerprintHex: String, deviceName: String, promise: Promise) {
         if (!Regex("^[0-9a-fA-F]{32}$").matches(deviceIdHex) || !Regex("^[0-9a-fA-F]{16}$").matches(fingerprintHex)) {
             promise.reject("E_NSD", "本地网络广播参数无效。")
             return
@@ -519,7 +523,7 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
             return
         }
         mainHandler.post {
-            val started = nsdAdvertiser.advertise(deviceIdHex, portValue, fingerprintHex) { ok, reason ->
+            val started = nsdAdvertiser.advertise(deviceIdHex, portValue, fingerprintHex, deviceName) { ok, reason ->
                 if (ok) promise.resolve(true) else promise.reject("E_NSD", reason ?: "本地网络广播失败。")
             }
             if (!started) promise.reject("E_NSD", "本地网络广播已在进行中。")
@@ -531,6 +535,42 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
         mainHandler.post {
             nsdAdvertiser.stop()
             promise.resolve(true)
+        }
+    }
+
+    /**
+     * Enumerate local interfaces for the LAN mode allow-list. Android exposes
+     * one active default network at a time; `active` tells the settings UI
+     * which selected interface will actually be used for the QUIC listener.
+     */
+    @ReactMethod
+    fun listLanInterfaces(promise: Promise) {
+        try {
+            val connectivity = reactApplicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val activeName = connectivity.activeNetwork?.let { network ->
+                connectivity.getLinkProperties(network)?.interfaceName
+            }
+            val result = Arguments.createArray()
+            for (iface in Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!iface.isUp || iface.isLoopback) continue
+                val addresses = Arguments.createArray()
+                for (address in Collections.list(iface.inetAddresses)) {
+                    if (address.isLoopbackAddress || address.isLinkLocalAddress) continue
+                    address.hostAddress?.let { addresses.pushString(it) }
+                }
+                if (addresses.size() == 0) continue
+                val item = Arguments.createMap()
+                item.putString("id", iface.name)
+                item.putString("name", iface.displayName ?: iface.name)
+                item.putArray("addresses", addresses)
+                item.putBoolean("up", iface.isUp)
+                item.putBoolean("active", iface.name == activeName)
+                result.pushMap(item)
+            }
+            promise.resolve(result)
+        } catch (error: Throwable) {
+            promise.reject("E_LAN_INTERFACES", error.message ?: "无法读取网络接口", error)
         }
     }
 

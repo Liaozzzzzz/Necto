@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -217,6 +218,15 @@ func writeFrame(tr frameTransport, f frame.Frame) error {
 
 // Result returns the authenticated peer result.
 func (c *Client) Result() *handshake.Result { return c.res }
+
+// RemoteAddr reports the authenticated peer's transport address. It is used
+// by LAN admission to enforce an explicitly selected set of local networks.
+func (c *Client) RemoteAddr() net.Addr {
+	if c == nil || c.conn == nil {
+		return nil
+	}
+	return c.conn.RemoteAddr()
+}
 
 // SendMessage seals one Message into a SEALED frame and writes it.
 func (c *Client) SendMessage(m frame.Message) error {

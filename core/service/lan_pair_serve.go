@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -32,6 +33,26 @@ func (s *Service) ServeLANPairing(ctx context.Context, client *quictransport.Cli
 			return
 		}
 		switch c.Type {
+		case protocol.MsgPairRequest:
+			// Discovery click pairing: the clicking device only knows this
+			// device's id/address. The request is untrusted until the local
+			// user explicitly allows it: an invitation carries the current
+			// group key, so answering requests automatically would let any
+			// LAN host join without the user ever seeing a prompt.
+			name, _ := codec.GetText(c.Msg, 1)
+			if !s.approveLANPairRequest(ctx, client.Result().PeerDeviceID, name) {
+				_ = client.SendControl(protocol.MsgPairReject, map[uint8]any{})
+				return
+			}
+			view, err := s.CreateInvitation(ctx, InvitationOptions{TTL: 5 * time.Minute})
+			if err != nil {
+				s.logger.Debug("LAN PairRequest could not create invitation", "error", err)
+				return
+			}
+			if err := client.SendControl(protocol.MsgPairOffer, map[uint8]any{1: view.URI}); err != nil {
+				s.logger.Debug("LAN PairOffer send failed", "error", err)
+				return
+			}
 		case protocol.MsgPairHello:
 			if err := s.handlePairHello(ctx, client, c); err != nil {
 				s.logger.Debug("LAN PairHello rejected", "error", err)
@@ -49,8 +70,27 @@ func (s *Service) ServeLANPairing(ctx context.Context, client *quictransport.Cli
 		default:
 			return
 		}
-		_ = client.SetReadDeadline(s.now().Add(time.Minute))
+		_ = client.SetReadDeadline(s.lanPairingReadDeadline(client.Result().PeerDeviceID))
 	}
+}
+
+// lanPairingReadDeadline keeps the connection open while this candidate's
+// SAS prompt is still valid. The old fixed one-minute deadline closed the
+// invitee's transport before the five-minute invitation expired, so a delayed
+// PairConfirm could be accepted locally by the candidate even though the
+// inviter had already dropped the connection.
+func (s *Service) lanPairingReadDeadline(peerID []byte) time.Time {
+	deadline := s.now().Add(time.Minute)
+	s.pair.mu.Lock()
+	srv := s.pair.servers[string(peerID)]
+	s.pair.mu.Unlock()
+	if srv == nil {
+		return deadline
+	}
+	if expires := time.UnixMilli(srv.InvitationExpiresAtMs()).Add(time.Second); expires.After(deadline) {
+		return expires
+	}
+	return deadline
 }
 
 // handleLANPairConfirm is the LAN twin of handlePairConfirm. The important
@@ -61,7 +101,12 @@ func (s *Service) handleLANPairConfirm(ctx context.Context, c frame.Control) err
 	var confirmedKey string
 	var confirmedServer *pairing.Server
 	s.pair.mu.Lock()
+	nowMs := s.now().UnixMilli()
 	for key, srv := range s.pair.servers {
+		if srv.InvitationExpiresAtMs() <= nowMs {
+			delete(s.pair.servers, key)
+			continue
+		}
 		res, err := srv.HandleConfirmControl(c)
 		if err != nil {
 			continue
@@ -83,5 +128,8 @@ func (s *Service) handleLANPairConfirm(ctx context.Context, c frame.Control) err
 		delete(s.pair.servers, confirmedKey)
 	}
 	s.pair.mu.Unlock()
+	if err == nil {
+		s.notifyPeersChanged()
+	}
 	return err
 }

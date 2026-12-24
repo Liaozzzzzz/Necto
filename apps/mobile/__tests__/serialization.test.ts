@@ -23,6 +23,7 @@ describe('mobile state serialization', () => {
         capabilities: BigInt('18446744073709551615') as any,
         idPub: new Uint8Array(32).fill(2), xPub: new Uint8Array(32).fill(3),
       }],
+      revokedPeerIds: ['ab'.repeat(16)],
     };
     const restored = deserializeSyncState(serializeSyncState(state))!;
     expect(restored.nextSeq).toBe(7);
@@ -30,6 +31,40 @@ describe('mobile state serialization', () => {
     expect(restored.peers[0].name).toBe('书房电脑');
     expect(restored.peers[0].capabilities).toBe(BigInt('18446744073709551615'));
     expect(restored.peers[0].idPub).toEqual(state.peers[0].idPub);
+    expect(restored.revokedPeerIds).toEqual(state.revokedPeerIds);
+  });
+
+  it('round-trips origin seqs, key receipt times and the pending outbox; old data still loads', () => {
+    const state: DeviceSessionState = {
+      nextSeq: 9,
+      keys: [{epoch: 2, key: new Uint8Array(32).fill(5), receivedAtMs: 1_700_000_000_000}],
+      seenMessageIds: [], seenEventIds: [], peers: [],
+      originSeqs: {ab: 12, cd: 3},
+      outbox: [{
+        msgId: 'ff'.repeat(16), payload: encodeBase64(new Uint8Array([1, 2, 3])),
+        createdAtMs: 1_700_000_000_001, attempts: 2, kind: 'clip',
+      }],
+    };
+    const restored = deserializeSyncState(serializeSyncState(state))!;
+    expect(restored.keys[0].receivedAtMs).toBe(1_700_000_000_000);
+    expect(restored.originSeqs).toEqual({ab: 12, cd: 3});
+    expect(restored.outbox).toEqual(state.outbox);
+
+    // Records written before these fields existed have neither.
+    const legacy = deserializeSyncState(JSON.stringify({
+      nextSeq: 1, keys: [{epoch: 1, key: encodeBase64(new Uint8Array(32).fill(1))}],
+      seenMessageIds: [], seenEventIds: [], peers: [],
+    }))!;
+    expect(legacy.originSeqs).toBeUndefined();
+    expect(legacy.outbox).toBeUndefined();
+    expect(legacy.keys[0].receivedAtMs).toBeUndefined();
+    // Malformed outbox rows are dropped rather than failing the whole load.
+    const partial = deserializeSyncState(JSON.stringify({
+      nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
+      outbox: [{msgId: 'x'}, {msgId: 'y', payload: 'AA==', createdAtMs: 1, attempts: 0, kind: 'notify'}],
+    }))!;
+    expect(partial.outbox).toHaveLength(1);
+    expect(partial.outbox?.[0].kind).toBe('notify');
   });
 
   it('parses bindings and malformed history defensively', () => {

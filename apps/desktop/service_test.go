@@ -156,6 +156,7 @@ func newAppTestEnv(t *testing.T) *appTestEnv {
 	}
 	t.Cleanup(func() { _ = app.close() })
 	env.app = app
+	selectTestLANNetworks(t, app)
 	return env
 }
 
@@ -329,7 +330,7 @@ func TestManualCapturePinDeleteSearchAndClear(t *testing.T) {
 	// Manual capture is a paired-mode action; an unpaired client is only a
 	// connection entry. A stand-in sync runtime keeps the local-only assertions
 	// below focused on history behaviour.
-	a.syncRT = &desktopSync{}
+	a.syncRT.Store(&desktopSync{})
 	_, _ = a.pollClipboard(false)
 	env.clip.copyText("  preserve spaces  ")
 	ev := mustCapture(t, a, env.clip.text)

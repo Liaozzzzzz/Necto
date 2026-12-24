@@ -26,6 +26,7 @@ beforeEach(() => {
 
 test('a send with no prior devices-page scan performs the full Wi-Fi scan before connecting', async () => {
   const runtime = new MobileRuntime();
+  (runtime as unknown as {settings: {lanNetworks: string[]}}).settings.lanNetworks = ['wlan0'];
   const identity = generateIdentity();
   const peer = generateIdentity();
   const peerHex = toHex(peer.deviceId);

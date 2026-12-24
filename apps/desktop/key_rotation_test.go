@@ -150,8 +150,8 @@ func TestDesktopReturnsToUnpairedStateAfterBeingRevoked(t *testing.T) {
 	if _, ok, err := env.app.store.GetHubBinding(context.Background()); err != nil || ok {
 		t.Fatalf("revoked desktop kept hub binding = ok:%v err:%v", ok, err)
 	}
-	if env.app.syncRT != nil && env.app.syncRT.keyStore != nil {
-		keys, err := env.app.syncRT.keyStore.LoadKnotKeys(context.Background(), f.rt.KnotID())
+	if rt := env.app.syncRT.Load(); rt != nil && rt.keyStore != nil {
+		keys, err := rt.keyStore.LoadKnotKeys(context.Background(), f.rt.KnotID())
 		if err != nil || len(keys) != 0 {
 			t.Fatalf("revoked desktop kept knot keys = %d, %v", len(keys), err)
 		}

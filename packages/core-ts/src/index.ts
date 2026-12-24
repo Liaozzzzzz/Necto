@@ -31,3 +31,5 @@ export * from "./relay_frame";
 export * from "./relay_client";
 export * from "./addressing";
 export * from "./filelist";
+export * from "./content_policy";
+export * from "./sensitive";

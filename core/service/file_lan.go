@@ -36,6 +36,13 @@ type lanFileClient interface {
 	Close() error
 }
 
+// LanPeerCapabilities is the capability set advertised when dialling a paired
+// LAN peer directly. Every direct dialer (envelopes, file drops) must present
+// the same set so the peer's negotiation does not depend on which path
+// connected first.
+const LanPeerCapabilities = uint64(protocol.CapText | protocol.CapFileDrop | protocol.CapManifest |
+	protocol.CapLazyFile | protocol.CapNotify | protocol.CapContentPolicy)
+
 // dialLANFileClient is replaceable in tests. It performs the same pinned QUIC
 // handshake as a normal member connection, but the endpoint is a LAN peer.
 type lanFileDialer func(ctx context.Context, id *identity.Identity, peer localstore.Peer, endpoint string) (lanFileClient, error)
@@ -50,7 +57,7 @@ var dialLANFileClient lanFileDialer = func(ctx context.Context, id *identity.Ide
 			return nil, errors.New("service: unexpected LAN file peer identity")
 		},
 		ExpectedServerID: append([]byte(nil), peer.DeviceID...),
-		Capabilities:     uint64(protocol.CapText | protocol.CapFileDrop | protocol.CapManifest | protocol.CapLazyFile),
+		Capabilities:     LanPeerCapabilities,
 		HandshakeTimeout: 2 * time.Second,
 	})
 }
@@ -164,6 +171,19 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 		return nil, errors.New("service: LAN file cancelled")
 	}
 	defer func() { _ = client.Close() }()
+	if s.localOnlyGroup {
+		// A file drop is often the first outbound direct session after a member
+		// change. Announce our tombstones here too instead of relying only on
+		// the accepted side's serveDirectPeer loop.
+		if controlSender, ok := client.(interface {
+			SendControl(protocol.MessageType, map[uint8]any) error
+		}); ok {
+			control := s.localRosterControl(ctx)
+			if err := controlSender.SendControl(control.Type, control.Msg); err != nil {
+				s.logger.Debug("direct file roster send failed", "error", err)
+			}
+		}
+	}
 
 	if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, offerBody, prepared.Offer.TransferID); err != nil {
 		return nil, err

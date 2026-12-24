@@ -240,6 +240,17 @@ export default function App() {
   }, [status?.paused, status?.paused_until_ms, refreshStatusOnly]);
 
   useEffect(() => {
+    // A LAN-only join can flip status.paired through the status event before
+    // the connection gate's onConnected callback triggers a full reload.
+    // Without this, status is paired while settings stays null and the shell
+    // is stuck on "正在载入…". Retry the settings load once a paired status
+    // exists without content; a real error is surfaced by the load itself.
+    if (status?.paired && !settings && !loading && !fatalError) {
+      reloadEverything();
+    }
+  }, [status?.paired, settings, loading, fatalError]);
+
+  useEffect(() => {
     if (!hasDesktopBridge()) {
       setBridgeMissing(true);
       setLoading(false);
@@ -932,6 +943,15 @@ export default function App() {
             )}
             {contentReady ? (
               content
+            ) : fatalError ? (
+              <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
+                <Icon name="alert" size={24} className="text-danger" />
+                <p className="mt-4 font-display text-[20px] font-semibold text-ink">加载失败</p>
+                <p className="mt-1 max-w-[540px] text-[12px] leading-relaxed text-muted">{fatalError}</p>
+                <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={handleRefresh}>
+                  重试
+                </button>
+              </div>
             ) : (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="spinner" size={24} className="animate-spin text-vermilion" />

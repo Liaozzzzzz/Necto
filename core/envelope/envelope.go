@@ -52,6 +52,13 @@ type Header struct {
 	// outside AAD_bytes so old peers ignore it; it is not authenticated and is
 	// only used to fold related envelopes into one admin queue row.
 	ThreadID []byte
+	// Backlog marks a message that was queued because the sender had no live
+	// path to the recipient at creation time (or a retry of such a queued
+	// item). It lets the receiver enforce its reconnect-catch-up policy
+	// without comparing the sender's wall clock with its own. Like ThreadID it
+	// is a clear hint outside AAD_bytes; it cannot grant access or change
+	// which applier runs and an altered value can only suppress delivery.
+	Backlog bool
 }
 
 // Envelope is a complete content-layer envelope.
@@ -164,6 +171,9 @@ func (e Envelope) Encode() ([]byte, error) {
 	if len(e.ThreadID) != 0 {
 		fields[12] = e.ThreadID
 	}
+	if e.Backlog {
+		fields[13] = true
+	}
 	b, err := codec.Encode(fields)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
@@ -231,6 +241,11 @@ func Decode(data []byte) (Envelope, error) {
 	if raw, ok := m[12]; ok && raw != nil {
 		if e.ThreadID, err = codec.AsBytes(raw); err != nil {
 			return e, fmt.Errorf("%w: thread_id: %v", ErrBadEnvelope, err)
+		}
+	}
+	if raw, ok := m[13]; ok {
+		if flag, ok := raw.(bool); ok {
+			e.Backlog = flag
 		}
 	}
 	if err := e.Validate(); err != nil {

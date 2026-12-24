@@ -6,6 +6,8 @@ import {useNectoRuntime} from '@/hooks';
 import OnboardingPage from '@/pages/onboarding';
 import styles from '@/styles/app.styles';
 import Layout from './Layout';
+import {PairRequestDialog} from '@/components';
+import {mobileRuntime as runtime} from '@/services/app-runtime';
 
 export default function App(): React.JSX.Element {
   const snapshot = useNectoRuntime();
@@ -25,6 +27,11 @@ export default function App(): React.JSX.Element {
         ) : (
           <OnboardingPage snapshot={snapshot} />
         )}
+        <PairRequestDialog
+          request={snapshot.lanPairRequest ?? null}
+          onAccept={() => runtime.answerLanPairRequest(true)}
+          onReject={() => runtime.answerLanPairRequest(false)}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );

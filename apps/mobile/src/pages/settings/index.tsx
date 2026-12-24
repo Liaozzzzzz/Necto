@@ -15,6 +15,7 @@ import {BatterySection} from '@/pages/settings/BatterySettings';
 import {DeviceSection} from '@/pages/settings/DeviceSettings';
 import {LimitsSection} from '@/pages/settings/LimitSettings';
 import {NotificationsSection} from '@/pages/settings/NotificationSettings';
+import {PermissionSection} from '@/pages/settings/PermissionSettings';
 import {
   SettingsMenu,
   type SettingsSectionKey,
@@ -52,6 +53,8 @@ function renderSection(
       return <DeviceSection snapshot={snapshot} onBack={onBack} />;
     case 'sync':
       return <SyncSection snapshot={snapshot} onBack={onBack} />;
+    case 'permissions':
+      return <PermissionSection snapshot={snapshot} onBack={onBack} />;
     case 'limits':
       return <LimitsSection snapshot={snapshot} onBack={onBack} />;
     case 'notifications':

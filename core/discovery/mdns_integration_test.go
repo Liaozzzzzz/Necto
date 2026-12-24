@@ -17,7 +17,7 @@ func TestAdvertiseAndResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	fp := bytes.Repeat([]byte{0x5a}, 8)
-	advertised, err := Advertise(AdvertiseOptions{Port: 45679, DeviceID: id, Fingerprint: fp})
+	advertised, err := Advertise(AdvertiseOptions{Port: 45679, DeviceID: id, Fingerprint: fp, Name: "Necto Test"})
 	if err != nil {
 		t.Skipf("mDNS multicast unavailable in this environment: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestAdvertiseAndResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve own advertisement: %v", err)
 	}
-	if entry.Port != 45679 || entry.DeviceID != bytesToHex(id) || entry.Address == "" {
+	if entry.Port != 45679 || entry.DeviceID != bytesToHex(id) || entry.Address == "" || entry.Name != "Necto Test" {
 		t.Fatalf("resolved entry = %+v", entry)
 	}
 }

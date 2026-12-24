@@ -1,13 +1,15 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   encodePairWrap, generateIdentity, sealPairWrap, type KeyEntry, type PairingJoinResult,
 } from "@necto/core-ts";
 import { SendPage } from "./SendPage";
 import { clearMemberState, memberStateFromPairing, saveMemberState } from "../lib/member";
-import { connectStoredMember, persistMemberSequence } from "../lib/memberAccess";
+import {
+  connectStoredMember, persistMemberSequence, unlockWithPairingUri,
+} from "../lib/memberAccess";
 import { fetchDevices } from "../lib/api";
 import type { DeviceItem } from "@necto/web-shared";
 
@@ -158,6 +160,26 @@ describe("SendPage", () => {
       recipients: [Uint8Array.from({ length: 16 }, () => 0x11)],
     }));
     expect(await screen.findByRole("status")).toHaveTextContent("已发送给选中的 1 台设备。");
+  });
+
+  it("shows the inviter name in the custom pairing SAS dialog", async () => {
+    let answer: boolean | undefined;
+    vi.mocked(unlockWithPairingUri).mockImplementation(async (_uri, options) => {
+      answer = await options?.confirmSAS?.("123456", {
+        deviceId: new Uint8Array(16), name: "书房电脑",
+      });
+      throw new Error("test stops after the SAS answer");
+    });
+    const user = userEvent.setup();
+    render(<SendPage />);
+    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+    await user.click(screen.getByRole("button", { name: /配对并连接/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "核对另一台设备上的验证码" });
+    expect(within(dialog).getByText(/加入「书房电脑」的设备组/)).toBeInTheDocument();
+    expect(within(dialog).getByText("123456")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "确认一致" }));
+    await vi.waitFor(() => expect(answer).toBe(true));
   });
 
 });

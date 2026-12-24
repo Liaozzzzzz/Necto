@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Text, View} from 'react-native';
+import {Pressable, Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {
@@ -9,10 +9,12 @@ import {
   Panel,
   Select,
   StatusBadge,
+  TextField,
 } from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
+import {nectoNative, type LanInterfaceInfo} from '@/services/native';
 import styles from './SyncSettings.styles';
 
 const RECONNECT_PAUSE_OPTIONS = [
@@ -32,9 +34,14 @@ export function SyncSection({
   onBack: () => void;
 }) {
   const {showToast} = useAppToast();
-  const [busy, setBusy] = useState<'pause' | 'reconnect' | 'pause-reconnect' | 'resume-reconnect' | null>(null);
+  const [busy, setBusy] = useState<'pause' | 'reconnect' | 'pause-reconnect' | 'resume-reconnect' | 'catchup' | null>(null);
   const [pauseMinutes, setPauseMinutes] = useState(60);
   const [clockMs, setClockMs] = useState(() => Date.now());
+  const [lanInterfaces, setLanInterfaces] = useState<LanInterfaceInfo[]>([]);
+  const [lanBusy, setLanBusy] = useState(false);
+  const [bindServerURL, setBindServerURL] = useState('');
+  const [bindToken, setBindToken] = useState('');
+  const [bindBusy, setBindBusy] = useState(false);
 
   const togglePause = async () => {
     if (busy) return;
@@ -93,6 +100,83 @@ export function SyncSection({
     }
   };
 
+  const toggleCatchUp = async () => {
+    if (busy) return;
+    setBusy('catchup');
+    const next = snapshot.catchUpEnabled === false;
+    try {
+      await runtime.setCatchUpEnabled(next);
+      showToast(next ? '重连后会补齐错过的内容。' : '重连后将拒绝离线积压，发送端会显示已拒绝。');
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loadLanInterfaces = async () => {
+    if (!nectoNative || typeof nectoNative.listLanInterfaces !== 'function') {
+      setLanInterfaces([]);
+      return;
+    }
+    try {
+      setLanInterfaces(await nectoNative.listLanInterfaces());
+    } catch {
+      setLanInterfaces([]);
+    }
+  };
+
+  useEffect(() => {
+    void loadLanInterfaces();
+  }, []);
+
+  const toggleLan = async (enabled: boolean) => {
+    if (lanBusy) return;
+    setLanBusy(true);
+    try {
+      await runtime.setLanEnabled(enabled);
+      showToast(enabled ? '局域网直连已开启。' : '局域网直连已关闭，服务器连接不受影响。');
+      await loadLanInterfaces();
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const toggleLanNetwork = async (id: string) => {
+    if (lanBusy) return;
+    const all = lanInterfaces.filter(item => item.up).map(item => item.id);
+    const selected = snapshot.lanNetworks == null ? all : snapshot.lanNetworks;
+    const next = selected.includes(id)
+      ? selected.filter(item => item !== id)
+      : [...selected, id];
+    setLanBusy(true);
+    try {
+      await runtime.setLanNetworks(next);
+      await loadLanInterfaces();
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
+  const bindServer = async () => {
+    if (bindBusy || !bindServerURL.trim()) return;
+    setBindBusy(true);
+    try {
+      const hadToken = Boolean(bindToken.trim());
+      await runtime.connectLocalGroupToServer(bindServerURL.trim(), bindToken.trim());
+      setBindToken('');
+      showToast(hadToken ? '已把局域网设备组绑定到服务器。' : '已连接到服务器上的设备组。');
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setBindBusy(false);
+    }
+  };
+
   const reconnectPausedUntil = snapshot.reconnectPausedUntilMs ?? 0;
   const reconnectPaused = reconnectPausedUntil > clockMs;
 
@@ -141,6 +225,119 @@ export function SyncSection({
           />
         </View>
         {snapshot.error ? <ErrorBanner message={snapshot.error} /> : null}
+      </Panel>
+      <Panel>
+        <Text style={ui.eyebrow}>LAN · 局域网直连</Text>
+        <Text style={ui.sectionTitle}>局域网模式</Text>
+        <Text style={ui.body}>
+          开启后只在你勾选的网络中使用局域网连接和配对；关闭后服务器路径仍然可用。Android 同一时间通常只有一个活动网络，系统只允许当前活动网络监听。
+        </Text>
+        <Button
+          label={lanBusy ? '正在应用…' : snapshot.lanEnabled === false ? '开启局域网' : '关闭局域网'}
+          variant="secondary"
+          disabled={lanBusy}
+          onPress={() => void toggleLan(snapshot.lanEnabled === false)}
+          style={styles.fullButton}
+        />
+        {snapshot.lanEnabled !== false ? (
+          <>
+            <Text style={[ui.eyebrow, styles.lanSectionLabel]}>允许使用的网络</Text>
+            {lanInterfaces.length === 0 ? (
+              <Text style={ui.footnote}>当前没有可用网络，或此版本不支持读取网络列表。</Text>
+            ) : (
+              lanInterfaces.map(item => {
+                const all = lanInterfaces.filter(candidate => candidate.up).map(candidate => candidate.id);
+                const selected = snapshot.lanNetworks == null
+                  ? all.includes(item.id)
+                  : snapshot.lanNetworks.includes(item.id);
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{checked: selected, disabled: lanBusy || !item.up}}
+                    accessibilityLabel={`在网络 ${item.id} 上允许局域网直连`}
+                    disabled={lanBusy || !item.up}
+                    onPress={() => void toggleLanNetwork(item.id)}
+                    style={[styles.lanNetworkRow, selected && styles.lanNetworkRowSelected]}>
+                    <View style={[styles.lanCheck, selected && styles.lanCheckSelected]}>
+                      <Text style={styles.lanCheckMark}>{selected ? '✓' : ''}</Text>
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={styles.lanNetworkName}>
+                        {item.name}{item.active ? ' · 当前活动' : ''}
+                      </Text>
+                      <Text style={styles.lanNetworkAddresses}>
+                        {item.addresses.length === 0
+                          ? '尚无地址'
+                          : item.addresses.map(address => {
+                              if (!selected || !snapshot.lanPort) return address;
+                              const host = address.includes(':') ? `[${address}]` : address;
+                              return `${host}:${snapshot.lanPort}`;
+                            }).join(' / ')}
+                      </Text>
+                      {!item.up ? <Text style={ui.footnote}>等待该网络</Text> : null}
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+            <Text style={ui.footnote}>
+              {snapshot.lanPort ? `实际监听端口：UDP ${snapshot.lanPort}。` : '当前未监听局域网端口。'}
+              {' '}勾选列表与端口为实时值；网络暂不可用时保留选择。
+            </Text>
+          </>
+        ) : null}
+      </Panel>
+      {snapshot.localOnly ? (
+        <Panel>
+          <Text style={ui.eyebrow}>SERVER · 服务器连接</Text>
+          <Text style={ui.sectionTitle}>把局域网设备组绑定到服务器</Text>
+          <Text style={ui.body}>
+            服务器管理员先运行 “necto pair bind-token” 生成一次性令牌。第一台设备填写服务器地址和令牌；完成准入后，其他成员只填同一个服务器地址即可。
+          </Text>
+          <TextField
+            value={bindServerURL}
+            onChangeText={setBindServerURL}
+            placeholder="http://192.168.1.10:8080"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!bindBusy}
+            style={styles.bindInput}
+          />
+          <TextField
+            value={bindToken}
+            onChangeText={setBindToken}
+            placeholder="一次性绑定令牌（其他成员可留空）"
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            editable={!bindBusy}
+            style={styles.bindInput}
+          />
+          <Button
+            label={bindBusy ? '正在绑定…' : '绑定到服务器'}
+            variant="secondary"
+            disabled={bindBusy || !bindServerURL.trim()}
+            onPress={() => void bindServer()}
+            style={styles.fullButton}
+          />
+        </Panel>
+      ) : null}
+      <Panel>
+        <Text style={ui.eyebrow}>CATCH-UP · 重连补齐</Text>
+        <Text style={ui.sectionTitle}>补齐错过的内容</Text>
+        <Text style={ui.body}>
+          开启后，重新连接服务器或局域网设备时会接收离线期间产生的剪贴板内容和文件。关闭后，这些积压会在下载正文前被拒绝，发送端会同步显示「已拒绝」。
+        </Text>
+        <Button
+          label={busy === 'catchup'
+            ? '正在保存…'
+            : snapshot.catchUpEnabled === false ? '开启补齐' : '关闭补齐'}
+          variant="secondary"
+          disabled={busy !== null}
+          onPress={() => void toggleCatchUp()}
+          style={styles.fullButton}
+        />
       </Panel>
       <Panel>
         <Text style={ui.eyebrow}>RECONNECT · 自动重连</Text>

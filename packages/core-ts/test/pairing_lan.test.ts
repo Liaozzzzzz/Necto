@@ -52,11 +52,12 @@ describe("LAN pairing", () => {
     let serverSession: PairingServer | null = null;
     let serverResult: ReturnType<PairingServer["handleConfirm"]> | null = null;
     let seenSAS = "";
+    let seenInviter = "";
     const acceptPromise = server.accept(1000);
     const joinPromise = joinPairingViaLan(uriText, candidate, {
       bridge, endpoint: server.address, nowMs: 10_001, timeoutMs: 2000, capabilities: 0x1b,
       deviceName: "New PC", platform: 0,
-      confirmSAS: (sas) => { seenSAS = sas; return true; },
+      confirmSAS: (sas, peer) => { seenSAS = sas; seenInviter = peer.name ?? ""; return true; },
     });
     const accepted = await acceptPromise;
     expect(accepted.result.needsPairing).toBe(true);
@@ -80,9 +81,13 @@ describe("LAN pairing", () => {
     const confirmControl = decodeControl(confirm.payload);
     expect(confirmControl.type).toBe(MessageTypes.PairConfirm);
     serverResult = serverSession.handleConfirm(encodeCbor(confirmControl.msg));
+    // The inviter closes only after processing the confirmation; the
+    // candidate waits for this so its final frame cannot be lost.
+    accepted.close();
 
     const joined = await joinPromise;
     expect(seenSAS).toBe(pairingSAS(serverResult.transcript));
+    expect(seenInviter).toBe("Phone");
     expect(joined.sas).toBe(seenSAS);
     expect(joined.inviterName).toBe("Phone");
     expect(joined.inviterPlatform).toBe(3);
@@ -98,7 +103,6 @@ describe("LAN pairing", () => {
     expect(bytesEqual(joined.hub.ed25519Public, inviter.ed25519Public)).toBe(true);
     expect(bytesEqual(serverResult.peerDeviceId, candidate.deviceId)).toBe(true);
 
-    accepted.close();
     await server.close();
   });
 

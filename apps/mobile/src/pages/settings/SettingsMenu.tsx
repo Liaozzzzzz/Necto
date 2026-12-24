@@ -1,6 +1,7 @@
 import React from 'react';
 import {Pressable, Text, View} from 'react-native';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import {ContentTypeCount} from '@necto/core-ts';
+import {normalizeSyncPermissions, type RuntimeSnapshot} from '@/services/runtime';
 import {Chevron, Panel, PageHeading} from '@/components';
 import {statusLabel} from '@/utils';
 import {ui} from '@/styles/common.styles';
@@ -9,6 +10,7 @@ import styles from './SettingsMenu.styles';
 export type SettingsSectionKey =
   | 'device'
   | 'sync'
+  | 'permissions'
   | 'limits'
   | 'notifications'
   | 'battery'
@@ -76,6 +78,13 @@ export function SettingsMenu({
       : '未忽略电池优化（可能被系统休眠）';
   const fileLimit = snapshot.maxConcurrentIncomingFiles ?? 3;
   const clipAge = snapshot.autoApplyMaxAgeMinutes ?? 10;
+  const permissions = normalizeSyncPermissions(snapshot.syncPermissions);
+  const count = (mask: number) =>
+    Array.from({length: ContentTypeCount}, (_, type) => type)
+      .filter(type => ((mask >>> type) & 1) === 1).length;
+  const permissionSummary =
+    `全局 · 发送 ${count(permissions.sendMask)}/${ContentTypeCount} 类` +
+    ` · 接收 ${count(permissions.recvMask)}/${ContentTypeCount} 类`;
 
   return (
     <>
@@ -108,6 +117,14 @@ export function SettingsMenu({
           summary={`同时接收 ${fileLimit} 个文件 · 自动应用 ${clipAge} 分钟`}
           last={false}
           onPress={() => onOpen('limits')}
+        />
+        <MenuRow
+          testID="settings-open-permissions"
+          glyph="⇄"
+          title="同步权限"
+          summary={permissionSummary}
+          last={false}
+          onPress={() => onOpen('permissions')}
         />
         <MenuRow
           testID="settings-open-notifications"

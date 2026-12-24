@@ -5,6 +5,7 @@ import { cn } from "../lib/cn";
 import type {
   DesktopDevice,
   DesktopInvitation,
+  DesktopPairRequest,
   DesktopPairingPending,
   DesktopStatus,
   ToastTone,
@@ -16,6 +17,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MessageDialog } from "../components/MessageDialog";
 import { JoinSasDialog } from "../components/JoinSasDialog";
 import { LanCandidatesNotice } from "../components/LanCandidatesNotice";
+import { CONTENT_MASK_ALL, CONTENT_TYPES, contentLabels, maskAllows } from "../lib/content";
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -61,11 +63,13 @@ function deviceIcon(device: DesktopDevice): IconName {
 function DeviceRow({
   device,
   onAskRevoke,
+  onEditPermissions,
   lanProbing,
   onProbeLan,
 }: {
   device: DesktopDevice;
   onAskRevoke: (device: DesktopDevice) => void;
+  onEditPermissions: (device: DesktopDevice) => void;
   lanProbing: boolean;
   onProbeLan: (device: DesktopDevice) => void;
 }) {
@@ -106,6 +110,26 @@ function DeviceRow({
               <span>最后在线：{formatRelativeTime(device.last_seen_ms)}</span>
             </>
           )}
+          {!device.local && !device.online && device.lan_discovered && (
+            <>
+              <span>·</span>
+              <span>局域网发现（未连接）</span>
+            </>
+          )}
+          {!device.local && device.online && (
+            <>
+              <span>·</span>
+              <span>
+                {device.server_online && device.direct_online
+                  ? "服务器与局域网均已连接"
+                  : device.direct_online
+                    ? "已通过局域网连接"
+                    : device.server_online
+                      ? "已通过服务器连接"
+                      : "已在局域网发现"}
+              </span>
+            </>
+          )}
         </p>
       </div>
       <span
@@ -118,16 +142,131 @@ function DeviceRow({
         {device.online ? "在线" : "离线"}
       </span>
       {!device.local && (
-        <button
-          type="button"
-          className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
-          onClick={() => onAskRevoke(device)}
-          aria-label={`移除设备 ${device.name || "未命名设备"}`}
-        >
-          移除
-        </button>
+        <>
+          <button
+            type="button"
+            className="shrink-0 rounded-lg border border-line px-2 py-1 text-[10.5px] font-medium text-ink-soft transition hover:bg-paper-deep"
+            onClick={() => onEditPermissions(device)}
+            aria-label={`管理内容权限 ${device.name || "未命名设备"}`}
+          >
+            权限
+          </button>
+          <button
+            type="button"
+            className="shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium text-danger transition hover:bg-danger-soft"
+            onClick={() => onAskRevoke(device)}
+            aria-label={`移除设备 ${device.name || "未命名设备"}`}
+          >
+            移除
+          </button>
+        </>
       )}
     </li>
+  );
+}
+
+function PermissionSwitch({
+  label,
+  checked,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition disabled:opacity-50",
+        checked ? "bg-moss-soft text-moss" : "bg-paper-deep text-muted",
+      )}
+    >
+      {checked ? "允许" : "关闭"}
+    </button>
+  );
+}
+
+function ContentPermissionPanel({
+  device,
+  busyKey,
+  onToggle,
+  onClose,
+}: {
+  device: DesktopDevice;
+  busyKey: string;
+  onToggle: (device: DesktopDevice, type: number, direction: "send" | "recv") => void;
+  onClose: () => void;
+}) {
+  const sendMask = device.send_mask ?? CONTENT_MASK_ALL;
+  const recvMask = device.receive_mask ?? CONTENT_MASK_ALL;
+  const remoteRecv = device.remote_recv_mask ?? CONTENT_MASK_ALL;
+  const remoteSend = device.remote_send_mask ?? CONTENT_MASK_ALL;
+  return (
+    <section className={cn(panel, "mt-4 p-5")} aria-labelledby="content-permissions-title">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className={eyebrow}>CONTENT PERMISSIONS · 内容权限</p>
+          <h3 id="content-permissions-title" className="mt-1 font-display text-[20px] font-semibold text-ink">
+            {device.name || "未命名设备"}
+          </h3>
+          <p className="mt-1.5 max-w-[700px] text-[11px] leading-relaxed text-muted">
+            发送需要两边都允许；关闭接收后，对方不会上传这类内容，未及时同步时也会在下载前被拒绝。
+          </p>
+        </div>
+        <button type="button" className="rounded-lg px-2.5 py-1 text-[11px] text-muted hover:bg-paper-deep" onClick={onClose}>
+          收起
+        </button>
+      </div>
+      <div className="mt-4 overflow-hidden rounded-xl border border-line/70">
+        <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 bg-paper-deep px-3 py-2 text-[10px] font-semibold text-muted">
+          <span>内容类别</span>
+          <span>向它发送</span>
+          <span>允许它发来</span>
+        </div>
+        {CONTENT_TYPES.map((item, index) => {
+          const send = maskAllows(sendMask, item.mask);
+          const recv = maskAllows(recvMask, item.mask);
+          const remoteAllowsSend = maskAllows(remoteRecv, item.mask);
+          return (
+            <div
+              key={item.key}
+              className="grid grid-cols-[1fr_7rem_7rem] items-center gap-2 border-t border-line/60 px-3 py-2.5"
+            >
+              <div>
+                <p className="text-[12px] font-medium text-ink-soft">{item.label}</p>
+                {send && !remoteAllowsSend && (
+                  <p className="mt-0.5 text-[10px] text-danger">对方当前未允许接收{item.label}</p>
+                )}
+              </div>
+              <PermissionSwitch
+                label={`允许向该设备发送${item.label}`}
+                checked={send}
+                disabled={busyKey === `${device.device_id}:${index}:send`}
+                onClick={() => onToggle(device, index, "send")}
+              />
+              <PermissionSwitch
+                label={`允许该设备发来${item.label}`}
+                checked={recv}
+                disabled={busyKey === `${device.device_id}:${index}:recv`}
+                onClick={() => onToggle(device, index, "recv")}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
+        对方最近声明的接收范围：{contentLabels(remoteRecv) || "无"}；允许向本机发送的范围：
+        {contentLabels(remoteSend) || "无"}。已经送达的内容不会因关闭权限而撤回。
+      </p>
+    </section>
   );
 }
 
@@ -137,18 +276,47 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [uri, setUri] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinSas, setJoinSas] = useState<string | null>(null);
+  const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
+  const [joinViaInvitation, setJoinViaInvitation] = useState(false);
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [creatingLocal, setCreatingLocal] = useState(false);
+  const [pairingLAN, setPairingLAN] = useState<string | null>(null);
+  const [invitingLAN, setInvitingLAN] = useState<string | null>(null);
+  const [serverURL, setServerURL] = useState("");
+  const [bindToken, setBindToken] = useState("");
+  const [bindingServer, setBindingServer] = useState(false);
+  const [serverBindError, setServerBindError] = useState("");
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
+  const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
+  const [pairRequestBusy, setPairRequestBusy] = useState(false);
   const [acknowledgedSas, setAcknowledgedSas] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
   const [lanProbing, setLanProbing] = useState<string | null>(null);
+  const [hideOffline, setHideOffline] = useState(() => {
+    try {
+      return window.localStorage.getItem("necto.hideOffline") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [permissionDeviceID, setPermissionDeviceID] = useState<string | null>(null);
+  const [permissionBusyKey, setPermissionBusyKey] = useState("");
   const baselineCount = useRef(0);
   const pendingSeen = useRef(false);
   const emptyPendingPolls = useRef(0);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("necto.hideOffline", hideOffline ? "1" : "0");
+    } catch {
+      // A private WebView may refuse localStorage; the view filter still works
+      // for this run, it just will not be remembered.
+    }
+  }, [hideOffline]);
 
   const loadDevices = useCallback(async () => {
     try {
@@ -166,11 +334,48 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   }, [loadDevices, status.paired, status.online]);
 
   useEffect(() => {
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const next = await desktop.pendingPairRequests();
+        if (!stopped) setPairRequests(next);
+      } catch {
+        // A transient runtime error must not leave a stale approval prompt.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 1000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [status.paired]);
+
+  async function answerPairRequest(accept: boolean) {
+    const request = pairRequests[0];
+    if (!request || pairRequestBusy) return;
+    setPairRequestBusy(true);
+    try {
+      await desktop.answerPairRequest(request.device_id, accept);
+      setPairRequests((current) => current.filter((item) => item.device_id !== request.device_id));
+      onToast(
+        accept ? `已允许 ${request.name || shortDeviceId(request.device_id)} 的配对请求。` : "已拒绝配对请求。",
+        accept ? "success" : "info",
+      );
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setPairRequestBusy(false);
+    }
+  }
+
+  useEffect(() => {
     // JoinHub blocks while the user compares this SAS. The native Windows
     // message box ignores custom button labels, so this modal lives in the app.
-    return desktop.onPairingJoinSas((sas) => {
+    return desktop.onPairingJoinSas((sas, inviterName) => {
       setJoinConfirmBusy(false);
       setJoinSas(sas);
+      setJoinInviterName(inviterName ?? null);
     });
   }, []);
 
@@ -201,12 +406,18 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   }, [loadDevices, onRefreshStatus]);
 
   useEffect(() => {
-    if (!invite) return;
     setNow(Date.now());
     const ticker = window.setInterval(() => setNow(Date.now()), 1000);
     const poller = window.setInterval(() => {
       void (async () => {
         try {
+          if (!invite) {
+            // A LAN click request creates its invitation without opening the
+            // QR card. Still poll pending SAS so the local user can compare
+            // the code before the candidate confirms.
+            setPending(await desktop.pendingPairings());
+            return;
+          }
           const [nextDevices, nextPending] = await Promise.all([
             desktop.getDevices(),
             desktop.pendingPairings(),
@@ -229,7 +440,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               emptyPendingPolls.current = 0;
               setInvite(null);
               setPending([]);
-              onToast("新设备未完成配对，这个配对码已失效。请重新生成配对码。", "danger");
+              onToast("新设备拒绝加入，这个配对码已失效。请重新生成配对码。", "danger");
             } else {
               setPending(nextPending);
             }
@@ -262,10 +473,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     if (!candidate || joining) return;
     setJoining(true);
     setJoinSas(null);
+    setJoinInviterName(null);
+    setJoinViaInvitation(false);
     try {
-      const result = await desktop.joinHub(candidate);
+      await desktop.joinHub(candidate);
       setUri("");
-      onToast(`配对成功。验证码：${result.sas}。正在开始同步。`, "success");
+      onToast("配对成功。正在开始同步。", "success");
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
@@ -273,7 +486,38 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     } finally {
       setJoining(false);
       setJoinSas(null);
+      setJoinInviterName(null);
       setJoinConfirmBusy(false);
+    }
+  }
+
+  async function handleCreateLocalGroup() {
+    if (creatingLocal) return;
+    setCreatingLocal(true);
+    try {
+      await desktop.createLocalGroup();
+      await onRefreshStatus();
+      onToast("已创建仅局域网设备组。请生成配对码，让同一局域网内的另一台设备加入。", "success");
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setCreatingLocal(false);
+    }
+  }
+
+  async function handlePairLAN(lan: DesktopStatus["lan_devices"][number]) {
+    if (pairingLAN) return;
+    setPairingLAN(lan.device_id);
+    setJoinViaInvitation(true);
+    try {
+      await desktop.pairLanDiscovered(lan.device_id);
+      await onRefreshStatus();
+      onToast("已通过局域网发起配对。请在提示中核对 6 位验证码。", "success");
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setPairingLAN(null);
+      setJoinViaInvitation(false);
     }
   }
 
@@ -295,6 +539,15 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     setInviteBusy(true);
     try {
       const next = await desktop.createPairingInvitation();
+      adoptInvitation(next);
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  function adoptInvitation(next: DesktopInvitation) {
       baselineCount.current = devices.length;
       pendingSeen.current = false;
       emptyPendingPolls.current = 0;
@@ -302,10 +555,41 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       setPending([]);
       setInvite(next);
       setNow(Date.now());
+  }
+
+  async function handleInviteLAN(lan: DesktopStatus["lan_devices"][number]) {
+    if (invitingLAN) return;
+    setInvitingLAN(lan.device_id);
+    try {
+      const next = await desktop.inviteLanDiscovered(lan.device_id);
+      adoptInvitation(next);
+      onToast("已向局域网设备发出配对邀请；对方确认后，请在这里核对 6 位验证码。", "success");
     } catch (caught) {
       onToast(errorText(caught), "danger");
     } finally {
-      setInviteBusy(false);
+      setInvitingLAN(null);
+    }
+  }
+
+  async function bindServer() {
+    if (bindingServer || !serverURL.trim()) return;
+    setBindingServer(true);
+    setServerBindError("");
+    try {
+      await desktop.connectLocalGroupToServer(serverURL.trim(), bindToken.trim());
+      setBindToken("");
+      await onRefreshStatus();
+      await loadDevices();
+      onToast(
+        bindToken.trim()
+          ? "已把局域网设备组绑定到服务器，其他成员可用同一个服务器地址接入。"
+          : "已连接到当前服务器设备组。",
+        "success",
+      );
+    } catch (caught) {
+      setServerBindError(errorText(caught));
+    } finally {
+      setBindingServer(false);
     }
   }
 
@@ -315,7 +599,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       await navigator.clipboard.writeText(invite.uri);
       onToast("配对码已复制。请在另一台设备上打开 Necto 的配对入口并粘贴。", "success");
     } catch {
-      onToast("无法访问剪贴板，请手动选中配对码后复制。", "info");
+      onToast("无法访问剪贴板。请重试，或重新生成配对码。", "info");
     }
   }
 
@@ -332,13 +616,32 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         onToast(`已移除 ${name}。安全密钥已更新为第 ${epoch} 版。`, "success");
       }
       setSecurityAction(null);
-      await loadDevices();
-      await onRefreshStatus();
     } catch (caught) {
       onToast(errorText(caught), "danger");
       setSecurityAction(null);
     } finally {
       setSecurityBusy(false);
+      await loadDevices();
+      await onRefreshStatus();
+    }
+  }
+
+  async function togglePermission(device: DesktopDevice, type: number, direction: "send" | "recv") {
+    const key = `${device.device_id}:${type}:${direction}`;
+    if (permissionBusyKey) return;
+    const bit = 1 << type;
+    const sendMask = device.send_mask ?? CONTENT_MASK_ALL;
+    const recvMask = device.receive_mask ?? CONTENT_MASK_ALL;
+    const nextSend = direction === "send" ? sendMask ^ bit : sendMask;
+    const nextRecv = direction === "recv" ? recvMask ^ bit : recvMask;
+    setPermissionBusyKey(key);
+    try {
+      await desktop.setPeerPermissions(device.device_id, nextSend, nextRecv);
+      await loadDevices();
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setPermissionBusyKey("");
     }
   }
 
@@ -349,6 +652,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const onlinePeers = devices.filter((device) => !device.local && device.online).length;
   const lanDevices = status.lan_devices ?? [];
   const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
+  const visibleDevices = hideOffline
+    ? devices.filter((device) => device.local || device.online)
+    : devices;
+  const permissionDevice = permissionDeviceID
+    ? devices.find((device) => device.device_id === permissionDeviceID) ?? null
+    : null;
 
   function acknowledgeSas() {
     if (!activeSas) return;
@@ -380,6 +689,61 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             : "从已配对的设备获取配对码，粘贴到下方完成配对。"
         }
       />
+
+      {status.local_only && (
+        <section className={cn(panel, "mt-5 p-5")} aria-labelledby="bind-server-title">
+          <p className={eyebrow}>SERVER · 服务器连接</p>
+          <h2 id="bind-server-title" className="mt-1 font-display text-[20px] font-semibold text-ink">
+            把局域网设备组绑定到服务器
+          </h2>
+          <p className="mt-1.5 max-w-[760px] text-[11px] leading-relaxed text-muted">
+            服务器管理员先运行 <code>necto pair bind-token</code> 生成一次性令牌。第一台设备填写服务器地址和令牌；
+            服务器完成准入后，其余成员只需填写同一个服务器地址，不需要重复使用令牌。
+          </p>
+          <div className="mt-3 flex flex-col gap-2.5 md:flex-row">
+            <label className="flex-1">
+              <span className="mb-1 block text-[10.5px] font-semibold text-ink-soft">服务器地址</span>
+              <input
+                type="url"
+                value={serverURL}
+                onChange={(event) => setServerURL(event.target.value)}
+                placeholder="http://192.168.1.10:8080"
+                className={inputClass}
+                disabled={bindingServer}
+                autoComplete="off"
+              />
+            </label>
+            <label className="flex-1">
+              <span className="mb-1 block text-[10.5px] font-semibold text-ink-soft">一次性绑定令牌（主设备填写）</span>
+              <input
+                type="password"
+                value={bindToken}
+                onChange={(event) => setBindToken(event.target.value)}
+                placeholder="其他成员可留空，直接填服务器地址"
+                className={inputClass}
+                disabled={bindingServer}
+                autoComplete="off"
+              />
+            </label>
+          </div>
+          {serverBindError && (
+            <div className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11px] text-danger" role="alert">
+              {serverBindError}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={buttonPrimary}
+              disabled={bindingServer || !serverURL.trim()}
+              onClick={() => void bindServer()}
+            >
+              {bindingServer ? "正在绑定…" : "绑定到服务器"}
+            </button>
+            <span className="text-[10.5px] text-muted">绑定不会上传已经送达的本地历史；它只让服务器开始为这个组转发之后的内容。</span>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section className={cn(panel, "relative overflow-hidden p-6")}>
@@ -485,6 +849,32 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           {!status.revoked && (
             <LanCandidatesNotice candidates={status.lan_candidates} className="mt-4" />
           )}
+          {status.lan_devices.length > 0 && (
+            <ul className="mt-3 grid gap-2 md:grid-cols-2" aria-label="可点击配对的局域网设备">
+              {status.lan_devices.map((lan) => (
+                <li
+                  key={lan.device_id}
+                  className="flex items-center gap-3 rounded-xl border border-line/70 bg-paper px-3.5 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[10px] text-faint" title={lan.device_id}>
+                      {shortDeviceId(lan.device_id)}
+                    </p>
+                    <p className="mt-0.5 break-all font-mono text-[10px] text-muted">{lan.address}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    disabled={pairingLAN !== null}
+                    onClick={() => void handlePairLAN(lan)}
+                    aria-label={`通过局域网与设备 ${shortDeviceId(lan.device_id)} 配对`}
+                  >
+                    {pairingLAN === lan.device_id ? "正在配对…" : "配对"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="mt-4 flex flex-col gap-3">
             <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
             <textarea
@@ -503,6 +893,19 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 {joining ? "正在配对…" : "配对并连接"}
               </button>
               <span className="text-[11px] text-muted">配对成功后会自动开始同步，不需要重启。</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={creatingLocal}
+                onClick={() => void handleCreateLocalGroup()}
+              >
+                {creatingLocal ? "正在创建…" : "创建仅局域网设备组"}
+              </button>
+              <span className="text-[11px] text-muted">
+                没有服务器或还没有设备组时，可以先在本机创建。别的设备仍通过配对码加入；这个组不连接服务器。
+              </span>
             </div>
           </div>
         </section>
@@ -528,7 +931,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
 
           {invite && (
             <div className="mt-5 rounded-2xl border border-line/80 bg-paper p-4">
-              {invite.qr_data_url && (
+              {remaining > 0 && invite.qr_data_url && (
                 <div className="mb-4 flex justify-center">
                   <img
                     src={invite.qr_data_url}
@@ -537,19 +940,11 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                   />
                 </div>
               )}
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <label htmlFor="pair-invite-uri" className="text-[11px] font-semibold text-ink-soft">配对码</label>
+              <div className="mb-2 flex items-center justify-center gap-3">
                 <span className={cn("text-[10.5px] font-medium", remaining > 0 ? "text-muted" : "text-danger")}>
                   {remaining > 0 ? `${remainingMinutes}:${remainingSeconds.toString().padStart(2, "0")} 后失效` : "已失效，请重新生成"}
                 </span>
               </div>
-              <textarea
-                id="pair-invite-uri"
-                readOnly
-                value={invite.uri}
-                className={cn(inputClass, "min-h-[96px] resize-y font-mono text-[10.5px] leading-[1.7]")}
-                onFocus={(event) => event.currentTarget.select()}
-              />
               <p className="mt-2 text-[11px] leading-relaxed text-muted" role="status">
                 {pending.length > 0 ? (
                   <>
@@ -646,6 +1041,17 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                         {lan.address}
                       </p>
                     </div>
+                    {!paired && status.paired && (
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[10.5px] font-medium text-ink-soft transition hover:bg-paper-deep disabled:opacity-50"
+                        disabled={invitingLAN !== null}
+                        onClick={() => void handleInviteLAN(lan)}
+                        aria-label={`邀请局域网设备 ${shortDeviceId(lan.device_id)} 加入当前设备组`}
+                      >
+                        {invitingLAN === lan.device_id ? "发送中…" : "邀请"}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -662,7 +1068,11 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           <div>
             <p className={eyebrow}>PEERS · 设备列表</p>
             <h2 className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-              {devices.length > 0 ? `${devices.length} 台设备` : loading ? "正在读取…" : "还没有设备"}
+              {devices.length > 0
+                ? hideOffline
+                  ? `显示 ${visibleDevices.length} / ${devices.length} 台设备`
+                  : `${devices.length} 台设备`
+                : loading ? "正在读取…" : "还没有设备"}
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -681,6 +1091,14 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               <Icon name="shield" size={12} />
               {status.paired ? "端到端加密" : "加入后可同步"}
             </span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
+              <input
+                type="checkbox"
+                checked={hideOffline}
+                onChange={(event) => setHideOffline(event.target.checked)}
+              />
+              隐藏离线设备
+            </label>
           </div>
         </div>
         <div className="px-5 py-5">
@@ -690,27 +1108,71 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               <p className="mt-4 font-display text-[20px] font-semibold text-ink">无法读取设备列表</p>
               <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">请重试；配对新设备后，这里会显示设备名称、平台和在线状态。</p>
             </div>
+          ) : visibleDevices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
+              <p className="font-display text-[20px] font-semibold text-ink">当前没有在线的其他设备</p>
+              <p className="mt-1.5 text-[11.5px] text-muted">离线设备仍然保留，关闭过滤即可查看。</p>
+              <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={() => setHideOffline(false)}>
+                显示离线设备
+              </button>
+            </div>
           ) : (
             <ul className="grid gap-2.5 md:grid-cols-2">
-              {devices.map((device) => (
+              {visibleDevices.map((device) => (
                 <DeviceRow
                   key={device.device_id}
                   device={device}
                   lanProbing={lanProbing === device.device_id}
                   onProbeLan={probeLan}
+                  onEditPermissions={(target) =>
+                    setPermissionDeviceID((current) => current === target.device_id ? null : target.device_id)
+                  }
                   onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
                 />
               ))}
             </ul>
+          )}
+          {permissionDevice && (
+            <ContentPermissionPanel
+              device={permissionDevice}
+              busyKey={permissionBusyKey}
+              onToggle={(device, type, direction) => void togglePermission(device, type, direction)}
+              onClose={() => setPermissionDeviceID(null)}
+            />
           )}
         </div>
       </section>
 
       <JoinSasDialog
         sas={joinSas}
+        inviterName={joinInviterName}
+        viaInvitation={joinViaInvitation}
         busy={joinConfirmBusy}
         onAnswer={(accept) => void answerJoinSas(accept)}
       />
+
+      <MessageDialog
+        open={pairRequests.length > 0 && securityAction === null}
+        title="允许这台设备发起配对？"
+        description={
+          pairRequests[0]
+            ? `${pairRequests[0].name || "未命名设备"} 想通过局域网与你配对。请确认下面的设备 ID 是你信任的设备；允许后它仍需要完成验证码核对。`
+            : undefined
+        }
+        confirmLabel="允许配对"
+        cancelLabel="拒绝"
+        busy={pairRequestBusy}
+        dismissible={false}
+        onConfirm={() => void answerPairRequest(true)}
+        onCancel={() => void answerPairRequest(false)}
+      >
+        {pairRequests[0] && (
+          <div className="mt-4 rounded-xl border border-line bg-paper px-3 py-2.5 text-center">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">设备 ID</p>
+            <p className="mt-1 break-all font-mono text-[11.5px] text-ink-soft">{pairRequests[0].device_id}</p>
+          </div>
+        )}
+      </MessageDialog>
 
       <MessageDialog
         open={activeSas !== null && securityAction === null}

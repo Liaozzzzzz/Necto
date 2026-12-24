@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  DeviceSession, SealedKind, encodeControl,
+  DeviceSession, MessageTypes, SealedKind, encodeControl,
   type DeviceClipRecord, type DeviceFileResumeStore, type DevicePeerRecord, type MemberTransport,
-  type SealedMessage,
+  type SealedMessage, type DeviceSessionState,
 } from "../src";
 import { generateIdentity, type DeviceIdentity, type RandomBytes } from "../src/identity";
 
@@ -74,6 +74,56 @@ function peerRecord(id: DeviceIdentity): DevicePeerRecord {
 }
 
 describe("DeviceSession direct peer mode", () => {
+  it("keeps explicit local-group tombstones across a stale active roster", async () => {
+    const hexId = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const aId = generateIdentity(counterRandom(7));
+    const bId = generateIdentity(counterRandom(57));
+    const cId = generateIdentity(counterRandom(107));
+    const knotId = new Uint8Array(16).fill(0x2b);
+    const key = new Uint8Array(32).fill(11);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const states: DeviceSessionState[] = [];
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, localOnlyGroup: true, random: counterRandom(10),
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId), peerRecord(cId)], transport: bTransport,
+      directPeer: true, localOnlyGroup: true, random: counterRandom(80),
+      onStateChange: (state) => { states.push(state); },
+    });
+    a.start();
+    b.start();
+    const activeC = [new Map<number, any>([
+      [1, cId.deviceId], [2, "C"], [3, true], [4, Date.now()], [5, 41], [6, 3],
+      [8, 1], [9, cId.ed25519Public], [10, cId.x25519Public],
+    ])];
+    aTransport.sendControl(MessageTypes.DevList, new Map<number, any>([
+      [1, activeC], [2, false], [3, Date.now()], [4, [cId.deviceId]],
+    ]));
+    const removedDeadline = Date.now() + 1000;
+    while (!states.some((state) => state.revokedPeerIds?.includes(hexId(cId.deviceId))) && Date.now() < removedDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(states.at(-1)?.revokedPeerIds).toContain(hexId(cId.deviceId));
+    expect(b.devices().some((peer) => hexId(peer.deviceId) === hexId(cId.deviceId))).toBe(false);
+
+    // Replay the old active entry without field 4. The tombstone must win.
+    aTransport.sendControl(MessageTypes.DevList, new Map<number, any>([
+      [1, activeC], [2, false], [3, Date.now()],
+    ]));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(states.at(-1)?.revokedPeerIds).toContain(hexId(cId.deviceId));
+    expect(b.devices().some((peer) => hexId(peer.deviceId) === hexId(cId.deviceId))).toBe(false);
+    await a.stop();
+    await b.stop();
+  });
+
   it("carries text over a direct transport and returns a peer EnvelopeAck", async () => {
     const aId = generateIdentity(counterRandom(1));
     const bId = generateIdentity(counterRandom(90));
@@ -110,6 +160,40 @@ describe("DeviceSession direct peer mode", () => {
     expect(received[0].origin).toEqual(aId.deviceId);
     expect(aTransport.delivered).toBeGreaterThan(0);
     expect(bTransport.delivered).toBeGreaterThan(0);
+    await a.stop();
+    await b.stop();
+  });
+
+  it("invokes onSelfRevoked for a local-only Revoke notice naming this device", async () => {
+    const aId = generateIdentity(counterRandom(5));
+    const bId = generateIdentity(counterRandom(95));
+    const knotId = new Uint8Array(16).fill(0x2a);
+    const key = new Uint8Array(32).fill(9);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    let selfRevoked = 0;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, localOnlyGroup: true, random: counterRandom(35), nowMs: () => 1_766_000_000_200,
+      capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, localOnlyGroup: true, random: counterRandom(65), nowMs: () => 1_766_000_000_200,
+      capabilities: 41, onSelfRevoked: () => { selfRevoked += 1; },
+    });
+    a.start();
+    b.start();
+    a.sendRevokeNotice(bId.deviceId, 2, 1);
+    const deadline = Date.now() + 1000;
+    while (selfRevoked === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(selfRevoked).toBe(1);
     await a.stop();
     await b.stop();
   });

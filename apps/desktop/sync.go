@@ -43,6 +43,16 @@ type desktopSync struct {
 	done    chan struct{}
 }
 
+// localGroupURI is deliberately a syntactically valid ws:// URL so the normal
+// pairing URI validation and storage schema accept it. It is never dialed:
+// isLocalGroupBinding short-circuits the reconnect loop and platform code uses
+// it only as a marker for a server-independent group.
+const localGroupURI = "ws://local-group.invalid:9/ws/v1"
+
+func isLocalGroupBinding(binding localstore.HubBinding) bool {
+	return strings.HasPrefix(binding.URL, localGroupURI)
+}
+
 // ensureLocalIdentity creates or loads the stable desktop identity and binds
 // its derived DeviceId into the local store. It runs before optional hub sync
 // initialization so a first-time user can pair from the UI without a random
@@ -98,7 +108,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	// QUIC endpoint (or nectod moved address), look the hub up by its pinned
 	// device id before dialing. Discovery is only a hint; the QUIC handshake
 	// still pins the expected Ed25519 identity.
-	if binding.QUICURL == "" && a.cfg.Network.MDNS {
+	if binding.QUICURL == "" && a.cfg.Network.MDNS && !isLocalGroupBinding(binding) {
 		discoverCtx, cancelDiscover := context.WithTimeout(ctx, 900*time.Millisecond)
 		entry, discoverErr := discovery.Resolve(discoverCtx, hex.EncodeToString(binding.DeviceID), 900*time.Millisecond)
 		cancelDiscover()
@@ -207,6 +217,14 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		OnPeersChanged: func() {
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
+			a.kickLanFallback()
+		},
+		OnSelfRevoked: func() {
+			rt := a.syncRT.Load()
+			if rt == nil || rt.service == nil || !isLocalGroupBinding(rt.binding) {
+				return
+			}
+			a.handleRevokedSync(rt, service.ErrRevoked)
 		},
 		OnConnectionChanged: func(ev service.ConnectionEvent) {
 			diag.connection(ev)
@@ -215,20 +233,23 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		},
 		OnTransferChanged: a.notifyTransferChanged,
 		OnNotification:    a.queueNotification,
+		LANAvailable:      a.hasLANRouteTo,
+		LocalOnlyGroup:    isLocalGroupBinding(binding),
 		RetryMin:          2 * time.Second, RetryMax: 5 * time.Minute,
 	})
 	if err != nil {
 		return fmt.Errorf("create desktop sync service: %w", err)
 	}
-	a.syncRT = &desktopSync{
+	svc.SetCatchUpEnabled(a.catchUpEnabled(ctx))
+	a.syncRT.Store(&desktopSync{
 		keyStore: ks, identity: id, service: svc, binding: binding,
-	}
+	})
 	cleanup = false
 	return nil
 }
 
 func (a *DesktopApp) startSync() {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return
 	}
@@ -241,6 +262,13 @@ func (a *DesktopApp) startSync() {
 	done := make(chan struct{})
 	rt.started, rt.cancel, rt.done = true, cancel, done
 	rt.mu.Unlock()
+	if isLocalGroupBinding(rt.binding) {
+		// A LAN-only group has no server to dial. Its outbox is delivered by
+		// the desktop LAN fallback worker, and its group keys and peers are
+		// owned by the same local Service instance.
+		close(done)
+		return
+	}
 	go func() {
 		defer close(done)
 		err := rt.service.Run(ctx)
@@ -256,10 +284,11 @@ func (a *DesktopApp) startSync() {
 }
 
 // handleRevokedSync moves this desktop back to the unpaired state after the
-// hub rejects its handshake with ERR_REVOKED. It is called from the sync
-// goroutine after Run returns, so it must not wait on that goroutine's done
-// channel. The local identity and clipboard history are kept for a later
-// pairing, while the old hub binding and knot keys are removed.
+// hub rejects its handshake with ERR_REVOKED, or a LAN-only member directly
+// revokes it. It is called from the sync goroutine after Run returns, so it
+// must not wait on that goroutine's done channel. Group-scoped rows are wiped;
+// only the local device identity and user preferences are kept for a later
+// pairing.
 func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	ctx := context.Background()
 	a.stopWatcher()
@@ -268,6 +297,13 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	a.stopLanFallbackWorker()
 	if err := a.store.DeleteHubBinding(ctx); err != nil {
 		log.Printf("necto: clear revoked hub binding: %v", err)
+	}
+	// Revocation means this device no longer belongs to the group. Drop every
+	// group-scoped record so a later local group cannot show old peers,
+	// clipboard history, permissions or transfer rows. Local files stay on
+	// disk; only the store's records of them are removed.
+	if err := a.store.ResetGroupData(ctx); err != nil {
+		log.Printf("necto: reset revoked group data: %v", err)
 	}
 	if rt.keyStore != nil {
 		if _, err := rt.keyStore.DeleteKnotKeys(ctx, rt.binding.KnotID); err != nil {
@@ -292,7 +328,7 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 }
 
 func (a *DesktopApp) stopSync() {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil {
 		return
 	}
@@ -337,7 +373,7 @@ func (a *DesktopApp) captureText(ctx context.Context, text string, nowMs int64, 
 	if !publish {
 		return ev, nil
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt != nil && rt.service != nil {
 		preview := ev.Preview
 		if err := rt.service.PublishCapturedClip(ctx, ev, service.CapturedClip{
@@ -367,7 +403,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 	if !publish {
 		return ev, nil
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt != nil && rt.service != nil {
 		var previewPtr, mimePtr *string
 		if preview != "" {
@@ -392,7 +428,7 @@ func (a *DesktopApp) captureRich(ctx context.Context, kind protocol.ClipKind, pa
 // captureFileList publishes the OS file-list clipboard through the normal
 // file transfer pipeline (durable progress/cancel) and then a kind=4 ClipPut.
 func (a *DesktopApp) captureFileList(ctx context.Context, paths []string, nowMs int64) (localstore.Event, error) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return localstore.Event{}, fmt.Errorf("file-list capture requires an active sync service")
 	}
@@ -481,7 +517,7 @@ func (a *DesktopApp) applyLazyFileList(ctx context.Context, eventID string, entr
 	if !ok {
 		return fmt.Errorf("%w: lazy file-list clipboard", service.ErrClipboardUnsupported)
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return errors.New("同步服务尚未就绪，无法设置文件列表剪贴板。")
 	}
@@ -529,12 +565,18 @@ type syncStatus struct {
 }
 
 func (a *DesktopApp) syncStatusSnapshot() syncStatus {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil {
 		return syncStatus{}
 	}
 	if rt.service == nil {
 		return syncStatus{paired: true, hubURL: rt.binding.URL}
+	}
+	if isLocalGroupBinding(rt.binding) {
+		return syncStatus{
+			available: true, paired: true, hubURL: "",
+			note: "这是仅局域网设备组：不连接服务器，局域网内的成员可直接同步。",
+		}
 	}
 	st := rt.service.Status()
 	out := syncStatus{

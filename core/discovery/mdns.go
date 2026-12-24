@@ -33,7 +33,10 @@ type Descriptor struct {
 	DeviceID    string
 	Fingerprint string
 	Version     string
-	TXT         map[string]string
+	// Name is the device's self-declared display name. Like the other mDNS
+	// fields it is only a hint: callers must not treat it as a trust anchor.
+	Name string
+	TXT  map[string]string
 }
 
 // Entry is the discoverable QUIC endpoint of one node.
@@ -45,6 +48,8 @@ type Entry struct {
 	DeviceID    string
 	Fingerprint string
 	Version     string
+	// Name is the device's self-declared display name, if it advertised one.
+	Name string
 }
 
 // AdvertiseOptions describes the local Necto QUIC listener.
@@ -52,12 +57,16 @@ type AdvertiseOptions struct {
 	Port        int
 	DeviceID    []byte
 	Fingerprint []byte
+	// Name is an optional human-readable device name shown to nearby devices
+	// that have not paired yet. It is a mDNS hint only, never a credential.
+	Name string
 	// Interfaces nil advertises on every multicast-capable interface.
 	Interfaces []net.Interface
 }
 
-// Advertise registers _necto._udp with TXT id/v/fp. The caller must call
-// Shutdown on the returned server when the process exits.
+// Advertise registers _necto._udp with TXT id/v/fp and an optional display
+// name. The caller must call Shutdown on the returned server when the process
+// exits.
 func Advertise(opts AdvertiseOptions) (*zeroconf.Server, error) {
 	if opts.Port <= 0 || opts.Port > 65535 {
 		return nil, fmt.Errorf("discovery: invalid port %d", opts.Port)
@@ -75,11 +84,40 @@ func Advertise(opts AdvertiseOptions) (*zeroconf.Server, error) {
 		"v=1",
 		"fp=" + hex.EncodeToString(opts.Fingerprint),
 	}
+	if name := advertiseName(opts.Name); name != "" {
+		txt = append(txt, "name="+name)
+	}
 	server, err := zeroconf.Register(instance, Service, Domain, opts.Port, txt, opts.Interfaces)
 	if err != nil {
 		return nil, fmt.Errorf("discovery: register %s: %w", Service, err)
 	}
 	return server, nil
+}
+
+// advertiseName keeps the TXT record well below the 255-byte limit while
+// preserving non-ASCII display names. Device names are untrusted input and
+// must not be able to inject control characters into nearby UIs.
+func advertiseName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	clean := make([]rune, 0, len(name))
+	for _, r := range name {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			clean = append(clean, ' ')
+		case r < 0x20 || r == 0x7f:
+			continue
+		default:
+			clean = append(clean, r)
+		}
+	}
+	const maxRunes = 60
+	if len(clean) > maxRunes {
+		clean = clean[:maxRunes]
+	}
+	return strings.TrimSpace(string(clean))
 }
 
 // ParseTXT converts TXT key=value pairs into a map and validates required
@@ -142,7 +180,7 @@ func DescriptorFromEntry(entry *zeroconf.ServiceEntry) (Descriptor, error) {
 	}
 	return Descriptor{
 		Instance: entry.Instance, Host: host, Address: address, Port: entry.Port,
-		DeviceID: txt["id"], Fingerprint: txt["fp"], Version: txt["v"], TXT: txt,
+		DeviceID: txt["id"], Fingerprint: txt["fp"], Version: txt["v"], Name: txt["name"], TXT: txt,
 	}, nil
 }
 
@@ -150,7 +188,7 @@ func DescriptorFromEntry(entry *zeroconf.ServiceEntry) (Descriptor, error) {
 func (d Descriptor) Entity() Entry {
 	return Entry{
 		Instance: d.Instance, Host: d.Host, Address: d.Address, Port: d.Port,
-		DeviceID: d.DeviceID, Fingerprint: d.Fingerprint, Version: d.Version,
+		DeviceID: d.DeviceID, Fingerprint: d.Fingerprint, Version: d.Version, Name: d.Name,
 	}
 }
 
@@ -161,7 +199,9 @@ func Browse(ctx context.Context, callback func(Entry)) error {
 	if callback == nil {
 		return errors.New("discovery: nil callback")
 	}
-	resolver, err := zeroconf.NewResolver(zeroconf.SelectIPTraffic(zeroconf.IPv4))
+	// Browse both address families: IPv6-only networks and link-local peers
+	// would otherwise never be discovered.
+	resolver, err := zeroconf.NewResolver(zeroconf.SelectIPTraffic(zeroconf.IPv4AndIPv6))
 	if err != nil {
 		return fmt.Errorf("discovery: create resolver: %w", err)
 	}

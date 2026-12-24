@@ -17,6 +17,13 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   body: {fontSize: 12, lineHeight: 18, color: C.muted, marginBottom: 8},
+  inviter: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '700',
+    color: C.ink,
+    marginBottom: 4,
+  },
   codeBox: {
     marginTop: 10,
     borderRadius: 16,

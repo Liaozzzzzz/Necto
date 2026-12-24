@@ -195,18 +195,20 @@ func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 	if err != nil || len(queued) != 2 {
 		t.Fatalf("queued = %d, %v", len(queued), err)
 	}
-	if !bytes.Equal(queued[0].MsgID, earlier.MsgID) || !bytes.Equal(queued[1].MsgID, later.MsgID) {
-		t.Fatalf("queue not ordered by sent_at: %x %x", queued[0].MsgID, queued[1].MsgID)
+	// Queue order is the hub's receipt order (server time), not the
+	// sender-supplied sent_at value a skewed or hostile client could control.
+	if !bytes.Equal(queued[0].MsgID, later.MsgID) || !bytes.Equal(queued[1].MsgID, earlier.MsgID) {
+		t.Fatalf("queue not ordered by receipt: %x %x", queued[0].MsgID, queued[1].MsgID)
 	}
 	wantBody, _ := later.Encode()
-	if !bytes.Equal(queued[1].EnvelopeBytes, wantBody) ||
-		queued[1].Sender == nil || !bytes.Equal(queued[1].Sender, sender.DeviceID) ||
-		queued[1].EnqueuedAtMs != now {
-		t.Fatalf("queued envelope fields = %+v", queued[1])
+	if !bytes.Equal(queued[0].EnvelopeBytes, wantBody) ||
+		queued[0].Sender == nil || !bytes.Equal(queued[0].Sender, sender.DeviceID) ||
+		queued[0].EnqueuedAtMs != now {
+		t.Fatalf("queued envelope fields = %+v", queued[0])
 	}
 	// Only the requested limit is returned.
 	limited, err := st.ListQueuedEnvelopes(ctx, recipientB.DeviceID, now, 1)
-	if err != nil || len(limited) != 1 || !bytes.Equal(limited[0].MsgID, earlier.MsgID) {
+	if err != nil || len(limited) != 1 || !bytes.Equal(limited[0].MsgID, later.MsgID) {
 		t.Fatalf("limited queue = %+v, %v", limited, err)
 	}
 	fromSender, err := st.ListQueuedEnvelopes(ctx, sender.DeviceID, now, 10)

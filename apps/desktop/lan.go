@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/discovery"
+	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/identity"
@@ -33,6 +33,13 @@ import (
 
 const lanLastSuccessMeta = "lan.last_success"
 
+// errLanPeerDiscarded is returned by sendLanEnvelope when the direct peer
+// answered with a DeliveredAck (instead of EnvelopeAck) for our message: it
+// cannot use the envelope, so retrying the same envelope over LAN is pointless.
+// The delivery ledger row has already been marked terminal by the caller's
+// FailDirectDelivery call.
+var errLanPeerDiscarded = errors.New("局域网直连：对方无法处理这条消息（已拒绝）")
+
 // The scan window lets mDNS responders answer the browse query; the interval
 // avoids staying in continuous multicast traffic. Tests may shorten both.
 var (
@@ -40,9 +47,13 @@ var (
 	lanScanInterval = 6 * time.Second
 	// mDNS can miss a responder on one scan. Keep the last address for a
 	// short grace period instead of dropping it and breaking LAN sends.
-	lanAddressGrace = 30 * time.Second
-	lanBrowse       = discovery.Browse
-	lanAdvertise    = func(options discovery.AdvertiseOptions) (lanAdvertisement, error) {
+	lanAddressGrace             = 30 * time.Second
+	lanBrowse                   = discovery.Browse
+	lanResolve                  = discovery.Resolve
+	lanDiscoveredAddressAllowed = func(a *DesktopApp, address string) bool {
+		return a.lanDiscoveryAddressAllowed(address)
+	}
+	lanAdvertise = func(options discovery.AdvertiseOptions) (lanAdvertisement, error) {
 		return discovery.Advertise(options)
 	}
 )
@@ -60,7 +71,7 @@ func (a *DesktopApp) startLanDiscovery(parent context.Context) {
 	enabled := a.cfg.Network.MDNS
 	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled || revoked {
+	if !enabled || revoked || !a.hasSelectedLAN() {
 		return
 	}
 	a.lanMu.Lock()
@@ -94,7 +105,7 @@ func (a *DesktopApp) stopLanDiscovery() {
 // going through the server. It is a paired-only listener: the handshake still
 // pins an active member identity and never allows pairing or unknown devices.
 func (a *DesktopApp) startLanPeerServer(parent context.Context) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if parent == nil || rt == nil || rt.identity == nil || rt.service == nil {
 		return
 	}
@@ -102,7 +113,7 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 	enabled := a.cfg.Network.MDNS
 	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled || revoked {
+	if !enabled || revoked || !a.hasSelectedLAN() {
 		return
 	}
 	rt.mu.Lock()
@@ -120,8 +131,7 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
-	server, _, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
-		ListenAddr:   "0.0.0.0:0",
+	servers, listenPort, err := a.listenOnSelectedLAN(ctx, quictransport.PeerServerConfig{
 		Identity:     rt.identity,
 		Capabilities: capabilities,
 		KnotID:       append([]byte(nil), rt.binding.KnotID...),
@@ -144,32 +154,37 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 		log.Printf("necto: LAN peer listener unavailable: %v", err)
 		return
 	}
-	udpAddr, ok := server.Addr().(*net.UDPAddr)
-	if !ok || udpAddr.Port <= 0 || udpAddr.Port > 65535 {
-		a.lanMu.Unlock()
-		cancel()
-		_ = server.Close()
-		log.Printf("necto: LAN peer listener has an invalid address %q", server.Addr())
-		return
-	}
 	advertisement, err := lanAdvertise(discovery.AdvertiseOptions{
-		Port: udpAddr.Port, DeviceID: rt.identity.DeviceID, Fingerprint: rt.identity.Fingerprint(),
+		Port: listenPort, DeviceID: rt.identity.DeviceID, Fingerprint: rt.identity.Fingerprint(),
+		Name:       a.cfg.Device.Name,
+		Interfaces: a.selectedLANInterfaceObjects(context.Background()),
 	})
 	if err != nil {
 		a.lanMu.Unlock()
 		cancel()
-		_ = server.Close()
+		for _, server := range servers {
+			_ = server.Close()
+		}
 		log.Printf("necto: LAN peer advertisement failed: %v", err)
 		return
 	}
 	done := make(chan struct{})
+	a.lanListenPort = listenPort
 	a.lanPeerCancel, a.lanPeerDone = cancel, done
 	a.lanMu.Unlock()
 	go func() {
 		defer close(done)
 		defer advertisement.Shutdown()
-		defer server.Close()
-		a.runLanPeerServer(ctx, server, rt.service)
+		var wg sync.WaitGroup
+		for _, server := range servers {
+			wg.Add(1)
+			go func(server *quictransport.PeerServer) {
+				defer wg.Done()
+				defer server.Close()
+				a.runLanPeerServer(ctx, server, rt.service)
+			}(server)
+		}
+		wg.Wait()
 	}()
 }
 
@@ -188,6 +203,10 @@ func (a *DesktopApp) runLanPeerServer(ctx context.Context, server *quictransport
 				return
 			case <-time.After(250 * time.Millisecond):
 			}
+			continue
+		}
+		if !a.lanSelectionAllows(client.RemoteAddr()) {
+			_ = client.Close()
 			continue
 		}
 		if !client.Result().NeedsPairing {
@@ -214,6 +233,7 @@ func (a *DesktopApp) stopLanPeerServer() {
 	a.lanMu.Lock()
 	cancel, done := a.lanPeerCancel, a.lanPeerDone
 	a.lanPeerCancel, a.lanPeerDone = nil, nil
+	a.lanListenPort = 0
 	a.lanMu.Unlock()
 	if cancel == nil {
 		return
@@ -229,9 +249,18 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	}
 	known := make(map[string]knownAddress)
 	selfID := ""
-	if rt := a.syncRT; rt != nil && rt.identity != nil {
+	if rt := a.syncRT.Load(); rt != nil && rt.identity != nil {
 		selfID = hexID(rt.identity.DeviceID)
+	} else if localID, err := a.store.EnsureDeviceID(context.Background()); err == nil {
+		// An unpaired desktop has no sync runtime, but it still advertises its
+		// own (identity-bound) id over mDNS. The store-bound id is the same one
+		// the unpaired pairing listener uses, so filter it out too.
+		selfID = strings.ToLower(strings.TrimSpace(localID))
 	}
+	// lastGoodScan records when a browse last completed. While browse keeps
+	// failing the per-scan pruning below never runs, so stale addresses are
+	// dropped by age once the grace window has passed since the last good scan.
+	lastGoodScan := time.Now()
 	for {
 		found := make(map[string]string)
 		var foundMu sync.Mutex
@@ -240,6 +269,9 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 		err := lanBrowse(scanCtx, func(entry discovery.Entry) {
 			id := strings.ToLower(strings.TrimSpace(entry.DeviceID))
 			if len(id) != 32 || strings.TrimSpace(entry.Address) == "" || id == selfID {
+				return
+			}
+			if !lanDiscoveredAddressAllowed(a, entry.Address) {
 				return
 			}
 			foundMu.Lock()
@@ -288,6 +320,7 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 		cancel()
 		var next map[string]string
 		if err == nil {
+			lastGoodScan = time.Now()
 			now := time.Now()
 			foundMu.Lock()
 			for id, address := range found {
@@ -304,6 +337,9 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 				next[id] = entry.address
 			}
 			a.setLanAddresses(next)
+		} else if time.Since(lastGoodScan) > lanAddressGrace {
+			known = make(map[string]knownAddress)
+			a.setLanAddresses(map[string]string{})
 		}
 		interval := lanScanInterval
 		if err == nil && len(next) == 0 && interval > time.Second {
@@ -476,7 +512,7 @@ func (a *DesktopApp) ProbeLanPeer(deviceID string) (bool, error) {
 	if peer.State != localstore.PeerActive {
 		return false, errors.New("局域网直连：该设备已被移除。")
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.identity == nil {
 		return false, errors.New("局域网直连：当前设备身份不可用。")
 	}
@@ -499,7 +535,7 @@ func dialLanClient(ctx context.Context, id *identity.Identity, peer localstore.P
 			return nil, handshake.ErrUnknownPeer
 		},
 		ExpectedServerID: append([]byte(nil), peer.DeviceID...),
-		Capabilities:     uint64(protocol.CapText | protocol.CapFileDrop | protocol.CapManifest | protocol.CapLazyFile | protocol.CapNotify),
+		Capabilities:     service.LanPeerCapabilities,
 		HandshakeTimeout: 2 * time.Second,
 	})
 	if err != nil {
@@ -567,11 +603,29 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 		return err
 	}
 	defer func() { _ = client.Close() }()
+	// The accepted side announces its roster from serveDirectPeer. This
+	// desktop dialer is a one-shot client that does not run that server loop,
+	// so announce our view as well; otherwise a stale or newly-added member
+	// only propagates in the listener -> dialer direction.
+	if svc != nil {
+		svc.AnnounceLocalRoster(ctx, client)
+	}
 	if err := client.SendEnvelope(payload); err != nil {
 		return fmt.Errorf("局域网直连：发送消息失败：%w", err)
 	}
+	servedChunks := false
+	envelopeAcked := false
+	clipAcked := false
 	for {
-		if err := client.SetReadDeadline(readDeadline(ctx)); err != nil {
+		deadline := readDeadline(ctx)
+		if servedChunks {
+			// A large clipboard blob fetches its chunks over this same direct
+			// session. Keep the link open long enough for the receiver to
+			// finish and send its application ClipAck even if the original
+			// short send deadline has already passed.
+			deadline = time.Now().Add(30 * time.Second)
+		}
+		if err := client.SetReadDeadline(deadline); err != nil {
 			return fmt.Errorf("局域网直连：设置读取超时失败：%w", err)
 		}
 		message, err := client.ReadMessage()
@@ -583,8 +637,18 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 		// That settles the per-recipient delivery row and records the real
 		// applied/failed result even when the hub stays unreachable.
 		if message.Kind == frame.SealedEnvelope && svc != nil {
+			bodyType := protocol.MessageType(0)
+			if env, decodeErr := envelope.Decode(message.Payload); decodeErr == nil {
+				bodyType = env.BodyType
+			}
 			if handleErr := svc.HandleDirectEnvelope(ctx, client, message.Payload); handleErr != nil {
 				log.Printf("necto: LAN peer envelope handling failed: %v", handleErr)
+			}
+			if bodyType == protocol.MsgClipAck {
+				clipAcked = true
+				if servedChunks && envelopeAcked {
+					return nil
+				}
 			}
 			continue
 		}
@@ -599,7 +663,10 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 		case protocol.MsgEnvelopeAck:
 			got, err := codec.GetBytes(control.Msg, 1)
 			if err == nil && bytes.Equal(got, msgID) {
-				return nil
+				envelopeAcked = true
+				if !servedChunks || clipAcked {
+					return nil
+				}
 			}
 		case protocol.MsgEnvelopeReject:
 			got, _ := codec.GetBytes(control.Msg, 1)
@@ -607,16 +674,59 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 				reason, _ := codec.GetText(control.Msg, 3)
 				return fmt.Errorf("局域网直连：对方拒绝了这条消息：%s", reason)
 			}
+		case protocol.MsgDeliveredAck:
+			// A direct peer that cannot use the envelope answers with a
+			// DeliveredAck naming the discarded ids instead of an
+			// EnvelopeAck/Reject. Settle the ledger row as failed so the
+			// fallback worker stops re-dialling it on every tick.
+			if !deliveredAckContains(control.Msg, msgID) {
+				continue
+			}
+			if svc != nil {
+				if failErr := svc.FailDirectDelivery(ctx, msgID, "对方无法处理这条消息（已拒绝）"); failErr != nil {
+					log.Printf("necto: LAN peer discarded envelope, settle delivery failed: %v", failErr)
+				}
+			}
+			return errLanPeerDiscarded
+		default:
+			// A server-less local group pushes its member roster (DevList) over
+			// the direct session. Apply other controls too: the receiver is an
+			// authenticated member and handleControl validates their shape.
+			if svc != nil {
+				if handleErr := svc.HandleDirectControl(ctx, client, control); handleErr != nil {
+					log.Printf("necto: LAN direct control handling failed: %v", handleErr)
+				}
+				if control.Type == protocol.MsgChunkFetch {
+					servedChunks = true
+				}
+			}
 		}
 	}
 }
 
+// deliveredAckContains reports whether a DeliveredAck control (field 1 =
+// recipient device id, field 2 = array of msg ids) names msgID. The layout
+// mirrors the server's decodeDeliveredAck without importing core/wss.
+func deliveredAckContains(msg map[uint8]any, msgID []byte) bool {
+	arr, err := codec.GetArray(msg, 2)
+	if err != nil {
+		return false
+	}
+	for _, v := range arr {
+		id, err := codec.AsBytes(v)
+		if err == nil && bytes.Equal(id, msgID) {
+			return true
+		}
+	}
+	return false
+}
+
 var (
-	lanFallbackTick           = time.Second
-	lanFallbackConnectedGrace = 2 * time.Second
-	lanFallbackFailureBase    = 2 * time.Second
-	lanFallbackFailureMax     = 30 * time.Second
-	lanFallbackDeliveryBatch  = 256
+	lanFallbackTick                         = time.Second
+	lanFallbackConnectedGrace time.Duration = 0
+	lanFallbackFailureBase                  = 2 * time.Second
+	lanFallbackFailureMax                   = 30 * time.Second
+	lanFallbackDeliveryBatch                = 256
 )
 
 type lanFallbackFailure struct {
@@ -630,11 +740,17 @@ type lanFallbackFailure struct {
 // not enough: mDNS may still be resolving, the phone may be starting its
 // listener, and the hub may be connected while the phone is not.
 func (a *DesktopApp) startLanFallbackWorker(parent context.Context) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if parent == nil {
 		parent = context.Background()
 	}
 	if rt == nil || rt.identity == nil {
+		return
+	}
+	a.mu.RLock()
+	lanEnabled := a.cfg.Network.MDNS
+	a.mu.RUnlock()
+	if !lanEnabled || !a.hasSelectedLAN() {
 		return
 	}
 	a.lanMu.Lock()
@@ -700,7 +816,7 @@ func (a *DesktopApp) runLanFallback(ctx context.Context, kick <-chan struct{}) {
 }
 
 func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]map[string]bool, failures map[string]lanFallbackFailure) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.identity == nil {
 		return
 	}
@@ -757,6 +873,15 @@ func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]
 			err = lanSendEnvelope(sendCtx, rt.identity, peer, address, outbox.MsgID, outbox.Payload, rt.service)
 			cancel()
 			if err != nil {
+				if errors.Is(err, errLanPeerDiscarded) {
+					// The peer discarded the envelope and the ledger row is
+					// already terminal; a retry would be re-dialled forever.
+					if ctx.Err() == nil {
+						log.Printf("necto: LAN fallback to %s discarded by peer: %v", shortDeviceIDForLog(idHex), err)
+					}
+					delete(failures, attemptKey)
+					continue
+				}
 				if ctx.Err() == nil {
 					log.Printf("necto: LAN fallback to %s failed: %v", shortDeviceIDForLog(idHex), err)
 				}
@@ -794,6 +919,12 @@ func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]
 			}
 			idHex := hex.EncodeToString(row.PeerID)
 			if delivered[msgKey][idHex] {
+				continue
+			}
+			// The hub already sent this envelope and is waiting for the
+			// application-level ack; its own retry covers it. Running the
+			// relay in parallel only duplicates the delivery attempt.
+			if row.State == localstore.DeliverySent && row.NextTryMs > nowMs {
 				continue
 			}
 			attemptKey := "relay|" + msgKey + "|" + idHex
@@ -886,11 +1017,144 @@ func (a *DesktopApp) lanAddressSnapshot() map[string]string {
 	return out
 }
 
+// hasLANRouteTo is the service's LAN-first hint. It only says a discovery
+// address exists for at least one recipient; the actual identity-pinned QUIC
+// attempt remains the authority. Discovery being present never counts as a
+// live connection.
+func (a *DesktopApp) hasLANRouteTo(recipients [][]byte) bool {
+	a.mu.RLock()
+	enabled := a.cfg.Network.MDNS
+	a.mu.RUnlock()
+	if !enabled || !a.hasSelectedLAN() {
+		return false
+	}
+	for _, recipient := range recipients {
+		if a.lanAddress(hexID(recipient)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *DesktopApp) fileTransferAllowed(ctx context.Context, peerID []byte) bool {
+	p, err := a.store.GetPeerPermissions(ctx, peerID)
+	if err != nil {
+		return false
+	}
+	return p.SendMask.Allows(protocol.ContentTypeFile) && p.RemoteRecvMask.Allows(protocol.ContentTypeFile)
+}
+
+// singleLANFileRecipient reports whether there is exactly one remaining
+// permitted file recipient and discovery currently has a LAN address for it.
+func (a *DesktopApp) singleLANFileRecipient() bool {
+	ctx := context.Background()
+	rt := a.syncRT.Load()
+	if rt == nil {
+		return false
+	}
+	peers, err := a.store.ListPeers(ctx, false)
+	if err != nil {
+		return false
+	}
+	count := 0
+	var idHex string
+	for _, peer := range peers {
+		if bytes.Equal(peer.DeviceID, rt.binding.DeviceID) || !a.fileTransferAllowed(ctx, peer.DeviceID) {
+			continue
+		}
+		count++
+		idHex = hexID(peer.DeviceID)
+	}
+	return count == 1 && a.lanAddress(idHex) != ""
+}
+
 func shortDeviceIDForLog(id string) string {
 	if len(id) > 12 {
 		return id[:12]
 	}
 	return id
+}
+
+// sendFilesLANFirst delivers each file per permitted recipient: an existing
+// LAN address is tried first, failed or non-LAN recipients are then handed to
+// the service with an explicit recipient list. A LAN success for one recipient
+// therefore never uploads that recipient's copy to the server.
+func (a *DesktopApp) sendFilesLANFirst(rt *desktopSync, paths []string) ([]desktopTransferResult, error) {
+	ctx := context.Background()
+	peers, err := a.store.ListPeers(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	type target struct {
+		peer    localstore.Peer
+		address string
+	}
+	lanTargets := make([]target, 0)
+	nonLAN := make([][]byte, 0)
+	permitted := 0
+	for _, peer := range peers {
+		if peer.State != localstore.PeerActive ||
+			(!isLocalGroupBinding(rt.binding) && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) {
+			continue
+		}
+		if !a.fileTransferAllowed(ctx, peer.DeviceID) {
+			continue
+		}
+		permitted++
+		if address := a.lanAddress(hexID(peer.DeviceID)); address != "" {
+			lanTargets = append(lanTargets, target{peer: peer, address: address})
+		} else {
+			nonLAN = append(nonLAN, append([]byte(nil), peer.DeviceID...))
+		}
+	}
+	if permitted == 0 {
+		return nil, errors.New("没有设备允许接收文件。请在设备的内容权限中开启发送和接收。")
+	}
+	results := make([]desktopTransferResult, 0, len(paths))
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		fallback := make([][]byte, len(nonLAN), len(nonLAN)+len(lanTargets))
+		copy(fallback, nonLAN)
+		var firstID []byte
+		var lastErr error
+		for _, candidate := range lanTargets {
+			id, sendErr := rt.service.SendFileToLAN(ctx, path, candidate.peer.DeviceID, candidate.address)
+			if sendErr != nil {
+				lastErr = sendErr
+				fallback = append(fallback, append([]byte(nil), candidate.peer.DeviceID...))
+				continue
+			}
+			if firstID == nil {
+				firstID = append([]byte(nil), id...)
+			}
+			a.markLanSuccess(hexID(candidate.peer.DeviceID), time.Now().UnixMilli())
+		}
+		if len(fallback) > 0 {
+			id, sendErr := rt.service.SendFileTo(ctx, path, fallback)
+			if sendErr != nil {
+				lastErr = sendErr
+			} else if firstID == nil {
+				firstID = append([]byte(nil), id...)
+			}
+		}
+		if firstID == nil {
+			if lastErr == nil {
+				lastErr = errors.New("没有可用的投递路径")
+			}
+			a.emit(eventTransferChanged, path)
+			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), lastErr)
+		}
+		results = append(results, desktopTransferResult{
+			Path: path, Name: filepath.Base(path), TransferID: hexID(firstID),
+		})
+	}
+	if len(results) > 0 {
+		a.emit(eventTransferChanged, paths)
+	}
+	return results, nil
 }
 
 // sendFilesViaLAN is the desktop file-drop fallback when the hub connection is
@@ -904,9 +1168,8 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		relay   bool
 	}
 	targets := make([]target, 0)
-	lanConfigured := make(map[string]bool)
 	for idHex, address := range a.lanAddressSnapshot() {
-		if strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
+		if !isLocalGroupBinding(rt.binding) && strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
 			continue
 		}
 		peerID, err := hex.DecodeString(idHex)
@@ -914,22 +1177,27 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 			continue
 		}
 		peer, err := a.store.GetPeer(context.Background(), peerID)
-		if err != nil || peer.State != localstore.PeerActive {
+		if err != nil || peer.State != localstore.PeerActive ||
+			!a.fileTransferAllowed(context.Background(), peer.DeviceID) {
 			continue
 		}
 		targets = append(targets, target{peer: peer, address: address})
-		lanConfigured[strings.ToLower(idHex)] = true
 	}
 	// Every other active peer is also reachable through the server relay when both
 	// sides registered a listener. Relay entries are tried after the LAN
 	// candidates, preserving the LAN -> direct -> relay preference.
-	if peers, err := a.store.ListPeers(context.Background(), false); err == nil {
-		for _, peer := range peers {
-			if peer.State != localstore.PeerActive || bytes.Equal(peer.DeviceID, rt.binding.DeviceID) ||
-				lanConfigured[hexID(peer.DeviceID)] {
-				continue
+	// A local-only group has no hub, so there is no relay endpoint to use:
+	// keep the LAN candidates only.
+	if !isLocalGroupBinding(rt.binding) {
+		if peers, err := a.store.ListPeers(context.Background(), false); err == nil {
+			for _, peer := range peers {
+				if peer.State != localstore.PeerActive ||
+					(!isLocalGroupBinding(rt.binding) && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) ||
+					!a.fileTransferAllowed(context.Background(), peer.DeviceID) {
+					continue
+				}
+				targets = append(targets, target{peer: peer, relay: true})
 			}
-			targets = append(targets, target{peer: peer, relay: true})
 		}
 	}
 	if len(targets) == 0 {
@@ -943,7 +1211,12 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 		}
 		var first []byte
 		var lastErr error
+		delivered := make(map[string]bool)
 		for _, target := range targets {
+			peerKey := hexID(target.peer.DeviceID)
+			if delivered[peerKey] {
+				continue
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			var id []byte
 			var err error
@@ -964,6 +1237,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 			if first == nil {
 				first = append([]byte(nil), id...)
 			}
+			delivered[peerKey] = true
 		}
 		if first == nil {
 			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), lastErr)

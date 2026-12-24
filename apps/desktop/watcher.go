@@ -72,7 +72,7 @@ func (a *DesktopApp) startWatcher() {
 	enabled := a.cfg.Clipboard.Enabled
 	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled || revoked || a.syncRT == nil {
+	if !enabled || revoked || a.syncRT.Load() == nil {
 		return
 	}
 	stop := make(chan struct{})
@@ -138,7 +138,14 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 	// race where our own write is observed by the watcher before the baseline
 	// has been advanced.
 	a.clipMu.Lock()
-	defer a.clipMu.Unlock()
+	clipboardLocked := true
+	unlockClipboard := func() {
+		if clipboardLocked {
+			clipboardLocked = false
+			a.clipMu.Unlock()
+		}
+	}
+	defer unlockClipboard()
 
 	revisioner, hasRevision := a.clipboard.(platform.ClipboardRevisioner)
 	if !manual {
@@ -270,6 +277,10 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 			flags.SensitiveRule = rule
 		}
 	}
+	// The snapshot is captured and the baseline advanced; release the
+	// clipboard lock before the capture publishes (DB write + network send)
+	// and prunes, so a remote ApplyEvent is not blocked behind the outbox.
+	unlockClipboard()
 	publish := !flags.Sensitive
 	var ev localstore.Event
 	if primaryKind == protocol.KindText {
@@ -300,7 +311,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 // history, even while automatic capture is paused. It is explicit user action
 // and never sends anything over the network.
 func (a *DesktopApp) CaptureCurrentClipboard() (CaptureResult, error) {
-	if a.syncRT == nil {
+	if a.syncRT.Load() == nil {
 		return CaptureResult{}, errors.New("尚未连接服务器，请先完成配对")
 	}
 	return a.pollClipboard(true)

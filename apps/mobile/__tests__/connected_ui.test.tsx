@@ -2,6 +2,7 @@ import React from 'react';
 import {StyleSheet} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import Layout from '@/Layout';
+import {DeviceDetail} from '@/pages/devices/DeviceDetail';
 import {C} from '@/constants/theme';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import type {RuntimeSnapshot} from '@/services/runtime';
@@ -541,12 +542,135 @@ test('device and about settings wrap their heading and content in one outer card
     cards[0].findAll(
       node =>
         typeof node.type === 'string' &&
-        node.props.children ===
+      node.props.children ===
           '本地优先，端到端加密。同步剪贴板、文件和通知。',
     ),
   ).toHaveLength(1);
 
   await act(async () => {
     renderer.unmount();
+  });
+});
+
+test('device rows open a detail page with status, info and sync statistics', async () => {
+  const renderer = await renderShell();
+  await pressTab(renderer, 'devices');
+
+  const openDetail = findButton(renderer, '查看设备详情 MacBookPro');
+  expect(openDetail).toBeTruthy();
+  await act(async () => {
+    openDetail.props.onPress();
+  });
+
+  const detail = textOf(renderer);
+  expect(detail).toContain('设备详情');
+  expect(detail).toContain('MacBookPro');
+  expect(detail).toContain('在线');
+  expect(detail).toContain('macOS');
+  expect(detail).toContain('收到剪贴板');
+  expect(detail).toContain('1 条');
+  expect(detail).toContain('收到文件');
+  expect(detail).toContain('1 个');
+  expect(detail).toContain('2.0 KB');
+  expect(detail).toContain('设置 → 同步权限');
+
+  await act(async () => {
+    findButton(renderer, '返回设备列表').props.onPress();
+  });
+  expect(textOf(renderer)).toContain('添加设备');
+  expect(findButton(renderer, '查看设备详情 MacBookPro')).toBeTruthy();
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('removing a device uses the custom in-app confirmation dialog', async () => {
+  const revoke = jest.spyOn(runtime, 'revokeDevice').mockResolvedValue(2);
+  const renderer = await renderShell();
+  await pressTab(renderer, 'devices');
+  await act(async () => {
+    findButton(renderer, '查看设备详情 MacBookPro').props.onPress();
+  });
+  await act(async () => {
+    findButton(renderer, '移除此设备').props.onPress();
+  });
+
+  expect(textOf(renderer)).toContain('移除 MacBookPro？');
+  await act(async () => {
+    findButton(renderer, '取消').props.onPress();
+  });
+  expect(textOf(renderer)).not.toContain('移除 MacBookPro？');
+  expect(revoke).not.toHaveBeenCalled();
+
+  await act(async () => {
+    findButton(renderer, '移除此设备').props.onPress();
+  });
+  await act(async () => {
+    findButton(renderer, '确认移除').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(revoke).toHaveBeenCalledWith('0102030405060708090a0b0c0d0e0f10');
+  expect(textOf(renderer)).toContain('添加设备');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('device detail uses LAN discovery as reachability and applies per-device sync controls', async () => {
+  const setPeerSyncControl = jest
+    .spyOn(runtime, 'setPeerSyncControl')
+    .mockResolvedValue(undefined);
+  const device = snapshot().devices[0];
+  const peerId = '0102030405060708090a0b0c0d0e0f10';
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <DeviceDetail
+        snapshot={snapshot({
+          devices: [{...device, online: false}],
+        })}
+        deviceId={peerId}
+        lanAddress="192.168.1.20:4433"
+        onBack={jest.fn()}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = textOf(renderer);
+  expect(page).not.toContain('支持功能');
+  expect(page).not.toContain('当前没有可用的服务器或局域网直连路径');
+  expect(page).toContain('局域网可连接');
+  expect(page).toContain('192.168.1.20:4433');
+
+  const sendSwitch = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'switch' &&
+      node.props.accessibilityLabel === '允许发送到该设备' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(sendSwitch.props.accessibilityState.checked).toBe(true);
+  await act(async () => {
+    sendSwitch.props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(setPeerSyncControl).toHaveBeenCalledWith(peerId, {sendEnabled: false});
+
+  const recvSwitch = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'switch' &&
+      node.props.accessibilityLabel === '允许接收来自该设备的同步数据' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    recvSwitch.props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(setPeerSyncControl).toHaveBeenLastCalledWith(peerId, {recvEnabled: false});
+
+  await act(async () => {
+    renderer?.unmount();
   });
 });

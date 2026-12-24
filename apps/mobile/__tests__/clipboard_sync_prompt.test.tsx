@@ -154,6 +154,47 @@ test('stays quiet when the clipboard is already in recent history or is sensitiv
   });
 });
 
+test('does not offer clipboard sharing on the first home screen after pairing', async () => {
+  readClipboard.mockResolvedValue(clip('配对前复制的内容'));
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Layout
+        snapshot={snapshot({
+          phase: 'connecting',
+          pairingOutcome: {id: 1, tone: 'success', message: '配对成功。正在开始同步。'},
+        })}
+      />,
+    );
+    await flush();
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(readClipboard).not.toHaveBeenCalled();
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+
+  // Returning from the QR scanner can emit a stray active event without the
+  // hook ever seeing a background transition.
+  await act(async () => {
+    changeHandler()('active');
+    await flush();
+  });
+  expect(readClipboard).not.toHaveBeenCalled();
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('同步当前剪贴板？');
+
+  await act(async () => {
+    changeHandler()('background');
+    await flush();
+    changeHandler()('active');
+    await flush();
+  });
+  expect(readClipboard).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(renderer.toJSON())).toContain('配对前复制的内容');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
 test('checks again when the paired app returns to the foreground', async () => {
   readClipboard
     .mockResolvedValueOnce(null)

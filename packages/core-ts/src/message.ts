@@ -74,6 +74,8 @@ export const MessageTypes = {
   PairConfirm: 0x0007,
   PairReject: 0x0008,
   Bye: 0x0009,
+  PairRequest: 0x000a,
+  PairOffer: 0x000b,
   ClipPut: 0x0010,
   ClipAck: 0x0011,
   ClipFetch: 0x0012,
@@ -100,6 +102,7 @@ export const MessageTypes = {
   ClipDelete: 0x0061,
   NotifyPut: 0x0080,
   NotifyReply: 0x0081,
+  PeerPolicy: 0x00a0,
 } as const;
 
 export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {

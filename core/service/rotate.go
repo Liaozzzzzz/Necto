@@ -164,6 +164,15 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		if err := s.store.RevokePeer(ctx, plan.Revoke.DeviceID, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
 			return plan.Epoch, fmt.Errorf("service: revoke local peer: %w", err)
 		}
+		// The server broadcasts a DevList with the new epoch after applying
+		// Revoke. Do not report the removal as complete before that
+		// confirmation: a lost control frame must not look like success.
+		if !s.waitForHubEpoch(ctx, plan.Epoch) {
+			if err := ctx.Err(); err != nil {
+				return plan.Epoch, fmt.Errorf("service: waiting for server confirmation of removal: %w", err)
+			}
+			return plan.Epoch, errors.New("service: waiting for server confirmation of removal timed out")
+		}
 	}
 	return plan.Epoch, nil
 }

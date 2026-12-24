@@ -1,6 +1,7 @@
 export {AppToastProvider, useAppToast} from './app-toast';
 export {ClipboardSyncDialog} from './clipboard-sync-dialog';
 export {SasDialog} from './sas-dialog';
+export {PairRequestDialog} from './pair-request-dialog';
 export {ShareProgressBanner} from './share-progress-banner';
 export {TabIcon} from './tab-icon';
 export {Button, type ButtonVariant} from './button';
@@ -14,5 +15,6 @@ export {PageHeading} from './page-heading';
 export {PageScroll} from './page-scroll';
 export {Panel} from './panel';
 export {Select, type SelectOption} from './select';
+export {ServerBindDialog} from './server-bind-dialog';
 export {StatusBadge} from './status-badge';
 export {TextField} from './text-field';

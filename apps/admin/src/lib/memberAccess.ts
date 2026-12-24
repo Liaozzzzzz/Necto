@@ -1,5 +1,6 @@
 import {
-  MemberSession, generateIdentity, joinPairingViaWss, type PairingJoinResult,
+  MemberSession, generateIdentity, joinPairingViaWss,
+  type PairingJoinResult, type PairingPeerInfo,
 } from "@necto/core-ts";
 import {
   loadMemberState, memberStateFromPairing, saveMemberState, unlockStoredMemberKeys,
@@ -78,7 +79,11 @@ async function connectWithAdmissionRetry(
  */
 export async function unlockWithPairingUri(
   uri: string,
-  options: { hubUrl?: string; timeoutMs?: number; intervalMs?: number; confirmSAS?: (sas: string) => boolean | Promise<boolean>; nowMs?: number } = {},
+  options: {
+    hubUrl?: string; timeoutMs?: number; intervalMs?: number;
+    confirmSAS?: (sas: string, peer: PairingPeerInfo) => boolean | Promise<boolean>;
+    nowMs?: number;
+  } = {},
 ): Promise<UnlockResult> {
   const identity = generateIdentity();
   const join = await joinPairingViaWss(uri, identity, {

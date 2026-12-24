@@ -6,7 +6,11 @@ import type {
   DesktopFolder,
   DesktopDevice,
   DesktopInvitation,
+  DesktopLanSettings,
+  DesktopLanSettingsUpdate,
   DesktopNotification,
+  DesktopPeerPermissions,
+  DesktopPairRequest,
   DesktopPairingPending,
   DesktopPairingView,
   DesktopSettings,
@@ -44,9 +48,18 @@ export interface WailsDesktopBindings {
   UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
   ChooseDownloadDirectory(): Promise<string>;
   GetDevices(): Promise<DesktopDevice[]>;
+  SetPeerPermissions(deviceID: string, sendMask: number, receiveMask: number): Promise<DesktopPeerPermissions>;
+  GetLanSettings(): Promise<DesktopLanSettings>;
+  UpdateLanSettings(input: DesktopLanSettingsUpdate): Promise<DesktopLanSettings>;
   JoinHub(uri: string): Promise<DesktopPairingView>;
+  CreateLocalGroup(): Promise<DesktopStatus>;
+  PairLANDiscovered(deviceID: string): Promise<DesktopPairingView>;
+  InviteLANDiscovered(deviceID: string): Promise<DesktopInvitation>;
+  ConnectLocalGroupToServer(serverURL: string, token: string): Promise<DesktopStatus>;
   CreatePairingInvitation(): Promise<DesktopInvitation>;
   PendingPairings(): Promise<DesktopPairingPending[]>;
+  PendingPairRequests(): Promise<DesktopPairRequest[]>;
+  AnswerPairRequest(deviceID: string, accept: boolean): Promise<void>;
   AnswerPairingConfirmation(accept: boolean): Promise<void>;
   ProbeLanPeer(deviceID: string): Promise<boolean>;
   SendText(text: string): Promise<HistoryEvent>;
@@ -205,8 +218,29 @@ export const desktop = {
   getDevices(): Promise<DesktopDevice[]> {
     return bindings().GetDevices();
   },
+  setPeerPermissions(deviceID: string, sendMask: number, receiveMask: number): Promise<DesktopPeerPermissions> {
+    return bindings().SetPeerPermissions(deviceID, sendMask, receiveMask);
+  },
+  getLanSettings(): Promise<DesktopLanSettings> {
+    return bindings().GetLanSettings();
+  },
+  updateLanSettings(input: DesktopLanSettingsUpdate): Promise<DesktopLanSettings> {
+    return bindings().UpdateLanSettings(input);
+  },
   joinHub(uri: string): Promise<DesktopPairingView> {
     return bindings().JoinHub(uri);
+  },
+  createLocalGroup(): Promise<DesktopStatus> {
+    return bindings().CreateLocalGroup();
+  },
+  pairLanDiscovered(deviceID: string): Promise<DesktopPairingView> {
+    return bindings().PairLANDiscovered(deviceID);
+  },
+  inviteLanDiscovered(deviceID: string): Promise<DesktopInvitation> {
+    return bindings().InviteLANDiscovered(deviceID);
+  },
+  connectLocalGroupToServer(serverURL: string, token: string): Promise<DesktopStatus> {
+    return bindings().ConnectLocalGroupToServer(serverURL, token);
   },
   createPairingInvitation(): Promise<DesktopInvitation> {
     return bindings().CreatePairingInvitation();
@@ -214,15 +248,22 @@ export const desktop = {
   pendingPairings(): Promise<DesktopPairingPending[]> {
     return bindings().PendingPairings();
   },
+  pendingPairRequests(): Promise<DesktopPairRequest[]> {
+    return bindings().PendingPairRequests();
+  },
+  answerPairRequest(deviceID: string, accept: boolean): Promise<void> {
+    return bindings().AnswerPairRequest(deviceID, accept);
+  },
   answerPairingConfirmation(accept: boolean): Promise<void> {
     return bindings().AnswerPairingConfirmation(accept);
   },
-  onPairingJoinSas(callback: (sas: string) => void): Unsubscribe {
+  onPairingJoinSas(callback: (sas: string, inviterName?: string) => void): Unsubscribe {
     const runtime = typeof window === "undefined" ? undefined : window.runtime;
     if (!runtime?.EventsOn) return () => undefined;
     return runtime.EventsOn("pairing:join-sas", (payload) => {
       if (payload && typeof payload === "object" && typeof (payload as {sas?: unknown}).sas === "string") {
-        callback((payload as {sas: string}).sas);
+        const value = payload as {sas: string; inviterName?: unknown};
+        callback(value.sas, typeof value.inviterName === "string" ? value.inviterName : undefined);
       }
     });
   },

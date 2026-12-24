@@ -98,6 +98,7 @@ describe('phone as LAN pairing inviter', () => {
 
     const handling = internal.handlePairingTransport(serverTransport);
     let seenSas = '';
+    let seenCandidateName: string | null | undefined;
     const joined = await performPairingOverTransport(clientTransport, {
       knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
       hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
@@ -105,6 +106,7 @@ describe('phone as LAN pairing inviter', () => {
       nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,
       confirmSAS: async (sas) => {
         seenSas = sas;
+        seenCandidateName = runtime.getSnapshot().pairingCandidateName;
         await Promise.resolve();
         return runtime.getSnapshot().pairingSas === sas;
       },
@@ -112,12 +114,15 @@ describe('phone as LAN pairing inviter', () => {
     await handling;
 
     expect(seenSas).toMatch(/^\d{6}$/);
+    expect(seenCandidateName).toBe('Test PC');
     expect(runtime.getSnapshot().pairingSas).toBeNull();
     expect(runtime.getSnapshot().pairingCandidateId).toBeNull();
     expect(runtime.getSnapshot().pairingInviteExpiresAtMs).toBeNull();
     expect(runtime.getSnapshot().pairingOutcome?.tone).toBe('success');
     expect(runtime.getSnapshot().pairingOutcome?.message).toContain('新设备已加入并完成配对');
-    expect(internal.invitations).toHaveLength(0);
+    // Keep the spent code briefly so a second phone scanning the same
+    // one-time code is told it was already used rather than timing out.
+    expect(internal.invitations).toHaveLength(1);
     const peer = runtime.getSnapshot().devices.find((item) =>
       item.deviceId.length === candidate.deviceId.length &&
       item.deviceId.every((value, index) => value === candidate.deviceId[index]));
@@ -131,8 +136,9 @@ describe('phone as LAN pairing inviter', () => {
     expect(internal.pendingAdmits[0].deviceId).toBe(
       [...candidate.deviceId].map((byte) => byte.toString(16).padStart(2, '0')).join(''));
     expect(internal.state.peers).toHaveLength(1);
-    // The peer is immediately usable for direct sends while the server is gone.
-    expect(runtime.getSnapshot().devices).toMatchObject([{online: true}]);
+    // Pairing alone does not leave a live transport attached, so the peer is
+    // known but offline until a server or direct session reports presence.
+    expect(runtime.getSnapshot().devices).toMatchObject([{online: false}]);
     // Persisting the derived state is what survives an app restart.
     expect(JSON.parse(serializeSyncState(internal.state)).peers).toHaveLength(1);
     // A hub DevList that arrives before MemberAdmit is processed must not
@@ -145,6 +151,38 @@ describe('phone as LAN pairing inviter', () => {
     merged.applySessionState({...merged.state, peers: []}, true);
     expect(merged.state.peers.some((item) =>
       item.deviceId.every((value, index) => value === candidate.deviceId[index]))).toBe(true);
+
+    // The code is one-time: a different device reusing it is rejected
+    // immediately with "already used", without disturbing the success state.
+    const other = generateIdentity();
+    const otherServerBox = new Mailbox<SealedMessage>();
+    const otherClientBox = new Mailbox<SealedMessage>();
+    const otherServerTransport = {
+      result: {
+        needsPairing: true, peerDeviceId: other.deviceId,
+        peerEd25519Public: other.ed25519Public, capabilities: 0x1b,
+      },
+      sendControl: (type: number, msg: Map<number, any>) => otherClientBox.push(control(type, msg)),
+      receiveMessage: () => otherServerBox.take(),
+      close: () => undefined,
+    };
+    const otherClientTransport: PairingTransport = {
+      needsPairing: true,
+      sendControl: (type, msg) => otherServerBox.push(control(type, msg)),
+      receiveMessage: () => otherClientBox.take(),
+      close: () => undefined,
+    };
+    const otherHandling = internal.handlePairingTransport(otherServerTransport);
+    await expect(performPairingOverTransport(otherClientTransport, {
+      knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
+      hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
+    }, other, {
+      nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Second phone', platform: 3,
+      confirmSAS: async () => true,
+    })).rejects.toThrow('invitation already used');
+    await otherHandling;
+    expect(runtime.getSnapshot().pairingOutcome?.tone).toBe('success');
+    expect(internal.state.peers).toHaveLength(1);
   });
 
   it('reissues the SAS when the same candidate retries after a dropped connection', async () => {
@@ -251,7 +289,7 @@ describe('phone as LAN pairing inviter', () => {
     expect(pairingSAS(joined.transcript)).not.toBe(firstSas);
     expect(runtime.getSnapshot().pairingOutcome?.tone).toBe('success');
     expect(runtime.getSnapshot().pairingOutcome?.message).toContain('新设备已加入并完成配对');
-    expect(internal.invitations).toHaveLength(0);
+    expect(internal.invitations).toHaveLength(1);
     expect(internal.state.peers).toHaveLength(1);
   });
 
@@ -323,7 +361,8 @@ describe('phone as LAN pairing inviter', () => {
     expect(runtime.getSnapshot().pairingCandidateId).toBeNull();
     expect(runtime.getSnapshot().pairingInviteExpiresAtMs).toBeNull();
     expect(runtime.getSnapshot().pairingOutcome?.tone).toBe('danger');
-    expect(runtime.getSnapshot().pairingOutcome?.message).toContain('新设备未完成配对');
+    expect(runtime.getSnapshot().pairingOutcome?.message).toContain('新设备拒绝加入');
+    expect(runtime.getSnapshot().pairingOutcome?.message).toContain('已失效');
     expect(runtime.getSnapshot().devices).toHaveLength(0);
     expect(internal.invitations).toHaveLength(0);
   });

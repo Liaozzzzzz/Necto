@@ -41,6 +41,8 @@ func deliveryStateName(state localstore.DeliveryState) string {
 		return "failed"
 	case localstore.DeliveryStored:
 		return "stored"
+	case localstore.DeliveryRejected:
+		return "rejected"
 	default:
 		return "unknown"
 	}
@@ -50,7 +52,7 @@ func deliveryStateName(state localstore.DeliveryState) string {
 // clipboard event so the history detail can show queued/sent/acked/skipped/
 // failed/stored state. It returns an empty list when sync has no active service.
 func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, error) {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return []desktopDelivery{}, nil
 	}
@@ -79,7 +81,7 @@ func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, erro
 // RetryEventDelivery resets one recipient's application-level delivery state
 // and immediately enqueues the original signed envelope to the hub again.
 func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return errors.New("尚未配对，无法重试投递")
 	}
@@ -87,7 +89,14 @@ func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
 	if err != nil || len(peer) != 16 {
 		return errors.New("无效的收件设备 ID")
 	}
-	return rt.service.RetryDelivery(context.Background(), eventID, peer)
+	if err := rt.service.RetryDelivery(context.Background(), eventID, peer); err != nil {
+		return err
+	}
+	// RetryDelivery only re-offers the envelope to the hub. Wake the LAN
+	// fallback too so a recipient reachable only on the local network is
+	// retried right away rather than waiting for the next hub tick.
+	a.kickLanFallback()
+	return nil
 }
 
 // GetHistorySentTo returns recent local events that have a delivery row for
@@ -101,7 +110,7 @@ func (a *DesktopApp) GetHistorySentTo(peerID string, limit int) ([]HistoryEvent,
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rt := a.syncRT
+	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return []HistoryEvent{}, nil
 	}

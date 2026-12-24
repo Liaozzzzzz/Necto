@@ -21,7 +21,9 @@ func (s *Store) PurgeMemberQueues(ctx context.Context, deviceID []byte) (int64, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	var total int64
-	res, err := tx.ExecContext(ctx, `DELETE FROM envelope_recipients WHERE device_id = ?`, deviceID)
+	// Only queued rows go; delivered rows stay as the admin console's per-device
+	// delivery history, matching what ExpireEnvelopes preserves.
+	res, err := tx.ExecContext(ctx, `DELETE FROM envelope_recipients WHERE device_id = ? AND state = 0`, deviceID)
 	if err != nil {
 		return 0, fmt.Errorf("store: purge envelope recipients: %w", err)
 	}

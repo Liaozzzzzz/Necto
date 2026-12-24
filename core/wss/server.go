@@ -53,10 +53,21 @@ const (
 	// DefaultDevListThrottle is the minimum interval between presence-triggered
 	// DevList broadcasts (protocol.md §7.7: at most one per 5 s in P0).
 	DefaultDevListThrottle = 5 * time.Second
+	// DefaultIdleTimeout bounds how long an authenticated session may stay
+	// silent before the hub closes it. Clients send a transport PING every
+	// 20 s, so 120 s is six missed heartbeats: a device that lost its network
+	// without a FIN (NAT rebinding, laptop lid, phone radio off) is removed
+	// from the online list instead of staying "online" forever. The QUIC
+	// transport enforces the same bound through MaxIdleTimeout.
+	DefaultIdleTimeout = 120 * time.Second
+	// DefaultPendingIdleTimeout is the same bound for needs_pairing sessions,
+	// which may legitimately pause while the user compares a six-digit code.
+	DefaultPendingIdleTimeout = 5 * time.Minute
 	// DefaultCapabilities advertises the P0 relay/content types.
 	DefaultCapabilities = uint64(protocol.CapText | protocol.CapHTML |
 		protocol.CapImagePNG | protocol.CapFileDrop | protocol.CapManifest |
-		protocol.CapRelay | protocol.CapNotify | protocol.CapSync)
+		protocol.CapRelay | protocol.CapNotify | protocol.CapSync |
+		protocol.CapContentPolicy)
 )
 
 var (
@@ -95,6 +106,12 @@ type Config struct {
 	// triggered by members connecting/disconnecting or updating their profile.
 	// Zero selects DefaultDevListThrottle.
 	DevListThrottle time.Duration
+	// IdleTimeout closes an authenticated session that stays silent this long.
+	// Zero selects DefaultIdleTimeout; a negative value disables the check.
+	IdleTimeout time.Duration
+	// PendingIdleTimeout is the equivalent for needs_pairing sessions. Zero
+	// selects DefaultPendingIdleTimeout; a negative value disables the check.
+	PendingIdleTimeout time.Duration
 	// AllowedOrigins is the exact cross-origin allowlist for browser clients.
 	// Same-host origins are always allowed. Non-browser clients without an
 	// Origin header are accepted.
@@ -112,6 +129,8 @@ type Server struct {
 	now              func() time.Time
 	random           io.Reader
 	handshakeTimeout time.Duration
+	idleTimeout      time.Duration
+	pendingIdle      time.Duration
 	queueCfgMu       sync.RWMutex
 	queueBatch       int
 	defaultTTLMs     uint64
@@ -158,6 +177,14 @@ func New(cfg Config) (*Server, error) {
 	if hh <= 0 {
 		hh = DefaultHandshakeTimeout
 	}
+	idle := cfg.IdleTimeout
+	if idle == 0 {
+		idle = DefaultIdleTimeout
+	}
+	pendingIdle := cfg.PendingIdleTimeout
+	if pendingIdle == 0 {
+		pendingIdle = DefaultPendingIdleTimeout
+	}
 	batch := cfg.QueueBatch
 	if batch <= 0 {
 		batch = store.DefaultQueueBatch
@@ -191,7 +218,8 @@ func New(cfg Config) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, logger: logger, allowedOrigins: allowed, now: now, random: random,
-		handshakeTimeout: hh, queueBatch: batch, defaultTTLMs: ttl,
+		handshakeTimeout: hh, idleTimeout: idle, pendingIdle: pendingIdle,
+		queueBatch: batch, defaultTTLMs: ttl,
 		maxEnvelopeQueue: cfg.MaxEnvelopesPerDevice,
 		devListEvery:     devListEvery,
 		online:           make(map[string]map[*wsConn]struct{}), pending: make(map[string]map[*wsConn]struct{}),
@@ -402,6 +430,7 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 	wc.sess = sess
 	defer wc.closeSession()
 	peerID := append([]byte(nil), res.PeerDeviceID...)
+	idle := s.idleTimeout
 	if !res.NeedsPairing {
 		if err := rt.Store.TouchMember(ctx, peerID, s.now().UnixMilli()); err != nil {
 			s.logger.Warn("touch authenticated member failed", "device_id", fmt.Sprintf("%x", peerID), "error", err)
@@ -431,10 +460,19 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 	} else {
 		// needs_pairing sessions are only allowed to carry Pair* Controls. They
 		// are tracked so the hub can relay the other half of the pairing flow.
+		idle = s.pendingIdle
 		s.addPending(peerID, wc)
 		defer s.removePending(peerID, wc)
 	}
 	for {
+		// Refresh the idle deadline before every read. Without it a silently
+		// dead peer keeps its slot in the online map until the kernel gives
+		// up on TCP, which can be never for a NAT that dropped the mapping.
+		if idle > 0 {
+			if err := c.SetReadDeadline(s.now().Add(idle)); err != nil {
+				return err
+			}
+		}
 		f, err := wc.readFrame()
 		if err != nil {
 			return err
@@ -780,7 +818,7 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			s.broadcastDevList(ctx)
 			return true, nil
 		case protocol.MsgDevList:
-			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "pairing is not available on this hub yet"); err != nil {
+			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "DevList is pushed by the hub; client requests are not supported"); err != nil {
 				return false, err
 			}
 		case protocol.MsgChunkFetch:
@@ -996,6 +1034,13 @@ func (s *Server) evictOnline(deviceID []byte) {
 		targets = append(targets, c)
 	}
 	delete(s.online, key)
+	// A revoked device that was in the middle of a re-pairing handshake sits
+	// in pending, not online; drop those sessions too so it cannot keep
+	// talking to the hub while the revocation is in effect.
+	for c := range s.pending[key] {
+		targets = append(targets, c)
+	}
+	delete(s.pending, key)
 	s.mu.Unlock()
 	for _, c := range targets {
 		_ = c.c.Close()
@@ -1400,6 +1445,12 @@ func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte)
 		}
 		if err := s.cfg.Runtime.Store.ReactivateMember(ctx, member); err != nil {
 			return err
+		}
+		// Re-admitting a previously revoked device is a trust decision worth
+		// an audit row, exactly like a first admission.
+		if err := s.cfg.Runtime.Store.AppendAudit(ctx, s.now().UnixMilli(), actor,
+			"member.reactivate", fmt.Sprintf("%x", deviceID), "ok", ""); err != nil {
+			s.logger.Warn("audit member reactivation failed", "error", err)
 		}
 		return nil
 	}

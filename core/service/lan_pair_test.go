@@ -84,13 +84,14 @@ func TestJoinLANPairsWithoutHubThenAdmitsOnReconnect(t *testing.T) {
 	}
 	defer cls.Close()
 
-	var candidateSAS, trustedSAS string
+	var candidateSAS, trustedSAS, inviterName string
 	sasMatched := false
 	res, err := JoinLAN(ctx, JoinLANOptions{
 		Store: cls, KeyStore: cks, Identity: cID, URI: view.URI, Endpoint: addr,
 		DeviceName: "New PC", Platform: 0,
-		ConfirmSAS: func(s string) (bool, error) {
+		ConfirmSASWithInviter: func(s, name string) (bool, error) {
 			candidateSAS = s
+			inviterName = name
 			if code, ok := trusted.svc.PendingPairingSAS(cID.DeviceID); ok {
 				trustedSAS = code
 				sasMatched = code == s
@@ -103,6 +104,9 @@ func TestJoinLANPairsWithoutHubThenAdmitsOnReconnect(t *testing.T) {
 	}
 	if len(candidateSAS) != 6 || candidateSAS != trustedSAS || !sasMatched {
 		t.Fatalf("SAS mismatch: candidate=%q trusted=%q matched=%v", candidateSAS, trustedSAS, sasMatched)
+	}
+	if inviterName != "Phone" {
+		t.Fatalf("inviter name = %q, want Phone", inviterName)
 	}
 	if res.SAS != candidateSAS || res.KeyEpoch != h.rt.Epoch() {
 		t.Fatalf("JoinLAN result = %+v", res)

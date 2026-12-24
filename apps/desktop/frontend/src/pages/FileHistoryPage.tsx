@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
 import { formatBytes, formatDateTime, formatRelativeTime } from "../lib/format";
+import { rejectionReasonText } from "../lib/content";
 import type {
   FileDirection,
   FileHistoryItem,
@@ -34,6 +35,7 @@ const statusOptions: Array<SelectOption<FileStatus>> = [
   { value: "active", label: "进行中", hint: "等待对方接收或确认" },
   { value: "done", label: "已完成" },
   { value: "failed", label: "失败", hint: "包含接收方返回的错误" },
+  { value: "rejected", label: "已拒绝", hint: "接收方因权限或重连补齐设置拒绝" },
   { value: "cancelled", label: "已取消" },
 ];
 
@@ -72,6 +74,12 @@ function stateMeta(state: FileHistoryItem["state"]): {
       return {
         label: "失败",
         hint: "传输没有完成。",
+        className: "bg-danger-soft text-danger",
+      };
+    case "rejected":
+      return {
+        label: "已拒绝",
+        hint: "接收方因权限或重连补齐设置拒绝了这个文件。",
         className: "bg-danger-soft text-danger",
       };
     case "cancelled":
@@ -227,6 +235,19 @@ function FileRow({
               <span className="break-words">
                 <strong className="mr-1 font-semibold">失败原因</strong>
                 {item.error || "对方没有说明具体原因。"}
+              </span>
+            </div>
+          )}
+
+          {item.state === "rejected" && (
+            <div
+              className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3 py-2.5 text-[11px] leading-relaxed text-danger"
+              role="note"
+            >
+              <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+              <span className="break-words">
+                <strong className="mr-1 font-semibold">已拒绝</strong>
+                {rejectionReasonText(item.error) || item.error || "接收方没有说明具体原因。"}
               </span>
             </div>
           )}

@@ -185,6 +185,8 @@ export const ClipAckResult = {
   Failed: 2,
   /** Receiver stored a sensitive clip for manual confirmation, without applying it. */
   Stored: 3,
+  /** Receiver deliberately refused the clip (permission/catch-up policy). */
+  Rejected: 4,
 } as const;
 
 /** 0x0011 ClipAck: one device's application-level acknowledgement. */
@@ -201,7 +203,8 @@ export function validateClipAck(a: ClipAck): void {
   if (a.eventId.length !== 16) throw new ClipboardError("clipboard: ack event_id must be 16 bytes");
   if (a.origin.length !== 16) throw new ClipboardError("clipboard: ack origin must be 16 bytes");
   if (a.result !== ClipAckResult.Applied && a.result !== ClipAckResult.Skipped &&
-      a.result !== ClipAckResult.Failed && a.result !== ClipAckResult.Stored) {
+      a.result !== ClipAckResult.Failed && a.result !== ClipAckResult.Stored &&
+      a.result !== ClipAckResult.Rejected) {
     throw new ClipboardError("clipboard: unknown ClipAck result");
   }
   if (!Number.isSafeInteger(a.appliedAtMs)) throw new ClipboardError("clipboard: invalid applied_at_ms");

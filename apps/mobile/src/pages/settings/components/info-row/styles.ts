@@ -11,6 +11,7 @@ const styles = StyleSheet.create({
     borderBottomColor: C.divider,
     paddingVertical: 9,
   },
+  infoRowLast: {borderBottomWidth: 0},
   infoLabel: {fontSize: 11, color: C.faint, paddingTop: 1},
   infoValue: {
     flex: 1,

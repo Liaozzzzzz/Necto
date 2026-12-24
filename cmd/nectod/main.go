@@ -263,7 +263,7 @@ func run(args []string) error {
 		if splitErr != nil || parseErr != nil || port <= 0 || port > 65535 {
 			logger.Warn("cannot advertise mDNS: invalid QUIC address", "address", quicAddr)
 		} else if advertised, advertiseErr := discovery.Advertise(discovery.AdvertiseOptions{
-			Port: port, DeviceID: rt.DeviceID(), Fingerprint: rt.Identity().Fingerprint(),
+			Port: port, DeviceID: rt.DeviceID(), Fingerprint: rt.Identity().Fingerprint(), Name: cfg.Device.Name,
 		}); advertiseErr != nil {
 			logger.Warn("mDNS advertisement failed; explicit hub addresses still work", "error", advertiseErr)
 		} else {
@@ -289,6 +289,14 @@ func run(args []string) error {
 				} else if n > 0 {
 					logger.Info("expired hub envelopes", "count", n)
 				}
+				// A sender may retry an envelope until its own ledger window
+				// (7 days) closes, so keep bodies for one more week after
+				// expiry before dropping the ciphertext.
+				if n, cleanupErr := st.ClearExpiredEnvelopeBodies(ctx, nowMs, int64(7*24*time.Hour/time.Millisecond)); cleanupErr != nil {
+					logger.Warn("clear expired envelope bodies failed", "error", cleanupErr)
+				} else if n > 0 {
+					logger.Info("cleared expired envelope bodies", "count", n)
+				}
 				if n, cleanupErr := st.ExpireKeyGrants(ctx, nowMs); cleanupErr != nil {
 					logger.Warn("expire key grants failed", "error", cleanupErr)
 				} else if n > 0 {
@@ -312,7 +320,7 @@ func run(args []string) error {
 
 	queueCfg := newQueueSettings(flags.configPath, cfg, wsHandler, st, logger)
 	if cfg.Web.Enabled {
-		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler, queueCfg); err != nil {
+		if err := serveWeb(ctx, logger, cfg, st, authService, wsHandler, queueCfg, rt); err != nil {
 			return err
 		}
 	} else {
@@ -323,7 +331,7 @@ func run(args []string) error {
 	return nil
 }
 
-func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket *wss.Server, queueCfg *queueSettings) error {
+func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *store.Store, authService *auth.Service, webSocket *wss.Server, queueCfg *queueSettings, rt *hub.Runtime) error {
 	serverCtx, cancelServer := context.WithCancel(ctx)
 	defer cancelServer()
 	var adminFS fs.FS
@@ -346,6 +354,28 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 		OnlineDevices: webSocket.OnlineDeviceIDs,
 		StartedAtMs:   startedAt, Version: version.Version, Logger: logger, WebSocket: webSocket,
 		Settings: queueCfg.hooks(),
+		GroupInfo: func(context.Context) (httpapi.GroupInfoResult, error) {
+			return httpapi.GroupInfoResult{
+				KnotID: rt.KnotID(), DeviceID: rt.DeviceID(),
+				Ed25519Public: append([]byte(nil), rt.Identity().Ed25519Public...),
+			}, nil
+		},
+		BindGroup: func(ctx context.Context, req httpapi.BindGroupRequest) (httpapi.BindGroupResult, error) {
+			members := make([]hub.LocalGroupMember, 0, len(req.Members))
+			for _, member := range req.Members {
+				members = append(members, hub.LocalGroupMember{
+					DeviceID: member.DeviceID, Name: member.Name, Platform: member.Platform,
+					IDPub: member.IDPub, XPub: member.XPub,
+					Capabilities: member.Capabilities, JoinedAtMs: member.JoinedAtMs,
+				})
+			}
+			if err := rt.AdoptLocalGroup(ctx, req.KnotID, req.Epoch, members); err != nil {
+				return httpapi.BindGroupResult{}, err
+			}
+			return httpapi.BindGroupResult{
+				DeviceID: rt.DeviceID(), Ed25519Public: append([]byte(nil), rt.Identity().Ed25519Public...),
+			}, nil
+		},
 	}, adminFS)
 	if err != nil {
 		return err

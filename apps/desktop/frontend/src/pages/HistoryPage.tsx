@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { cn } from "../lib/cn";
 import { formatHtmlSource } from "../lib/html";
+import { rejectionReasonText } from "../lib/content";
 import {
   formatDateTime,
   formatRelativeTime,
@@ -39,6 +40,7 @@ function deliveryStateLabel(state: DesktopDelivery["state"]): string {
     case "stored": return "已收到";
     case "skipped": return "已跳过";
     case "failed": return "失败";
+    case "rejected": return "已拒绝";
     default: return "未知";
   }
 }
@@ -49,6 +51,7 @@ function deliveryStateTone(state: DesktopDelivery["state"]): string {
     case "stored": return "bg-moss-soft text-moss";
     case "skipped":
     case "failed": return "bg-danger-soft text-danger";
+    case "rejected": return "bg-danger-soft text-danger";
     case "queued":
     case "sent": return "bg-gold-soft text-gold";
     default: return "bg-paper-deep text-muted";
@@ -643,7 +646,8 @@ export function HistoryPage({
                             <p className="mt-0.5 break-words text-[10px] text-faint">
                               {delivery.state === "stored"
                                 ? "敏感内容已送达；等待对方在历史中手动放回剪贴板。"
-                                : delivery.reason || delivery.last_error}
+                                : rejectionReasonText(delivery.reason) || rejectionReasonText(delivery.last_error) ||
+                                  delivery.reason || delivery.last_error}
                             </p>
                           )}
                           {delivery.attempts > 0 && delivery.state !== "acked" && delivery.state !== "stored" && (
@@ -657,7 +661,7 @@ export function HistoryPage({
                           {(delivery.state === "acked" || delivery.state === "stored") && delivery.acked_at_ms > 0 && (
                             <p className="mt-0.5 text-[10px] text-faint">{formatDateTime(delivery.acked_at_ms)}</p>
                           )}
-                          {delivery.state !== "acked" && delivery.state !== "stored" && (
+                          {delivery.state !== "acked" && delivery.state !== "stored" && delivery.state !== "rejected" && (
                             <button
                               type="button"
                               className="mt-1 block text-[10px] font-medium text-moss underline decoration-dotted underline-offset-2 disabled:opacity-50"

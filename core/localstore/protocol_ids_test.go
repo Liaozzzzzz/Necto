@@ -185,7 +185,7 @@ func TestProtocolContentIDMigrationFromV3(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 11 {
+	if err != nil || version != latestLocalMigrationVersion() {
 		t.Fatalf("schema version after migration = %d, %v", version, err)
 	}
 	var contents, oldRows, fingerprints, seen int

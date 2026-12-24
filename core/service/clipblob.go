@@ -67,8 +67,53 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 	if s.maxBlobBytes > 0 && int64(len(in.Payload)) > s.maxBlobBytes {
 		return fmt.Errorf("service: clipboard blob is %d bytes, limit is %d", len(in.Payload), s.maxBlobBytes)
 	}
+	// Resolve the permission gate BEFORE preparing/uploading chunks. The old
+	// path only checked recipients inside publishClip, after all ciphertext
+	// blocks had already been sent to the hub.
+	contentType := protocol.ContentTypeForClip(protocol.ClipKind(in.Kind), in.Payload)
+	peers, err := s.store.ListPeers(ctx, false)
+	if err != nil {
+		return err
+	}
+	allowed := 0
+	blocked := make(map[string][][]byte)
+	nowMs := s.now().UnixMilli()
+	for _, peer := range peers {
+		if bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
+			continue
+		}
+		ok, reason, permErr := s.contentSendAllowed(ctx, peer.DeviceID, contentType)
+		if permErr != nil {
+			return permErr
+		}
+		if ok {
+			allowed++
+			continue
+		}
+		blocked[reason] = append(blocked[reason], append([]byte(nil), peer.DeviceID...))
+	}
+	if allowed == 0 && len(blocked) > 0 {
+		eventUUID, parseErr := uuid.Parse(ev.ID)
+		if parseErr != nil {
+			return fmt.Errorf("service: parse rejected-blob event id: %w", parseErr)
+		}
+		rejectMsgID, idErr := ids.NewMsgID(nowMs)
+		if idErr != nil {
+			return fmt.Errorf("service: generate rejected-blob delivery id: %w", idErr)
+		}
+		for reason, blockedPeers := range blocked {
+			if _, insertErr := s.store.InsertRejectedDeliveries(ctx, eventUUID[:], rejectMsgID, blockedPeers, reason,
+				nowMs, nowMs+clipDeliveryRetryTTLMs); insertErr != nil {
+				return insertErr
+			}
+		}
+		if s.onDeliveryChanged != nil {
+			s.onDeliveryChanged()
+		}
+		return nil
+	}
 	client := s.currentHubClient()
-	if client == nil {
+	if client == nil && !s.localOnlyGroup {
 		return ErrNotConnected
 	}
 	epoch, key, err := s.keyForSend()
@@ -89,29 +134,35 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 	}
 	total := len(in.Payload)
 	var done int64
-	for i, ref := range prepared.Manifest.Chunks {
-		if err := ctx.Err(); err != nil {
-			return err
+	if client != nil {
+		for i, ref := range prepared.Manifest.Chunks {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			chunk, err := s.chunks.Get(ref.ChunkID)
+			if err != nil {
+				return fmt.Errorf("service: read blob chunk %d: %w", i, err)
+			}
+			cf := transfer.ChunkFrame{
+				TransferID: append([]byte(nil), prepared.Offer.TransferID...), Index: uint32(i),
+				Offset: ref.Offset, ChunkLen: uint32(len(chunk)), Chunk: chunk,
+			}
+			body, err := cf.Encode()
+			if err != nil {
+				return err
+			}
+			if err := client.SendChunkFrame(body); err != nil {
+				return fmt.Errorf("service: upload blob chunk %d: %w", i, err)
+			}
+			done += int64(ref.PlainLen)
+			if s.onBlobProgress != nil {
+				s.onBlobProgress(done, int64(total))
+			}
 		}
-		chunk, err := s.chunks.Get(ref.ChunkID)
-		if err != nil {
-			return fmt.Errorf("service: read blob chunk %d: %w", i, err)
-		}
-		cf := transfer.ChunkFrame{
-			TransferID: append([]byte(nil), prepared.Offer.TransferID...), Index: uint32(i),
-			Offset: ref.Offset, ChunkLen: uint32(len(chunk)), Chunk: chunk,
-		}
-		body, err := cf.Encode()
-		if err != nil {
-			return err
-		}
-		if err := client.SendChunkFrame(body); err != nil {
-			return fmt.Errorf("service: upload blob chunk %d: %w", i, err)
-		}
-		done += int64(ref.PlainLen)
-		if s.onBlobProgress != nil {
-			s.onBlobProgress(done, int64(total))
-		}
+	} else if s.onBlobProgress != nil {
+		// Server-less groups serve the already-prepared chunks from local CAS
+		// to the receiver's direct ChunkFetch; report completion for the UI.
+		s.onBlobProgress(int64(total), int64(total))
 	}
 	list := filelist.List{Version: filelist.Version, Entries: []filelist.Entry{filelist.FromPrepared(prepared)}}
 	listBytes, err := list.Encode()
