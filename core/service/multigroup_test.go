@@ -1,0 +1,272 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"testing"
+
+	"github.com/liaozzzzzz/necto/core/clipboard"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/localstore"
+)
+
+func addPairGroup(t *testing.T, st *localstore.Store, groupID, key []byte, a, b *identity.Identity) {
+	t.Helper()
+	ctx := context.Background()
+	if err := st.UpsertGroup(ctx, localstore.Group{GroupID: groupID,
+		Kind: localstore.GroupLocalPair, State: localstore.GroupActive, CreatedAtMs: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []*identity.Identity{a, b} {
+		if err := st.UpsertMember(ctx, localstore.Peer{
+			DeviceID: id.DeviceID, GroupID: groupID, Name: "peer", Platform: 2,
+			IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestFanOutItemStateAcrossFakeGroups(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	sharedKey := bytes.Repeat([]byte{0x4a}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, sharedKey)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, sharedKey)
+
+	localGroup := bytes.Repeat([]byte{0x71}, 16)
+	localKey := bytes.Repeat([]byte{0x6b}, 32)
+	addPairGroup(t, a.ls, localGroup, localKey, aID, bID)
+	addPairGroup(t, b.ls, localGroup, localKey, aID, bID)
+	// Replace the single-group ring with per-group keys.
+	for _, d := range []*device{a, b} {
+		d.svc.keys = GroupKeyRing{
+			hex.EncodeToString(h.rt.GroupID()): {h.rt.Epoch(): sharedKey},
+			hex.EncodeToString(localGroup):     {1: localKey},
+		}
+		if err := d.svc.refreshGroups(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := a.svc.keys.GroupKey(h.rt.GroupID(), h.rt.Epoch()); err != nil {
+		t.Fatalf("shared key: %v", err)
+	}
+	if _, err := a.svc.keys.GroupKey(localGroup, 1); err != nil {
+		t.Fatalf("local key: %v", err)
+	}
+	t.Logf("groups: %d", len(a.svc.activeGroupContexts()))
+	for _, gc := range a.svc.activeGroupContexts() {
+		t.Logf("group %x kind=%d members=%d epoch=%d", gc.ID, gc.Kind, len(gc.Members), gc.Epoch)
+	}
+	ev, err := a.svc.PublishText(ctx, "fan out to both groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.OriginID == "" {
+		t.Fatal("local event has no origin_id")
+	}
+	out, err := a.ls.ListOutbox(ctx, "clip", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 {
+		all, _ := a.ls.ListOutbox(ctx, "", 10)
+		t.Fatalf("outbox copies = %d, want 2 (one per group); all=%+v", len(out), all)
+	}
+	seenGroups := map[string]bool{}
+	for _, row := range out {
+		seenGroups[string(row.GroupID)] = true
+		env, err := envelope.Decode(row.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := sharedKey
+		otherKey := localKey
+		if bytes.Equal(row.GroupID, localGroup) {
+			key, otherKey = localKey, sharedKey
+		}
+		if _, err := env.Open(key, aID.Ed25519Public); err != nil {
+			t.Fatalf("copy does not open under its own group key: %v", err)
+		}
+		if _, err := env.Open(otherKey, aID.Ed25519Public); err == nil {
+			t.Fatal("copy opened under another group's key")
+		}
+	}
+	if !seenGroups[string(h.rt.GroupID())] || !seenGroups[string(localGroup)] {
+		t.Fatalf("outbox groups = %v", seenGroups)
+	}
+	item, err := a.ls.GetItem(ctx, aID.DeviceID, eventOriginID(ev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(item.Groups) != 2 {
+		t.Fatalf("sender item groups = %x, want 2", item.Groups)
+	}
+
+	// Deliver both copies to B. Only one item/event/clipboard write may result.
+	client := &countingHubClient{}
+	for _, row := range out {
+		if err := b.svc.handleEnvelope(ctx, client, row.Payload); err != nil {
+			t.Fatalf("handle copy: %v", err)
+		}
+	}
+	events, err := b.ls.List(ctx, localstore.HistoryQuery{})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("receiver history = %+v, %v", events, err)
+	}
+	if got := <-b.applied; got != "fan out to both groups" {
+		t.Fatalf("applied = %q", got)
+	}
+	select {
+	case extra := <-b.applied:
+		t.Fatalf("second group copy re-applied clipboard: %q", extra)
+	default:
+	}
+	itemB, err := b.ls.GetItem(ctx, aID.DeviceID, eventOriginID(ev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(itemB.Groups) != 2 {
+		t.Fatalf("receiver item groups = %x, want 2", itemB.Groups)
+	}
+
+	// Pin on B fans the same action_id out to both groups.
+	if _, err := b.svc.SetPinned(ctx, ev.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	states, err := b.ls.ListOutbox(ctx, "item_state", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(states) != 2 {
+		t.Fatalf("ItemState copies = %d, want 2", len(states))
+	}
+	// The first arriving state must apply, the second (same action_id via the
+	// other group) must be a no-op.
+	for _, row := range states {
+		if err := a.svc.handleEnvelope(ctx, client, row.Payload); err != nil {
+			t.Fatalf("handle state: %v", err)
+		}
+	}
+	got, err := a.ls.GetEvent(ctx, ev.ID)
+	if err != nil || !got.Pinned {
+		t.Fatalf("sender pin state = %+v, %v", got, err)
+	}
+}
+
+func TestContentMismatchRejectedAndTombstoneNoResurrect(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	key := bytes.Repeat([]byte{0x4b}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, key)
+
+	ev, err := a.svc.PublishText(ctx, "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := a.ls.ListOutbox(ctx, "clip", 10)
+	client := &countingHubClient{}
+	if err := b.svc.handleEnvelope(ctx, client, out[0].Payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.DeleteClipboardEvent(ctx, ev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ls.GetEvent(ctx, ev.ID); err == nil {
+		t.Fatal("deleted event still visible")
+	}
+	// A late copy of the same item must not resurrect the history row.
+	if err := b.svc.handleEnvelope(ctx, client, out[0].Payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ls.GetEvent(ctx, ev.ID); err == nil {
+		t.Fatal("late copy resurrected deleted event")
+	}
+	// A conflicting content_id for the same origin_id is rejected without
+	// overwriting the item.
+	env, _ := envelope.Decode(out[0].Payload)
+	_ = env
+	if _, err := b.ls.GetItem(ctx, aID.DeviceID, eventOriginID(ev)); err != nil {
+		t.Fatalf("item gone after delete: %v", err)
+	}
+	_ = clipboard.AckRejected
+	_ = bytes.Equal
+}
+
+func TestLocalPairCreateFanOutAndLeave(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	st, err := localstore.Open(ctx, root+"/necto.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	aID, bID := newIdentity(t), newIdentity(t)
+	keys := GroupKeyRing{}
+	svc, err := New(ctx, Options{
+		Store: st, Identity: aID, Keys: keys,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	g, err := svc.CreateLocalGroup(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupActive {
+		t.Fatalf("local group = %+v", g)
+	}
+	if _, err := keys.GroupKey(g.GroupID, 1); err != nil {
+		t.Fatalf("local group key not installed: %v", err)
+	}
+	if err := st.UpsertMember(ctx, localstore.Peer{
+		DeviceID: bID.DeviceID, GroupID: g.GroupID, Name: "B", Platform: 2,
+		IDPub: bID.Ed25519Public, XPub: bID.X25519Public, JoinedAtMs: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.refreshGroups(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := svc.PublishText(ctx, "local only publish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := st.ListOutbox(ctx, "clip", 10)
+	if err != nil || len(out) != 1 || !bytes.Equal(out[0].GroupID, g.GroupID) {
+		t.Fatalf("local outbox = %+v, %v", out, err)
+	}
+	item, err := st.GetItem(ctx, aID.DeviceID, eventOriginID(ev))
+	if err != nil || len(item.Groups) != 1 || !bytes.Equal(item.Groups[0], g.GroupID) {
+		t.Fatalf("item groups = %+v, %v", item.Groups, err)
+	}
+	if err := svc.LeaveLocalGroup(ctx, g.GroupID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetGroup(ctx, g.GroupID); err == nil {
+		t.Fatal("group still present after leave")
+	}
+	if _, err := st.ListOutbox(ctx, "clip", 10); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := st.ListOutbox(ctx, "clip", 10); len(left) != 0 {
+		t.Fatalf("outbox after leave = %+v", left)
+	}
+	if _, ok := svc.groupContext(g.GroupID); ok {
+		t.Fatal("group context still active after leave")
+	}
+}

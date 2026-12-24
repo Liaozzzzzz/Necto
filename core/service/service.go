@@ -1036,6 +1036,7 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("clip queued; immediate send deferred", "error", err)
 	}
+	s.flushLocalOutbox(ctx)
 	return nil
 }
 
@@ -1804,14 +1805,32 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 	case protocol.MsgDevList:
 		return s.handleDevList(ctx, c)
 	case protocol.MsgRevoke:
-		if !s.localOnlyGroup {
-			return nil
-		}
 		target, err := codec.GetBytes(c.Msg, 2)
 		if err != nil || !bytes.Equal(target, s.identity.DeviceID) {
 			return nil
 		}
-		if groupID, err := codec.GetBytes(c.Msg, 1); err == nil && !bytes.Equal(groupID, s.hub.GroupID) {
+		groupID, gerr := codec.GetBytes(c.Msg, 1)
+		if gerr == nil {
+			if g, getErr := s.store.GetGroup(ctx, groupID); getErr == nil && g.Kind == localstore.GroupLocalPair {
+				// The peer dissolved this local pair. Drop the same group and
+				// its keys; shared groups are unaffected.
+				if s.keyStore != nil {
+					_, _ = s.keyStore.DeleteGroupKeys(ctx, groupID)
+				}
+				if delErr := s.store.DeleteGroup(ctx, groupID); delErr != nil {
+					return delErr
+				}
+				_ = s.refreshGroups(ctx)
+				if s.onSelfRevoked != nil {
+					go s.onSelfRevoked()
+				}
+				return nil
+			}
+		}
+		if !s.localOnlyGroup {
+			return nil
+		}
+		if gerr == nil && !bytes.Equal(groupID, s.hub.GroupID) {
 			return nil
 		}
 		// A server-less Revoke notice must be for the transition directly

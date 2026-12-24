@@ -118,12 +118,11 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	if err != nil || !res.Captured || res.Event == nil {
 		t.Fatalf("capture with sync service = %+v, %v", res, err)
 	}
+	// A group with no other active member has no recipients, so fan-out skips
+	// it (design §8 step 2): the capture stays in local history only.
 	pending, err := app.store.PendingOutbox(ctx, app.now().UnixMilli()+1, 10)
-	if err != nil || len(pending) != 1 || len(pending[0].Payload) == 0 {
-		t.Fatalf("capture did not enqueue envelope: pending=%+v err=%v", pending, err)
-	}
-	if pending[0].Kind != "clip" {
-		t.Fatalf("outbox kind = %q", pending[0].Kind)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("capture with no recipients queued an envelope: pending=%+v err=%v", pending, err)
 	}
 	// Applying a remote text must advance the watcher baseline so the next poll
 	// does not turn our own write into a local capture.

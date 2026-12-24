@@ -71,9 +71,10 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	if uri.Expired(now()) {
 		return out, pairing.ErrInvitationExpired
 	}
-	if len(uri.HubDeviceID) != 16 || len(uri.HubEd25519Public) != ed25519.PublicKeySize ||
-		(uri.HubURL == "" && uri.HubQUICURL == "") {
-		return out, errors.New("service: LAN pairing requires a newer invitation that includes the NAS identity")
+	localPair := len(uri.HubDeviceID) == 0 && len(uri.HubEd25519Public) == 0 && uri.HubURL == "" && uri.HubQUICURL == ""
+	if !localPair && (len(uri.HubDeviceID) != 16 || len(uri.HubEd25519Public) != ed25519.PublicKeySize ||
+		(uri.HubURL == "" && uri.HubQUICURL == "")) {
+		return out, errors.New("service: LAN pairing invitation has malformed hub identity")
 	}
 	random := opts.Rand
 	if random == nil {
@@ -137,6 +138,34 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	}
 	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
 		return out, fmt.Errorf("service: bind paired device id: %w", err)
+	}
+	if localPair {
+		nowMs := now().UnixMilli()
+		if err := opts.Store.UpsertGroup(ctx, localstore.Group{
+			GroupID: append([]byte(nil), uri.GroupID...), Kind: localstore.GroupLocalPair,
+			State: localstore.GroupActive, CreatedAtMs: nowMs,
+		}); err != nil {
+			return out, err
+		}
+		inviterName := pairResult.PeerName
+		if inviterName == "" {
+			inviterName = "Inviter"
+		}
+		for _, member := range []localstore.Peer{
+			{DeviceID: append([]byte(nil), opts.Identity.DeviceID...), GroupID: uri.GroupID,
+				Platform: opts.Platform, IDPub: opts.Identity.Ed25519Public, XPub: opts.Identity.X25519Public,
+				JoinedAtMs: nowMs},
+			{DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), GroupID: uri.GroupID,
+				Name: inviterName, Platform: pairResult.PeerPlatform,
+				IDPub: pairResult.PeerEd25519Public, XPub: pairResult.PeerX25519Public, JoinedAtMs: nowMs},
+		} {
+			if err := opts.Store.UpsertMember(ctx, member); err != nil {
+				return out, err
+			}
+		}
+		inviter, _ := opts.Store.GetMember(ctx, uri.GroupID, pairResult.PeerDeviceID)
+		return JoinResult{Binding: localstore.HubBinding{GroupID: append([]byte(nil), uri.GroupID...)},
+			Inviter: inviter, KeyEpoch: 1, SAS: pairing.SAS(pairResult.Transcript)}, nil
 	}
 	binding := localstore.HubBinding{
 		URL: uri.HubURL, QUICURL: uri.HubQUICURL,

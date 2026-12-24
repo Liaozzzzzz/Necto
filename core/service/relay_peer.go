@@ -131,6 +131,7 @@ func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Cli
 	s.addDirectClient(peerID, client)
 	defer s.removeDirectClient(peerID, client)
 	peerCtx := withConnectionStart(withDirectPeerReply(ctx, client), s.now().UnixMilli())
+	go s.flushOutboxToPeer(peerCtx, peerID)
 	if s.localOnlyGroup {
 		s.sendLocalRoster(peerCtx, client)
 	}

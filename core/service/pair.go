@@ -371,19 +371,23 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 // MemberAdmit. The queue is durable and idempotent, which is what lets a LAN
 // pairing finish while the NAS is offline and be admitted on a later connect.
 func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result) error {
-	if !bytesEqual(result.GroupID, s.hub.GroupID) {
-		return errors.New("service: paired group does not match configured hub group")
-	}
 	nowMs := s.now().UnixMilli()
-	// Upserting an inviter peer is idempotent for an identical active row. If a
-	// local row exists, verify keys rather than silently replacing its name.
 	peerName := result.PeerName
 	if peerName == "" {
 		peerName = "Paired device"
 	}
-	existing, err := s.store.GetPeer(ctx, result.PeerDeviceID)
+	g, gerr := s.store.GetGroup(ctx, result.GroupID)
+	if gerr == nil && g.Kind == localstore.GroupLocalPair {
+		return s.persistLocalPairPeer(ctx, result, peerName, nowMs)
+	}
+	if !bytesEqual(result.GroupID, s.hub.GroupID) {
+		return errors.New("service: paired group does not match configured hub group")
+	}
+	// Upserting an inviter peer is idempotent for an identical active row. If a
+	// local row exists, verify keys rather than silently replacing its name.
+	existing, err := s.store.GetMember(ctx, result.GroupID, result.PeerDeviceID)
 	if errors.Is(err, localstore.ErrNotFound) {
-		if err := s.store.UpsertPeer(ctx, localstore.Peer{
+		if err := s.store.UpsertMember(ctx, localstore.Peer{
 			DeviceID: result.PeerDeviceID, GroupID: result.GroupID, Name: peerName,
 			Platform: result.PeerPlatform, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
 			JoinedAtMs: nowMs,
@@ -393,8 +397,7 @@ func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result)
 	} else if err != nil {
 		return err
 	} else {
-		if !bytesEqual(existing.GroupID, result.GroupID) ||
-			!bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
+		if !bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
 			!bytesEqual(existing.XPub, result.PeerX25519Public) {
 			return localstore.ErrPeerConflict
 		}
@@ -426,6 +429,54 @@ func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result)
 	s.pair.mu.Lock()
 	s.pair.pendingAdmits[string(result.PeerDeviceID)] = fields
 	s.pair.mu.Unlock()
+	return nil
+}
+
+// persistLocalPairPeer adds the second device to a local-pair group. A local
+// group is permanently closed after that: a third device cannot join.
+func (s *Service) persistLocalPairPeer(ctx context.Context, result *pairing.Result, peerName string, nowMs int64) error {
+	members, err := s.store.ListGroupMembers(ctx, result.GroupID, false)
+	if err != nil {
+		return err
+	}
+	hasSelf := false
+	for _, m := range members {
+		if bytesEqual(m.DeviceID, s.identity.DeviceID) {
+			hasSelf = true
+			continue
+		}
+		if m.State == localstore.PeerActive && !bytesEqual(m.DeviceID, result.PeerDeviceID) {
+			return errors.New("service: local group already has two devices")
+		}
+	}
+	if !hasSelf {
+		if err := s.store.UpsertMember(ctx, localstore.Peer{
+			DeviceID: append([]byte(nil), s.identity.DeviceID...), GroupID: result.GroupID,
+			Name: s.deviceName, Platform: s.platform, Capabilities: s.capabilities,
+			IDPub:      append([]byte(nil), s.identity.Ed25519Public...),
+			XPub:       append([]byte(nil), s.identity.X25519Public...),
+			JoinedAtMs: nowMs,
+		}); err != nil {
+			return err
+		}
+	}
+	existing, err := s.store.GetMember(ctx, result.GroupID, result.PeerDeviceID)
+	if errors.Is(err, localstore.ErrNotFound) {
+		if err := s.store.UpsertMember(ctx, localstore.Peer{
+			DeviceID: result.PeerDeviceID, GroupID: result.GroupID, Name: peerName,
+			Platform: result.PeerPlatform, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
+			JoinedAtMs: nowMs,
+		}); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else if !bytesEqual(existing.IDPub, result.PeerEd25519Public) || !bytesEqual(existing.XPub, result.PeerX25519Public) {
+		return localstore.ErrPeerConflict
+	}
+	if err := s.refreshGroups(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
