@@ -1157,6 +1157,12 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 // Run connects, serves the hub stream and reconnects with bounded backoff
 // until ctx is cancelled. It returns nil after a normal cancellation.
 func (s *Service) Run(ctx context.Context) error {
+	if len(s.hub.GroupID) == 0 || (s.hub.URL == "" && s.hub.QUICURL == "") {
+		// Local-pair-only runtime: there is no hub session to dial. Direct LAN
+		// sessions are served independently; block until shutdown.
+		<-ctx.Done()
+		return nil
+	}
 	relayCtx, cancelRelay := context.WithCancel(ctx)
 	defer cancelRelay()
 	if s.relayListener {

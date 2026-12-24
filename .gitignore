@@ -59,3 +59,6 @@ keys.db
 # --- Generated test temp ---
 tests/tmp/
 .tmp/
+
+# local Go build artifacts
+/desktop

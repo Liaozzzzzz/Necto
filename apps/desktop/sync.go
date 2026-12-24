@@ -358,6 +358,36 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 	if rt.service != nil {
 		_ = rt.service.RefreshGroups(ctx)
 	}
+	remaining, _ := a.store.ListGroups(ctx, false)
+	if len(remaining) > 0 {
+		// The shared group is gone but local-pair groups remain usable. Rebuild
+		// the runtime in local-only mode instead of marking the device revoked.
+		rt.mu.Lock()
+		cancel := rt.cancel
+		rt.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		a.mu.Lock()
+		a.revoked = false
+		a.lastError = ""
+		wailsCtx := a.wailsCtx
+		a.mu.Unlock()
+		a.notifyStatus()
+		a.emit(eventDevicesChanged, nil)
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			a.stopSync()
+			if err := a.initSync(context.Background()); err != nil {
+				log.Printf("necto: restart local-only runtime failed: %v", err)
+				return
+			}
+			a.startPairedRuntime(wailsCtx)
+			a.notifyStatus()
+			a.emit(eventDevicesChanged, nil)
+		}()
+		return
+	}
 	if err := a.store.SetMeta(ctx, metaHubRevoked, "1"); err != nil {
 		log.Printf("necto: persist revoked state: %v", err)
 	}
