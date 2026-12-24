@@ -71,7 +71,14 @@ func (s *Service) SendFileToLAN(ctx context.Context, path string, peerID []byte,
 	if endpoint == "" {
 		return nil, fmt.Errorf("%w: LAN peer id and endpoint are required", ErrInvalidConfig)
 	}
-	return s.sendFileToPeer(ctx, path, peerID, endpoint, dialLANFileClient)
+	if err := s.refreshGroups(ctx); err != nil {
+		return nil, err
+	}
+	gc := s.groupForPeer(peerID, true, false)
+	if gc == nil {
+		return nil, errors.New("service: LAN peer shares no active group")
+	}
+	return s.sendFileToPeer(ctx, path, peerID, gc, endpoint, dialLANFileClient)
 }
 
 // SendFileToRelay sends a file over an authenticated NAS relay circuit. The
@@ -81,12 +88,19 @@ func (s *Service) SendFileToRelay(ctx context.Context, path string, peerID []byt
 	if s.hub.QUICURL == "" {
 		return nil, errors.New("service: hub QUIC endpoint is required for relay")
 	}
-	return s.sendFileToPeer(ctx, path, peerID, "", func(ctx context.Context, _ *identity.Identity, peer localstore.Peer, _ string) (lanFileClient, error) {
+	if err := s.refreshGroups(ctx); err != nil {
+		return nil, err
+	}
+	gc := s.groupForPeer(peerID, false, true)
+	if gc == nil || gc.Kind != localstore.GroupShared {
+		return nil, errors.New("service: relay requires a shared group")
+	}
+	return s.sendFileToPeer(ctx, path, peerID, gc, "", func(ctx context.Context, _ *identity.Identity, peer localstore.Peer, _ string) (lanFileClient, error) {
 		return s.DialRelayPeer(ctx, peer.DeviceID)
 	})
 }
 
-func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte, endpoint string, dial lanFileDialer) (transferID []byte, retErr error) {
+func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte, gc *GroupContext, endpoint string, dial lanFileDialer) (transferID []byte, retErr error) {
 	if s.chunks == nil {
 		return nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
@@ -100,7 +114,7 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 	if peer.State != localstore.PeerActive {
 		return nil, errors.New("service: LAN peer is not active")
 	}
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
+	epoch, key, err := s.keyForGroupSend(gc)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +126,14 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 	if err != nil {
 		return nil, err
 	}
+	if len(prepared.Offer.OriginID) == 0 {
+		originID, idErr := ids.RandomID(ids.GroupIDSize)
+		if idErr != nil {
+			return nil, idErr
+		}
+		prepared.Offer.OriginID = originID
+	}
+	prepared.Offer.ContentID = append([]byte(nil), prepared.BlobID...)
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {
 		return nil, err
@@ -124,9 +146,14 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
 		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
 		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: "lazy",
+		GroupID: append([]byte(nil), gc.ID...), OriginDevice: append([]byte(nil), s.identity.DeviceID...),
+		OriginID: append([]byte(nil), prepared.Offer.OriginID...),
 	}
 	if err := s.saveTransfer(ctx, record); err != nil {
 		return nil, fmt.Errorf("service: persist LAN transfer: %w", err)
+	}
+	if err := s.recordFileItem(ctx, gc.ID, prepared.Offer.OriginID, record.BlobID, record.TransferID); err != nil {
+		return nil, fmt.Errorf("service: record LAN file item: %w", err)
 	}
 	keyID := hex.EncodeToString(record.TransferID)
 	activeLAN := &lanTransfer{}
@@ -171,21 +198,7 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 		return nil, errors.New("service: LAN file cancelled")
 	}
 	defer func() { _ = client.Close() }()
-	if s.localOnlyGroup {
-		// A file drop is often the first outbound direct session after a member
-		// change. Announce our tombstones here too instead of relying only on
-		// the accepted side's serveDirectPeer loop.
-		if controlSender, ok := client.(interface {
-			SendControl(protocol.MessageType, map[uint8]any) error
-		}); ok {
-			control := s.localRosterControl(ctx)
-			if err := controlSender.SendControl(control.Type, control.Msg); err != nil {
-				s.logger.Debug("direct file roster send failed", "error", err)
-			}
-		}
-	}
-
-	if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, offerBody, prepared.Offer.TransferID); err != nil {
+	if err := s.lanSendFileEnvelope(ctx, client, peer, gc.ID, epoch, key, protocol.MsgFileOffer, offerBody, prepared.Offer.TransferID); err != nil {
 		return nil, err
 	}
 	accept, err := s.lanWaitFileAccept(ctx, client, peer, key, prepared.Offer.TransferID)
@@ -201,7 +214,7 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 		if err != nil {
 			return nil, err
 		}
-		if err := s.lanSendFileEnvelope(ctx, client, peer, epoch, key, protocol.MsgFileOffer, followBody, follow.TransferID); err != nil {
+		if err := s.lanSendFileEnvelope(ctx, client, peer, gc.ID, epoch, key, protocol.MsgFileOffer, followBody, follow.TransferID); err != nil {
 			return nil, err
 		}
 		accept, err = s.lanWaitFileAccept(ctx, client, peer, key, follow.TransferID)
@@ -293,14 +306,14 @@ func lanDeadline(ctx context.Context) time.Time {
 	return time.Now().Add(30 * time.Second)
 }
 
-func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient, peer localstore.Peer, epoch uint32, key []byte, typ protocol.MessageType, body, threadID []byte) error {
+func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient, peer localstore.Peer, groupID []byte, epoch uint32, key []byte, typ protocol.MessageType, body, threadID []byte) error {
 	now := s.now().UnixMilli()
 	msgID, err := ids.NewMsgID(now)
 	if err != nil {
 		return err
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
 		BodyType: typ, ThreadID: append([]byte(nil), threadID...),

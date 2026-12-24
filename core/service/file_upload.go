@@ -169,12 +169,12 @@ func (s *Service) retryFileTransfers(ctx context.Context) {
 		return
 	}
 	client := s.currentHubClient()
-	if client == nil {
-		return
-	}
 	s.filesMu.Lock()
 	var uploadKeys []string
 	for keyID, out := range s.outgoingFiles {
+		if !s.isSharedGroupID(out.record.GroupID) {
+			continue
+		}
 		if out.record.UploadPolicy == "lazy" && out.record.AcceptedAtMs > 0 &&
 			!out.uploading && out.record.BytesDone < int64(out.record.Size) {
 			uploadKeys = append(uploadKeys, keyID)
@@ -186,9 +186,11 @@ func (s *Service) retryFileTransfers(ctx context.Context) {
 	}
 	s.filesMu.Unlock()
 
-	for _, keyID := range uploadKeys {
-		if err := s.uploadOutgoing(ctx, client, keyID); err != nil && !errors.Is(err, errOutgoingGone) {
-			s.logger.Debug("lazy file upload retry failed", "transfer_id", keyID, "error", err)
+	if client != nil {
+		for _, keyID := range uploadKeys {
+			if err := s.uploadOutgoing(ctx, client, keyID); err != nil && !errors.Is(err, errOutgoingGone) {
+				s.logger.Debug("lazy file upload retry failed", "transfer_id", keyID, "error", err)
+			}
 		}
 	}
 	nowMs := s.now().UnixMilli()

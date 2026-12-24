@@ -110,54 +110,6 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func (a *DesktopApp) localGroupDescriptor(ctx context.Context) (localGroupBindRequest, error) {
-	var req localGroupBindRequest
-	rt := a.syncRT.Load()
-	if rt == nil || rt.service == nil {
-		return req, errors.New("本地同步服务尚未就绪")
-	}
-	binding, ok, err := a.store.GetHubBinding(ctx)
-	if err != nil {
-		return req, err
-	}
-	if !ok || !isLocalGroupBinding(binding) {
-		return req, errors.New("只有尚未连接服务器的纯局域网设备网络可以绑定服务器")
-	}
-	epoch := rt.service.Status().Epoch
-	if epoch == 0 {
-		epoch = 1
-	}
-	req.GroupID = append([]byte(nil), binding.GroupID...)
-	req.Epoch = epoch
-	nowMs := a.now().UnixMilli()
-	req.Members = append(req.Members, localGroupBindMember{
-		DeviceID: append([]byte(nil), rt.identity.DeviceID...), Name: a.cfg.Device.Name,
-		Platform: localPlatform(), IDPub: append([]byte(nil), rt.identity.Ed25519Public...),
-		XPub:         append([]byte(nil), rt.identity.X25519Public...),
-		Capabilities: rt.service.Capabilities(), JoinedAtMs: nowMs,
-	})
-	peers, err := a.store.ListPeers(ctx, false)
-	if err != nil {
-		return req, err
-	}
-	for _, peer := range peers {
-		// Peers from a previous group can remain in the local table after this
-		// device was itself removed. Never import them as members of a new
-		// local group: only this binding's group is part of the roster.
-		if peer.State != localstore.PeerActive || bytes.Equal(peer.DeviceID, rt.identity.DeviceID) ||
-			!bytes.Equal(peer.GroupID, binding.GroupID) {
-			continue
-		}
-		req.Members = append(req.Members, localGroupBindMember{
-			DeviceID: append([]byte(nil), peer.DeviceID...), Name: peer.Name,
-			Platform: peer.Platform, IDPub: append([]byte(nil), peer.IDPub...),
-			XPub: append([]byte(nil), peer.XPub...), Capabilities: peer.Capabilities,
-			JoinedAtMs: peer.JoinedAtMs,
-		})
-	}
-	return req, nil
-}
-
 func postServerJSON(ctx context.Context, endpoint string, body any, out any) (int, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -207,67 +159,11 @@ func postServerJSON(ctx context.Context, endpoint string, body any, out any) (in
 // Existing local-group peers can repeat the no-token form with the same server
 // URL after the first member has claimed the server.
 func (a *DesktopApp) ConnectLocalGroupToServer(serverURL, token string) (DesktopStatus, error) {
-	a.joinMu.Lock()
-	defer a.joinMu.Unlock()
-
-	ctx := context.Background()
-	req, err := a.localGroupDescriptor(ctx)
-	if err != nil {
-		return DesktopStatus{}, err
-	}
-	binding, _, err := a.store.GetHubBinding(ctx)
-	if err != nil {
-		return DesktopStatus{}, err
-	}
-	endpoints, err := serverEndpointsFromInput(serverURL)
-	if err != nil {
-		return DesktopStatus{}, err
-	}
-	// The no-token path trusts the Ed25519 public key the server reports over
-	// this channel. Over plain http/ws anyone on the path could substitute
-	// their own key, so only allow it for a server on this machine.
-	if endpoints.plain && !isLoopbackHost(endpoints.host) {
-		return DesktopStatus{}, errors.New("非本机地址必须使用 https（或 wss）连接服务器，否则服务器身份可能被伪造；请为服务器配置 TLS 反向代理。")
-	}
-	var serverID, serverPub []byte
-	token = strings.TrimSpace(token)
-	if token != "" {
-		req.Token = token
-		var result serverBindResponse
-		if _, err := postServerJSON(ctx, endpoints.bind, req, &result); err != nil {
-			return DesktopStatus{}, fmt.Errorf("绑定服务器失败: %w", err)
-		}
-		serverID, serverPub = result.DeviceID, result.Ed25519Public
-	} else {
-		infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoints.info, nil)
-		if err != nil {
-			return DesktopStatus{}, err
-		}
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(infoReq)
-		if err != nil {
-			return DesktopStatus{}, fmt.Errorf("读取服务器设备网络信息失败: %w", err)
-		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return DesktopStatus{}, errors.New("服务器不支持读取设备网络信息")
-		}
-		var info serverGroupInfo
-		if err := json.Unmarshal(raw, &info); err != nil {
-			return DesktopStatus{}, errors.New("服务器返回了无法识别的设备网络信息")
-		}
-		if !bytes.Equal(info.GroupID, binding.GroupID) {
-			return DesktopStatus{}, errors.New("这台服务器上还没有绑定当前局域网设备网络，请先在主设备上用绑定令牌完成绑定")
-		}
-		serverID, serverPub = info.DeviceID, info.Ed25519Public
-	}
-	if len(serverID) != 16 || len(serverPub) != 32 {
-		return DesktopStatus{}, errors.New("服务器返回的身份信息不完整")
-	}
-	if err := a.applyServerBinding(ctx, binding.GroupID, endpoints.hub, serverID, serverPub); err != nil {
-		return DesktopStatus{}, err
-	}
-	return a.GetStatus()
+	_, _ = serverURL, token
+	// Local-pair groups are server-less by definition. A device that wants a
+	// shared group joins it with a server pairing code; local pairs stay
+	// untouched and keep working alongside the shared group.
+	return DesktopStatus{}, errors.New("局域网直连设备不能转换为服务器设备网络；请在服务器上生成配对码后加入共享组")
 }
 
 func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hubURL string, serverID, serverPub []byte) error {

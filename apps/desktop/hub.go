@@ -388,7 +388,7 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	defer cancel()
 	var view service.InvitationView
 	var err error
-	if isLocalGroupBinding(rt.binding) {
+	if rt.localOnly {
 		view, err = rt.service.CreateLocalInvitation(ctx, nil, service.InvitationOptions{TTL: 5 * time.Minute})
 	} else {
 		view, err = rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})

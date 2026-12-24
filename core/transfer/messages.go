@@ -100,6 +100,10 @@ type FileOffer struct {
 	MtimeMs  int64
 	// OriginID is the item identity for drop offers (field 19, 16 bytes).
 	OriginID []byte
+	// ContentID is the stable item content hash (plaintext BlobID, field 20).
+	// Manifests differ per group because chunks are group-key encrypted, so
+	// this is the content identity shared by every group's copy.
+	ContentID []byte
 }
 
 // Validate checks field lengths, the safe name, inline manifest consistency,
@@ -116,6 +120,9 @@ func (o FileOffer) Validate() error {
 	}
 	if len(o.OriginID) != 0 && len(o.OriginID) != ids.GroupIDSize {
 		return fmt.Errorf("%w: origin_id is %d bytes", ErrBadTransfer, len(o.OriginID))
+	}
+	if len(o.ContentID) != 0 && len(o.ContentID) != ids.BlobIDSize {
+		return fmt.Errorf("%w: content_id is %d bytes", ErrBadTransfer, len(o.ContentID))
 	}
 	if o.Size == 0 && o.ChunkCount != 0 {
 		return fmt.Errorf("%w: empty file has chunk_count %d", ErrBadTransfer, o.ChunkCount)
@@ -246,6 +253,9 @@ func (o FileOffer) toMap() map[uint8]any {
 	if len(o.OriginID) != 0 {
 		out[19] = o.OriginID
 	}
+	if len(o.ContentID) != 0 {
+		out[20] = o.ContentID
+	}
 	return out
 }
 
@@ -342,6 +352,9 @@ func DecodeFileOffer(data []byte) (FileOffer, error) {
 		}
 	}
 	if o.OriginID, _, err = codec.GetOptionalBytes(m, 19); err != nil {
+		return o, err
+	}
+	if o.ContentID, _, err = codec.GetOptionalBytes(m, 20); err != nil {
 		return o, err
 	}
 	if err := o.Validate(); err != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/ids"
@@ -154,7 +155,7 @@ func (s *Service) MaterializeFileList(ctx context.Context, eventID string, timeo
 	epoch := p.env.Epoch
 	s.fileListMu.Unlock()
 
-	if err := s.startLazyFileListTransfers(ctx, entries, sender, epoch); err != nil {
+	if err := s.startLazyFileListTransfers(ctx, entries, sender, p.env.GroupID, epoch); err != nil {
 		s.fileListMu.Lock()
 		p.started = false
 		s.fileListMu.Unlock()
@@ -164,7 +165,7 @@ func (s *Service) MaterializeFileList(ctx context.Context, eventID string, timeo
 }
 
 func (s *Service) startLazyFileListTransfers(ctx context.Context,
-	entries []filelist.Entry, sender []byte, epoch uint32) error {
+	entries []filelist.Entry, sender, groupID []byte, epoch uint32) error {
 	nowMs := s.now().UnixMilli()
 	for _, entry := range entries {
 		keyID := hex.EncodeToString(entry.TransferID)
@@ -178,10 +179,15 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 		if err != nil {
 			return err
 		}
+		groupKey, keyErr := s.keys.GroupKey(groupID, epoch)
+		if keyErr != nil {
+			return keyErr
+		}
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-			GroupKey: s.currentEpochKey(epoch), Store: s.chunks,
+			GroupKey: groupKey, Store: s.chunks,
 			ExpectedEpoch: &epoch, Concurrency: 4,
 		})
+		corecrypto.Wipe(groupKey)
 		if err != nil {
 			return err
 		}
@@ -193,6 +199,7 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 		state := &incomingFile{
 			receiver: r, sender: append([]byte(nil), sender...),
 			transferID: append([]byte(nil), entry.TransferID...),
+			groupID:    append([]byte(nil), groupID...),
 			record: localstore.Transfer{
 				TransferID: append([]byte(nil), entry.TransferID...), Direction: localstore.TransferIn,
 				State: localstore.TransferActive, Name: entry.Name, Size: entry.Size,

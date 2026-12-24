@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/transfer"
 )
 
 func addPairGroup(t *testing.T, st *localstore.Store, groupID, key []byte, a, b *identity.Identity) {
@@ -268,5 +271,135 @@ func TestLocalPairCreateFanOutAndLeave(t *testing.T) {
 	}
 	if _, ok := svc.groupContext(g.GroupID); ok {
 		t.Fatal("group context still active after leave")
+	}
+}
+
+func TestFileFanOutAcrossGroups(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	sharedKey := bytes.Repeat([]byte{0x4a}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, sharedKey)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, sharedKey)
+	localGroup := bytes.Repeat([]byte{0x72}, 16)
+	localKey := bytes.Repeat([]byte{0x6c}, 32)
+	addPairGroup(t, a.ls, localGroup, localKey, aID, bID)
+	addPairGroup(t, b.ls, localGroup, localKey, aID, bID)
+	for _, d := range []*device{a, b} {
+		d.svc.keys = GroupKeyRing{
+			hex.EncodeToString(h.rt.GroupID()): {h.rt.Epoch(): sharedKey},
+			hex.EncodeToString(localGroup):     {1: localKey},
+		}
+		if err := d.svc.refreshGroups(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopA := startService(t, a.svc)
+	defer stopA()
+	waitConnected(t, a.svc)
+	src := filepath.Join(t.TempDir(), "multi-group.bin")
+	data := make([]byte, 300<<10)
+	for i := range data {
+		data[i] = byte(i*7 + i/101)
+	}
+	if err := os.WriteFile(src, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.svc.SendFile(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.ls.ListOutbox(ctx, "file", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("file outbox copies = %d, want 2", len(out))
+	}
+	originIDs := map[string]bool{}
+	transferIDs := map[string]bool{}
+	groupsSeen := map[string]bool{}
+	for _, row := range out {
+		groupsSeen[string(row.GroupID)] = true
+		env, err := envelope.Decode(row.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := sharedKey
+		if bytes.Equal(row.GroupID, localGroup) {
+			key = localKey
+		}
+		opened, err := env.Open(key, aID.Ed25519Public)
+		if err != nil {
+			t.Fatalf("file copy does not open under its group key: %v", err)
+		}
+		offer, err := transfer.DecodeFileOffer(opened.MsgBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(offer.OriginID) != 16 {
+			t.Fatalf("file offer lacks origin_id: %+v", offer)
+		}
+		originIDs[string(offer.OriginID)] = true
+		transferIDs[string(offer.TransferID)] = true
+	}
+	if len(originIDs) != 1 {
+		t.Fatalf("file copies share origin_id = %v", originIDs)
+	}
+	if len(transferIDs) != 2 {
+		t.Fatalf("file copies have distinct transfer ids = %d, want 2", len(transferIDs))
+	}
+	if !groupsSeen[string(h.rt.GroupID())] || !groupsSeen[string(localGroup)] {
+		t.Fatalf("file outbox groups = %v", groupsSeen)
+	}
+	var origin []byte
+	for id := range originIDs {
+		origin = []byte(id)
+	}
+	item, err := a.ls.GetItem(ctx, aID.DeviceID, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(item.Groups) != 2 {
+		t.Fatalf("file item groups = %d, want 2", len(item.Groups))
+	}
+	rows, err := a.ls.ListTransfers(ctx, true, 10)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("outgoing transfer rows = %d, %v", len(rows), err)
+	}
+	for _, row := range rows {
+		if !bytes.Equal(row.OriginID, origin) || len(row.GroupID) != 16 {
+			t.Fatalf("outgoing transfer missing group/origin: %+v", row)
+		}
+	}
+	// Deliver both offers to B. The first copy creates one transfer and one
+	// item; the second copy only adds its group id and must not create a
+	// second download/history row.
+	client := &countingHubClient{}
+	for _, row := range out {
+		if err := b.svc.handleEnvelope(ctx, client, row.Payload); err != nil {
+			t.Fatalf("deliver file offer: %v", err)
+		}
+	}
+	incoming, err := b.ls.ListTransfers(ctx, true, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inCount := 0
+	for _, row := range incoming {
+		if row.Direction == localstore.TransferIn {
+			inCount++
+		}
+	}
+	if inCount != 1 {
+		t.Fatalf("receiver incoming transfer rows = %d, want 1", inCount)
+	}
+	itemB, err := b.ls.GetItem(ctx, aID.DeviceID, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(itemB.Groups) != 2 {
+		t.Fatalf("receiver file item groups = %d, want 2", len(itemB.Groups))
 	}
 }

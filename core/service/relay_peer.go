@@ -112,10 +112,10 @@ func (s *Service) HandleDirectEnvelope(ctx context.Context, client *quictranspor
 // HandleDirectControl applies a control frame received on an outbound direct
 // peer session (for example a DevList roster pushed by the accepted side).
 func (s *Service) HandleDirectControl(ctx context.Context, client hubClient, c frame.Control) error {
-	if c.Type == protocol.MsgDevList && !s.localOnlyGroup {
-		// Server-backed groups take membership exclusively from the hub's
-		// authoritative snapshots. A direct peer must not be able to shrink
-		// another member's roster by sending a DevList on the side channel.
+	if c.Type == protocol.MsgDevList {
+		// Membership comes from the hub (shared group) or from group_members
+		// fixed at pairing time (local pair). A direct peer must not be able
+		// to rewrite another device's membership list.
 		return nil
 	}
 	return s.handleControl(withDirectPeerReply(ctx, client), client, c)
@@ -132,9 +132,7 @@ func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Cli
 	defer s.removeDirectClient(peerID, client)
 	peerCtx := withConnectionStart(withDirectPeerReply(ctx, client), s.now().UnixMilli())
 	go s.flushOutboxToPeer(peerCtx, peerID)
-	if s.localOnlyGroup {
-		s.sendLocalRoster(peerCtx, client)
-	}
+	go s.resumeTransfers(peerCtx)
 	if peerID := client.Result().PeerDeviceID; len(peerID) == 16 {
 		// Exchange the latest per-peer consent on every fresh authenticated
 		// session. This also makes an offline LAN-only pair converge without

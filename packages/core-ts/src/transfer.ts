@@ -1,4 +1,4 @@
-import { asBytes, asMap, decodeCbor, encodeCbor, getArray, getBool, getBytes, getText, getUint, type CborMap, type CborValue } from "./cbor";
+import { asBytes, asMap, decodeCbor, encodeCbor, getArray, getBool, getBytes, getInt, getText, getUint, type CborMap, type CborValue } from "./cbor";
 import { decodeManifest, computeManifestId, validateChunkRef, validateFileName, type ChunkRef } from "./manifest";
 import { CHUNK_MAX_SIZE } from "./chunker";
 
@@ -40,6 +40,16 @@ export interface FileOffer {
   mode: number;
   keepSeed: boolean;
   ttlMs: number;
+  folderId?: Uint8Array;
+  relPath?: string;
+  baseHash?: Uint8Array;
+  fileHash?: Uint8Array;
+  vector?: Uint8Array;
+  mtimeMs?: number;
+  /** Item identity shared by every group's copy (field 19). */
+  originId?: Uint8Array;
+  /** Stable plaintext item content hash (field 20). */
+  contentId?: Uint8Array;
 }
 
 export interface FileAccept {
@@ -84,6 +94,9 @@ export function validateFileOffer(o: FileOffer): void {
     }
     if (o.size > 0 && offset !== o.size) throw new TransferError("transfer: chunk sizes do not sum to size");
   }
+  if (o.originId !== undefined && o.originId.length !== 16) throw new TransferError("transfer: origin_id must be 16 bytes");
+  if (o.contentId !== undefined && o.contentId.length !== 32) throw new TransferError("transfer: content_id must be 32 bytes");
+  if (o.folderId !== undefined && o.folderId.length !== 16) throw new TransferError("transfer: folder_id must be 16 bytes");
   if (o.manifest !== undefined) {
     const m = decodeManifest(o.manifest);
     if (m.name !== o.name || m.size !== o.size || m.chunks.length !== o.chunkCount || m.compress !== o.compress) {
@@ -110,11 +123,20 @@ export function encodeFileOffer(o: FileOffer): Uint8Array {
   validateFileOffer(o);
   const chunks = o.chunks === undefined ? null : o.chunks.map(encodeChunkRef);
   const manifest = o.manifest ?? null;
-  return encodeCbor(new Map<number, CborValue>([
+  const map: CborMap = new Map<number, CborValue>([
     [1, o.transferId], [2, o.name], [3, o.size], [4, o.mime ?? null], [5, o.manifestDigest],
     [6, o.chunkCount], [7, chunks], [8, manifest], [9, o.compress], [10, o.mode],
     [11, o.keepSeed], [12, o.ttlMs],
-  ]));
+  ]);
+  if (o.folderId !== undefined && o.folderId.length > 0) map.set(13, o.folderId);
+  if (o.relPath !== undefined && o.relPath !== "") map.set(14, o.relPath);
+  if (o.baseHash !== undefined && o.baseHash.length > 0) map.set(15, o.baseHash);
+  if (o.fileHash !== undefined && o.fileHash.length > 0) map.set(16, o.fileHash);
+  if (o.vector !== undefined && o.vector.length > 0) map.set(17, o.vector);
+  if (o.mtimeMs !== undefined && o.mtimeMs !== 0) map.set(18, o.mtimeMs);
+  if (o.originId !== undefined && o.originId.length > 0) map.set(19, o.originId);
+  if (o.contentId !== undefined && o.contentId.length > 0) map.set(20, o.contentId);
+  return encodeCbor(map);
 }
 
 export function decodeFileOffer(data: Uint8Array): FileOffer {
@@ -133,11 +155,23 @@ export function decodeFileOffer(data: Uint8Array): FileOffer {
   }
   const rawMime = m.get(4);
   if (rawMime !== undefined && rawMime !== null && typeof rawMime !== "string") throw new TransferError("transfer: mime must be text or null");
+  const optionalBytes = (key: number): Uint8Array | undefined => {
+    const v = m.get(key);
+    if (v === undefined || v === null) return undefined;
+    if (!(v instanceof Uint8Array)) throw new TransferError(`transfer: field ${key} must be bytes`);
+    return v;
+  };
+  const rawRelPath = m.get(14);
+  const rawMtime = m.get(18);
   const o: FileOffer = {
     transferId: getBytes(m, 1), name: getText(m, 2), size: getUint(m, 3),
     mime: typeof rawMime === "string" ? rawMime : undefined, manifestDigest: getBytes(m, 5),
     chunkCount: getUint(m, 6), chunks, manifest, compress: getUint(m, 9), mode: getUint(m, 10),
     keepSeed: getBool(m, 11), ttlMs: getUint(m, 12),
+    folderId: optionalBytes(13), baseHash: optionalBytes(15), fileHash: optionalBytes(16),
+    vector: optionalBytes(17), originId: optionalBytes(19), contentId: optionalBytes(20),
+    relPath: rawRelPath === undefined || rawRelPath === null ? undefined : getText(m, 14),
+    mtimeMs: rawMtime === undefined || rawMtime === null ? undefined : getInt(m, 18),
   };
   validateFileOffer(o);
   return o;

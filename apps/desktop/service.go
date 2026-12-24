@@ -603,7 +603,7 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	lanDevices := a.lanCandidates()
 	localOnly := false
 	if rt := a.syncRT.Load(); rt != nil {
-		localOnly = isLocalGroupBinding(rt.binding)
+		localOnly = rt.localOnly
 	}
 	return DesktopStatus{
 		Version:                version.Version,

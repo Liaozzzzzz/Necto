@@ -603,13 +603,6 @@ func sendLanEnvelope(ctx context.Context, id *identity.Identity, peer localstore
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	// The accepted side announces its roster from serveDirectPeer. This
-	// desktop dialer is a one-shot client that does not run that server loop,
-	// so announce our view as well; otherwise a stale or newly-added member
-	// only propagates in the listener -> dialer direction.
-	if svc != nil {
-		svc.AnnounceLocalRoster(ctx, client)
-	}
 	if err := client.SendEnvelope(payload); err != nil {
 		return fmt.Errorf("局域网直连：发送消息失败：%w", err)
 	}
@@ -1094,7 +1087,7 @@ func (a *DesktopApp) sendFilesLANFirst(rt *desktopSync, paths []string) ([]deskt
 	permitted := 0
 	for _, peer := range peers {
 		if peer.State != localstore.PeerActive ||
-			(!isLocalGroupBinding(rt.binding) && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) {
+			(!rt.localOnly && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) {
 			continue
 		}
 		if !a.fileTransferAllowed(ctx, peer.DeviceID) {
@@ -1169,7 +1162,7 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 	}
 	targets := make([]target, 0)
 	for idHex, address := range a.lanAddressSnapshot() {
-		if !isLocalGroupBinding(rt.binding) && strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
+		if !rt.localOnly && strings.EqualFold(idHex, hexID(rt.binding.DeviceID)) {
 			continue
 		}
 		peerID, err := hex.DecodeString(idHex)
@@ -1188,11 +1181,11 @@ func (a *DesktopApp) sendFilesViaLAN(rt *desktopSync, paths []string) ([]desktop
 	// candidates, preserving the LAN -> direct -> relay preference.
 	// A local-only group has no hub, so there is no relay endpoint to use:
 	// keep the LAN candidates only.
-	if !isLocalGroupBinding(rt.binding) {
+	if !rt.localOnly {
 		if peers, err := a.store.ListPeers(context.Background(), false); err == nil {
 			for _, peer := range peers {
 				if peer.State != localstore.PeerActive ||
-					(!isLocalGroupBinding(rt.binding) && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) ||
+					(!rt.localOnly && bytes.Equal(peer.DeviceID, rt.binding.DeviceID)) ||
 					!a.fileTransferAllowed(context.Background(), peer.DeviceID) {
 					continue
 				}

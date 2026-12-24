@@ -35,22 +35,15 @@ type desktopSync struct {
 	identity *identity.Identity
 	service  *service.Service
 	binding  localstore.HubBinding
+	// localOnly is true when this device has no shared group and syncs only
+	// through local-pair groups.
+	localOnly bool
 
 	mu      sync.Mutex
 	started bool
 	closed  bool
 	cancel  context.CancelFunc
 	done    chan struct{}
-}
-
-// localGroupURI is deliberately a syntactically valid ws:// URL so the normal
-// pairing URI validation and storage schema accept it. It is never dialed:
-// isLocalGroupBinding short-circuits the reconnect loop and platform code uses
-// it only as a marker for a server-independent group.
-const localGroupURI = "ws://local-group.invalid:9/ws/v1"
-
-func isLocalGroupBinding(binding localstore.HubBinding) bool {
-	return strings.HasPrefix(binding.URL, localGroupURI)
 }
 
 // ensureLocalIdentity creates or loads the stable desktop identity and binds
@@ -125,7 +118,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 				break
 			}
 		}
-		binding = localstore.HubBinding{URL: localGroupURI, GroupID: first.GroupID}
+		binding = localstore.HubBinding{GroupID: first.GroupID}
 	}
 	// LAN discovery is the P0 zero-config path: if this binding predates the
 	// QUIC endpoint (or nectod moved address), look the hub up by its pinned
@@ -168,10 +161,6 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	}
 	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
 		return fmt.Errorf("bind desktop device id: %w", err)
-	}
-	if localOnly {
-		binding.DeviceID = append([]byte(nil), id.DeviceID...)
-		binding.IDPub = append([]byte(nil), id.Ed25519Public...)
 	}
 	keys := make(service.GroupKeyRing)
 	var epoch uint32
@@ -283,7 +272,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	}
 	svc.SetCatchUpEnabled(a.catchUpEnabled(ctx))
 	a.syncRT.Store(&desktopSync{
-		keyStore: ks, identity: id, service: svc, binding: binding,
+		keyStore: ks, identity: id, service: svc, binding: binding, localOnly: localOnly,
 	})
 	cleanup = false
 	return nil
@@ -303,13 +292,6 @@ func (a *DesktopApp) startSync() {
 	done := make(chan struct{})
 	rt.started, rt.cancel, rt.done = true, cancel, done
 	rt.mu.Unlock()
-	if isLocalGroupBinding(rt.binding) {
-		// A LAN-only group has no server to dial. Its outbox is delivered by
-		// the desktop LAN fallback worker, and its group keys and peers are
-		// owned by the same local Service instance.
-		close(done)
-		return
-	}
 	go func() {
 		defer close(done)
 		err := rt.service.Run(ctx)
@@ -650,7 +632,7 @@ func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	if rt.service == nil {
 		return syncStatus{paired: true, hubURL: rt.binding.URL}
 	}
-	if isLocalGroupBinding(rt.binding) {
+	if rt.localOnly {
 		return syncStatus{
 			available: true, paired: true, hubURL: "",
 			note: "这是仅局域网设备网络：不连接服务器，局域网内的成员可直接同步。",

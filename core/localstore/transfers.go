@@ -58,6 +58,11 @@ type Transfer struct {
 	AcceptedAtMs int64
 	// UploadPolicy is eager|lazy for outgoing rows (older rows default eager).
 	UploadPolicy string
+	// GroupID scopes this transfer copy to one group. OriginDevice/OriginID
+	// identify the logical file item shared by every group's copy.
+	GroupID      []byte
+	OriginDevice []byte
+	OriginID     []byte
 }
 
 // TransferQuery filters and paginates durable file history. Query searches the
@@ -88,7 +93,14 @@ type TransferSummary struct {
 
 const transferColumns = `transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
 	manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error,
-	accepted_at_ms, upload_policy`
+	accepted_at_ms, upload_policy, group_id, origin_device, origin_id`
+
+func normalizeTransferGroup(groupID []byte) []byte {
+	if len(groupID) == ids.GroupIDSize {
+		return groupID
+	}
+	return make([]byte, ids.GroupIDSize)
+}
 
 // Validate checks the durable identity and enum fields.
 func (t Transfer) Validate() error {
@@ -136,8 +148,8 @@ func (s *Store) SaveTransfer(ctx context.Context, t Transfer) error {
 		INSERT INTO transfers(transfer_id, direction, state, name, size, mime, blob_id,
 		                      manifest_digest, manifest, offer, sender, local_path,
 		                      created_at_ms, updated_at_ms, bytes_done, error,
-		                      accepted_at_ms, upload_policy)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		                      accepted_at_ms, upload_policy, group_id, origin_device, origin_id)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(transfer_id) DO UPDATE SET
 		 direction=excluded.direction, state=excluded.state, name=excluded.name,
 		 size=excluded.size, mime=excluded.mime, blob_id=excluded.blob_id,
@@ -145,10 +157,12 @@ func (s *Store) SaveTransfer(ctx context.Context, t Transfer) error {
 		 offer=excluded.offer, sender=excluded.sender, local_path=excluded.local_path,
 		 updated_at_ms=excluded.updated_at_ms, bytes_done=excluded.bytes_done,
 		 error=excluded.error, accepted_at_ms=excluded.accepted_at_ms,
-		 upload_policy=excluded.upload_policy`,
+		 upload_policy=excluded.upload_policy, group_id=excluded.group_id,
+		 origin_device=excluded.origin_device, origin_id=excluded.origin_id`,
 		t.TransferID, int(t.Direction), int(t.State), t.Name, int64(t.Size), t.Mime,
 		t.BlobID, t.ManifestDigest, t.Manifest, t.Offer, t.Sender, t.LocalPath,
-		t.CreatedAtMs, t.UpdatedAtMs, t.BytesDone, t.Error, t.AcceptedAtMs, t.UploadPolicy)
+		t.CreatedAtMs, t.UpdatedAtMs, t.BytesDone, t.Error, t.AcceptedAtMs, t.UploadPolicy,
+		normalizeTransferGroup(t.GroupID), t.OriginDevice, t.OriginID)
 	if err != nil {
 		return fmt.Errorf("localstore: save transfer: %w", err)
 	}
@@ -219,13 +233,12 @@ func (s *Store) GetTransfer(ctx context.Context, transferID []byte) (Transfer, e
 	var size int64
 	var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 	row := s.db.QueryRowContext(ctx, `
-		SELECT transfer_id, direction, state, name, size, mime, blob_id, manifest_digest,
-		       manifest, offer, sender, local_path, created_at_ms, updated_at_ms, bytes_done, error,
-		       accepted_at_ms, upload_policy
+		SELECT `+transferColumns+`
 		  FROM transfers WHERE transfer_id = ?`, transferID)
 	err := row.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 		&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy)
+		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy, &t.GroupID,
+		&t.OriginDevice, &t.OriginID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -291,7 +304,8 @@ func (s *Store) ListTransfers(ctx context.Context, activeOnly bool, limit int) (
 		var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 		if err := rows.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 			&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-			&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy); err != nil {
+			&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy, &t.GroupID,
+			&t.OriginDevice, &t.OriginID); err != nil {
 			return nil, fmt.Errorf("localstore: scan transfer: %w", err)
 		}
 		t.Direction = TransferDirection(direction)
@@ -423,7 +437,8 @@ func scanTransfer(scanner interface{ Scan(...any) error }) (Transfer, error) {
 	var mime, blobID, digest, manifest, sender, localPath, errText sql.NullString
 	if err := scanner.Scan(&t.TransferID, &direction, &state, &t.Name, &size, &mime, &blobID,
 		&digest, &manifest, &t.Offer, &sender, &localPath, &t.CreatedAtMs, &t.UpdatedAtMs,
-		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy); err != nil {
+		&t.BytesDone, &errText, &t.AcceptedAtMs, &t.UploadPolicy, &t.GroupID,
+		&t.OriginDevice, &t.OriginID); err != nil {
 		return t, err
 	}
 	t.Direction = TransferDirection(direction)

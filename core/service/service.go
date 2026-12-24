@@ -393,10 +393,6 @@ type Options struct {
 	// successful direct delivery marks all deliveries terminal and the held
 	// outbox row is pruned without ever being uploaded to the server.
 	LANAvailable func([][]byte) bool
-	// LocalOnlyGroup means this device has no hub at all. Direct LAN sessions
-	// additionally exchange the local member roster so a 3+ device group can
-	// converge without a server-side DevList.
-	LocalOnlyGroup bool
 }
 
 // Service is one device's persistent sync runtime.
@@ -442,7 +438,6 @@ type Service struct {
 	versionRetentionDays int
 	onFoldersChanged     func()
 	lanAvailable         func([][]byte) bool
-	localOnlyGroup       bool
 	fileListMu           sync.Mutex
 	pendingFileLists     map[string]*pendingFileList
 	pendingBlobClips     map[string]*pendingBlobClip
@@ -578,8 +573,8 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		wssURL = ""
 	}
 	opts.Hub.URL, opts.Hub.QUICURL = wssURL, quicURL
-	hasHub := len(opts.Hub.GroupID) != 0 || len(opts.Hub.DeviceID) != 0 ||
-		len(opts.Hub.Ed25519Public) != 0 || wssURL != "" || quicURL != ""
+	hasHub := wssURL != "" || quicURL != "" || len(opts.Hub.DeviceID) != 0 ||
+		len(opts.Hub.Ed25519Public) != 0
 	if hasHub {
 		if (wssURL == "" && quicURL == "") || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
 			len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
@@ -703,7 +698,6 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		versionRetentionDays: versionRetentionDays,
 		onFoldersChanged:     opts.OnFoldersChanged,
 		lanAvailable:         opts.LANAvailable,
-		localOnlyGroup:       opts.LocalOnlyGroup,
 		onlinePeers:          make(map[string]bool),
 		directOnlinePeers:    make(map[string]bool),
 		catchUpEnabled:       true,
@@ -1159,9 +1153,22 @@ func (s *Service) flushOutbox(ctx context.Context) error {
 func (s *Service) Run(ctx context.Context) error {
 	if len(s.hub.GroupID) == 0 || (s.hub.URL == "" && s.hub.QUICURL == "") {
 		// Local-pair-only runtime: there is no hub session to dial. Direct LAN
-		// sessions are served independently; block until shutdown.
-		<-ctx.Done()
-		return nil
+		// sessions are served independently; run the local retry loop until
+		// shutdown.
+		ticker := time.NewTicker(s.fileRetry)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+				if _, err := s.store.ExpireOutbox(ctx, s.now().UnixMilli()); err != nil {
+					s.logger.Debug("expire local outbox failed", "error", err)
+				}
+				s.flushLocalOutbox(ctx)
+				s.retryFileTransfers(ctx)
+			}
+		}
 	}
 	relayCtx, cancelRelay := context.WithCancel(ctx)
 	defer cancelRelay()
@@ -1833,33 +1840,6 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 				return nil
 			}
 		}
-		if !s.localOnlyGroup {
-			return nil
-		}
-		if gerr == nil && !bytes.Equal(groupID, s.hub.GroupID) {
-			return nil
-		}
-		// A server-less Revoke notice must be for the transition directly
-		// following this device's current epoch. Without this check an old or
-		// unrelated notice could make a current member erase its local group
-		// state without any corresponding removal event.
-		epoch, epochErr := codec.GetUint(c.Msg, 3)
-		previousEpoch, previousErr := codec.GetUint(c.Msg, 4)
-		s.mu.Lock()
-		current := s.epoch
-		already := s.revoked
-		callback := s.onSelfRevoked
-		s.mu.Unlock()
-		if epochErr != nil || previousErr != nil ||
-			uint32(previousEpoch) != current || uint32(epoch) != current+1 {
-			return nil
-		}
-		s.mu.Lock()
-		s.revoked = true
-		s.mu.Unlock()
-		if !already && callback != nil {
-			go callback()
-		}
 		return nil
 	case protocol.MsgPing:
 		nonce, err := codec.GetBytes(c.Msg, 1)
@@ -1894,25 +1874,6 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 	listed := make(map[string]struct{}, len(arr))
 	onlineValues := make(map[string]bool, len(arr))
 	var listedEpoch uint32
-	// Server-less rosters carry explicit removals in field 4. They are merged
-	// in addition to the active-entry union. A missing active entry is never a
-	// removal in a local group: partial views are normal there, and treating
-	// absence as authoritative would let a stale device evict a newly joined
-	// member.
-	removed := make([][]byte, 0)
-	removedSet := make(map[string]struct{})
-	if s.localOnlyGroup {
-		if rawRemoved, err := codec.GetArray(c.Msg, 4); err == nil {
-			for _, raw := range rawRemoved {
-				id, err := codec.AsBytes(raw)
-				if err != nil || len(id) != ids.DeviceIDSize || bytes.Equal(id, s.identity.DeviceID) {
-					continue
-				}
-				removed = append(removed, append([]byte(nil), id...))
-				removedSet[string(id)] = struct{}{}
-			}
-		}
-	}
 	for _, raw := range arr {
 		m, err := codec.AsMap(raw)
 		if err != nil {
@@ -1926,10 +1887,6 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			listedEpoch = uint32(epochValue)
 		}
 		if bytes.Equal(id, s.identity.DeviceID) {
-			continue
-		}
-		if _, isRemoved := removedSet[string(id)]; isRemoved {
-			// A stale active entry cannot race a tombstone in the same roster.
 			continue
 		}
 		listed[string(id)] = struct{}{}
@@ -1970,12 +1927,6 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 		}
 		if err := s.store.UpsertPeer(ctx, peer); err != nil {
 			if errors.Is(err, localstore.ErrPeerRevoked) {
-				// A stale LAN roster must never resurrect a removed member.
-				// Re-pairing a local-only peer reactivates it in the pairing
-				// flow (pair.go), not through another member's roster view.
-				if s.localOnlyGroup {
-					continue
-				}
 				// The hub re-admitted this revoked member after a fresh pairing.
 				if reactivateErr := s.store.ReactivatePeer(ctx, peer); reactivateErr != nil {
 					s.logger.Debug("DevList peer reactivate failed", "error", reactivateErr)
@@ -1986,20 +1937,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 		}
 	}
 	s.noteHubEpoch(listedEpoch)
-	if s.localOnlyGroup {
-		for _, id := range removed {
-			if err := s.store.SetMemberState(ctx, s.hub.GroupID, id, localstore.PeerRevoked, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
-				s.logger.Debug("remote local roster tombstone failed", "error", err)
-				continue
-			}
-			if n, failErr := s.store.FailDeliveriesForPeer(ctx, id, "peer was removed from the group", nowMs); failErr != nil {
-				s.logger.Debug("fail deliveries for removed peer failed", "error", failErr)
-			} else if n > 0 && s.onDeliveryChanged != nil {
-				s.onDeliveryChanged()
-			}
-		}
-	}
-	if includeOffline && !s.localOnlyGroup {
+	if includeOffline {
 		peers, err := s.store.ListGroupMembers(ctx, s.hub.GroupID, false)
 		if err != nil {
 			return err

@@ -39,7 +39,7 @@ func newDropStore(t *testing.T) (*cas.Store, string) {
 
 func dropOptions() DropOptions {
 	return DropOptions{
-		GroupKey:     seq(0, 32),
+		GroupKey:    seq(0, 32),
 		TransferID:  seq(0x10, 16),
 		Name:        "report.bin",
 		Mime:        strptr("application/octet-stream"),

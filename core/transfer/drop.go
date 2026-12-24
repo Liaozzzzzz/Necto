@@ -61,7 +61,7 @@ type ChunkStore interface {
 
 // DropOptions configures PrepareDrop / PrepareFile.
 type DropOptions struct {
-	GroupKey     []byte // current group_key[epoch], 32 bytes
+	GroupKey    []byte // current group_key[epoch], 32 bytes
 	TransferID  []byte // 16 bytes; nil generates a random id
 	Name        string // single safe path segment; PrepareFile defaults to base name
 	Mime        *string
@@ -420,7 +420,7 @@ func PrepareFile(ctx context.Context, path string, opts DropOptions, store Chunk
 // ReceiverOptions configures a single incoming drop. One Receiver tracks one
 // transfer_id; rebuild it with the same ChunkStore and file offer to resume.
 type ReceiverOptions struct {
-	GroupKey       []byte
+	GroupKey      []byte
 	Store         ChunkStore
 	MaxBytes      uint64
 	ExpectedEpoch *uint32
@@ -431,7 +431,7 @@ type ReceiverOptions struct {
 // with the same manifest-carrying offer after a reconnect: chunks already in
 // Store are returned in FileAccept.Have and need not be resent.
 type Receiver struct {
-	groupKey       []byte
+	groupKey      []byte
 	store         ChunkStore
 	maxBytes      uint64
 	expectedEpoch *uint32
@@ -459,7 +459,7 @@ func NewReceiver(opts ReceiverOptions) (*Receiver, error) {
 		concurrency = DefaultConcurrency
 	}
 	r := &Receiver{
-		groupKey:     append([]byte(nil), opts.GroupKey...),
+		groupKey:    append([]byte(nil), opts.GroupKey...),
 		store:       opts.Store,
 		maxBytes:    opts.MaxBytes,
 		concurrency: concurrency,

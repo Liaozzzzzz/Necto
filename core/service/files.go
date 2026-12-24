@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -42,6 +43,7 @@ type incomingFile struct {
 	receiver   *transfer.Receiver
 	sender     []byte
 	transferID []byte
+	groupID    []byte
 	record     localstore.Transfer
 	sync       *incomingSyncState
 
@@ -100,54 +102,189 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 		}
 		return nil, errors.New("service: no active recipient for this file")
 	}
-	// From here on the concrete recipient list is carried in the envelope.
-	// Passing nil would mean broadcast and could bypass the permission filter.
-	recipients = allowed
-	tid, offerBody, err := s.prepareFileTransfer(ctx, path, recipients, policy)
+	if err := s.refreshGroups(ctx); err != nil {
+		return nil, err
+	}
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, id := range allowed {
+		allowedSet[string(id)] = struct{}{}
+	}
+	type target struct {
+		gc         *GroupContext
+		recipients [][]byte
+	}
+	targets := make([]target, 0, len(s.activeGroupContexts()))
+	for _, gc := range s.activeGroupContexts() {
+		rs := make([][]byte, 0, len(gc.Members))
+		for _, m := range gc.Members {
+			if m.State != localstore.PeerActive || bytesEqual(m.DeviceID, s.identity.DeviceID) {
+				continue
+			}
+			if _, ok := allowedSet[string(m.DeviceID)]; ok {
+				rs = append(rs, append([]byte(nil), m.DeviceID...))
+			}
+		}
+		if len(rs) > 0 {
+			targets = append(targets, target{gc: gc, recipients: rs})
+		}
+	}
+	if len(targets) == 0 {
+		return nil, errors.New("service: no active recipient for this file")
+	}
+	originID, err := ids.RandomID(ids.GroupIDSize)
 	if err != nil {
 		return nil, err
 	}
-	// One FileOffer per recipient lets each receiver apply its own permission
-	// and catch-up decision. It also lets the sender set the backlog hint for
-	// exactly that recipient instead of one shared envelope guessing.
-	for _, recipient := range recipients {
-		if err := s.sendFileEnvelopeTo(ctx, [][]byte{recipient}, protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
-			s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
+	var firstTID []byte
+	var firstErr error
+	for _, tg := range targets {
+		tid, offerBody, record, perr := s.prepareFileTransferInGroup(ctx, path, tg.gc, tg.recipients, policy, originID)
+		if perr != nil {
+			if firstErr == nil {
+				firstErr = perr
+			}
+			continue
+		}
+		if firstTID == nil {
+			firstTID = append([]byte(nil), tid...)
+		}
+		if err := s.recordFileItem(ctx, tg.gc.ID, originID, record.BlobID, tid); err != nil {
 			return nil, err
 		}
+		for _, recipient := range tg.recipients {
+			if err := s.sendFileEnvelopeToGroup(ctx, tg.gc.ID, [][]byte{recipient},
+				protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
+				s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
+				return nil, err
+			}
+		}
 	}
-	return tid, nil
+	if firstTID == nil {
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		return nil, errors.New("service: no active recipient for this file")
+	}
+	return firstTID, nil
+}
+
+// recordFileItem adds the file item's delivery group to the item registry so
+// later state events and duplicate group copies can find the same logical item.
+func (s *Service) recordFileItem(ctx context.Context, groupID, originID, contentID, transferID []byte) error {
+	_, err := s.store.GetItem(ctx, s.identity.DeviceID, originID)
+	if errors.Is(err, localstore.ErrNotFound) {
+		if err := s.store.CreateItem(ctx, localstore.Item{
+			OriginDevice: s.identity.DeviceID, OriginID: originID, EventID: transferID,
+			ContentID: contentID, CreatedAtMs: s.now().UnixMilli(),
+		}); err != nil && !errors.Is(err, localstore.ErrItemExists) {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	_, err = s.store.AddItemGroup(ctx, s.identity.DeviceID, originID, groupID, s.now().UnixMilli())
+	return err
+}
+
+func fileOfferContentID(offer transfer.FileOffer) []byte {
+	if len(offer.ContentID) == ids.BlobIDSize {
+		return offer.ContentID
+	}
+	return offer.ManifestDigest
+}
+
+// recordIncomingFileItem creates the receiver-side item row for a first file
+// copy and unions the group for later copies.
+func (s *Service) recordIncomingFileItem(ctx context.Context, sender, groupID, originID, contentID, transferID []byte) error {
+	_, err := s.store.GetItem(ctx, sender, originID)
+	if errors.Is(err, localstore.ErrNotFound) {
+		if err := s.store.CreateItem(ctx, localstore.Item{
+			OriginDevice: sender, OriginID: originID, EventID: transferID,
+			ContentID: contentID, CreatedAtMs: s.now().UnixMilli(),
+		}); err != nil && !errors.Is(err, localstore.ErrItemExists) {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	_, err = s.store.AddItemGroup(ctx, sender, originID, groupID, s.now().UnixMilli())
+	return err
 }
 
 // prepareFileTransfer builds the manifest/chunks and durable sender row but
-// leaves the FileOffer announcement to the caller. File-list clipboard uses
-// this to send its descriptor ClipPut before any companion FileOffer.
+// leaves the FileOffer announcement to the caller. It uses this device's
+// shared group (or the first active group when there is no shared group) for
+// legacy callers such as folder sync and file-list clipboard.
 func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipients [][]byte, policy string) ([]byte, []byte, error) {
+	gc, ok := s.groupContext(s.hub.GroupID)
+	if !ok {
+		for _, g := range s.activeGroupContexts() {
+			if g.Kind == localstore.GroupShared {
+				gc, ok = g, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return nil, nil, errors.New("service: no active group for file transfer")
+	}
+	tid, body, _, err := s.prepareFileTransferInGroup(ctx, path, gc, recipients, policy, nil)
+	return tid, body, err
+}
+
+// prepareFileTransferInGroup prepares one group's copy of a file item: unique
+// transfer_id, group-scoped manifest/chunk keys, shared origin_id and a
+// group-tagged durable sender row.
+func (s *Service) prepareFileTransferInGroup(ctx context.Context, path string, gc *GroupContext,
+	recipients [][]byte, policy string, originID []byte) ([]byte, []byte, localstore.Transfer, error) {
+	var none localstore.Transfer
+	if gc == nil {
+		return nil, nil, none, errors.New("service: nil group context")
+	}
 	if policy != "eager" && policy != "lazy" {
 		policy = s.uploadPolicy
 	}
 	if s.chunks == nil {
-		return nil, nil, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
+		return nil, nil, none, fmt.Errorf("%w: chunk store is not configured", ErrInvalidConfig)
 	}
-	if len(recipients) > 0 {
-		copies := make([][]byte, len(recipients))
-		for i, recipient := range recipients {
-			if len(recipient) != 16 || bytesEqual(recipient, s.identity.DeviceID) {
-				return nil, nil, fmt.Errorf("%w: recipient %d is not another 16-byte member", ErrInvalidConfig, i)
-			}
-			copies[i] = append([]byte(nil), recipient...)
+	// Only active members of this group may receive its copy.
+	member := make(map[string]struct{}, len(gc.Members))
+	for _, m := range gc.Members {
+		if m.State == localstore.PeerActive && !bytesEqual(m.DeviceID, s.identity.DeviceID) {
+			member[string(m.DeviceID)] = struct{}{}
 		}
-		recipients = copies
 	}
-	s.mu.Lock()
-	client := s.client
-	s.mu.Unlock()
-	if client == nil {
-		return nil, nil, ErrNotConnected
+	filtered := make([][]byte, 0, len(recipients))
+	seen := make(map[string]struct{}, len(recipients))
+	for _, recipient := range recipients {
+		if len(recipient) != 16 || bytesEqual(recipient, s.identity.DeviceID) {
+			return nil, nil, none, fmt.Errorf("%w: recipient is not another 16-byte member", ErrInvalidConfig)
+		}
+		if _, ok := member[string(recipient)]; !ok {
+			continue
+		}
+		if _, dup := seen[string(recipient)]; dup {
+			continue
+		}
+		seen[string(recipient)] = struct{}{}
+		filtered = append(filtered, append([]byte(nil), recipient...))
 	}
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
+	if len(filtered) == 0 {
+		return nil, nil, none, errors.New("service: no active recipient for this file in this group")
+	}
+	recipients = filtered
+	var client hubClient
+	if gc.Kind == localstore.GroupShared {
+		s.mu.Lock()
+		client = s.client
+		s.mu.Unlock()
+		if client == nil {
+			return nil, nil, none, ErrNotConnected
+		}
+	}
+	epoch, key, err := s.keyForGroupSend(gc)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, none, err
 	}
 	defer corecrypto.Wipe(key)
 	prepared, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
@@ -155,19 +292,20 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 		CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
 	}, s.chunks)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, none, err
 	}
-	if len(prepared.Offer.OriginID) == 0 {
-		originID, idErr := ids.RandomID(ids.GroupIDSize)
-		if idErr != nil {
-			return nil, nil, idErr
+	if len(originID) == 0 {
+		originID, err = ids.RandomID(ids.GroupIDSize)
+		if err != nil {
+			return nil, nil, none, err
 		}
-		prepared.Offer.OriginID = originID
 	}
+	prepared.Offer.OriginID = append([]byte(nil), originID...)
+	prepared.Offer.ContentID = append([]byte(nil), prepared.BlobID...)
 	keyID := hex.EncodeToString(prepared.Offer.TransferID)
 	offerBody, err := prepared.Offer.Encode()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, none, err
 	}
 	nowMs := s.now().UnixMilli()
 	record := localstore.Transfer{
@@ -177,6 +315,8 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
 		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
 		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: policy,
+		GroupID: append([]byte(nil), gc.ID...), OriginDevice: append([]byte(nil), s.identity.DeviceID...),
+		OriginID: append([]byte(nil), originID...),
 	}
 	s.filesMu.Lock()
 	if s.outgoingFiles == nil {
@@ -186,34 +326,55 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 	s.filesMu.Unlock()
 	if err := s.saveTransfer(ctx, record); err != nil {
 		s.dropOutgoing(keyID)
-		return nil, nil, fmt.Errorf("service: persist outgoing transfer: %w", err)
+		return nil, nil, none, fmt.Errorf("service: persist outgoing transfer: %w", err)
 	}
-	if record.UploadPolicy == "eager" {
+	if record.UploadPolicy == "eager" && gc.Kind == localstore.GroupShared {
 		if err := s.uploadOutgoing(ctx, client, keyID); err != nil {
 			s.finishOutgoingTransfer(ctx, keyID, localstore.TransferFailed, nil, nil, err)
-			return nil, nil, err
+			return nil, nil, none, err
 		}
 	}
-	return append([]byte(nil), prepared.Offer.TransferID...), offerBody, nil
+	return append([]byte(nil), prepared.Offer.TransferID...), offerBody, record, nil
 }
 
 func (s *Service) sendFileEnvelope(ctx context.Context, recipient []byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
+	return s.sendFileEnvelopeInGroup(ctx, s.hub.GroupID, recipient, typ, body, kind, threadID)
+}
+
+// sendFileEnvelopeInGroup sends a reply inside one group. Direct-peer replies
+// use the same device-level session but the envelope itself stays group-scoped.
+func (s *Service) sendFileEnvelopeInGroup(ctx context.Context, groupID []byte, recipient []byte,
+	typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
+	if len(groupID) != 16 {
+		groupID = s.hub.GroupID
+	}
 	if client := directPeerReply(ctx); client != nil {
-		return s.sendFileEnvelopeDirect(ctx, client, recipient, typ, body, threadID)
+		return s.sendFileEnvelopeDirectInGroup(ctx, client, groupID, recipient, typ, body, threadID)
 	}
 	var recipients [][]byte
 	if len(recipient) > 0 {
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
-	return s.sendFileEnvelopeTo(ctx, recipients, typ, body, kind, threadID)
+	return s.sendFileEnvelopeToGroup(ctx, groupID, recipients, typ, body, kind, threadID)
 }
 
 // sendFileEnvelopeDirect answers an authenticated peer session without writing
-// to the NAS outbox. The peer is waiting for this reply on the same transport,
-// so a durable hub queue entry would be both pointless and unavailable when
-// the NAS is offline.
-func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, recipient []byte, typ protocol.MessageType, body []byte, threadID []byte) error {
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
+// to the NAS outbox.
+func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, recipient []byte,
+	typ protocol.MessageType, body []byte, threadID []byte) error {
+	return s.sendFileEnvelopeDirectInGroup(ctx, client, s.hub.GroupID, recipient, typ, body, threadID)
+}
+
+func (s *Service) sendFileEnvelopeDirectInGroup(ctx context.Context, client hubClient, groupID []byte,
+	recipient []byte, typ protocol.MessageType, body []byte, threadID []byte) error {
+	if len(groupID) != 16 {
+		groupID = s.hub.GroupID
+	}
+	gc, ok := s.groupContext(groupID)
+	if !ok {
+		return fmt.Errorf("service: unknown group %x", groupID)
+	}
+	epoch, key, err := s.keyForGroupSend(gc)
 	if err != nil {
 		return err
 	}
@@ -228,7 +389,7 @@ func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, 
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 		Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
@@ -243,8 +404,21 @@ func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, 
 	return client.SendEnvelope(payload)
 }
 
-func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
+func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, typ protocol.MessageType,
+	body []byte, kind string, threadID []byte) error {
+	return s.sendFileEnvelopeToGroup(ctx, s.hub.GroupID, recipients, typ, body, kind, threadID)
+}
+
+func (s *Service) sendFileEnvelopeToGroup(ctx context.Context, groupID []byte, recipients [][]byte,
+	typ protocol.MessageType, body []byte, kind string, threadID []byte) error {
+	if len(groupID) != 16 {
+		groupID = s.hub.GroupID
+	}
+	gc, ok := s.groupContext(groupID)
+	if !ok {
+		return fmt.Errorf("service: unknown group %x", groupID)
+	}
+	epoch, key, err := s.keyForGroupSend(gc)
 	if err != nil {
 		return err
 	}
@@ -255,7 +429,7 @@ func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, t
 		return err
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 	}, key, s.identity.Ed25519Private, body, s.random)
@@ -267,13 +441,15 @@ func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, t
 		return err
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, GroupID: append([]byte(nil), s.hub.GroupID...), Kind: kind, Payload: payload, CreatedAtMs: now,
+		MsgID: msgID, GroupID: append([]byte(nil), groupID...), Kind: kind, Payload: payload,
+		CreatedAtMs: now, ExpiresAtMs: now + clipDeliveryTTLMs,
 	}); err != nil {
 		return err
 	}
 	if err := s.flushOutbox(ctx); err != nil {
 		s.logger.Debug("file envelope queued; immediate send deferred", "error", err)
 	}
+	s.flushLocalOutbox(ctx)
 	return nil
 }
 
@@ -331,20 +507,20 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 			return err
 		}
 		if !allowed {
-			return s.rejectFileOffer(ctx, env.Sender, offer, protocol.ReceiveDisabledReason(protocol.ContentTypeFile))
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, protocol.ReceiveDisabledReason(protocol.ContentTypeFile))
 		}
 		if s.isBacklog(env.Backlog) {
-			return s.rejectFileOffer(ctx, env.Sender, offer, protocol.RejectReasonCatchUpDisabled)
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, protocol.RejectReasonCatchUpDisabled)
 		}
 	}
 	if s.isStaleFileListTransfer(offer.TransferID) {
 		// The descriptor was a stale file-list clipboard item that was stored
 		// for history only. Reject its companion file offers so the sender's
 		// transfer does not stay pending forever.
-		return s.rejectFileOffer(ctx, env.Sender, offer, "stale clipboard backlog")
+		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "stale clipboard backlog")
 	}
 	if !s.filesEnabled() {
-		return s.rejectFileOffer(ctx, env.Sender, offer, "unsupported")
+		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "unsupported")
 	}
 	if offer.Mode == transfer.ModeDrop && s.deferLazyFileListOffer(offer.TransferID) {
 		// Lazy file-list clipboard: keep only the descriptor until the user
@@ -357,17 +533,38 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		if s.filesEnabled() && !s.autoAcceptFiles {
 			reason = "auto accept disabled"
 		}
-		return s.rejectFileOffer(ctx, env.Sender, offer, reason)
+		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, reason)
+	}
+	if offer.Mode == transfer.ModeDrop && len(offer.OriginID) == 16 {
+		// A second group's copy of an already-known file item only records the
+		// new delivery group. It must not create another transfer/history row.
+		if item, itemErr := s.store.GetItem(ctx, env.Sender, offer.OriginID); itemErr == nil {
+			if !bytes.Equal(item.ContentID, fileOfferContentID(offer)) {
+				return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "content_id mismatch for item")
+			}
+			added, addErr := s.store.AddItemGroup(ctx, env.Sender, offer.OriginID, env.GroupID, s.now().UnixMilli())
+			if addErr != nil {
+				return addErr
+			}
+			if added {
+				if rerr := s.resendItemStateOnGroupJoin(ctx, env.Sender, offer.OriginID, env.GroupID); rerr != nil {
+					s.logger.Debug("resend state to duplicate file group failed", "error", rerr)
+				}
+			}
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "duplicate item; group recorded")
+		} else if !errors.Is(itemErr, localstore.ErrNotFound) {
+			return itemErr
+		}
 	}
 	var syncState *incomingSyncState
 	if offer.Mode != transfer.ModeDrop {
 		decided, reason, err := s.decideFolderOffer(ctx, env.Sender, offer)
 		if err != nil {
 			s.logger.Warn("folder file offer decision failed", "error", err)
-			return s.rejectFileOffer(ctx, env.Sender, offer, "folder sync error")
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "folder sync error")
 		}
 		if reason != "" {
-			return s.rejectFileOffer(ctx, env.Sender, offer, reason)
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, reason)
 		}
 		syncState = decided
 	}
@@ -379,8 +576,15 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		return nil
 	}
 	if state == nil {
+		groupEpochKey, keyErr := s.keys.GroupKey(env.GroupID, env.Epoch)
+		if keyErr != nil {
+			s.filesMu.Unlock()
+			s.logger.Debug("cannot create file receiver: group key unavailable", "error", keyErr)
+			return nil
+		}
+		defer corecrypto.Wipe(groupEpochKey)
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-			GroupKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
+			GroupKey: groupEpochKey, Store: s.chunks,
 			ExpectedEpoch: &env.Epoch, Concurrency: 4,
 		})
 		if err != nil {
@@ -391,6 +595,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		state = &incomingFile{
 			receiver: r, sender: append([]byte(nil), env.Sender...),
 			transferID: append([]byte(nil), offer.TransferID...),
+			groupID:    append([]byte(nil), env.GroupID...),
 			sync:       syncState,
 			record: localstore.Transfer{
 				TransferID: append([]byte(nil), offer.TransferID...), Direction: localstore.TransferIn,
@@ -434,11 +639,16 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist incoming transfer: %w", err)
 	}
+	if offer.Mode == transfer.ModeDrop && len(offer.OriginID) == 16 && accept.Accept {
+		if err := s.recordIncomingFileItem(ctx, env.Sender, env.GroupID, offer.OriginID, fileOfferContentID(offer), offer.TransferID); err != nil {
+			return err
+		}
+	}
 	body, err := accept.Encode()
 	if err != nil {
 		return nil
 	}
-	if err := s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileAccept, body, "file", offer.TransferID); err != nil {
+	if err := s.sendFileEnvelopeInGroup(ctx, env.GroupID, env.Sender, protocol.MsgFileAccept, body, "file", offer.TransferID); err != nil {
 		return err
 	}
 	if !accept.Accept {
@@ -454,7 +664,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 			TransferID: append([]byte(nil), accept.TransferID...), Reason: transfer.CancelRejected,
 		}.Encode()
 		if encodeErr == nil {
-			_ = s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileCancel, cancelBody, "file", accept.TransferID)
+			_ = s.sendFileEnvelopeInGroup(ctx, env.GroupID, env.Sender, protocol.MsgFileCancel, cancelBody, "file", accept.TransferID)
 		}
 		s.finishOutgoingTransfer(ctx, keyID, localstore.TransferRejected, nil, nil, errors.New(reason))
 		return nil
@@ -468,7 +678,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	return nil
 }
 
-func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer transfer.FileOffer, reason string) error {
+func (s *Service) rejectFileOffer(ctx context.Context, groupID, sender []byte, offer transfer.FileOffer, reason string) error {
 	reject := transfer.FileAccept{
 		TransferID: append([]byte(nil), offer.TransferID...), Accept: false, Reason: &reason, Concurrency: 1,
 	}
@@ -476,12 +686,7 @@ func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer tran
 	if err != nil {
 		return nil
 	}
-	return s.sendFileEnvelope(ctx, sender, protocol.MsgFileAccept, body, "file", offer.TransferID)
-}
-
-func (s *Service) currentEpochKey(epoch uint32) []byte {
-	key, _ := s.keys.GroupKey(s.hub.GroupID, epoch)
-	return key
+	return s.sendFileEnvelopeInGroup(ctx, groupID, sender, protocol.MsgFileAccept, body, "file", offer.TransferID)
 }
 
 func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, state *incomingFile) error {
@@ -526,11 +731,18 @@ func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, s
 		if err != nil {
 			return err
 		}
-		s.mu.Lock()
-		client := s.client
-		s.mu.Unlock()
+		var client hubClient
 		if peer := directPeerReply(ctx); peer != nil {
 			client = peer
+		} else if state.groupID != nil && !bytes.Equal(state.groupID, s.hub.GroupID) {
+			// Local-pair transfers never use the hub session for ChunkFetch.
+			if clients := s.directClientsFor(state.sender); len(clients) > 0 {
+				client = clients[0]
+			}
+		} else {
+			s.mu.Lock()
+			client = s.client
+			s.mu.Unlock()
 		}
 		if client == nil {
 			return ErrNotConnected
@@ -730,9 +942,14 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		if err != nil {
 			return err
 		}
-		return s.sendFileEnvelope(ctx, env.Sender, protocol.MsgFileOffer, body, "file", manifestOffer.TransferID)
+		return s.sendFileEnvelopeInGroup(ctx, env.GroupID, env.Sender, protocol.MsgFileOffer, body, "file", manifestOffer.TransferID)
 	}
 	if policy == "lazy" {
+		if !s.isSharedGroupID(out.record.GroupID) {
+			// Local-pair chunks stay in the sender's local CAS and are fetched
+			// over the authenticated direct session; never upload them to the hub.
+			return nil
+		}
 		client := s.currentHubClient()
 		if client == nil {
 			return nil
@@ -861,7 +1078,7 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	if err != nil {
 		return nil
 	}
-	if err := s.sendFileEnvelope(ctx, state.sender, protocol.MsgFileDone, body, "file", done.TransferID); err != nil {
+	if err := s.sendFileEnvelopeInGroup(ctx, state.groupID, state.sender, protocol.MsgFileDone, body, "file", done.TransferID); err != nil {
 		return err
 	}
 	s.dropIncoming(keyID, state)
@@ -940,7 +1157,7 @@ func (s *Service) CancelTransfer(ctx context.Context, transferID []byte) error {
 		}
 		// Broadcast: an outgoing offer is normally a drop to every other
 		// member, and a recipient that already finished simply ignores it.
-		if err := s.sendFileEnvelope(ctx, nil, protocol.MsgFileCancel, body, "file", transferID); err != nil {
+		if err := s.sendFileEnvelopeInGroup(ctx, out.record.GroupID, nil, protocol.MsgFileCancel, body, "file", transferID); err != nil {
 			return err
 		}
 		return nil
@@ -971,7 +1188,7 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 		return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
 	}
 	s.dropIncoming(keyID, state)
-	if err := s.sendFileEnvelope(ctx, sender, protocol.MsgFileCancel, body, "file", transferID); err != nil {
+	if err := s.sendFileEnvelopeInGroup(ctx, state.groupID, sender, protocol.MsgFileCancel, body, "file", transferID); err != nil {
 		return err
 	}
 	return nil
@@ -998,7 +1215,7 @@ func (s *Service) rejectIncomingAfterAccept(ctx context.Context, state *incoming
 	if err != nil {
 		return nil
 	}
-	return s.sendFileEnvelope(ctx, state.sender, protocol.MsgFileAccept, body, "file", state.transferID)
+	return s.sendFileEnvelopeInGroup(ctx, state.groupID, state.sender, protocol.MsgFileAccept, body, "file", state.transferID)
 }
 
 func (s *Service) dropIncoming(keyID string, state *incomingFile) {
@@ -1091,7 +1308,11 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored manifest: %w", err))
 				continue
 			}
-			key, err := s.keys.GroupKey(s.hub.GroupID, m.Epoch)
+			rowGroup := row.GroupID
+			if len(rowGroup) != 16 || isZeroGroupID(rowGroup) {
+				rowGroup = s.hub.GroupID
+			}
+			key, err := s.keys.GroupKey(rowGroup, m.Epoch)
 			if err != nil {
 				// A late KeyGrant can arrive later; keep the row for the next
 				// connection instead of destroying a valid pending transfer.
@@ -1117,7 +1338,8 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 			}
 			state := &incomingFile{
 				receiver: receiver, sender: append([]byte(nil), row.Sender...),
-				transferID: append([]byte(nil), row.TransferID...), record: row,
+				transferID: append([]byte(nil), row.TransferID...), groupID: append([]byte(nil), rowGroup...),
+				record: row,
 			}
 			if offer.Mode != transfer.ModeDrop {
 				syncState, reason, derr := s.decideFolderOffer(ctx, row.Sender, offer)

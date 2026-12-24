@@ -119,6 +119,12 @@ func (s *Service) ensureSharedGroupFromConfig(ctx context.Context) error {
 	if len(s.hub.GroupID) != 16 {
 		return nil
 	}
+	if len(s.hub.DeviceID) != 16 || len(s.hub.Ed25519Public) != 32 ||
+		(s.hub.URL == "" && s.hub.QUICURL == "") {
+		// Local-only runtime: the group id is only a primary-group hint, there
+		// is no hub identity to register as a shared binding.
+		return nil
+	}
 	_, err := s.store.GetGroup(ctx, s.hub.GroupID)
 	if err == nil {
 		// A synthetic local-only binding uses the first local group's id as
@@ -146,3 +152,53 @@ func (s *Service) sharedGroupIDFor() []byte {
 // RefreshGroups reloads the active group contexts from the store. Desktop
 // callers use it after group lifecycle operations.
 func (s *Service) RefreshGroups(ctx context.Context) error { return s.refreshGroups(ctx) }
+
+// isSharedGroupID reports whether groupID is the shared group. The legacy
+// all-zero id (pre-v0014 rows) is treated as shared for compatibility.
+func (s *Service) isSharedGroupID(groupID []byte) bool {
+	if len(groupID) == 0 || isZeroGroupID(groupID) {
+		return true
+	}
+	if gc, ok := s.groupContext(groupID); ok {
+		return gc.Kind == localstore.GroupShared
+	}
+	return true
+}
+
+func isZeroGroupID(id []byte) bool {
+	for _, b := range id {
+		if b != 0 {
+			return false
+		}
+	}
+	return len(id) == 16
+}
+
+// groupForPeer returns an active group that both this device and peerID belong
+// to. preferLocal selects a local-pair group when one exists; sharedOnly
+// restricts the search to the shared group.
+func (s *Service) groupForPeer(peerID []byte, preferLocal, sharedOnly bool) *GroupContext {
+	var shared, local *GroupContext
+	for _, gc := range s.activeGroupContexts() {
+		if sharedOnly && gc.Kind != localstore.GroupShared {
+			continue
+		}
+		if _, ok := gc.member(peerID); !ok {
+			continue
+		}
+		if gc.Kind == localstore.GroupShared {
+			if shared == nil {
+				shared = gc
+			}
+		} else if local == nil {
+			local = gc
+		}
+	}
+	if preferLocal && local != nil {
+		return local
+	}
+	if shared != nil {
+		return shared
+	}
+	return local
+}

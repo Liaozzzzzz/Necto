@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/ids"
@@ -198,8 +199,13 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 			if err != nil {
 				return s.failPendingFileList(ctx, p, "invalid file-list entry")
 			}
+			groupKey, keyErr := s.keys.GroupKey(env.GroupID, env.Epoch)
+			if keyErr != nil {
+				return s.failPendingFileList(ctx, p, "group key unavailable")
+			}
+			defer corecrypto.Wipe(groupKey)
 			r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-				GroupKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
+				GroupKey: groupKey, Store: s.chunks,
 				ExpectedEpoch: &env.Epoch, Concurrency: 4,
 			})
 			if err != nil {
@@ -212,12 +218,14 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 			state = &incomingFile{
 				receiver: r, sender: append([]byte(nil), env.Sender...),
 				transferID: append([]byte(nil), entry.TransferID...),
+				groupID:    append([]byte(nil), env.GroupID...),
 				record: localstore.Transfer{
 					TransferID: append([]byte(nil), entry.TransferID...), Direction: localstore.TransferIn,
 					State: localstore.TransferActive, Name: entry.Name, Size: entry.Size,
 					Mime: entry.Mime, ManifestDigest: ids.ManifestID(entry.ManifestBytes),
 					Manifest: append([]byte(nil), entry.ManifestBytes...), Offer: offerBytes,
 					Sender: append([]byte(nil), env.Sender...), CreatedAtMs: nowMs, UpdatedAtMs: nowMs,
+					GroupID: append([]byte(nil), env.GroupID...),
 				},
 			}
 			s.filesMu.Lock()
