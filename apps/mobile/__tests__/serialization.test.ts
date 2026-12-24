@@ -1,4 +1,4 @@
-import {bindingFromJoinResult, deserializeIdentity, deserializeSyncState, parseHistory, parseBinding, serializeIdentity, serializeSyncState, storedToHub, toHex} from '@/services/serialization';
+import {bindingFromJoinResult, deserializeIdentity, deserializeSyncState, parseHistory, parseBinding, parseStoredGroups, serializeIdentity, serializeStoredGroups, serializeSyncState, storedToHub, toHex, type StoredMobileGroup} from '@/services/serialization';
 import {
   encodeBase64, generateIdentity, type DeviceSessionState, type PairingJoinResult,
 } from '@necto/core-ts';
@@ -97,5 +97,36 @@ describe('mobile state serialization', () => {
     expect(hub.deviceId).toEqual(deviceId);
     expect(hub.ed25519Public).toEqual(ed25519Public);
     expect(hub.groupId).toEqual(groupId);
+  });
+});
+
+
+describe('mobile group registry serialization', () => {
+  it('round-trips a shared group and additional local groups together', () => {
+    const key = new Uint8Array(32).fill(9);
+    const state: DeviceSessionState = {
+      nextSeq: 4, keys: [{epoch: 1, key}], seenMessageIds: [], seenEventIds: [],
+      peers: [{deviceId: new Uint8Array(16).fill(1), name: 'Mate', online: true, platform: 3, capabilities: 1}],
+    };
+    const groups: StoredMobileGroup[] = [
+      {
+        kind: 'shared',
+        binding: {url: 'wss://nas.example/ws/v1', deviceId: encodeBase64(new Uint8Array(16).fill(2)),
+          ed25519Public: encodeBase64(new Uint8Array(32).fill(3)), groupId: encodeBase64(new Uint8Array(16).fill(4))},
+        state,
+      },
+      {
+        kind: 'local',
+        binding: {url: 'ws://local-group.invalid:9/ws/v1', deviceId: encodeBase64(new Uint8Array(16).fill(5)),
+          ed25519Public: encodeBase64(new Uint8Array(32).fill(6)), groupId: encodeBase64(new Uint8Array(16).fill(7))},
+        state: {...state, nextSeq: 2},
+      },
+    ];
+    const restored = parseStoredGroups(serializeStoredGroups(groups))!;
+    expect(restored).toHaveLength(2);
+    expect(restored.map(group => group.kind)).toEqual(['shared', 'local']);
+    expect(restored[0].binding.groupId).toBe(groups[0].binding.groupId);
+    expect(restored[1].state.nextSeq).toBe(2);
+    expect(restored[0].state.keys[0].key).toEqual(key);
   });
 });

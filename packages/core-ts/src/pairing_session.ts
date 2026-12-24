@@ -268,8 +268,9 @@ export async function joinPairingViaLan(
   if (options.nowMs !== undefined && pairingURIExpired(uri, joinNow(options))) {
     throw new PairingError("pairing: invitation expired");
   }
-  if (!uri.hubUrl || !uri.hubDeviceId || !uri.hubEd25519Public) {
-    throw new PairingError("pairing: this invitation does not include the NAS identity");
+  const hasHub = Boolean(uri.hubUrl && uri.hubDeviceId && uri.hubEd25519Public);
+  if (!hasHub && (uri.hubUrl || uri.hubDeviceId || uri.hubEd25519Public)) {
+    throw new PairingError("pairing: invitation has incomplete hub identity");
   }
   const client = await QuicClient.connect(options.bridge, options.endpoint, {
     identity,
@@ -300,7 +301,9 @@ export async function joinPairingViaLan(
     // This mirrors Go's service.JoinLAN waitForPairingPeerClose.
     await waitForPairingPeerClose(client, PAIRING_PEER_CLOSE_WAIT_MS);
     const hub: PairingHubInfo = {
-      url: uri.hubUrl, deviceId: uri.hubDeviceId.slice(), ed25519Public: uri.hubEd25519Public.slice(),
+      url: hasHub ? uri.hubUrl! : 'ws://local-group.invalid:9/ws/v1',
+      deviceId: hasHub ? uri.hubDeviceId!.slice() : new Uint8Array(16),
+      ed25519Public: hasHub ? uri.hubEd25519Public!.slice() : new Uint8Array(32),
       capabilities: client.result.capabilities, sessionId: client.result.sessionId.slice(),
       keyEpoch: result.keyEpoch,
     };

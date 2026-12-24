@@ -28,6 +28,8 @@ export interface HistoryEntry {
   originDevice?: string;
   /** Highest ItemState lamport seen or sent for this item. */
   lamport?: number;
+  /** Group ids (hex) through which this item has been delivered or received. */
+  groupIds?: string[];
   /** Clipboard representation for kind="text" rows: text/html/rtf/png. */
   clipKind?: 'text' | 'html' | 'rtf' | 'png';
   /** Rich payload (base64) kept so a history row can be copied back later. */
@@ -260,5 +262,47 @@ export function parseHistory(text: string | null): HistoryEntry[] {
     ).slice(0, 5000);
   } catch {
     return [];
+  }
+}
+
+/** One persisted mobile group: its binding plus per-group sync state. */
+export interface StoredMobileGroup {
+  kind: 'shared' | 'local';
+  binding: StoredBinding;
+  state: DeviceSessionState;
+}
+
+export function serializeStoredGroups(groups: StoredMobileGroup[]): string {
+  return JSON.stringify(groups.map(group => ({
+    kind: group.kind,
+    binding: group.binding,
+    state: serializeSyncState(group.state),
+  })));
+}
+
+export function parseStoredGroups(text: string | null): StoredMobileGroup[] | null {
+  if (!text) return null;
+  try {
+    const raw = JSON.parse(text);
+    if (!Array.isArray(raw)) return null;
+    const groups: StoredMobileGroup[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const record = item as {kind?: unknown; binding?: unknown; state?: unknown};
+      const binding = parseBinding(typeof record.binding === 'string'
+        ? record.binding : JSON.stringify(record.binding ?? null));
+      if (!binding) continue;
+      const state = deserializeSyncState(typeof record.state === 'string'
+        ? record.state : JSON.stringify(record.state ?? null));
+      if (!state) continue;
+      groups.push({
+        kind: record.kind === 'shared' || binding.url !== 'ws://local-group.invalid:9/ws/v1'
+          ? 'shared' : 'local',
+        binding, state,
+      });
+    }
+    return groups.length > 0 ? groups : null;
+  } catch {
+    return null;
   }
 }
