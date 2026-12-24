@@ -13,7 +13,7 @@ export class PairingURIError extends Error {
 }
 
 export interface PairingURI {
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   inviterDeviceId: Uint8Array;
   token: Uint8Array;
   expiresAtMs: number;
@@ -137,7 +137,7 @@ function validateHostPort(s: string): void {
 }
 
 export function validatePairingURI(u: PairingURI): void {
-  if (u.knotId.length !== 16) throw new PairingURIError("pairing URI: knot_id must be 16 bytes");
+  if (u.groupId.length !== 16) throw new PairingURIError("pairing URI: group_id must be 16 bytes");
   if (u.inviterDeviceId.length !== 16) throw new PairingURIError("pairing URI: inviter device_id must be 16 bytes");
   if (u.token.length !== 32) throw new PairingURIError("pairing URI: join token must be 32 bytes");
   if (!Number.isSafeInteger(u.expiresAtMs) || u.expiresAtMs <= 0) throw new PairingURIError("pairing URI: exp must be a positive ms timestamp");
@@ -172,7 +172,7 @@ export function encodePairingURI(u: PairingURI): string {
   validatePairingURI(u);
   const pairs: [string, string][] = [
     ["v", "1"],
-    ["knot", base32Encode(u.knotId).toLowerCase()],
+    ["knot", base32Encode(u.groupId).toLowerCase()],
     ["inv", base32Encode(u.inviterDeviceId).toLowerCase()],
     ["t", base64UrlEncode(u.token)],
     ["exp", String(u.expiresAtMs)],
@@ -209,7 +209,7 @@ export function parsePairingURI(raw: string): PairingURI {
   for (const key of ["knot", "inv", "t", "exp"]) {
     if (!get(key)) throw new PairingURIError(`pairing URI: missing ${key} parameter`);
   }
-  const knotId = decodeBase32Exact(get("knot")!, 16);
+  const groupId = decodeBase32Exact(get("knot")!, 16);
   const inviterDeviceId = decodeBase32Exact(get("inv")!, 16);
   const token = base64UrlDecode(get("t")!);
   if (token.length !== 32) throw new PairingURIError("pairing URI: join token must be 32 bytes");
@@ -218,7 +218,7 @@ export function parsePairingURI(raw: string): PairingURI {
   const expiresAtMs = Number(expText);
   if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= 0) throw new PairingURIError("pairing URI: exp must be a positive ms timestamp");
 
-  const out: PairingURI = { knotId, inviterDeviceId, token, expiresAtMs };
+  const out: PairingURI = { groupId, inviterDeviceId, token, expiresAtMs };
   if (has("h")) {
     const host = get("h")!;
     if (host === "") throw new PairingURIError("pairing URI: h must not be empty");

@@ -1,6 +1,6 @@
 // Package hub owns the NAS-side runtime state that sits above hub.db:
-// the server identity, the single v1 knot id and its current epoch metadata.
-// It deliberately does not create or hold knot_key; the NAS is a relay and
+// the server identity, the single v1 group id and its current epoch metadata.
+// It deliberately does not create or hold group_key; the NAS is a relay and
 // store-and-forward hub, not a content-layer member.
 package hub
 
@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	kvKnotID       = "knot.id"
+	kvGroupID       = "group.id"
 	kvEpochCurrent = "epoch.current"
 	kvEpochMin     = "epoch.min_accepted"
 	initialEpoch   = uint32(1)
@@ -50,29 +50,29 @@ type Options struct {
 	Store    *store.Store
 	KeyStore *keystore.Store
 	// Rand defaults to crypto/rand.Reader. Tests may provide a deterministic
-	// reader for first-boot identity and knot-id generation.
+	// reader for first-boot identity and group-id generation.
 	Rand io.Reader
 }
 
-// Runtime is the persistent NAS identity + knot metadata used by transports.
+// Runtime is the persistent NAS identity + group metadata used by transports.
 type Runtime struct {
 	Store    *store.Store
 	KeyStore *keystore.Store
 
 	identity *identity.Identity
-	knotID   []byte
+	groupID   []byte
 	mu       sync.RWMutex
 	epoch    uint32
 	minEpoch uint32
 }
 
-// Open loads or creates the NAS identity and the single-knot metadata.
+// Open loads or creates the NAS identity and the single-group metadata.
 //
 // On a fresh database it generates the server identity once, generates a
-// random knot id and starts at epoch 1. If hub.db already has members (for
+// random group id and starts at epoch 1. If hub.db already has members (for
 // example after restoring a backup or upgrading a pre-runtime database), the
-// member knot id is adopted and must be consistent across every member row.
-// Repeated opens never overwrite an existing identity or knot id.
+// member group id is adopted and must be consistent across every member row.
+// Repeated opens never overwrite an existing identity or group id.
 func Open(ctx context.Context, opts Options) (*Runtime, error) {
 	if opts.Store == nil || opts.KeyStore == nil {
 		return nil, fmt.Errorf("%w: store and keystore are required", ErrInvalidRuntime)
@@ -94,9 +94,9 @@ func Open(ctx context.Context, opts Options) (*Runtime, error) {
 
 	members, err := opts.Store.ListMembers(ctx, true)
 	if err != nil {
-		return nil, fmt.Errorf("hub: list members for knot bootstrap: %w", err)
+		return nil, fmt.Errorf("hub: list members for group bootstrap: %w", err)
 	}
-	knotID, err := loadOrCreateKnotID(ctx, opts.Store, members, r)
+	groupID, err := loadOrCreateGroupID(ctx, opts.Store, members, r)
 	if err != nil {
 		return nil, err
 	}
@@ -115,55 +115,55 @@ func Open(ctx context.Context, opts Options) (*Runtime, error) {
 	cleanupIdentity = false
 	return &Runtime{
 		Store: opts.Store, KeyStore: opts.KeyStore,
-		identity: id, knotID: knotID, epoch: epoch, minEpoch: minEpoch,
+		identity: id, groupID: groupID, epoch: epoch, minEpoch: minEpoch,
 	}, nil
 }
 
-func loadOrCreateKnotID(ctx context.Context, st *store.Store, members []store.Member, r io.Reader) ([]byte, error) {
-	value, found, err := st.GetKV(ctx, kvKnotID)
+func loadOrCreateGroupID(ctx context.Context, st *store.Store, members []store.Member, r io.Reader) ([]byte, error) {
+	value, found, err := st.GetKV(ctx, kvGroupID)
 	if err != nil {
-		return nil, fmt.Errorf("hub: read knot id: %w", err)
+		return nil, fmt.Errorf("hub: read group id: %w", err)
 	}
 	var stored []byte
 	if found {
 		decoded, err := hex.DecodeString(strings.TrimSpace(value))
-		if err != nil || len(decoded) != ids.KnotIDSize {
-			return nil, fmt.Errorf("%w: stored knot.id is malformed", ErrInvalidRuntime)
+		if err != nil || len(decoded) != ids.GroupIDSize {
+			return nil, fmt.Errorf("%w: stored group.id is malformed", ErrInvalidRuntime)
 		}
 		stored = decoded
 	}
 
-	var memberKnot []byte
+	var memberGroup []byte
 	for _, m := range members {
-		if len(m.KnotID) != ids.KnotIDSize {
-			return nil, fmt.Errorf("%w: member %x has malformed knot_id", ErrInvalidRuntime, m.DeviceID)
+		if len(m.GroupID) != ids.GroupIDSize {
+			return nil, fmt.Errorf("%w: member %x has malformed group_id", ErrInvalidRuntime, m.DeviceID)
 		}
-		if memberKnot == nil {
-			memberKnot = append([]byte(nil), m.KnotID...)
-		} else if !bytes.Equal(memberKnot, m.KnotID) {
-			return nil, fmt.Errorf("%w: members reference multiple knots", ErrInvalidRuntime)
+		if memberGroup == nil {
+			memberGroup = append([]byte(nil), m.GroupID...)
+		} else if !bytes.Equal(memberGroup, m.GroupID) {
+			return nil, fmt.Errorf("%w: members reference multiple groups", ErrInvalidRuntime)
 		}
 	}
 	if found {
-		if memberKnot != nil && !bytes.Equal(stored, memberKnot) {
-			return nil, fmt.Errorf("%w: stored knot.id does not match member rows", ErrInvalidRuntime)
+		if memberGroup != nil && !bytes.Equal(stored, memberGroup) {
+			return nil, fmt.Errorf("%w: stored group.id does not match member rows", ErrInvalidRuntime)
 		}
 		return stored, nil
 	}
-	if memberKnot != nil {
-		if err := st.SetKV(ctx, kvKnotID, hex.EncodeToString(memberKnot)); err != nil {
-			return nil, fmt.Errorf("hub: persist adopted knot id: %w", err)
+	if memberGroup != nil {
+		if err := st.SetKV(ctx, kvGroupID, hex.EncodeToString(memberGroup)); err != nil {
+			return nil, fmt.Errorf("hub: persist adopted group id: %w", err)
 		}
-		return memberKnot, nil
+		return memberGroup, nil
 	}
-	knotID := make([]byte, ids.KnotIDSize)
-	if _, err := io.ReadFull(r, knotID); err != nil {
-		return nil, fmt.Errorf("hub: generate knot id: %w", err)
+	groupID := make([]byte, ids.GroupIDSize)
+	if _, err := io.ReadFull(r, groupID); err != nil {
+		return nil, fmt.Errorf("hub: generate group id: %w", err)
 	}
-	if err := st.SetKV(ctx, kvKnotID, hex.EncodeToString(knotID)); err != nil {
-		return nil, fmt.Errorf("hub: persist knot id: %w", err)
+	if err := st.SetKV(ctx, kvGroupID, hex.EncodeToString(groupID)); err != nil {
+		return nil, fmt.Errorf("hub: persist group id: %w", err)
 	}
-	return knotID, nil
+	return groupID, nil
 }
 
 func loadOrInitUint32KV(ctx context.Context, st *store.Store, key string, fallback uint32) (uint32, error) {
@@ -193,11 +193,11 @@ func (r *Runtime) DeviceID() []byte {
 	return append([]byte(nil), r.identity.DeviceID...)
 }
 
-// KnotID returns a copy of the single v1 knot id.
-func (r *Runtime) KnotID() []byte { return append([]byte(nil), r.knotID...) }
+// GroupID returns a copy of the single v1 group id.
+func (r *Runtime) GroupID() []byte { return append([]byte(nil), r.groupID...) }
 
 // Epoch returns the current key epoch metadata. The NAS uses it in
-// HelloAck/AuthOk but does not receive the corresponding knot_key.
+// HelloAck/AuthOk but does not receive the corresponding group_key.
 func (r *Runtime) Epoch() uint32 {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

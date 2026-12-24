@@ -35,7 +35,7 @@ test('a send with no prior devices-page scan performs the full Wi-Fi scan before
     url: 'ws://example/ws/v1',
     deviceId: encodeBase64(hub.deviceId),
     ed25519Public: encodeBase64(hub.ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const internal = runtime as unknown as {
     identity: typeof identity;

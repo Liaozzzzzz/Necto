@@ -12,17 +12,17 @@ import (
 func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Alice")
-	mac := testMember(0x20, knot, "Bob Mac")
-	phone := testMember(0x30, knot, "Carol Phone")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Alice")
+	mac := testMember(0x20, group, "Bob Mac")
+	phone := testMember(0x30, group, "Carol Phone")
 	for _, m := range []Member{sender, mac, phone} {
 		if err := st.CreateMember(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := int64(10_000)
-	env := testEnvelope(sender.DeviceID, knot, memberID(0x77), nil, 100, 500)
+	env := testEnvelope(sender.DeviceID, group, memberID(0x77), nil, 100, 500)
 	res, err := st.EnqueueEnvelope(ctx, env, now, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +123,10 @@ func TestQueueDetailTracksPerRecipientProgressAndLog(t *testing.T) {
 func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Alice")
-	mac := testMember(0x20, knot, "Bob Mac")
-	phone := testMember(0x30, knot, "Carol Phone")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Alice")
+	mac := testMember(0x20, group, "Bob Mac")
+	phone := testMember(0x30, group, "Carol Phone")
 	for _, m := range []Member{sender, mac, phone} {
 		if err := st.CreateMember(ctx, m); err != nil {
 			t.Fatal(err)
@@ -134,21 +134,21 @@ func TestQueueThreadGroupsFileEnvelopesIntoOneRow(t *testing.T) {
 	}
 	now := int64(20_000)
 	threadID := memberID(0x55)
-	offer := testEnvelope(sender.DeviceID, knot, memberID(0x81), nil, 100, 0)
+	offer := testEnvelope(sender.DeviceID, group, memberID(0x81), nil, 100, 0)
 	offer.BodyType = protocol.MsgFileOffer
 	offer.ThreadID = threadID
 	offerRes, err := st.EnqueueEnvelope(ctx, offer, now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	accept := testEnvelope(mac.DeviceID, knot, memberID(0x82), [][]byte{sender.DeviceID}, now+200, 0)
+	accept := testEnvelope(mac.DeviceID, group, memberID(0x82), [][]byte{sender.DeviceID}, now+200, 0)
 	accept.BodyType = protocol.MsgFileAccept
 	accept.ThreadID = threadID
 	acceptRes, err := st.EnqueueEnvelope(ctx, accept, now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := testEnvelope(mac.DeviceID, knot, memberID(0x83), [][]byte{sender.DeviceID}, now+300, 0)
+	done := testEnvelope(mac.DeviceID, group, memberID(0x83), [][]byte{sender.DeviceID}, now+300, 0)
 	done.BodyType = protocol.MsgFileDone
 	done.ThreadID = threadID
 	doneRes, err := st.EnqueueEnvelope(ctx, done, now, 0)

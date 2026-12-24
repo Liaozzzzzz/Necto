@@ -30,7 +30,7 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	}
 	ctx := context.Background()
 	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x55}, 16), Name: "Phone",
+		DeviceID: peer.DeviceID, GroupID: bytes.Repeat([]byte{0x55}, 16), Name: "Phone",
 		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}); err != nil {
@@ -199,7 +199,7 @@ func TestProbeLanPeerUsesCandidateAndPinnedIdentity(t *testing.T) {
 	}
 	ctx := context.Background()
 	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x66}, 16), Name: "Phone",
+		DeviceID: peer.DeviceID, GroupID: bytes.Repeat([]byte{0x66}, 16), Name: "Phone",
 		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}); err != nil {
@@ -254,7 +254,7 @@ func TestLANFallbackUsesPendingOutboxEnvelope(t *testing.T) {
 	}
 	ctx := context.Background()
 	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x67}, 16), Name: "Phone",
+		DeviceID: peer.DeviceID, GroupID: bytes.Repeat([]byte{0x67}, 16), Name: "Phone",
 		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}); err != nil {
@@ -322,7 +322,7 @@ func TestLANFallbackRetriesUntilDiscoveryFindsAddress(t *testing.T) {
 	}
 	ctx := context.Background()
 	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x68}, 16), Name: "Phone",
+		DeviceID: peer.DeviceID, GroupID: bytes.Repeat([]byte{0x68}, 16), Name: "Phone",
 		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}); err != nil {
@@ -423,7 +423,7 @@ func TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer(t *testing.T) {
 		Store: env.app.store, Identity: local, Keys: service.MapKeyRing{1: bytes.Repeat([]byte{0x5c}, 32)},
 		Hub: service.HubConfig{
 			URL: "ws://127.0.0.1:1/ws/v1", DeviceID: hub.DeviceID, Ed25519Public: hub.Ed25519Public,
-			KnotID: bytes.Repeat([]byte{0x5c}, 16), Epoch: 1,
+			GroupID: bytes.Repeat([]byte{0x5c}, 16), Epoch: 1,
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -431,14 +431,14 @@ func TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	env.app.syncRT.Store(&desktopSync{identity: local, service: svc, binding: localstore.HubBinding{KnotID: bytes.Repeat([]byte{0x5c}, 16)}})
+	env.app.syncRT.Store(&desktopSync{identity: local, service: svc, binding: localstore.HubBinding{GroupID: bytes.Repeat([]byte{0x5c}, 16)}})
 
 	peer, err := identity.Generate(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := env.app.store.UpsertPeer(ctx, localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: bytes.Repeat([]byte{0x69}, 16), Name: "Phone",
+		DeviceID: peer.DeviceID, GroupID: bytes.Repeat([]byte{0x69}, 16), Name: "Phone",
 		Platform: 3, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}); err != nil {

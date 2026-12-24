@@ -134,7 +134,7 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 	servers, listenPort, err := a.listenOnSelectedLAN(ctx, quictransport.PeerServerConfig{
 		Identity:     rt.identity,
 		Capabilities: capabilities,
-		KnotID:       append([]byte(nil), rt.binding.KnotID...),
+		GroupID:       append([]byte(nil), rt.binding.GroupID...),
 		KeyEpoch:     epoch,
 		// A not-yet-paired device may complete the handshake with
 		// NeedsPairing set and try a live one-time invitation. The session

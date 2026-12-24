@@ -60,7 +60,7 @@ func TestSyncModeOfferRoundTripAndMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestSyncModeReusesChunksAcrossVersions(t *testing.T) {
 	}
 	dir := t.TempDir()
 	_, _, err = func() (string, FileDone, error) {
-		r, _ := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+		r, _ := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 		accept := acceptDrop(t, r, second.Offer)
 		for _, frame := range allDropFrames(t, second, accept) {
 			if err := r.HandleChunk(frame); err != nil {

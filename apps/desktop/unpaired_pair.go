@@ -76,7 +76,7 @@ func (a *DesktopApp) startUnpairedPairServer(parent context.Context) {
 	servers, listenPort, err := a.listenOnSelectedLAN(ctx, quictransport.PeerServerConfig{
 		Identity:     id,
 		Capabilities: uint64(protocol.CapText | protocol.CapFileDrop | protocol.CapContentPolicy),
-		KnotID:       make([]byte, 16), KeyEpoch: 0, AllowPairing: true,
+		GroupID:       make([]byte, 16), KeyEpoch: 0, AllowPairing: true,
 		PeerLookup: func([]byte) (ed25519.PublicKey, error) {
 			return nil, handshake.ErrUnknownPeer
 		},

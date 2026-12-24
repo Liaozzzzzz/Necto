@@ -70,7 +70,7 @@ describe('mobile state serialization', () => {
   it('parses bindings and malformed history defensively', () => {
     const binding = parseBinding(JSON.stringify({
       url: 'ws://nas:8080/ws/v1', quicUrl: 'quic://nas:4433',
-      deviceId: 'AQID', ed25519Public: 'AQID', knotId: 'AQID',
+      deviceId: 'AQID', ed25519Public: 'AQID', groupId: 'AQID',
     }))!;
     expect(binding.url).toBe('ws://nas:8080/ws/v1');
     expect(storedToHub(binding).deviceId.length).toBe(3);
@@ -83,10 +83,10 @@ describe('mobile state serialization', () => {
   it('stores the hub identity from pairing in the base64 form storedToHub decodes', () => {
     const deviceId = Uint8Array.from({length: 16}, (_, i) => i + 1);
     const ed25519Public = Uint8Array.from({length: 32}, (_, i) => i + 33);
-    const knotId = Uint8Array.from({length: 16}, (_, i) => i + 100);
+    const groupId = Uint8Array.from({length: 16}, (_, i) => i + 100);
     const result = {
       hub: {url: 'ws://nas.local:8080/ws/v1', deviceId, ed25519Public},
-      knotId,
+      groupId,
     } as PairingJoinResult;
 
     const binding = bindingFromJoinResult(result, 'quic://nas.local:4433');
@@ -96,6 +96,6 @@ describe('mobile state serialization', () => {
     expect(binding.deviceId).not.toBe(toHex(deviceId));
     expect(hub.deviceId).toEqual(deviceId);
     expect(hub.ed25519Public).toEqual(ed25519Public);
-    expect(hub.knotId).toEqual(knotId);
+    expect(hub.groupId).toEqual(groupId);
   });
 });

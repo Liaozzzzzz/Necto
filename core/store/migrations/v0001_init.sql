@@ -3,7 +3,7 @@
 
 CREATE TABLE members (
   device_id     BLOB PRIMARY KEY,
-  knot_id       BLOB NOT NULL,
+  group_id       BLOB NOT NULL,
   name          TEXT NOT NULL,
   platform      INTEGER NOT NULL,
   id_pub        BLOB NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE envelopes (
   envelope_id    INTEGER PRIMARY KEY AUTOINCREMENT,
   msg_id         BLOB NOT NULL,
   sender         BLOB NOT NULL,
-  knot_id        BLOB NOT NULL,
+  group_id        BLOB NOT NULL,
   epoch          INTEGER NOT NULL,
   body_type      INTEGER NOT NULL,
   sent_at_ms     INTEGER NOT NULL,
@@ -67,7 +67,7 @@ CREATE INDEX idx_chunk_refs_ref ON chunk_refs(ref_kind, ref_id);
 
 CREATE TABLE manifests (
   manifest_id    BLOB PRIMARY KEY,
-  knot_id        BLOB NOT NULL,
+  group_id        BLOB NOT NULL,
   epoch          INTEGER NOT NULL,
   body           BLOB NOT NULL,
   name           TEXT,

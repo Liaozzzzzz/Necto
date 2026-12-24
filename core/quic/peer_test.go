@@ -27,7 +27,7 @@ func TestPeerServerAcceptsAnAuthenticatedPairedClient(t *testing.T) {
 	defer cancel()
 	server, addr, err := ListenPeer(PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: serverID, Capabilities: 0x1f,
-		KnotID: bytes.Repeat([]byte{0x42}, 16), KeyEpoch: 1, HandshakeTimeout: time.Second,
+		GroupID: bytes.Repeat([]byte{0x42}, 16), KeyEpoch: 1, HandshakeTimeout: time.Second,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
 			if bytes.Equal(deviceID, clientID.DeviceID) {
 				return append(ed25519.PublicKey(nil), clientID.Ed25519Public...), nil
@@ -117,7 +117,7 @@ func TestPeerServerRejectsAnUnknownClient(t *testing.T) {
 	defer cancel()
 	server, addr, err := ListenPeer(PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: serverID, Capabilities: 0x1f,
-		KnotID: bytes.Repeat([]byte{0x42}, 16), KeyEpoch: 1, HandshakeTimeout: time.Second,
+		GroupID: bytes.Repeat([]byte{0x42}, 16), KeyEpoch: 1, HandshakeTimeout: time.Second,
 		PeerLookup: func([]byte) (ed25519.PublicKey, error) {
 			return nil, handshake.ErrUnknownPeer
 		},

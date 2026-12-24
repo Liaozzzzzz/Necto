@@ -9,13 +9,13 @@ import "C"
 import "errors"
 
 //export nectoFileOpen
-func nectoFileOpen(path, knotKeyB64, transferIDB64 *C.char, outHandle *C.uint64_t, outSize *C.uint64_t, errOut **C.char) C.int {
-	if path == nil || knotKeyB64 == nil || transferIDB64 == nil || outHandle == nil || outSize == nil {
+func nectoFileOpen(path, groupKeyB64, transferIDB64 *C.char, outHandle *C.uint64_t, outSize *C.uint64_t, errOut **C.char) C.int {
+	if path == nil || groupKeyB64 == nil || transferIDB64 == nil || outHandle == nil || outSize == nil {
 		setCError(errOut, errors.New("quicbridge: file open requires path, keys, handle and size"))
 		return -1
 	}
 	handle, size, err := filePreparations.open(
-		C.GoString(path), C.GoString(knotKeyB64), C.GoString(transferIDB64),
+		C.GoString(path), C.GoString(groupKeyB64), C.GoString(transferIDB64),
 	)
 	if err != nil {
 		setCError(errOut, err)

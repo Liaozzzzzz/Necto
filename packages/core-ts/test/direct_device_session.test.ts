@@ -79,7 +79,7 @@ describe("DeviceSession direct peer mode", () => {
     const aId = generateIdentity(counterRandom(7));
     const bId = generateIdentity(counterRandom(57));
     const cId = generateIdentity(counterRandom(107));
-    const knotId = new Uint8Array(16).fill(0x2b);
+    const groupId = new Uint8Array(16).fill(0x2b);
     const key = new Uint8Array(32).fill(11);
     const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -87,12 +87,12 @@ describe("DeviceSession direct peer mode", () => {
     bTransport.peer = aTransport;
     const states: DeviceSessionState[] = [];
     const a = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
       directPeer: true, localOnlyGroup: true, random: counterRandom(10),
     });
     const b = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId), peerRecord(cId)], transport: bTransport,
       directPeer: true, localOnlyGroup: true, random: counterRandom(80),
       onStateChange: (state) => { states.push(state); },
@@ -127,7 +127,7 @@ describe("DeviceSession direct peer mode", () => {
   it("carries text over a direct transport and returns a peer EnvelopeAck", async () => {
     const aId = generateIdentity(counterRandom(1));
     const bId = generateIdentity(counterRandom(90));
-    const knotId = new Uint8Array(16).fill(0x22);
+    const groupId = new Uint8Array(16).fill(0x22);
     const key = new Uint8Array(32).fill(5);
     const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -136,13 +136,13 @@ describe("DeviceSession direct peer mode", () => {
     const received: DeviceClipRecord[] = [];
 
     const a = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
       directPeer: true, random: counterRandom(30), nowMs: () => 1_766_000_000_000,
       capabilities: 41,
     });
     const b = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
       directPeer: true, random: counterRandom(60), nowMs: () => 1_766_000_000_000,
       capabilities: 41, onClip: (record) => { received.push(record); },
@@ -167,7 +167,7 @@ describe("DeviceSession direct peer mode", () => {
   it("invokes onSelfRevoked for a local-only Revoke notice naming this device", async () => {
     const aId = generateIdentity(counterRandom(5));
     const bId = generateIdentity(counterRandom(95));
-    const knotId = new Uint8Array(16).fill(0x2a);
+    const groupId = new Uint8Array(16).fill(0x2a);
     const key = new Uint8Array(32).fill(9);
     const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -175,13 +175,13 @@ describe("DeviceSession direct peer mode", () => {
     bTransport.peer = aTransport;
     let selfRevoked = 0;
     const a = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
       directPeer: true, localOnlyGroup: true, random: counterRandom(35), nowMs: () => 1_766_000_000_200,
       capabilities: 41,
     });
     const b = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
       directPeer: true, localOnlyGroup: true, random: counterRandom(65), nowMs: () => 1_766_000_000_200,
       capabilities: 41, onSelfRevoked: () => { selfRevoked += 1; },
@@ -201,7 +201,7 @@ describe("DeviceSession direct peer mode", () => {
   it("streams file chunks over a direct link only after FileAccept", async () => {
     const aId = generateIdentity(counterRandom(3));
     const bId = generateIdentity(counterRandom(130));
-    const knotId = new Uint8Array(16).fill(0x21);
+    const groupId = new Uint8Array(16).fill(0x21);
     const key = new Uint8Array(32).fill(6);
     const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -209,12 +209,12 @@ describe("DeviceSession direct peer mode", () => {
     bTransport.peer = aTransport;
     const files: { name: string; data: Uint8Array; size: number }[] = [];
     const a = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
       directPeer: true, random: counterRandom(34), nowMs: () => 1_766_000_000_100, capabilities: 41,
     });
     const b = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
       directPeer: true, random: counterRandom(64), nowMs: () => 1_766_000_000_100, capabilities: 41,
       onFileReceived: (record) => {
@@ -248,7 +248,7 @@ describe("DeviceSession direct peer mode", () => {
   it("retries direct chunks after a FileDone timeout", async () => {
     const aId = generateIdentity(counterRandom(201));
     const bId = generateIdentity(counterRandom(240));
-    const knotId = new Uint8Array(16).fill(0x23);
+    const groupId = new Uint8Array(16).fill(0x23);
     const key = new Uint8Array(32).fill(6);
     const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -256,12 +256,12 @@ describe("DeviceSession direct peer mode", () => {
     bTransport.peer = aTransport;
     const files: { name: string; data: Uint8Array; size: number }[] = [];
     const a = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
       directPeer: true, random: counterRandom(244), nowMs: () => 1_766_000_000_100, capabilities: 41,
     });
     const b = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
       directPeer: true, random: counterRandom(254), nowMs: () => 1_766_000_000_100, capabilities: 41,
       onFileReceived: (record) => { files.push({ name: record.name, data: record.data, size: record.size }); },
@@ -282,7 +282,7 @@ describe("DeviceSession direct peer mode", () => {
   it("resumes a direct file in a new connection using FileAccept.have and the resume store", async () => {
     const aId = generateIdentity(counterRandom(21));
     const bId = generateIdentity(counterRandom(41));
-    const knotId = new Uint8Array(16).fill(0x24);
+    const groupId = new Uint8Array(16).fill(0x24);
     const key = new Uint8Array(32).fill(7);
     const data = new Uint8Array(1500 << 10);
     for (let i = 0; i < data.length; i++) data[i] = (i * 19 + Math.floor(i / 233)) & 0xff;
@@ -305,12 +305,12 @@ describe("DeviceSession direct peer mode", () => {
     aTransport1.peer = bTransport1;
     bTransport1.peer = aTransport1;
     const a1 = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport1,
       directPeer: true, random: counterRandom(60), nowMs: () => 1_766_000_100_000, capabilities: 41,
     });
     const b1 = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport1,
       directPeer: true, random: counterRandom(80), nowMs: () => 1_766_000_100_000, capabilities: 41,
       fileResumeStore: resumeStore,
@@ -334,12 +334,12 @@ describe("DeviceSession direct peer mode", () => {
     bTransport2.peer = aTransport2;
     const files: Uint8Array[] = [];
     const a2 = await DeviceSession.connect({
-      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, knotId },
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport2,
       directPeer: true, random: counterRandom(101), nowMs: () => 1_766_000_200_000, capabilities: 41,
     });
     const b2 = await DeviceSession.connect({
-      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, knotId },
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport2,
       directPeer: true, random: counterRandom(121), nowMs: () => 1_766_000_200_000, capabilities: 41,
       fileResumeStore: resumeStore, onFileReceived: (record) => { files.push(record.data); },

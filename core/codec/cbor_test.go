@@ -83,7 +83,7 @@ func TestEncodePrimitiveVectors(t *testing.T) {
 func TestRoundTripStructured(t *testing.T) {
 	in := map[uint8]any{
 		1:   uint64(1),
-		2:   []byte("knot-id-16-byte"),
+		2:   []byte("group-id-16-byte"),
 		3:   []any{uint64(0x10), int64(-5), "x", map[uint8]any{1: true, 2: nil}},
 		200: "unknown field kept by the generic decoder",
 	}

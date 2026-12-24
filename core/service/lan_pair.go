@@ -126,14 +126,14 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	// PairConfirm (the inviter would otherwise report the code as failed even
 	// though this side already saved its binding).
 	waitForPairingPeerClose(client, 3*time.Second)
-	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
-		return out, errors.New("service: pairing result knot does not match QR")
+	if !bytesEqual(pairResult.GroupID, uri.GroupID) {
+		return out, errors.New("service: pairing result group does not match QR")
 	}
 	if !bytesEqual(pairResult.PeerDeviceID, uri.InviterDeviceID) {
 		return out, errors.New("service: LAN pairing result inviter does not match QR")
 	}
-	if err := opts.KeyStore.StoreKnotKeys(ctx, uri.KnotID, pairResult.Keys); err != nil {
-		return out, fmt.Errorf("service: persist paired knot keys: %w", err)
+	if err := opts.KeyStore.StoreGroupKeys(ctx, uri.GroupID, pairResult.Keys); err != nil {
+		return out, fmt.Errorf("service: persist paired group keys: %w", err)
 	}
 	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
 		return out, fmt.Errorf("service: bind paired device id: %w", err)
@@ -142,7 +142,7 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		URL: uri.HubURL, QUICURL: uri.HubQUICURL,
 		DeviceID: append([]byte(nil), uri.HubDeviceID...),
 		IDPub:    append([]byte(nil), uri.HubEd25519Public...),
-		KnotID:   append([]byte(nil), uri.KnotID...),
+		GroupID:   append([]byte(nil), uri.GroupID...),
 	}
 	if binding.URL == "" {
 		// HubBinding requires a URL. A QUIC-only hub uses the same endpoint
@@ -157,7 +157,7 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		inviterName = "Inviter"
 	}
 	inviter := localstore.Peer{
-		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), KnotID: uri.KnotID,
+		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), GroupID: uri.GroupID,
 		Name: inviterName, Platform: pairResult.PeerPlatform,
 		IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
 		XPub:  append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),

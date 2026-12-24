@@ -189,7 +189,7 @@ export interface DeviceSendFileOptions {
 export interface PreparedFileContext {
   transferId: Uint8Array;
   epoch: number;
-  knotKey: Uint8Array;
+  groupKey: Uint8Array;
   nowMs: number;
 }
 
@@ -229,7 +229,7 @@ export interface PreparedFileChunks {
 export interface PreparedFileDirectUploadContext {
   transferId: Uint8Array;
   epoch: number;
-  knotKey: Uint8Array;
+  groupKey: Uint8Array;
   nowMs: number;
   signal?: AbortSignal;
   onBytesProgress?: (uploadedBytes: number, totalBytes: number) => void;
@@ -607,7 +607,7 @@ export class DeviceSession {
   }
 
   static async connect(config: DeviceSessionConfig): Promise<DeviceSession> {
-    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.knotId.length !== 16) {
+    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.groupId.length !== 16) {
       throw new DeviceSessionError("device: invalid identity/hub binding lengths");
     }
     const random = config.random ?? nobleRandomBytes;
@@ -1075,7 +1075,7 @@ export class DeviceSession {
     const msgId = uuidV7(now, this.random(10));
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: 0, recipients: options.recipients ?? [],
       bodyType: controlType,
     };
@@ -1124,7 +1124,7 @@ export class DeviceSession {
     const body = encodeClipPut(clip);
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
       bodyType: MessageTypes.ClipPut, backlog: this.backlogFor(options.recipients),
     };
@@ -1169,7 +1169,7 @@ export class DeviceSession {
     }
     const now = this.now();
     const epoch = this.currentEpoch();
-    const knotKey = this.keyForEpoch(epoch);
+    const groupKey = this.keyForEpoch(epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
     if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
     const parts = fastCdcSplit(data);
@@ -1178,7 +1178,7 @@ export class DeviceSession {
     let offset = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const sealed = sealChunk(knotKey, transferId, i, offset, part);
+      const sealed = sealChunk(groupKey, transferId, i, offset, part);
       frames.push(encodeChunkFrame({
         transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       }));
@@ -1208,11 +1208,11 @@ export class DeviceSession {
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
       bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
     };
-    const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+    const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
     const transferKey = hexBytes(transferId);
     let outcome: Promise<FileDone>;
     let resolveOutcome!: (done: FileDone) => void;
@@ -1342,7 +1342,7 @@ export class DeviceSession {
     }
     const now = this.now();
     const epoch = this.currentEpoch();
-    const knotKey = this.keyForEpoch(epoch);
+    const groupKey = this.keyForEpoch(epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
     if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
     const transferKey = hexBytes(transferId);
@@ -1362,7 +1362,7 @@ export class DeviceSession {
       let lastYieldAt = Date.now();
       const upload = async (part: Uint8Array): Promise<void> => {
         if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
-        const sealed = sealChunk(knotKey, transferId, index, offset, part);
+        const sealed = sealChunk(groupKey, transferId, index, offset, part);
         const pending = this.transport.sendChunkFrame!(encodeChunkFrame({
           transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
         }));
@@ -1403,11 +1403,11 @@ export class DeviceSession {
       const offerBody = encodeFileOffer(offer);
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+        groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
         sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
         bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
       };
-      const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+      const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
       this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
@@ -1453,7 +1453,7 @@ export class DeviceSession {
     }
     const now = this.now();
     const epoch = this.currentEpoch();
-    const knotKey = this.keyForEpoch(epoch);
+    const groupKey = this.keyForEpoch(epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
     if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
     const transferKey = hexBytes(transferId);
@@ -1470,7 +1470,7 @@ export class DeviceSession {
     let chunkCount = 0;
     let lastYieldAt = Date.now();
     try {
-      prepared = await open({ transferId: transferId.slice(), epoch, knotKey, nowMs: now });
+      prepared = await open({ transferId: transferId.slice(), epoch, groupKey, nowMs: now });
       const declaredSize = prepared.size;
       if (!Number.isSafeInteger(declaredSize) || declaredSize < 0) {
         throw new DeviceSessionError("device: invalid prepared file size");
@@ -1478,7 +1478,7 @@ export class DeviceSession {
       let uploadedDirectly = false;
       if (prepared.uploadDirect) {
         const direct = await prepared.uploadDirect(this.transport, {
-          transferId: transferId.slice(), epoch, knotKey, nowMs: now,
+          transferId: transferId.slice(), epoch, groupKey, nowMs: now,
           signal: options.signal, onBytesProgress: options.onBytesProgress,
         });
         if (direct) {
@@ -1528,11 +1528,11 @@ export class DeviceSession {
       const offerBody = encodeFileOffer(offer);
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+        groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
         sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
         bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
       };
-      const env = sealEnvelopeCBOR(header, knotKey, this.identity.ed25519Seed, offerBody);
+      const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
       this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
@@ -1593,7 +1593,7 @@ export class DeviceSession {
     const msgId = uuidV7(now, this.random(10));
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
       bodyType: MessageTypes.NotifyPut, threadId: put.id.length === 16 ? put.id.slice() : undefined,
     };
@@ -1617,7 +1617,7 @@ export class DeviceSession {
     const msgId = uuidV7(now, this.random(10));
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: [originDeviceId.slice()],
       bodyType: MessageTypes.NotifyReply, threadId: notificationId.length === 16 ? notificationId.slice() : undefined,
     };
@@ -1635,7 +1635,7 @@ export class DeviceSession {
 
   private handleKeyGrant(payload: Uint8Array): void {
     const grant = decodeKeyGrant(payload);
-    if (!equalBytes(grant.knotId, this.hub.knotId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return;
+    if (!equalBytes(grant.groupId, this.hub.groupId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return;
     const entries = openKeyGrant(grant, this.identity.x25519Private);
     const receivedAtMs = this.now();
     for (const entry of entries) {
@@ -1675,7 +1675,7 @@ export class DeviceSession {
   }
 
   private async routeEnvelope(env: Envelope): Promise<void> {
-    if (!equalBytes(env.knotId, this.hub.knotId)) return;
+    if (!equalBytes(env.groupId, this.hub.groupId)) return;
     const key = this.keys.get(env.epoch);
     if (!key) return;
     if (equalBytes(env.sender, this.identity.deviceId)) return;
@@ -1857,7 +1857,7 @@ export class DeviceSession {
     };
     const now = this.now();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch: env.epoch, sender: this.identity.deviceId.slice(),
+      groupId: this.hub.groupId.slice(), epoch: env.epoch, sender: this.identity.deviceId.slice(),
       msgId: uuidV7(now, this.random(10)), sentAtMs: now, ttlMs: 0,
       recipients: [clip.origin.slice()], bodyType: MessageTypes.ClipAck,
     };
@@ -1872,7 +1872,7 @@ export class DeviceSession {
     const epoch = this.currentEpoch();
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType,
       threadId: threadId.length === 16 ? threadId.slice() : undefined,
     };
@@ -1887,7 +1887,7 @@ export class DeviceSession {
     const epoch = this.currentEpoch();
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType: MessageTypes.PeerPolicy,
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, encodePeerPolicy(snapshot));
@@ -1970,17 +1970,17 @@ export class DeviceSession {
     this.keys.set(newEpoch, newKey.slice());
     for (const peer of remaining) {
       const grant = sealKeyGrant({
-        knotId: this.hub.knotId.slice(), recipientDeviceId: peer.deviceId.slice(),
+        groupId: this.hub.groupId.slice(), recipientDeviceId: peer.deviceId.slice(),
         recipientXPub: peer.xPub!, epoch: newEpoch,
         entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: this.random,
       });
       this.transport.sendMessage({kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant)});
     }
     this.transport.sendControl(MessageTypes.KeyRotate, new Map<number, any>([
-      [1, this.hub.knotId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
+      [1, this.hub.groupId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
     ]));
     this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, this.hub.knotId.slice()], [2, deviceId.slice()], [3, newEpoch], [4, previousEpoch],
+      [1, this.hub.groupId.slice()], [2, deviceId.slice()], [3, newEpoch], [4, previousEpoch],
       [5, now], [6, 4],
     ]));
     // Drop the member from the local view as soon as the revocation has been
@@ -2341,8 +2341,8 @@ export class DeviceSession {
         if (!this.localOnlyGroup) return;
         const target = c.msg.get(2);
         if (!(target instanceof Uint8Array) || !equalBytes(target, this.identity.deviceId)) return;
-        const knotID = c.msg.get(1);
-        if (knotID instanceof Uint8Array && knotID.length === 16 && !equalBytes(knotID, this.hub.knotId)) return;
+        const groupID = c.msg.get(1);
+        if (groupID instanceof Uint8Array && groupID.length === 16 && !equalBytes(groupID, this.hub.groupId)) return;
         this.onSelfRevoked?.();
         return;
       }
@@ -2418,7 +2418,7 @@ export class DeviceSession {
   sendRevokeNotice(target: Uint8Array, epoch: number, previousEpoch: number): void {
     this.ensureRunning();
     this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, this.hub.knotId.slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
+      [1, this.hub.groupId.slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
       [5, this.now()], [6, 4],
     ]));
   }

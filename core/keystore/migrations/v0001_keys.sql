@@ -16,11 +16,11 @@ CREATE TABLE device_identity (
   updated_at_ms INTEGER NOT NULL
 );
 
-CREATE TABLE knot_keys (
-  knot_id      BLOB NOT NULL,
+CREATE TABLE group_keys (
+  group_id      BLOB NOT NULL,
   epoch        INTEGER NOT NULL,
   nonce        BLOB NOT NULL CHECK (length(nonce) = 24),
   ciphertext   BLOB NOT NULL,
   stored_at_ms INTEGER NOT NULL,
-  PRIMARY KEY (knot_id, epoch)
+  PRIMARY KEY (group_id, epoch)
 );

@@ -26,7 +26,7 @@ type fixture struct {
 	pub     ed25519.PublicKey
 	sender  []byte
 	header  Header
-	knotKey []byte
+	groupKey []byte
 	nonce   []byte
 	msg     map[uint8]any
 }
@@ -45,7 +45,7 @@ func newFixture(t *testing.T) fixture {
 		sender: sender,
 		header: Header{
 			Version:    1,
-			KnotID:     seq(0x10, 16),
+			GroupID:     seq(0x10, 16),
 			Epoch:      3,
 			Sender:     sender,
 			MsgID:      seq(0x20, 16),
@@ -54,7 +54,7 @@ func newFixture(t *testing.T) fixture {
 			Recipients: [][]byte{seq(0x30, 16)},
 			BodyType:   protocol.MsgClipPut,
 		},
-		knotKey: seq(0x40, 32),
+		groupKey: seq(0x40, 32),
 		nonce:   seq(0x50, 24),
 		msg: map[uint8]any{
 			1: "hello",
@@ -66,7 +66,7 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) seal(t *testing.T) Envelope {
 	t.Helper()
-	env, err := Seal(f.header, f.knotKey, f.priv, f.msg, bytes.NewReader(f.nonce))
+	env, err := Seal(f.header, f.groupKey, f.priv, f.msg, bytes.NewReader(f.nonce))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	if len(env.Body) < crypto.TagSize {
 		t.Fatal("sealed body is too short")
 	}
-	body, err := env.Open(f.knotKey, f.pub)
+	body, err := env.Open(f.groupKey, f.pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	if !bytes.Equal(again, wire) {
 		t.Fatal("envelope re-encode is not byte-identical")
 	}
-	body2, err := decoded.Open(f.knotKey, f.pub)
+	body2, err := decoded.Open(f.groupKey, f.pub)
 	if err != nil || !reflect.DeepEqual(body2.Msg, f.msg) {
 		t.Fatalf("decoded envelope open = %#v, %v", body2, err)
 	}
@@ -143,7 +143,7 @@ func TestThreadIDRoundTripsOutsideAAD(t *testing.T) {
 	if !bytes.Equal(decoded.ThreadID, f.header.ThreadID) {
 		t.Fatalf("thread_id = %x, want %x", decoded.ThreadID, f.header.ThreadID)
 	}
-	if _, err := decoded.Open(f.knotKey, f.pub); err != nil {
+	if _, err := decoded.Open(f.groupKey, f.pub); err != nil {
 		t.Fatalf("envelope with thread id did not open: %v", err)
 	}
 	withoutThread := f.header
@@ -200,7 +200,7 @@ func TestOpenRejectsTampering(t *testing.T) {
 		{"msg id", func(e *Envelope) { e.MsgID = seq(0x21, 16) }, crypto.ErrDecrypt},
 		{"body type", func(e *Envelope) { e.BodyType = protocol.MsgClipAck }, crypto.ErrDecrypt},
 		{"recipients", func(e *Envelope) { e.Recipients = nil }, crypto.ErrDecrypt},
-		{"knot id", func(e *Envelope) { e.KnotID = seq(0x11, 16) }, crypto.ErrDecrypt},
+		{"group id", func(e *Envelope) { e.GroupID = seq(0x11, 16) }, crypto.ErrDecrypt},
 		{"ciphertext", func(e *Envelope) { e.Body[0] ^= 1 }, crypto.ErrDecrypt},
 		{"tag", func(e *Envelope) { e.Body[len(e.Body)-1] ^= 1 }, crypto.ErrDecrypt},
 		{"nonce", func(e *Envelope) { e.Nonce[0] ^= 1 }, crypto.ErrDecrypt},
@@ -212,13 +212,13 @@ func TestOpenRejectsTampering(t *testing.T) {
 			x.Body = append([]byte(nil), env.Body...)
 			x.Nonce = append([]byte(nil), env.Nonce...)
 			tc.mutate(&x)
-			if _, err := x.Open(f.knotKey, f.pub); !errors.Is(err, tc.want) {
+			if _, err := x.Open(f.groupKey, f.pub); !errors.Is(err, tc.want) {
 				t.Fatalf("Open after %s mutation = %v, want %v", tc.name, err, tc.want)
 			}
 		})
 	}
 	if _, err := env.Open(seq(0x41, 32), f.pub); !errors.Is(err, crypto.ErrDecrypt) {
-		t.Errorf("wrong knot key error = %v, want crypto.ErrDecrypt", err)
+		t.Errorf("wrong group key error = %v, want crypto.ErrDecrypt", err)
 	}
 }
 
@@ -227,13 +227,13 @@ func TestOpenRejectsWrongSenderAndBadSignature(t *testing.T) {
 	env := f.seal(t)
 	otherPriv := ed25519.NewKeyFromSeed(seq(0x70, 32))
 	otherPub := otherPriv.Public().(ed25519.PublicKey)
-	if _, err := env.Open(f.knotKey, otherPub); !errors.Is(err, ErrSenderMismatch) {
+	if _, err := env.Open(f.groupKey, otherPub); !errors.Is(err, ErrSenderMismatch) {
 		t.Fatalf("Open with another pub = %v, want ErrSenderMismatch", err)
 	}
 	// Seal refuses to sign with a key that does not belong to header.sender.
 	badHeader := f.header
 	badHeader.Sender, _ = ids.DeviceID(otherPub)
-	if _, err := Seal(badHeader, f.knotKey, f.priv, f.msg, bytes.NewReader(f.nonce)); !errors.Is(err, ErrSenderMismatch) {
+	if _, err := Seal(badHeader, f.groupKey, f.priv, f.msg, bytes.NewReader(f.nonce)); !errors.Is(err, ErrSenderMismatch) {
 		t.Fatalf("Seal with mismatched key = %v, want ErrSenderMismatch", err)
 	}
 
@@ -247,7 +247,7 @@ func TestOpenRejectsWrongSenderAndBadSignature(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		kEnv, err := crypto.DeriveEnvKey(f.knotKey)
+		kEnv, err := crypto.DeriveEnvKey(f.groupKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,17 +262,17 @@ func TestOpenRejectsWrongSenderAndBadSignature(t *testing.T) {
 	aad, _ := f.header.Encode()
 	msgCBOR, _ := codec.Encode(f.msg)
 	wrongSig, _ := crypto.SignEd25519(otherPriv, SignatureInput(aad, f.nonce, msgCBOR))
-	if _, err := forge(wrongSig).Open(f.knotKey, f.pub); !errors.Is(err, ErrBadSignature) {
+	if _, err := forge(wrongSig).Open(f.groupKey, f.pub); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("forged signature error = %v, want ErrBadSignature", err)
 	}
 	// Structurally invalid signature lengths also fail verification cleanly.
-	if _, err := forge(make([]byte, 63)).Open(f.knotKey, f.pub); !errors.Is(err, ErrBadSignature) {
+	if _, err := forge(make([]byte, 63)).Open(f.groupKey, f.pub); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("short signature error = %v, want ErrBadSignature", err)
 	}
 	// Flipping a signed message byte without a matching signature must fail.
 	origMsg := f.msg
 	f.msg = map[uint8]any{1: "hello!"}
-	if _, err := forge(wrongSig).Open(f.knotKey, f.pub); !errors.Is(err, ErrBadSignature) {
+	if _, err := forge(wrongSig).Open(f.groupKey, f.pub); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("changed message error = %v, want ErrBadSignature", err)
 	}
 	f.msg = origMsg
@@ -283,7 +283,7 @@ func TestEnvelopeValidation(t *testing.T) {
 	env := f.seal(t)
 	badHeader := []Header{
 		func() Header { h := f.header; h.Version = 2; return h }(),
-		func() Header { h := f.header; h.KnotID = nil; return h }(),
+		func() Header { h := f.header; h.GroupID = nil; return h }(),
 		func() Header { h := f.header; h.Sender = make([]byte, 15); return h }(),
 		func() Header { h := f.header; h.MsgID = nil; return h }(),
 		func() Header { h := f.header; h.BodyType = 0; return h }(),

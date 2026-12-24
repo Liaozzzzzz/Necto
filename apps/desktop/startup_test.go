@@ -142,7 +142,7 @@ func TestPairedRuntimeStartsAndStopsLANPeerListener(t *testing.T) {
 	env.app.syncRT.Store(&desktopSync{
 		identity: id,
 		service:  &service.Service{},
-		binding:  localstore.HubBinding{KnotID: make([]byte, 16)},
+		binding:  localstore.HubBinding{GroupID: make([]byte, 16)},
 	})
 	oldAdvertise := lanAdvertise
 	t.Cleanup(func() { lanAdvertise = oldAdvertise })

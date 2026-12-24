@@ -12,16 +12,16 @@ import {
 function joinResult(): { identity: ReturnType<typeof generateIdentity>; join: PairingJoinResult } {
   const identity = generateIdentity();
   const inviter = generateIdentity();
-  const knotId = new Uint8Array(16).fill(4);
+  const groupId = new Uint8Array(16).fill(4);
   const entries: KeyEntry[] = [{ epoch: 1, key: new Uint8Array(32).fill(5) }];
   const wrap = sealPairWrap({
-    knotId, cDeviceId: identity.deviceId, tDeviceId: inviter.deviceId,
+    groupId, cDeviceId: identity.deviceId, tDeviceId: inviter.deviceId,
     cXPub: identity.x25519Public, tXPriv: inviter.x25519Private, epoch: 1,
     entries, issuedAtMs: 1_766_000_000_000, nonce: new Uint8Array(24),
   });
   const wrapC = encodePairWrap(wrap);
   const join = {
-    uri: {} as PairingJoinResult["uri"], inviterDeviceId: inviter.deviceId, knotId, keyEpoch: 1,
+    uri: {} as PairingJoinResult["uri"], inviterDeviceId: inviter.deviceId, groupId, keyEpoch: 1,
     keys: entries, wrapC, peerX25519Public: inviter.x25519Public,
     issuedAtMs: 1_766_000_000_000, transcript: new Uint8Array(32), sas: "000000",
     hub: { url: "wss://nas.example/ws/v1", deviceId: new Uint8Array(16).fill(2), ed25519Public: new Uint8Array(32).fill(3), capabilities: 15, sessionId: new Uint8Array(16), keyEpoch: 2 },
@@ -59,7 +59,7 @@ describe("admin browser member state", () => {
     expect(isStoredMemberState({ version: 1 })).toBe(false);
     const { state } = stateNow();
     const wrap = decodePairWrap(state.keyWrap.wrapC);
-    expect(openPairWrap(wrap, state.hub.knotId, state.identity.deviceId, state.keyWrap.peerDeviceId,
+    expect(openPairWrap(wrap, state.hub.groupId, state.identity.deviceId, state.keyWrap.peerDeviceId,
       state.identity.x25519Private, state.keyWrap.peerX25519Public)).toEqual(unlockStoredMemberKeys(state));
     await saveMemberState(state);
     await clearMemberState();

@@ -5,7 +5,7 @@
   "cid_hex": "3767802f5716965a022ec3f154458b5bf0793a0591a756f75c59b594206004c4",
   "ciphertext_len": 65552,
   "index": 0,
-  "knot_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "group_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "note": "One 64 KiB chunk. plaintext is byte(i%256) for i=0..65535. cid = BLAKE3(\"necto/1/cid\" || plain_len(LE4) || plaintext). ciphertext is deterministic XChaCha20-Poly1305 with 24 zero nonce. cid-01.bin contains ciphertext_hex bytes.",
   "offset": 0,
   "plain_len": 65536,

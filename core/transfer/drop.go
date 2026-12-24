@@ -61,7 +61,7 @@ type ChunkStore interface {
 
 // DropOptions configures PrepareDrop / PrepareFile.
 type DropOptions struct {
-	KnotKey     []byte // current knot_key[epoch], 32 bytes
+	GroupKey     []byte // current group_key[epoch], 32 bytes
 	TransferID  []byte // 16 bytes; nil generates a random id
 	Name        string // single safe path segment; PrepareFile defaults to base name
 	Mime        *string
@@ -97,7 +97,7 @@ type PreparedDrop struct {
 
 // RestorePreparedDrop rebuilds a sender seed from durable metadata after a
 // restart. The encrypted chunks must still exist in store; no plaintext or
-// knot key is needed. The manifest bytes are the same bytes whose BLAKE3 is
+// group key is needed. The manifest bytes are the same bytes whose BLAKE3 is
 // FileOffer.manifest_digest.
 func RestorePreparedDrop(offer FileOffer, manifestBytes, blobID []byte, store ChunkStore) (PreparedDrop, error) {
 	var out PreparedDrop
@@ -220,8 +220,8 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 	if store == nil {
 		return out, fmt.Errorf("%w: nil chunk store", ErrBadTransfer)
 	}
-	if len(opts.KnotKey) != crypto.KeySize {
-		return out, fmt.Errorf("%w: knot key is %d bytes, want %d", ErrBadTransfer, len(opts.KnotKey), crypto.KeySize)
+	if len(opts.GroupKey) != crypto.KeySize {
+		return out, fmt.Errorf("%w: group key is %d bytes, want %d", ErrBadTransfer, len(opts.GroupKey), crypto.KeySize)
 	}
 	switch opts.Mode {
 	case ModeDrop, ModeSync, ModeBackup:
@@ -293,7 +293,7 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		if uint64(len(refs)) >= uint64(^uint32(0)) {
 			return out, fmt.Errorf("%w: too many chunks", ErrBadTransfer)
 		}
-		sealed, err := sealChunk(opts.Mode, opts.KnotKey, transferID, uint32(len(refs)), offset, plain)
+		sealed, err := sealChunk(opts.Mode, opts.GroupKey, transferID, uint32(len(refs)), offset, plain)
 		if err != nil {
 			return out, fmt.Errorf("transfer: seal chunk %d: %w", len(refs), err)
 		}
@@ -420,7 +420,7 @@ func PrepareFile(ctx context.Context, path string, opts DropOptions, store Chunk
 // ReceiverOptions configures a single incoming drop. One Receiver tracks one
 // transfer_id; rebuild it with the same ChunkStore and file offer to resume.
 type ReceiverOptions struct {
-	KnotKey       []byte
+	GroupKey       []byte
 	Store         ChunkStore
 	MaxBytes      uint64
 	ExpectedEpoch *uint32
@@ -431,7 +431,7 @@ type ReceiverOptions struct {
 // with the same manifest-carrying offer after a reconnect: chunks already in
 // Store are returned in FileAccept.Have and need not be resent.
 type Receiver struct {
-	knotKey       []byte
+	groupKey       []byte
 	store         ChunkStore
 	maxBytes      uint64
 	expectedEpoch *uint32
@@ -448,8 +448,8 @@ func NewReceiver(opts ReceiverOptions) (*Receiver, error) {
 	if opts.Store == nil {
 		return nil, fmt.Errorf("%w: nil chunk store", ErrBadTransfer)
 	}
-	if len(opts.KnotKey) != crypto.KeySize {
-		return nil, fmt.Errorf("%w: knot key is %d bytes, want %d", ErrBadTransfer, len(opts.KnotKey), crypto.KeySize)
+	if len(opts.GroupKey) != crypto.KeySize {
+		return nil, fmt.Errorf("%w: group key is %d bytes, want %d", ErrBadTransfer, len(opts.GroupKey), crypto.KeySize)
 	}
 	if opts.Concurrency > 16 {
 		return nil, fmt.Errorf("%w: concurrency %d exceeds 16", ErrBadTransfer, opts.Concurrency)
@@ -459,7 +459,7 @@ func NewReceiver(opts ReceiverOptions) (*Receiver, error) {
 		concurrency = DefaultConcurrency
 	}
 	r := &Receiver{
-		knotKey:     append([]byte(nil), opts.KnotKey...),
+		groupKey:     append([]byte(nil), opts.GroupKey...),
 		store:       opts.Store,
 		maxBytes:    opts.MaxBytes,
 		concurrency: concurrency,
@@ -639,7 +639,7 @@ func (r *Receiver) HandleChunk(frame ChunkFrame) error {
 	if !bytes.Equal(ids.ChunkID(frame.Chunk), ref.ChunkID) {
 		return fmt.Errorf("%w: chunk %d ciphertext hash does not match manifest", ErrChunkMismatch, frame.Index)
 	}
-	plain, err := openChunk(r.offerMode(), r.knotKey, frame.TransferID, frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
+	plain, err := openChunk(r.offerMode(), r.groupKey, frame.TransferID, frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
 	if err != nil {
 		return fmt.Errorf("%w: chunk %d: %v", ErrChunkMismatch, frame.Index, err)
 	}
@@ -725,7 +725,7 @@ func (r *Receiver) Finalize(destDir string) (string, FileDone, error) {
 		if uint64(len(ciphertext)) != uint64(ref.Len)+crypto.TagSize {
 			return "", done, fmt.Errorf("%w: chunk %d has %d ciphertext bytes, want %d", ErrChecksum, i, len(ciphertext), uint64(ref.Len)+crypto.TagSize)
 		}
-		plain, err := openChunk(r.offer.Mode, r.knotKey, r.offer.TransferID, uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
+		plain, err := openChunk(r.offer.Mode, r.groupKey, r.offer.TransferID, uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
 		if err != nil {
 			return "", done, fmt.Errorf("%w: chunk %d: %v", ErrChecksum, i, err)
 		}
@@ -925,18 +925,18 @@ func (r *Receiver) offerMode() Mode {
 
 // sealChunk dispatches between the per-transfer drop AAD and the
 // position-independent folder-sync chunk construction.
-func sealChunk(mode Mode, knotKey, transferID []byte, index uint32, offset uint64, plain []byte) (chunk.Sealed, error) {
+func sealChunk(mode Mode, groupKey, transferID []byte, index uint32, offset uint64, plain []byte) (chunk.Sealed, error) {
 	if mode == ModeDrop {
-		return chunk.Seal(knotKey, transferID, index, offset, plain)
+		return chunk.Seal(groupKey, transferID, index, offset, plain)
 	}
-	return chunk.SealContent(knotKey, plain)
+	return chunk.SealContent(groupKey, plain)
 }
 
-func openChunk(mode Mode, knotKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+func openChunk(mode Mode, groupKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
 	if mode == ModeDrop {
-		return chunk.Open(knotKey, transferID, index, offset, ciphertext, cid, plainLen)
+		return chunk.Open(groupKey, transferID, index, offset, ciphertext, cid, plainLen)
 	}
-	return chunk.OpenContent(knotKey, ciphertext, cid, plainLen)
+	return chunk.OpenContent(groupKey, ciphertext, cid, plainLen)
 }
 
 func sameManifest(a, b manifest.Manifest) bool {

@@ -59,7 +59,7 @@ func SetAutostart(enabled bool) error {
 		return fmt.Errorf("autostart: create autostart directory: %w", err)
 	}
 	exec := strings.ReplaceAll(strings.ReplaceAll(exe, `\`, `\\`), `"`, `\"`)
-	content := "[Desktop Entry]\nType=Application\nName=Necto\nComment=Tie your devices into one knot\n" +
+	content := "[Desktop Entry]\nType=Application\nName=Necto\nComment=Tie your devices into one group\n" +
 		`Exec="` + exec + `" --autostart` + "\n" +
 		"Terminal=false\nX-GNOME-Autostart-enabled=true\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {

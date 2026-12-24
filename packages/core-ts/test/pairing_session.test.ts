@@ -51,7 +51,7 @@ function makeFixture() {
   const t = identityFromSecrets(tStream.slice(0, 32), tStream.slice(32, 64));
   const entries = w.entries.map((e: any) => ({ epoch: e.epoch, key: fromHex(e.key_hex) }));
   const { invitation, token } = createInvitation({
-    identity: t, knotId: fromHex(v.knot_id_hex), keyEntries: entries, epoch: w.epoch,
+    identity: t, groupId: fromHex(v.group_id_hex), keyEntries: entries, epoch: w.epoch,
     nowMs: 1_000_000, ttlMs: 300_000, random: () => fromHex(v.join_token_hex),
   });
   const uri = parsePairingURI(invitation.uri(token, { webPort: 8080 }));

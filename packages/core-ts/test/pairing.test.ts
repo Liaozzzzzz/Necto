@@ -29,7 +29,7 @@ describe("pairing transcript and messages", () => {
     expect(decodePairHello(fromHex(v.pair_hello_hex)).deviceId).toEqual(c.deviceId);
     expect(hex(joinTokenHash(hello.joinToken))).toBe(v.join_token_hash_hex);
     const transcript = pairingTranscript({
-      knotId: fromHex(v.knot_id_hex), cDeviceId: c.deviceId, cIdPub: c.ed25519Public, cXPub: c.x25519Public,
+      groupId: fromHex(v.group_id_hex), cDeviceId: c.deviceId, cIdPub: c.ed25519Public, cXPub: c.x25519Public,
       tDeviceId: t.deviceId, tIdPub: t.ed25519Public, tXPub: t.x25519Public,
       nonceC: fromHex(v.nonce_c_hex), nonceS: fromHex(v.nonce_s_hex),
       joinTokenHash: joinTokenHash(hello.joinToken),

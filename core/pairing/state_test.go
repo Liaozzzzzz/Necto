@@ -36,7 +36,7 @@ func newStateFixture(t *testing.T) *stateFixture {
 	}
 	var err error
 	f.invite, f.token, err = NewInvitation(InvitationConfig{
-		Identity: s, KnotID: seq(0x10, 16), KeyEntries: f.entries, Epoch: 4,
+		Identity: s, GroupID: seq(0x10, 16), KeyEntries: f.entries, Epoch: 4,
 		TTL: 5 * time.Minute, Now: func() time.Time { return f.now },
 		Rand: bytes.NewReader(seq(0x40, 32)),
 	})
@@ -44,7 +44,7 @@ func newStateFixture(t *testing.T) *stateFixture {
 		t.Fatal(err)
 	}
 	f.joiner, err = NewClient(ClientConfig{
-		Identity: c, KnotID: seq(0x10, 16), InviterDeviceID: s.DeviceID,
+		Identity: c, GroupID: seq(0x10, 16), InviterDeviceID: s.DeviceID,
 		JoinToken: f.token, Rand: bytes.NewReader(seq(0x20, 32)),
 	})
 	if err != nil {
@@ -117,8 +117,8 @@ func TestPairingStateMachineSuccess(t *testing.T) {
 	if clientRes.IssuedAtMs != f.now.UnixMilli() || serverRes.IssuedAtMs != f.now.UnixMilli() {
 		t.Fatalf("issued_at_ms = %d/%d", clientRes.IssuedAtMs, serverRes.IssuedAtMs)
 	}
-	if !bytes.Equal(clientRes.KnotID, seq(0x10, 16)) || !bytes.Equal(serverRes.KnotID, seq(0x10, 16)) {
-		t.Fatal("pairing knot_id is wrong")
+	if !bytes.Equal(clientRes.GroupID, seq(0x10, 16)) || !bytes.Equal(serverRes.GroupID, seq(0x10, 16)) {
+		t.Fatal("pairing group_id is wrong")
 	}
 
 	// Both states are terminal once pairing completes.
@@ -148,7 +148,7 @@ func TestInvitationRejectsExpiredAndWrongToken(t *testing.T) {
 		f := newStateFixture(t)
 		badToken := seq(0x99, 32)
 		bad, err := NewClient(ClientConfig{
-			Identity: f.client, KnotID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID,
+			Identity: f.client, GroupID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID,
 			JoinToken: badToken, Rand: bytes.NewReader(seq(0x30, 32)),
 		})
 		if err != nil {
@@ -260,10 +260,10 @@ func TestPairingRejectsBadConfirmationsAndAccept(t *testing.T) {
 			t.Fatalf("wrong inviter identity error = %v", err)
 		}
 	})
-	t.Run("wrong knot id", func(t *testing.T) {
+	t.Run("wrong group id", func(t *testing.T) {
 		f := newStateFixture(t)
 		wrong, err := NewClient(ClientConfig{
-			Identity: f.client, KnotID: seq(0x11, 16), InviterDeviceID: f.inviter.DeviceID,
+			Identity: f.client, GroupID: seq(0x11, 16), InviterDeviceID: f.inviter.DeviceID,
 			JoinToken: f.token, Rand: bytes.NewReader(seq(0x31, 32)),
 		})
 		if err != nil {
@@ -274,7 +274,7 @@ func TestPairingRejectsBadConfirmationsAndAccept(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := wrong.HandleAccept(accept); !errors.Is(err, ErrBadConfirm) {
-			t.Fatalf("wrong knot_id error = %v", err)
+			t.Fatalf("wrong group_id error = %v", err)
 		}
 	})
 }
@@ -283,7 +283,7 @@ func TestInvitationConfigAndStates(t *testing.T) {
 	c, s := testIdentities(t)
 	entries := []keygrant.KeyEntry{{Epoch: 1, Key: seq(0x50, 32)}}
 	base := InvitationConfig{
-		Identity: s, KnotID: seq(0x10, 16), KeyEntries: entries, Epoch: 1,
+		Identity: s, GroupID: seq(0x10, 16), KeyEntries: entries, Epoch: 1,
 		Rand: bytes.NewReader(seq(0x40, 32)),
 	}
 	cfg := base
@@ -443,7 +443,7 @@ func TestInvitationRetryIsLimitedToTheClaimingCandidate(t *testing.T) {
 		t.Fatal("the claiming candidate could not retry")
 	}
 	joiner2, err := NewClient(ClientConfig{
-		Identity: f.client, KnotID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID,
+		Identity: f.client, GroupID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID,
 		JoinToken: f.token, Rand: bytes.NewReader(seq(0x21, 32)),
 	})
 	if err != nil {

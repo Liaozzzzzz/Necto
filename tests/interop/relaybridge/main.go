@@ -40,7 +40,7 @@ type info struct {
 	QuicAddr     string `json:"quicAddr"`
 	NasID        string `json:"nasId"`
 	NasPublic    string `json:"nasPublic"`
-	KnotID       string `json:"knotId"`
+	GroupID       string `json:"groupId"`
 	TargetID     string `json:"targetId"`
 	TargetPublic string `json:"targetPublic"`
 	ClientEdSeed string `json:"clientEdSeed"`
@@ -288,7 +288,7 @@ func main() {
 			name = "relay Go listener"
 		}
 		if err := st.CreateMember(ctx, store.Member{
-			DeviceID: member.DeviceID, KnotID: rt.KnotID(), Name: name,
+			DeviceID: member.DeviceID, GroupID: rt.GroupID(), Name: name,
 			Platform: uint8(protocol.PlatformLinux), IDPub: member.Ed25519Public,
 			XPub: member.X25519Public, Capabilities: wss.DefaultCapabilities,
 			JoinedAtMs: time.Now().UnixMilli(),
@@ -321,7 +321,7 @@ func main() {
 		Identity: targetID, ServerDeviceID: rt.DeviceID(),
 		ServerPublicKey: ed25519.PublicKey(append([]byte(nil), rt.Identity().Ed25519Public...)),
 		PeerLookup:      peerLookup, Capabilities: wss.DefaultCapabilities,
-		KnotID: rt.KnotID(), KeyEpoch: rt.Epoch(), Rand: rand.Reader,
+		GroupID: rt.GroupID(), KeyEpoch: rt.Epoch(), Rand: rand.Reader,
 		HandshakeTimeout: 5 * time.Second,
 	})
 	if err != nil {
@@ -377,7 +377,7 @@ func main() {
 		Port: rpcAddress.Port, QuicAddr: quicAddr,
 		NasID:        hex.EncodeToString(rt.DeviceID()),
 		NasPublic:    hex.EncodeToString(rt.Identity().Ed25519Public),
-		KnotID:       hex.EncodeToString(rt.KnotID()),
+		GroupID:       hex.EncodeToString(rt.GroupID()),
 		TargetID:     hex.EncodeToString(targetID.DeviceID),
 		TargetPublic: hex.EncodeToString(targetID.Ed25519Public),
 		ClientEdSeed: hex.EncodeToString(clientSecret[:32]),

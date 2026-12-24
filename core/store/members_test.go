@@ -11,7 +11,7 @@ import (
 func profileTestMember(byteVal byte, name string) Member {
 	id := bytes.Repeat([]byte{byteVal}, 16)
 	return Member{
-		DeviceID: id, KnotID: bytes.Repeat([]byte{0x44}, 16), Name: name, Platform: 2,
+		DeviceID: id, GroupID: bytes.Repeat([]byte{0x44}, 16), Name: name, Platform: 2,
 		IDPub: bytes.Repeat([]byte{byteVal}, 32), XPub: bytes.Repeat([]byte{byteVal + 1}, 32),
 		Capabilities: 0x1b, JoinedAtMs: 1000,
 	}

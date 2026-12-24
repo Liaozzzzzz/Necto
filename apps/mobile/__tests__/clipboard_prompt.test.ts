@@ -94,7 +94,7 @@ test('skips sensitive, blank and unusable clipboards', () => {
 
 test('does not offer a one-time pairing code for syncing', () => {
   const pairingCode = encodePairingURI({
-    knotId: new Uint8Array(16).fill(1),
+    groupId: new Uint8Array(16).fill(1),
     inviterDeviceId: new Uint8Array(16).fill(2),
     token: new Uint8Array(32).fill(3),
     expiresAtMs: Date.now() + 60_000,

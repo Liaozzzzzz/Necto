@@ -48,7 +48,7 @@ export async function connectStoredMember(
     identity: state.identity,
     hub: {
       url: state.hub.url, deviceId: state.hub.deviceId,
-      ed25519Public: state.hub.ed25519Public, knotId: state.hub.knotId,
+      ed25519Public: state.hub.ed25519Public, groupId: state.hub.groupId,
     },
     keys, nextSeq: state.nextSeq, nowMs: options.nowMs,
     deviceName: webMemberDeviceName(), platform: 5,

@@ -3,7 +3,7 @@
 -- sender must keep the original sealed body to retry the exact same grant.
 CREATE TABLE key_grants_out (
   grant_id       BLOB PRIMARY KEY,
-  knot_id        BLOB NOT NULL,
+  group_id        BLOB NOT NULL,
   epoch          INTEGER NOT NULL,
   grant_to       BLOB NOT NULL,
   body           BLOB NOT NULL,

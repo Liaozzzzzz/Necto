@@ -29,7 +29,7 @@ export interface HubBindingInfo {
   /** Hub/server device_id (not the local browser member). */
   deviceId: Uint8Array;
   ed25519Public: Uint8Array;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
 }
 
 /** Subset of WssClient used by MemberSession; replaceable in unit tests. */
@@ -175,7 +175,7 @@ export class MemberSession {
   }
 
   static async connect(config: MemberSessionConfig): Promise<MemberSession> {
-    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.knotId.length !== 16) {
+    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.groupId.length !== 16) {
       throw new MemberSessionError("member: invalid identity/hub binding lengths");
     }
     if (config.identity.x25519Private.length !== 32) throw new MemberSessionError("member: invalid identity");
@@ -241,7 +241,7 @@ export class MemberSession {
     switch (message.kind) {
       case SealedKind.KeyGrant: {
         const grant = decodeKeyGrant(message.payload);
-        if (!equalBytes(grant.knotId, this.hub.knotId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return null;
+        if (!equalBytes(grant.groupId, this.hub.groupId) || !equalBytes(grant.grantTo, this.identity.deviceId)) return null;
         const entries = openKeyGrant(grant, this.identity.x25519Private);
         for (const entry of entries) this.keys.set(entry.epoch, entry.key.slice());
         this.transport.sendControl(MessageTypes.KeyAck, new Map<number, any>([
@@ -361,7 +361,7 @@ export class MemberSession {
     await this.sync();
     const now = this.now();
     const epoch = this.currentEpoch();
-    const knotKey = this.keyForEpoch(epoch);
+    const groupKey = this.keyForEpoch(epoch);
     const transferId = this.random(16);
     if (transferId.length !== 16) throw new MemberSessionError("member: random source returned too few bytes");
     const parts = fastCdcSplit(data);
@@ -369,7 +369,7 @@ export class MemberSession {
     let offset = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const sealed = sealChunk(knotKey, transferId, i, offset, part);
+      const sealed = sealChunk(groupKey, transferId, i, offset, part);
       const frame = encodeChunkFrame({
         transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
@@ -399,10 +399,10 @@ export class MemberSession {
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
     const env = sealEnvelopeCBOR({
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
       bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
-    }, knotKey, this.identity.ed25519Seed, offerBody);
+    }, groupKey, this.identity.ed25519Seed, offerBody);
     const waiter: PendingFile = { transferId };
     this.fileWaiter = waiter;
     try {
@@ -421,10 +421,10 @@ export class MemberSession {
           const followMsgId = uuidV7(followNow, this.random(10));
           const manifestOffer: FileOffer = {...offer, chunks: undefined, manifest: manifestBytes};
           const followEnv = sealEnvelopeCBOR({
-            knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
+            groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
             sentAtMs: followNow, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
             bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
-          }, knotKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
+          }, groupKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
           this.transport.sendEnvelope(encodeEnvelope(followEnv));
           waiter.manifestSent = true;
         }
@@ -456,7 +456,7 @@ export class MemberSession {
     await this.sync();
     const now = this.now();
     const epoch = this.currentEpoch();
-    const knotKey = this.keyForEpoch(epoch);
+    const groupKey = this.keyForEpoch(epoch);
     const transferId = this.random(16);
     if (transferId.length !== 16) throw new MemberSessionError("member: random source returned too few bytes");
     const chunker = new StreamingFastCdc();
@@ -464,7 +464,7 @@ export class MemberSession {
     let offset = 0;
     let index = 0;
     const upload = async (part: Uint8Array) => {
-      const sealed = sealChunk(knotKey, transferId, index, offset, part);
+      const sealed = sealChunk(groupKey, transferId, index, offset, part);
       const frame = encodeChunkFrame({
         transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
@@ -502,10 +502,10 @@ export class MemberSession {
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
     const env = sealEnvelopeCBOR({
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
       bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
-    }, knotKey, this.identity.ed25519Seed, offerBody);
+    }, groupKey, this.identity.ed25519Seed, offerBody);
     const waiter: PendingFile = { transferId };
     this.fileWaiter = waiter;
     try {
@@ -524,10 +524,10 @@ export class MemberSession {
           const followMsgId = uuidV7(followNow, this.random(10));
           const manifestOffer: FileOffer = {...offer, chunks: undefined, manifest: manifestBytes};
           const followEnv = sealEnvelopeCBOR({
-            knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
+            groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId: followMsgId,
             sentAtMs: followNow, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
             bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
-          }, knotKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
+          }, groupKey, this.identity.ed25519Seed, encodeFileOffer(manifestOffer));
           this.transport.sendEnvelope(encodeEnvelope(followEnv));
           waiter.manifestSent = true;
         }
@@ -563,7 +563,7 @@ export class MemberSession {
     const body = encodeClipPut(clip);
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      knotId: this.hub.knotId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
+      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
       sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [], bodyType: MessageTypes.ClipPut,
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);

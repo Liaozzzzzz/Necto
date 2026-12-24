@@ -238,7 +238,7 @@ class FakeQuicBridge implements QuicBridgePort {
 
 async function serveQuicHandshake(
   bridge: FakeQuicBridge, conn: number, stream: number,
-  serverIdentity: DeviceIdentity, clientIdentity: DeviceIdentity, knotId: Uint8Array,
+  serverIdentity: DeviceIdentity, clientIdentity: DeviceIdentity, groupId: Uint8Array,
 ): Promise<{ session: Session; transcript: Uint8Array; bindingData: Uint8Array }> {
   const helloFrame = await nextFrame(bridge, stream);
   expect(helloFrame.type).toBe(FrameType.Handshake);
@@ -252,7 +252,7 @@ async function serveQuicHandshake(
   const serverNonce = Uint8Array.from({ length: 32 }, (_, i) => (0x80 + i) & 0xff);
   const ack: HelloAck = {
     deviceId: serverIdentity.deviceId, chosenVersion: 1, capabilities: 0x1b, nonce: serverNonce,
-    serverTimeMs: 1_766_000_000_000, needsPairing: false, knotId, idPub: serverIdentity.ed25519Public,
+    serverTimeMs: 1_766_000_000_000, needsPairing: false, groupId, idPub: serverIdentity.ed25519Public,
   };
   const ackBody = encodeHelloAckBody(ack);
   await bridge.write(stream, record({
@@ -280,14 +280,14 @@ describe("QuicClient over the native bridge boundary", () => {
     const bridge = new FakeQuicBridge();
     const clientIdentity = generateIdentity();
     const serverIdentity = generateIdentity();
-    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x20);
+    const groupId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x20);
     const { handle: listener, address } = await bridge.listen("hub.test:4433", "necto/1");
 
     const serverPromise = (async () => {
       const serverConn = await bridge.accept(listener);
       const serverStream = await bridge.acceptStream(serverConn);
       const handshake = await serveQuicHandshake(
-        bridge, serverConn, serverStream, serverIdentity, clientIdentity, knotId,
+        bridge, serverConn, serverStream, serverIdentity, clientIdentity, groupId,
       );
       return { serverConn, serverStream, ...handshake };
     })();
@@ -351,7 +351,7 @@ describe("QuicClient over the native bridge boundary", () => {
     const port = bridge as QuicBridgePort;
     const clientIdentity = generateIdentity();
     const serverIdentity = generateIdentity();
-    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x40);
+    const groupId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x40);
     let observedHandle = -1;
     let observedStream = -1;
     let observedKey = new Uint8Array(0);
@@ -371,7 +371,7 @@ describe("QuicClient over the native bridge boundary", () => {
       const serverConn = await bridge.accept(listener);
       const serverStream = await bridge.acceptStream(serverConn);
       const handshake = await serveQuicHandshake(
-        bridge, serverConn, serverStream, serverIdentity, clientIdentity, knotId,
+        bridge, serverConn, serverStream, serverIdentity, clientIdentity, groupId,
       );
       return { serverStream, ...handshake };
     })();
@@ -406,7 +406,7 @@ describe("QuicClient over the native bridge boundary", () => {
     const port = bridge as QuicBridgePort;
     const clientIdentity = generateIdentity();
     const serverIdentity = generateIdentity();
-    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x60);
+    const groupId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x60);
     let rejectUpload!: (err: Error) => void;
     let markStarted!: () => void;
     const started = new Promise<void>((resolve) => { markStarted = resolve; });
@@ -424,7 +424,7 @@ describe("QuicClient over the native bridge boundary", () => {
       const serverConn = await bridge.accept(listener);
       const serverStream = await bridge.acceptStream(serverConn);
       await serveQuicHandshake(
-        bridge, serverConn, serverStream, serverIdentity, clientIdentity, knotId,
+        bridge, serverConn, serverStream, serverIdentity, clientIdentity, groupId,
       );
       return { serverStream };
     })();
@@ -490,9 +490,9 @@ describe("QuicServer", () => {
     const bridge = new FakeQuicBridge();
     const clientIdentity = generateIdentity();
     const serverIdentity = generateIdentity();
-    const knotId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x70);
+    const groupId = Uint8Array.from({ length: 16 }, (_, i) => i + 0x70);
     const server = await QuicServer.listen(bridge, "hub.test:4444", {
-      identity: serverIdentity, capabilities: 0x1b, knotId, keyEpoch: 3,
+      identity: serverIdentity, capabilities: 0x1b, groupId, keyEpoch: 3,
       peerLookup: (id) => id.every((b, i) => b === clientIdentity.deviceId[i]) ? clientIdentity.ed25519Public : undefined,
     });
     const acceptedPromise = server.accept(1000);

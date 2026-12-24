@@ -68,7 +68,7 @@ func (s *Service) RotateLocal(ctx context.Context, opts RotateOptions) (uint32, 
 
 	nowMs := s.now().UnixMilli()
 	plan, err := rotation.PlanRotation(s.random, rotation.PlanRequest{
-		KnotID: s.hub.KnotID, PreviousEpoch: previous, Recipients: recipients,
+		GroupID: s.hub.GroupID, PreviousEpoch: previous, Recipients: recipients,
 		Reason: opts.Reason, IssuedAtMs: nowMs, RevokedDeviceID: opts.RevokedDeviceID,
 	})
 	if err != nil {
@@ -77,12 +77,12 @@ func (s *Service) RotateLocal(ctx context.Context, opts RotateOptions) (uint32, 
 	defer plan.Wipe()
 	entry := keygrant.KeyEntry{Epoch: plan.Epoch, Key: plan.Key}
 	if s.keyStore != nil {
-		if err := s.keyStore.StoreKnotKeys(ctx, s.hub.KnotID, []keygrant.KeyEntry{entry}); err != nil {
+		if err := s.keyStore.StoreGroupKeys(ctx, s.hub.GroupID, []keygrant.KeyEntry{entry}); err != nil {
 			return previous, fmt.Errorf("service: persist rotated key: %w", err)
 		}
 	}
 	if installer, ok := s.keys.(keyInstaller); ok {
-		if err := installer.InstallKnotKeys([]keygrant.KeyEntry{entry}); err != nil {
+		if err := installer.InstallGroupKeys([]keygrant.KeyEntry{entry}); err != nil {
 			return previous, err
 		}
 	}
@@ -105,7 +105,7 @@ func (s *Service) RotateLocal(ctx context.Context, opts RotateOptions) (uint32, 
 			return plan.Epoch, err
 		}
 		row := localstore.OutgoingKeyGrant{
-			GrantID: grantID, KnotID: append([]byte(nil), g.KnotID...), Epoch: g.Epoch,
+			GrantID: grantID, GroupID: append([]byte(nil), g.GroupID...), Epoch: g.Epoch,
 			GrantTo: append([]byte(nil), g.GrantTo...), Body: body,
 			State: localstore.OutgoingKeyGrantPending, NextTryMs: nowMs,
 			CreatedAtMs: nowMs, ExpiresAtMs: expiresAtMs,
@@ -158,7 +158,7 @@ func (s *Service) RotateLocal(ctx context.Context, opts RotateOptions) (uint32, 
 		// not keep showing a group that no longer accepts it. No live direct
 		// channel means there is no server-less way to reach it right now.
 		msg := map[uint8]any{
-			1: append([]byte(nil), plan.Revoke.KnotID...), 2: append([]byte(nil), plan.Revoke.DeviceID...),
+			1: append([]byte(nil), plan.Revoke.GroupID...), 2: append([]byte(nil), plan.Revoke.DeviceID...),
 			3: plan.Revoke.Epoch, 4: plan.Revoke.PreviousEpoch, 5: plan.Revoke.IssuedAtMs,
 			6: uint8(plan.Revoke.Reason),
 		}

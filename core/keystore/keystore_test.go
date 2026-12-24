@@ -186,51 +186,51 @@ func TestLoadIdentityRejectsStoredDeviceIDMismatch(t *testing.T) {
 	crypto.Wipe(wrongBody)
 }
 
-func TestKnotKeyPersistenceRotationAndIsolation(t *testing.T) {
+func TestGroupKeyPersistenceRotationAndIsolation(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.db")
 	st := openTestKeystore(t, path, testKEK())
-	knot1 := seq(0x01, 16)
-	knot2 := seq(0x02, 16)
+	group1 := seq(0x01, 16)
+	group2 := seq(0x02, 16)
 	entries := []keygrant.KeyEntry{
 		{Epoch: 1, Key: seq(0xa0, 32)},
 		{Epoch: 3, Key: seq(0xc0, 32)},
 	}
-	if err := st.StoreKnotKeys(ctx, knot1, entries); err != nil {
+	if err := st.StoreGroupKeys(ctx, group1, entries); err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.LoadKnotKeys(ctx, knot1)
+	got, err := st.LoadGroupKeys(ctx, group1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, entries) {
 		t.Fatalf("loaded keys = %x, want %x", got, entries)
 	}
-	if got2, err := st.LoadKnotKeys(ctx, knot2); err != nil || len(got2) != 0 {
-		t.Fatalf("other knot keys = %x, %v", got2, err)
+	if got2, err := st.LoadGroupKeys(ctx, group2); err != nil || len(got2) != 0 {
+		t.Fatalf("other group keys = %x, %v", got2, err)
 	}
 
 	// Idempotent re-store and conflict rejection.
-	if err := st.StoreKnotKeys(ctx, knot1, entries[:1]); err != nil {
+	if err := st.StoreGroupKeys(ctx, group1, entries[:1]); err != nil {
 		t.Fatalf("re-store same key: %v", err)
 	}
 	conflict := []keygrant.KeyEntry{{Epoch: 1, Key: seq(0xb0, 32)}}
-	if err := st.StoreKnotKeys(ctx, knot1, conflict); !errors.Is(err, ErrKeyConflict) {
+	if err := st.StoreGroupKeys(ctx, group1, conflict); !errors.Is(err, ErrKeyConflict) {
 		t.Fatalf("different key for epoch 1 error = %v", err)
 	}
-	if err := st.StoreKnotKeys(ctx, knot1, []keygrant.KeyEntry{{Epoch: 4, Key: seq(0xd0, 32)}}); err != nil {
+	if err := st.StoreGroupKeys(ctx, group1, []keygrant.KeyEntry{{Epoch: 4, Key: seq(0xd0, 32)}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = st.LoadKnotKeys(ctx, knot1)
+	got, err = st.LoadGroupKeys(ctx, group1)
 	if err != nil || len(got) != 3 || got[0].Epoch != 1 || got[1].Epoch != 3 || got[2].Epoch != 4 {
 		t.Fatalf("keys after conflict/insert = %x, %v", got, err)
 	}
 	// Delete strictly below epoch 3 (retains 3 and 4).
-	n, err := st.DeleteKnotKeysBelow(ctx, knot1, 3)
+	n, err := st.DeleteGroupKeysBelow(ctx, group1, 3)
 	if err != nil || n != 1 {
-		t.Fatalf("DeleteKnotKeysBelow = %d, %v", n, err)
+		t.Fatalf("DeleteGroupKeysBelow = %d, %v", n, err)
 	}
-	got, _ = st.LoadKnotKeys(ctx, knot1)
+	got, _ = st.LoadGroupKeys(ctx, group1)
 	if len(got) != 2 || got[0].Epoch != 3 || got[1].Epoch != 4 {
 		t.Fatalf("keys after prune = %x", got)
 	}
@@ -248,58 +248,58 @@ func TestKnotKeyPersistenceRotationAndIsolation(t *testing.T) {
 		}
 	}
 	st2 := openTestKeystore(t, path, testKEK())
-	got, err = st2.LoadKnotKeys(ctx, knot1)
+	got, err = st2.LoadGroupKeys(ctx, group1)
 	if err != nil || len(got) != 2 || !bytes.Equal(got[0].Key, entries[1].Key) {
 		t.Fatalf("keys after reopen = %x, %v", got, err)
 	}
 	if wrong := openTestKeystore(t, path, seq(0x90, 32)); true {
-		if _, err := wrong.LoadKnotKeys(ctx, knot1); !errors.Is(err, ErrWrongKey) {
-			t.Fatalf("wrong KEK load knot keys error = %v", err)
+		if _, err := wrong.LoadGroupKeys(ctx, group1); !errors.Is(err, ErrWrongKey) {
+			t.Fatalf("wrong KEK load group keys error = %v", err)
 		}
 	}
-	if err := st2.StoreKnotKeys(ctx, knot1[:15], entries); err == nil {
-		t.Fatal("short knot_id accepted")
+	if err := st2.StoreGroupKeys(ctx, group1[:15], entries); err == nil {
+		t.Fatal("short group_id accepted")
 	}
-	if err := st2.StoreKnotKeys(ctx, knot1, nil); err == nil {
+	if err := st2.StoreGroupKeys(ctx, group1, nil); err == nil {
 		t.Fatal("empty key list accepted")
 	}
-	if err := st2.StoreKnotKeys(ctx, knot1, []keygrant.KeyEntry{{Epoch: 1}}); err == nil {
+	if err := st2.StoreGroupKeys(ctx, group1, []keygrant.KeyEntry{{Epoch: 1}}); err == nil {
 		t.Fatal("short key accepted")
 	}
-	if err := st2.StoreKnotKeys(ctx, knot1, []keygrant.KeyEntry{{Epoch: 5, Key: seq(1, 32)}, {Epoch: 5, Key: seq(2, 32)}}); err == nil {
+	if err := st2.StoreGroupKeys(ctx, group1, []keygrant.KeyEntry{{Epoch: 5, Key: seq(1, 32)}, {Epoch: 5, Key: seq(2, 32)}}); err == nil {
 		t.Fatal("duplicate epoch accepted")
 	}
 }
 
-func TestDeleteKnotKeysRemovesAllEpochs(t *testing.T) {
+func TestDeleteGroupKeysRemovesAllEpochs(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.db")
 	st := openTestKeystore(t, path, testKEK())
-	knot := seq(0x0a, 16)
+	group := seq(0x0a, 16)
 	other := seq(0x0b, 16)
-	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{
+	if err := st.StoreGroupKeys(ctx, group, []keygrant.KeyEntry{
 		{Epoch: 1, Key: seq(0xa1, 32)},
 		{Epoch: 2, Key: seq(0xa2, 32)},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.StoreKnotKeys(ctx, other, []keygrant.KeyEntry{
+	if err := st.StoreGroupKeys(ctx, other, []keygrant.KeyEntry{
 		{Epoch: 1, Key: seq(0xb1, 32)},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := st.DeleteKnotKeys(ctx, knot)
+	deleted, err := st.DeleteGroupKeys(ctx, group)
 	if err != nil || deleted != 2 {
-		t.Fatalf("DeleteKnotKeys = %d, %v", deleted, err)
+		t.Fatalf("DeleteGroupKeys = %d, %v", deleted, err)
 	}
-	if got, err := st.LoadKnotKeys(ctx, knot); err != nil || len(got) != 0 {
-		t.Fatalf("deleted knot keys = %x, %v", got, err)
+	if got, err := st.LoadGroupKeys(ctx, group); err != nil || len(got) != 0 {
+		t.Fatalf("deleted group keys = %x, %v", got, err)
 	}
-	if got, err := st.LoadKnotKeys(ctx, other); err != nil || len(got) != 1 {
-		t.Fatalf("other knot keys = %x, %v", got, err)
+	if got, err := st.LoadGroupKeys(ctx, other); err != nil || len(got) != 1 {
+		t.Fatalf("other group keys = %x, %v", got, err)
 	}
-	if deleted, err := st.DeleteKnotKeys(ctx, knot); err != nil || deleted != 0 {
-		t.Fatalf("second DeleteKnotKeys = %d, %v", deleted, err)
+	if deleted, err := st.DeleteGroupKeys(ctx, group); err != nil || deleted != 0 {
+		t.Fatalf("second DeleteGroupKeys = %d, %v", deleted, err)
 	}
 }
 
@@ -425,8 +425,8 @@ func TestOpenErrorsCloseAndMigration(t *testing.T) {
 	if _, _, err := st.LoadOrCreateIdentity(ctx, bytes.NewReader(seq(1, 64))); !errors.Is(err, ErrClosed) {
 		t.Fatalf("LoadOrCreateIdentity after Close = %v", err)
 	}
-	if err := st.StoreKnotKeys(ctx, seq(1, 16), []keygrant.KeyEntry{{Epoch: 1, Key: seq(2, 32)}}); !errors.Is(err, ErrClosed) {
-		t.Fatalf("StoreKnotKeys after Close = %v", err)
+	if err := st.StoreGroupKeys(ctx, seq(1, 16), []keygrant.KeyEntry{{Epoch: 1, Key: seq(2, 32)}}); !errors.Is(err, ErrClosed) {
+		t.Fatalf("StoreGroupKeys after Close = %v", err)
 	}
 
 	// A future schema must be rejected instead of being overwritten.
@@ -443,12 +443,12 @@ func TestOpenErrorsCloseAndMigration(t *testing.T) {
 	}
 }
 
-func TestDeleteKnotKeysExpiredHonorsAgeAndEpochWindow(t *testing.T) {
+func TestDeleteGroupKeysExpiredHonorsAgeAndEpochWindow(t *testing.T) {
 	ctx := context.Background()
 	st := openTestKeystore(t, filepath.Join(t.TempDir(), "keys.db"), testKEK())
 	defer st.Close()
-	knot := seq(0x31, 16)
-	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{
+	group := seq(0x31, 16)
+	if err := st.StoreGroupKeys(ctx, group, []keygrant.KeyEntry{
 		{Epoch: 1, Key: seq(0x11, 32)},
 		{Epoch: 2, Key: seq(0x22, 32)},
 		{Epoch: 3, Key: seq(0x33, 32)},
@@ -457,48 +457,48 @@ func TestDeleteKnotKeysExpiredHonorsAgeAndEpochWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.db.ExecContext(ctx, `
-		UPDATE knot_keys SET stored_at_ms = CASE WHEN epoch < 4 THEN 1000 ELSE 5000 END
-		 WHERE knot_id = ?`, knot); err != nil {
+		UPDATE group_keys SET stored_at_ms = CASE WHEN epoch < 4 THEN 1000 ELSE 5000 END
+		 WHERE group_id = ?`, group); err != nil {
 		t.Fatal(err)
 	}
 	// Epochs 1 and 2 are both old but epoch 3 is inside the min_accepted
 	// window, so only 1 and 2 may be deleted.
-	n, err := st.DeleteKnotKeysExpired(ctx, knot, 3, 2000)
+	n, err := st.DeleteGroupKeysExpired(ctx, group, 3, 2000)
 	if err != nil || n != 2 {
-		t.Fatalf("DeleteKnotKeysExpired(below=3) = %d, %v; want 2, nil", n, err)
+		t.Fatalf("DeleteGroupKeysExpired(below=3) = %d, %v; want 2, nil", n, err)
 	}
-	got, err := st.LoadKnotKeys(ctx, knot)
+	got, err := st.LoadGroupKeys(ctx, group)
 	if err != nil || len(got) != 2 || got[0].Epoch != 3 || got[1].Epoch != 4 {
 		t.Fatalf("keys after first prune = %+v, %v", got, err)
 	}
 	// Epoch 4 is recent (stored_at_ms=5000), so a broad epoch cutoff must
 	// still leave it alone.
-	n, err = st.DeleteKnotKeysExpired(ctx, knot, 5, 2000)
+	n, err = st.DeleteGroupKeysExpired(ctx, group, 5, 2000)
 	if err != nil || n != 1 {
-		t.Fatalf("DeleteKnotKeysExpired(cutoff) = %d, %v; want 1 (epoch 3), nil", n, err)
+		t.Fatalf("DeleteGroupKeysExpired(cutoff) = %d, %v; want 1 (epoch 3), nil", n, err)
 	}
-	got, err = st.LoadKnotKeys(ctx, knot)
+	got, err = st.LoadGroupKeys(ctx, group)
 	if err != nil || len(got) != 1 || got[0].Epoch != 4 {
 		t.Fatalf("keys after second prune = %+v, %v", got, err)
 	}
 }
 
-func TestKnotKeyStoredAt(t *testing.T) {
+func TestGroupKeyStoredAt(t *testing.T) {
 	ctx := context.Background()
 	st := openTestKeystore(t, filepath.Join(t.TempDir(), "keys.db"), testKEK())
 	defer st.Close()
-	knot := seq(0x32, 16)
-	if err := st.StoreKnotKeys(ctx, knot, []keygrant.KeyEntry{{Epoch: 2, Key: seq(0x22, 32)}}); err != nil {
+	group := seq(0x32, 16)
+	if err := st.StoreGroupKeys(ctx, group, []keygrant.KeyEntry{{Epoch: 2, Key: seq(0x22, 32)}}); err != nil {
 		t.Fatal(err)
 	}
-	storedAt, ok, err := st.KnotKeyStoredAt(ctx, knot, 2)
+	storedAt, ok, err := st.GroupKeyStoredAt(ctx, group, 2)
 	if err != nil || !ok || storedAt <= 0 {
-		t.Fatalf("KnotKeyStoredAt = %d, %v, %v; want a positive timestamp", storedAt, ok, err)
+		t.Fatalf("GroupKeyStoredAt = %d, %v, %v; want a positive timestamp", storedAt, ok, err)
 	}
-	if _, ok, err := st.KnotKeyStoredAt(ctx, knot, 9); err != nil || ok {
+	if _, ok, err := st.GroupKeyStoredAt(ctx, group, 9); err != nil || ok {
 		t.Fatalf("missing epoch storedAt = ok %v, err %v; want false, nil", ok, err)
 	}
-	if _, _, err := st.KnotKeyStoredAt(ctx, seq(0x01, 15), 2); err == nil {
-		t.Fatal("malformed knot_id accepted by KnotKeyStoredAt")
+	if _, _, err := st.GroupKeyStoredAt(ctx, seq(0x01, 15), 2); err == nil {
+		t.Fatal("malformed group_id accepted by GroupKeyStoredAt")
 	}
 }

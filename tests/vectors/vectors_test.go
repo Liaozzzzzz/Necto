@@ -420,9 +420,9 @@ type envelopeVector struct {
 	SenderSeedHex string   `json:"sender_seed_hex"`
 	SenderPubHex  string   `json:"sender_pub_hex"`
 	SenderIDHex   string   `json:"sender_device_id_hex"`
-	KnotKeyHex    string   `json:"knot_key_hex"`
+	GroupKeyHex    string   `json:"group_key_hex"`
 	NonceHex      string   `json:"nonce_hex"`
-	KnotIDHex     string   `json:"knot_id_hex"`
+	GroupIDHex     string   `json:"group_id_hex"`
 	Epoch         uint32   `json:"epoch"`
 	MsgIDHex      string   `json:"msg_id_hex"`
 	SentAtMs      int64    `json:"sent_at_ms"`
@@ -460,7 +460,7 @@ func TestEnvelopeVector(t *testing.T) {
 	}
 	header := envelope.Header{
 		Version:    1,
-		KnotID:     mustHex(t, v.KnotIDHex),
+		GroupID:     mustHex(t, v.GroupIDHex),
 		Epoch:      v.Epoch,
 		Sender:     deviceID,
 		MsgID:      mustHex(t, v.MsgIDHex),
@@ -470,7 +470,7 @@ func TestEnvelopeVector(t *testing.T) {
 		BodyType:   protocol.MessageType(v.BodyType),
 	}
 	msgBody := mustHex(t, v.MsgBodyHex)
-	env, err := envelope.SealCBOR(header, mustHex(t, v.KnotKeyHex), priv, msgBody, bytes.NewReader(mustHex(t, v.NonceHex)))
+	env, err := envelope.SealCBOR(header, mustHex(t, v.GroupKeyHex), priv, msgBody, bytes.NewReader(mustHex(t, v.NonceHex)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestEnvelopeVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := decoded.Open(mustHex(t, v.KnotKeyHex), pub)
+	opened, err := decoded.Open(mustHex(t, v.GroupKeyHex), pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ func TestEnvelopeVector(t *testing.T) {
 }
 
 type pairingVector struct {
-	KnotIDHex        string `json:"knot_id_hex"`
+	GroupIDHex        string `json:"group_id_hex"`
 	CSeedReaderHex   string `json:"c_identity_seed_reader_hex"`
 	TSeedReaderHex   string `json:"t_identity_seed_reader_hex"`
 	NonceCHex        string `json:"nonce_c_hex"`
@@ -543,7 +543,7 @@ func TestPairingVector(t *testing.T) {
 		t.Fatalf("join_token_hash = %s, want %s", got, v.JoinTokenHashHex)
 	}
 	in := pairing.TranscriptInput{
-		KnotID:        mustHex(t, v.KnotIDHex),
+		GroupID:        mustHex(t, v.GroupIDHex),
 		CDeviceID:     c.DeviceID,
 		CIDPub:        c.Ed25519Public,
 		CXPub:         c.X25519Public,
@@ -608,7 +608,7 @@ func TestPairingVector(t *testing.T) {
 }
 
 type cidVector struct {
-	KnotKeyHex    string `json:"knot_key_hex"`
+	GroupKeyHex    string `json:"group_key_hex"`
 	TransferIDHex string `json:"transfer_id_hex"`
 	Index         uint32 `json:"index"`
 	Offset        uint64 `json:"offset"`
@@ -633,7 +633,7 @@ func TestChunkCIDVector(t *testing.T) {
 	for i := range plain {
 		plain[i] = byte(i)
 	}
-	sealed, err := chunk.Seal(mustHex(t, v.KnotKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset, plain)
+	sealed, err := chunk.Seal(mustHex(t, v.GroupKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +646,7 @@ func TestChunkCIDVector(t *testing.T) {
 	if len(sealed.Ciphertext) != v.CiphertextLen {
 		t.Fatalf("ciphertext length = %d, want %d", len(sealed.Ciphertext), v.CiphertextLen)
 	}
-	ck, err := crypto.DeriveChunkKey(mustHex(t, v.KnotKeyHex), sealed.CID)
+	ck, err := crypto.DeriveChunkKey(mustHex(t, v.GroupKeyHex), sealed.CID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +674,7 @@ func TestChunkCIDVector(t *testing.T) {
 	if !bytes.Equal(mustHex(t, string(hexFile)), sealed.Ciphertext) {
 		t.Fatal("cid-01.hex differs from computed ciphertext")
 	}
-	back, err := chunk.Open(mustHex(t, v.KnotKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset,
+	back, err := chunk.Open(mustHex(t, v.GroupKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset,
 		sealed.Ciphertext, sealed.CID, sealed.PlainLen)
 	if err != nil || !bytes.Equal(back, plain) {
 		t.Fatalf("Open vector chunk = %v bytes, %v", len(back), err)
@@ -690,7 +690,7 @@ type keyGrantVector struct {
 	RecipientSeedReaderHex string          `json:"recipient_seed_reader_hex"`
 	RecipientDeviceIDHex   string          `json:"recipient_device_id_hex"`
 	RecipientXPubHex       string          `json:"recipient_x_pub_hex"`
-	KnotIDHex              string          `json:"knot_id_hex"`
+	GroupIDHex              string          `json:"group_id_hex"`
 	Epoch                  uint32          `json:"epoch"`
 	Entries                []keyGrantEntry `json:"entries"`
 	RandomReaderHex        string          `json:"random_reader_hex"`
@@ -726,7 +726,7 @@ func TestKeyGrantVector(t *testing.T) {
 		entries[i] = keygrant.KeyEntry{Epoch: e.Epoch, Key: mustHex(t, e.KeyHex)}
 	}
 	g, err := keygrant.Seal(bytes.NewReader(mustHex(t, v.RandomReaderHex)),
-		mustHex(t, v.KnotIDHex), recipient.DeviceID, recipient.X25519Public,
+		mustHex(t, v.GroupIDHex), recipient.DeviceID, recipient.X25519Public,
 		v.Epoch, entries, v.IssuedAtMs)
 	if err != nil {
 		t.Fatal(err)
@@ -779,7 +779,7 @@ func TestKeyGrantVector(t *testing.T) {
 type pairWrapVector struct {
 	CSeedReaderHex  string          `json:"c_identity_seed_reader_hex"`
 	TSeedReaderHex  string          `json:"t_identity_seed_reader_hex"`
-	KnotIDHex       string          `json:"knot_id_hex"`
+	GroupIDHex       string          `json:"group_id_hex"`
 	Epoch           uint32          `json:"epoch"`
 	Entries         []keyGrantEntry `json:"entries"`
 	RandomReaderHex string          `json:"random_reader_hex"`
@@ -811,7 +811,7 @@ func TestPairWrapVector(t *testing.T) {
 		entries[i] = keygrant.KeyEntry{Epoch: e.Epoch, Key: mustHex(t, e.KeyHex)}
 	}
 	w, err := pairing.SealWrap(bytes.NewReader(mustHex(t, v.RandomReaderHex)),
-		mustHex(t, v.KnotIDHex), c.DeviceID, s.DeviceID,
+		mustHex(t, v.GroupIDHex), c.DeviceID, s.DeviceID,
 		c.X25519Public, s.X25519Private, v.Epoch, entries, v.IssuedAtMs)
 	if err != nil {
 		t.Fatal(err)
@@ -830,7 +830,7 @@ func TestPairWrapVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := got.Open(mustHex(t, v.KnotIDHex), c.DeviceID, s.DeviceID, c.X25519Private, s.X25519Public)
+	opened, err := got.Open(mustHex(t, v.GroupIDHex), c.DeviceID, s.DeviceID, c.X25519Private, s.X25519Public)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,7 +845,7 @@ func TestPairWrapVector(t *testing.T) {
 }
 
 type rotationVector struct {
-	KnotIDHex          string `json:"knot_id_hex"`
+	GroupIDHex          string `json:"group_id_hex"`
 	RevokedDeviceIDHex string `json:"revoked_device_id_hex"`
 	Rotate             struct {
 		Epoch         uint32 `json:"epoch"`
@@ -873,7 +873,7 @@ func TestRotationVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	rot := rotation.Rotate{
-		KnotID: mustHex(t, v.KnotIDHex), Epoch: v.Rotate.Epoch,
+		GroupID: mustHex(t, v.GroupIDHex), Epoch: v.Rotate.Epoch,
 		PreviousEpoch: v.Rotate.PreviousEpoch, IssuedAtMs: v.Rotate.IssuedAtMs,
 		Reason: rotation.Reason(v.Rotate.Reason),
 	}
@@ -890,7 +890,7 @@ func TestRotationVectors(t *testing.T) {
 	}
 
 	rev := rotation.Revoke{
-		KnotID: mustHex(t, v.KnotIDHex), DeviceID: mustHex(t, v.RevokedDeviceIDHex),
+		GroupID: mustHex(t, v.GroupIDHex), DeviceID: mustHex(t, v.RevokedDeviceIDHex),
 		Epoch: v.Revoke.Epoch, PreviousEpoch: v.Revoke.PreviousEpoch,
 		IssuedAtMs: v.Revoke.IssuedAtMs, Reason: rotation.Reason(v.Revoke.Reason),
 	}
@@ -914,7 +914,7 @@ type firstTimeHandshakeVector struct {
 	CapabilitiesC   uint64 `json:"capabilities_c"`
 	CapabilitiesS   uint64 `json:"capabilities_s"`
 	ServerTimeMs    int64  `json:"server_time_ms"`
-	KnotIDHex       string `json:"knot_id_hex"`
+	GroupIDHex       string `json:"group_id_hex"`
 	NonceCHex       string `json:"nonce_c_hex"`
 	NonceSHex       string `json:"nonce_s_hex"`
 	BindingDataHex  string `json:"binding_data_hex"`
@@ -928,7 +928,7 @@ type firstTimeHandshakeVector struct {
 
 type pairingURIVector struct {
 	InviterSeedReaderHex string          `json:"inviter_identity_seed_reader_hex"`
-	KnotIDHex            string          `json:"knot_id_hex"`
+	GroupIDHex            string          `json:"group_id_hex"`
 	KeyEntries           []keyGrantEntry `json:"key_entries"`
 	CurrentEpoch         uint32          `json:"current_epoch"`
 	InvitationRandReader string          `json:"invitation_rand_reader_hex"`
@@ -968,7 +968,7 @@ func TestPairingURIVector(t *testing.T) {
 	}
 	now := time.UnixMilli(v.NowMs)
 	inv, token, err := pairing.NewInvitation(pairing.InvitationConfig{
-		Identity: inviter, KnotID: mustHex(t, v.KnotIDHex), KeyEntries: entries,
+		Identity: inviter, GroupID: mustHex(t, v.GroupIDHex), KeyEntries: entries,
 		Epoch: v.CurrentEpoch, TTL: time.Duration(v.TTLMs) * time.Millisecond,
 		Now: func() time.Time { return now }, Rand: bytes.NewReader(mustHex(t, v.InvitationRandReader)),
 	})
@@ -992,7 +992,7 @@ func TestPairingURIVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hex.EncodeToString(parsed.KnotID) != v.KnotIDHex ||
+	if hex.EncodeToString(parsed.GroupID) != v.GroupIDHex ||
 		hex.EncodeToString(parsed.InviterDeviceID) != v.InviterDeviceIDHex ||
 		hex.EncodeToString(parsed.Token) != v.TokenHex ||
 		parsed.ExpiresAtMs != v.ExpiresAtMs || parsed.Host != v.URIOptions.Host ||
@@ -1027,7 +1027,7 @@ func TestFirstTimeHandshakeVector(t *testing.T) {
 	ack := handshake.HelloAck{
 		DeviceID: s.DeviceID, ChosenVersion: 1, Capabilities: v.CapabilitiesS,
 		Nonce: mustHex(t, v.NonceSHex), ServerTimeMs: v.ServerTimeMs,
-		NeedsPairing: true, KnotID: mustHex(t, v.KnotIDHex),
+		NeedsPairing: true, GroupID: mustHex(t, v.GroupIDHex),
 		IDPub: s.Ed25519Public,
 	}
 	hb, err := handshake.EncodeBody(handshake.KindHello, hello)

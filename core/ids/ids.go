@@ -17,7 +17,7 @@ import (
 
 const (
 	DeviceIDSize   = 16
-	KnotIDSize     = 16
+	GroupIDSize     = 16
 	MsgIDSize      = 16
 	TransferIDSize = 16
 	ThreadIDSize   = 16
@@ -149,8 +149,8 @@ func RandomID(n int) ([]byte, error) {
 	return b, nil
 }
 
-// NewKnotID returns a random 16-byte knot identifier.
-func NewKnotID() ([]byte, error) { return RandomID(KnotIDSize) }
+// NewGroupID returns a random 16-byte group identifier.
+func NewGroupID() ([]byte, error) { return RandomID(GroupIDSize) }
 
 // NewTransferID returns a random 16-byte transfer identifier.
 func NewTransferID() ([]byte, error) { return RandomID(TransferIDSize) }

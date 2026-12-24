@@ -47,7 +47,7 @@ func testHelloAck() HelloAck {
 		Nonce:         seq(0x40, 32),
 		ServerTimeMs:  1766000000000,
 		NeedsPairing:  false,
-		KnotID:        seq(0x50, 16),
+		GroupID:        seq(0x50, 16),
 	}
 }
 
@@ -341,7 +341,7 @@ func TestHandshakeValidationAndTypeErrors(t *testing.T) {
 		func() HelloAck { x := testHelloAck(); x.DeviceID = nil; return x }(),
 		func() HelloAck { x := testHelloAck(); x.Nonce = nil; return x }(),
 		func() HelloAck { x := testHelloAck(); x.ChosenVersion = 0; return x }(),
-		func() HelloAck { x := testHelloAck(); x.KnotID = make([]byte, 15); return x }(),
+		func() HelloAck { x := testHelloAck(); x.GroupID = make([]byte, 15); return x }(),
 		func() HelloAck { x := testHelloAck(); x.EphPub = make([]byte, 33); return x }(),
 		func() HelloAck { x := testHelloAck(); x.IDPub = make([]byte, 31); return x }(),
 	}

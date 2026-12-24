@@ -151,7 +151,7 @@ func (s *Service) prepareFileTransfer(ctx context.Context, path string, recipien
 	}
 	defer corecrypto.Wipe(key)
 	prepared, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
-		KnotKey: key, Name: filepath.Base(path), Epoch: epoch,
+		GroupKey: key, Name: filepath.Base(path), Epoch: epoch,
 		CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
 	}, s.chunks)
 	if err != nil {
@@ -221,7 +221,7 @@ func (s *Service) sendFileEnvelopeDirect(ctx context.Context, client hubClient, 
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 		Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
@@ -248,7 +248,7 @@ func (s *Service) sendFileEnvelopeTo(ctx context.Context, recipients [][]byte, t
 		return err
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
 	}, key, s.identity.Ed25519Private, body, s.random)
@@ -373,7 +373,7 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	}
 	if state == nil {
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-			KnotKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
+			GroupKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
 			ExpectedEpoch: &env.Epoch, Concurrency: 4,
 		})
 		if err != nil {
@@ -473,7 +473,7 @@ func (s *Service) rejectFileOffer(ctx context.Context, sender []byte, offer tran
 }
 
 func (s *Service) currentEpochKey(epoch uint32) []byte {
-	key, _ := s.keys.KnotKey(epoch)
+	key, _ := s.keys.GroupKey(epoch)
 	return key
 }
 
@@ -1084,7 +1084,7 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored manifest: %w", err))
 				continue
 			}
-			key, err := s.keys.KnotKey(m.Epoch)
+			key, err := s.keys.GroupKey(m.Epoch)
 			if err != nil {
 				// A late KeyGrant can arrive later; keep the row for the next
 				// connection instead of destroying a valid pending transfer.
@@ -1093,7 +1093,7 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 			}
 			epoch := m.Epoch
 			receiver, err := transfer.NewReceiver(transfer.ReceiverOptions{
-				KnotKey: key, Store: s.chunks, ExpectedEpoch: &epoch, Concurrency: 4,
+				GroupKey: key, Store: s.chunks, ExpectedEpoch: &epoch, Concurrency: 4,
 			})
 			corecrypto.Wipe(key)
 			if err != nil {

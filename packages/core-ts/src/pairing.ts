@@ -170,7 +170,7 @@ export function joinTokenHash(token: Uint8Array): Uint8Array {
 }
 
 export interface PairingTranscriptInput {
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   cDeviceId: Uint8Array;
   cIdPub: Uint8Array;
   cXPub: Uint8Array;
@@ -184,7 +184,7 @@ export interface PairingTranscriptInput {
 
 export function validatePairingTranscriptInput(inp: PairingTranscriptInput): void {
   const checks: [string, Uint8Array, number][] = [
-    ["knot_id", inp.knotId, 16], ["C.device_id", inp.cDeviceId, 16], ["C.id_pub", inp.cIdPub, 32],
+    ["group_id", inp.groupId, 16], ["C.device_id", inp.cDeviceId, 16], ["C.id_pub", inp.cIdPub, 32],
     ["C.x_pub", inp.cXPub, 32], ["T.device_id", inp.tDeviceId, 16], ["T.id_pub", inp.tIdPub, 32],
     ["T.x_pub", inp.tXPub, 32], ["nonce_c", inp.nonceC, 32], ["nonce_s", inp.nonceS, 32],
     ["join_token_hash", inp.joinTokenHash, 32],
@@ -202,7 +202,7 @@ export function pairingTranscript(inp: PairingTranscriptInput): Uint8Array {
   validatePairingTranscriptInput(inp);
   return blake3Parts(
     new TextEncoder().encode("necto/1/pair"),
-    inp.knotId, inp.cDeviceId, inp.cIdPub, inp.cXPub,
+    inp.groupId, inp.cDeviceId, inp.cIdPub, inp.cXPub,
     inp.tDeviceId, inp.tIdPub, inp.tXPub,
     inp.nonceC, inp.nonceS, inp.joinTokenHash,
   );

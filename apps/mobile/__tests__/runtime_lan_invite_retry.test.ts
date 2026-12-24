@@ -18,7 +18,7 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
   const inviter = generateIdentity();
   const target = generateIdentity();
   const targetId = toHex(target.deviceId);
-  const knotId = new Uint8Array(16).fill(0x37);
+  const groupId = new Uint8Array(16).fill(0x37);
   const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
   const discoverHubQuic = jest.fn(async () => ({
     address: 'target.test:5555', host: 'target.test', port: 5555, deviceId: targetId,
@@ -38,7 +38,7 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
     url: 'ws://local-group.invalid:9/ws/v1',
     deviceId: encodeBase64(inviter.deviceId),
     ed25519Public: encodeBase64(inviter.ed25519Public),
-    knotId: encodeBase64(knotId),
+    groupId: encodeBase64(groupId),
   };
   const state: DeviceSessionState = {
     nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
@@ -59,7 +59,7 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
   });
 
   const targetServer = await QuicServer.listen(bridge, 'target.test:5555', {
-    identity: target, capabilities: 0x1b, knotId: new Uint8Array(16), keyEpoch: 0,
+    identity: target, capabilities: 0x1b, groupId: new Uint8Array(16), keyEpoch: 0,
     allowPairing: true, peerLookup: () => undefined,
   });
   const acceptedPromise = targetServer.accept(1000);

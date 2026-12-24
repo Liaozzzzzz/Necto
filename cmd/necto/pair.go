@@ -125,7 +125,7 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 	})
 	if err != nil {
@@ -339,12 +339,12 @@ func openPairedDevice(ctx context.Context, cfg config.Config, keyfile string) (
 	if err != nil {
 		return
 	}
-	entries, err := ks.LoadKnotKeys(ctx, binding.KnotID)
+	entries, err := ks.LoadGroupKeys(ctx, binding.GroupID)
 	if err != nil {
 		return
 	}
 	if len(entries) == 0 {
-		err = errors.New("paired binding exists but keys.db has no knot key; pair again")
+		err = errors.New("paired binding exists but keys.db has no group key; pair again")
 		return
 	}
 	keys = make(service.MapKeyRing, len(entries))
@@ -447,7 +447,7 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 	defer rt.Close()
 	// The hub server identity cannot authenticate to itself (handshake rejects
 	// same-device peers), so bootstrap uses a fresh temporary member identity
-	// that never touches keys.db. The NAS never keeps a knot_key after this
+	// that never touches keys.db. The NAS never keeps a group_key after this
 	// command: it is deleted together with the temporary member on exit.
 	bootstrapID, err := identity.Generate(rand.Reader)
 	if err != nil {
@@ -474,9 +474,9 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 		fmt.Fprintln(os.Stderr, "necto: hub already has a trusted member; run `necto pair invite` on a trusted device instead")
 		return 1
 	}
-	// No real member exists. Any pre-existing knot key for this hub is an
+	// No real member exists. Any pre-existing group key for this hub is an
 	// incomplete bootstrap secret, so discard it before generating a new one.
-	oldEntries, err := ks.LoadKnotKeys(ctx, rt.KnotID())
+	oldEntries, err := ks.LoadGroupKeys(ctx, rt.GroupID())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
@@ -488,24 +488,24 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 		}
 	}
 	if oldMax < ^uint32(0) {
-		if _, err := ks.DeleteKnotKeysBelow(ctx, rt.KnotID(), oldMax+1); err != nil {
+		if _, err := ks.DeleteGroupKeysBelow(ctx, rt.GroupID(), oldMax+1); err != nil {
 			fmt.Fprintln(os.Stderr, "necto:", err)
 			return 1
 		}
 	}
-	key, err := keygrant.NewKnotKey(rand.Reader)
+	key, err := keygrant.NewGroupKey(rand.Reader)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
 	}
-	if err := ks.StoreKnotKeys(ctx, rt.KnotID(), []keygrant.KeyEntry{{Epoch: rt.Epoch(), Key: key}}); err != nil {
+	if err := ks.StoreGroupKeys(ctx, rt.GroupID(), []keygrant.KeyEntry{{Epoch: rt.Epoch(), Key: key}}); err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
 	}
 	keys := service.MapKeyRing{rt.Epoch(): key}
 	maxEpoch := rt.Epoch()
 	if err := st.CreateMember(ctx, store.Member{
-		DeviceID: append([]byte(nil), bootstrapID.DeviceID...), KnotID: rt.KnotID(),
+		DeviceID: append([]byte(nil), bootstrapID.DeviceID...), GroupID: rt.GroupID(),
 		Name: "Hub bootstrap", Platform: uint8(protocol.PlatformServer),
 		IDPub: append([]byte(nil), bootstrapID.Ed25519Public...),
 		XPub:  append([]byte(nil), bootstrapID.X25519Public...), JoinedAtMs: nowMs,
@@ -516,8 +516,8 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 	}
 	cleanupBootstrap := func() {
 		if maxEpoch < ^uint32(0) {
-			if _, err := ks.DeleteKnotKeysBelow(ctx, rt.KnotID(), maxEpoch+1); err != nil {
-				fmt.Fprintln(os.Stderr, "necto: warning: remove bootstrap knot key:", err)
+			if _, err := ks.DeleteGroupKeysBelow(ctx, rt.GroupID(), maxEpoch+1); err != nil {
+				fmt.Fprintln(os.Stderr, "necto: warning: remove bootstrap group key:", err)
 			}
 		}
 		if err := st.DeleteMember(ctx, bootstrapID.DeviceID); err != nil && !errors.Is(err, store.ErrNotMember) {
@@ -545,7 +545,7 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 		Hub: service.HubConfig{
 			URL: hubURL, QUICURL: localQUICURL(cfg, hubURL),
 			DeviceID: rt.DeviceID(), Ed25519Public: rt.Identity().Ed25519Public,
-			KnotID: rt.KnotID(), Epoch: rt.Epoch(),
+			GroupID: rt.GroupID(), Epoch: rt.Epoch(),
 		},
 	})
 	if err != nil {

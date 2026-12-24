@@ -44,7 +44,7 @@ var (
 // BLAKE3(join_token), never the raw token; the raw token is returned once by
 // NewInvitation for the QR/URI and must not be written to disk.
 type Invitation struct {
-	knotID      []byte
+	groupID      []byte
 	inviterID   []byte
 	tokenHash   [32]byte
 	entries     []keygrant.KeyEntry
@@ -59,9 +59,9 @@ type Invitation struct {
 // InvitationConfig configures a new one-time QR invitation.
 type InvitationConfig struct {
 	Identity   *identity.Identity
-	KnotID     []byte
+	GroupID     []byte
 	KeyEntries []keygrant.KeyEntry
-	Epoch      uint32 // current knot key epoch; must be present in KeyEntries
+	Epoch      uint32 // current group key epoch; must be present in KeyEntries
 	TTL        time.Duration
 	// Now is optional and defaults to time.Now.
 	Now  func() time.Time
@@ -78,8 +78,8 @@ func NewInvitation(cfg InvitationConfig) (*Invitation, []byte, error) {
 	if err := cfg.Identity.Validate(); err != nil {
 		return nil, nil, fmt.Errorf("%w: inviter identity: %v", ErrBadPairing, err)
 	}
-	if len(cfg.KnotID) != ids.KnotIDSize {
-		return nil, nil, fmt.Errorf("%w: knot_id is %d bytes", ErrBadPairing, len(cfg.KnotID))
+	if len(cfg.GroupID) != ids.GroupIDSize {
+		return nil, nil, fmt.Errorf("%w: group_id is %d bytes", ErrBadPairing, len(cfg.GroupID))
 	}
 	if cfg.Rand == nil {
 		return nil, nil, fmt.Errorf("%w: nil random reader", ErrBadPairing)
@@ -115,7 +115,7 @@ func NewInvitation(cfg InvitationConfig) (*Invitation, []byte, error) {
 	}
 	issued := now().UnixMilli()
 	inv := &Invitation{
-		knotID:      append([]byte(nil), cfg.KnotID...),
+		groupID:      append([]byte(nil), cfg.GroupID...),
 		inviterID:   append([]byte(nil), cfg.Identity.DeviceID...),
 		tokenHash:   JoinTokenHash(token),
 		entries:     entries,
@@ -214,7 +214,7 @@ func (i *Invitation) MatchesToken(token []byte) bool {
 // IssuedAtMs is the invitation's creation time as Unix milliseconds.
 func (i *Invitation) IssuedAtMs() int64 { return i.issuedAtMs }
 
-// Epoch is the current knot-key epoch carried by the invitation.
+// Epoch is the current group-key epoch carried by the invitation.
 func (i *Invitation) Epoch() uint32 { return i.epoch }
 
 func copyKeyEntries(in []keygrant.KeyEntry) ([]keygrant.KeyEntry, error) {
@@ -237,9 +237,9 @@ func copyKeyEntriesTo(in []keygrant.KeyEntry) []keygrant.KeyEntry {
 }
 
 // Result is the established pairing state returned to both sides. Keys owns
-// its own copies of the knot key material; call Wipe when discarding it.
+// its own copies of the group key material; call Wipe when discarding it.
 type Result struct {
-	KnotID            []byte
+	GroupID            []byte
 	PeerDeviceID      []byte
 	PeerEd25519Public ed25519.PublicKey
 	PeerX25519Public  []byte
@@ -367,7 +367,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: read server nonce: %v", ErrBadPairing, err)
 	}
 	tr, err := Transcript(TranscriptInput{
-		KnotID:        s.invite.knotID,
+		GroupID:        s.invite.groupID,
 		CDeviceID:     hello.DeviceID,
 		CIDPub:        hello.IDPub,
 		CXPub:         hello.XPub,
@@ -385,7 +385,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	wrap, err := SealWrap(s.cfg.Rand, s.invite.knotID, hello.DeviceID, s.inviter.DeviceID,
+	wrap, err := SealWrap(s.cfg.Rand, s.invite.groupID, hello.DeviceID, s.inviter.DeviceID,
 		hello.XPub, s.inviter.X25519Private, s.invite.epoch, s.invite.entries, now.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -435,7 +435,7 @@ func (s *Server) HandleConfirm(data []byte) (*Result, error) {
 	}
 	entries := copyKeyEntriesTo(s.invite.entries)
 	res := &Result{
-		KnotID:            append([]byte(nil), s.invite.knotID...),
+		GroupID:            append([]byte(nil), s.invite.groupID...),
 		PeerDeviceID:      append([]byte(nil), s.hello.DeviceID...),
 		PeerEd25519Public: append(ed25519.PublicKey(nil), s.hello.IDPub...),
 		PeerX25519Public:  append([]byte(nil), s.hello.XPub...),
@@ -478,7 +478,7 @@ func (s *Server) InvitationExpiresAtMs() int64 { return s.invite.ExpiresAtMs() }
 // ClientConfig configures the new device (C) side.
 type ClientConfig struct {
 	Identity        *identity.Identity
-	KnotID          []byte
+	GroupID          []byte
 	InviterDeviceID []byte
 	JoinToken       []byte
 	// Name/Platform describe this candidate in PairHello (optional).
@@ -510,8 +510,8 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if err := cfg.Identity.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: client identity: %v", ErrBadPairing, err)
 	}
-	if len(cfg.KnotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes", ErrBadPairing, len(cfg.KnotID))
+	if len(cfg.GroupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes", ErrBadPairing, len(cfg.GroupID))
 	}
 	if len(cfg.InviterDeviceID) != ids.DeviceIDSize {
 		return nil, fmt.Errorf("%w: inviter device_id is %d bytes", ErrBadPairing, len(cfg.InviterDeviceID))
@@ -569,7 +569,7 @@ func (c *Client) HandleAccept(data []byte) ([]byte, *Result, error) {
 		return nil, nil, fmt.Errorf("%w: PairAccept identity is our own", ErrBadConfirm)
 	}
 	tr, err := Transcript(TranscriptInput{
-		KnotID:        c.cfg.KnotID,
+		GroupID:        c.cfg.GroupID,
 		CDeviceID:     c.hello.DeviceID,
 		CIDPub:        c.hello.IDPub,
 		CXPub:         c.hello.XPub,
@@ -590,7 +590,7 @@ func (c *Client) HandleAccept(data []byte) ([]byte, *Result, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	entries, err := wrap.Open(c.cfg.KnotID, c.cfg.Identity.DeviceID, tID,
+	entries, err := wrap.Open(c.cfg.GroupID, c.cfg.Identity.DeviceID, tID,
 		c.cfg.Identity.X25519Private, accept.XPub)
 	if err != nil {
 		return nil, nil, err
@@ -604,7 +604,7 @@ func (c *Client) HandleAccept(data []byte) ([]byte, *Result, error) {
 		return nil, nil, err
 	}
 	res := &Result{
-		KnotID:            append([]byte(nil), c.cfg.KnotID...),
+		GroupID:            append([]byte(nil), c.cfg.GroupID...),
 		PeerDeviceID:      append([]byte(nil), tID...),
 		PeerEd25519Public: append(ed25519.PublicKey(nil), accept.IDPub...),
 		PeerX25519Public:  append([]byte(nil), accept.XPub...),

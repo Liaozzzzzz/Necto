@@ -24,7 +24,7 @@ test('local-only removal drops the target from the operator snapshot', async () 
   const other = generateIdentity();
   const internal = runtime as unknown as {
     identity: unknown;
-    binding: {url: string; deviceId: string; ed25519Public: string; knotId: string};
+    binding: {url: string; deviceId: string; ed25519Public: string; groupId: string};
     state: {nextSeq: number; keys: {epoch: number; key: Uint8Array}[]; seenMessageIds: string[]; seenEventIds: string[]; peers: any[]; revokedPeerIds?: string[]};
     directSessions: Set<any>;
     directOnlineIds: Set<string>;
@@ -34,7 +34,7 @@ test('local-only removal drops the target from the operator snapshot', async () 
     url: 'ws://local-group.invalid:9/ws/v1',
     deviceId: encodeBase64(identity.deviceId),
     ed25519Public: encodeBase64(identity.ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const peer = (p: ReturnType<typeof generateIdentity>, name: string) => ({
     deviceId: p.deviceId, name, online: true, platform: 1, capabilities: 1,
@@ -129,7 +129,7 @@ test('a stale local roster cannot resurrect a removed peer in the operator list'
   const other = generateIdentity();
   const internal = runtime as unknown as {
     identity: unknown;
-    binding: {url: string; deviceId: string; ed25519Public: string; knotId: string};
+    binding: {url: string; deviceId: string; ed25519Public: string; groupId: string};
     state: {nextSeq: number; keys: {epoch: number; key: Uint8Array}[]; seenMessageIds: string[]; seenEventIds: string[]; peers: any[]};
     directSessions: Set<any>;
     directOnlineIds: Set<string>;
@@ -140,7 +140,7 @@ test('a stale local roster cannot resurrect a removed peer in the operator list'
     url: 'ws://local-group.invalid:9/ws/v1',
     deviceId: encodeBase64(identity.deviceId),
     ed25519Public: encodeBase64(identity.ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const peer = (p: ReturnType<typeof generateIdentity>, name: string) => ({
     deviceId: p.deviceId, name, online: true, platform: 1, capabilities: 1,
@@ -180,14 +180,14 @@ test('a direct roster tombstone removes and persists a local-group peer', async 
   const target = generateIdentity();
   const internal = runtime as unknown as {
     identity: unknown;
-    binding: {url: string; deviceId: string; ed25519Public: string; knotId: string};
+    binding: {url: string; deviceId: string; ed25519Public: string; groupId: string};
     state: {nextSeq: number; keys: {epoch: number; key: Uint8Array}[]; seenMessageIds: string[]; seenEventIds: string[]; peers: any[]; revokedPeerIds?: string[]};
     handleDirectStateChange(state: any): void;
   };
   internal.identity = identity;
   internal.binding = {
     url: 'ws://local-group.invalid:9/ws/v1', deviceId: encodeBase64(identity.deviceId),
-    ed25519Public: encodeBase64(identity.ed25519Public), knotId: encodeBase64(new Uint8Array(16).fill(6)),
+    ed25519Public: encodeBase64(identity.ed25519Public), groupId: encodeBase64(new Uint8Array(16).fill(6)),
   };
   const targetRecord = {
     deviceId: target.deviceId, name: 'Removed', online: true, platform: 1, capabilities: 1,

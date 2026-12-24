@@ -52,7 +52,7 @@ function runtimeWithOnlineSession(session: Partial<DeviceSession>): MobileRuntim
     url: 'ws://example/ws/v1',
     deviceId: encodeBase64(new Uint8Array(16).fill(0xab)),
     ed25519Public: encodeBase64(generateIdentity().ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const internal = runtime as unknown as {
     identity: DeviceIdentity;
@@ -97,12 +97,12 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
   native.finishPreparedFile.mockResolvedValue(JSON.stringify({
     manifest: encodeBase64(new Uint8Array([7, 8, 9])), chunkCount: 2, size: item.size,
   }));
-  let openedWith: {knotKeyBase64: string; transferIDBase64: string} | undefined;
+  let openedWith: {groupKeyBase64: string; transferIDBase64: string} | undefined;
   const sendPreparedFile = jest.fn(async (
     open: (ctx: {
       transferId: Uint8Array;
       epoch: number;
-      knotKey: Uint8Array;
+      groupKey: Uint8Array;
       nowMs: number;
     }) => Promise<unknown>,
     _name: string,
@@ -115,7 +115,7 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
     const prepared = await open({
       transferId: new Uint8Array(16).fill(0x33),
       epoch: 1,
-      knotKey: new Uint8Array(32).fill(0x44),
+      groupKey: new Uint8Array(32).fill(0x44),
       nowMs: 123,
     }) as {
       size: number;
@@ -154,8 +154,8 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
     };
   });
   native.prepareSharedFile.mockImplementation(
-    async (_id: string, knotKeyBase64: string, transferIDBase64: string) => {
-      openedWith = {knotKeyBase64, transferIDBase64};
+    async (_id: string, groupKeyBase64: string, transferIDBase64: string) => {
+      openedWith = {groupKeyBase64, transferIDBase64};
       return {handle: 7, size: item.size};
     },
   );
@@ -164,7 +164,7 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
   await runtime.drainPendingShares();
 
   expect(openedWith).toEqual({
-    knotKeyBase64: encodeBase64(new Uint8Array(32).fill(0x44)),
+    groupKeyBase64: encodeBase64(new Uint8Array(32).fill(0x44)),
     transferIDBase64: encodeBase64(new Uint8Array(16).fill(0x33)),
   });
   expect(native.prepareSharedFile).toHaveBeenCalledWith(
@@ -205,7 +205,7 @@ test('a native bridge with direct upload sends sealed chunks without per-chunk b
     const ctx = {
       transferId: new Uint8Array(16).fill(0x33),
       epoch: 1,
-      knotKey: new Uint8Array(32).fill(0x44),
+      groupKey: new Uint8Array(32).fill(0x44),
       nowMs: 123,
     };
     const prepared = await open(ctx) as any;

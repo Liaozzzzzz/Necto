@@ -13,10 +13,10 @@ import (
 
 // TranscriptInput contains every value that goes into the pairing transcript:
 //
-//	BLAKE3("necto/1/pair" ‖ knot_id ‖ C.device_id ‖ C.id_pub ‖ C.x_pub ‖
+//	BLAKE3("necto/1/pair" ‖ group_id ‖ C.device_id ‖ C.id_pub ‖ C.x_pub ‖
 //	       T.device_id ‖ T.id_pub ‖ T.x_pub ‖ nonce_c ‖ nonce_s ‖ join_token_hash)
 type TranscriptInput struct {
-	KnotID        []byte
+	GroupID        []byte
 	CDeviceID     []byte
 	CIDPub        []byte
 	CXPub         []byte
@@ -36,7 +36,7 @@ func (in TranscriptInput) Validate() error {
 		b    []byte
 		n    int
 	}{
-		{"knot_id", in.KnotID, ids.KnotIDSize},
+		{"group_id", in.GroupID, ids.GroupIDSize},
 		{"C.device_id", in.CDeviceID, ids.DeviceIDSize},
 		{"C.id_pub", in.CIDPub, 32},
 		{"C.x_pub", in.CXPub, 32},
@@ -87,7 +87,7 @@ func Transcript(in TranscriptInput) ([32]byte, error) {
 	}
 	return crypto.Hash(
 		[]byte("necto/1/pair"),
-		in.KnotID,
+		in.GroupID,
 		in.CDeviceID,
 		in.CIDPub,
 		in.CXPub,

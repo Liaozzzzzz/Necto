@@ -50,7 +50,7 @@ describe("MemberSession", () => {
     const hubId = new Uint8Array(16).fill(0xab), hubEd = generateIdentity().ed25519Public;
     const transport = new FakeMemberTransport(hubId, hubEd);
     await MemberSession.connect({
-      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId: new Uint8Array(16).fill(0x11) },
+      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId: new Uint8Array(16).fill(0x11) },
       keys: [{ epoch: 1, key: new Uint8Array(32).fill(1) }], transport,
       deviceName: "书房电脑", platform: 1, capabilities: 0x1b,
     });
@@ -67,7 +67,7 @@ describe("MemberSession", () => {
     const k1 = new Uint8Array(32).fill(1);
     const transport = new FakeMemberTransport(hubId, hubEd);
     const session = await MemberSession.connect({
-      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId: new Uint8Array(16).fill(0x11) },
+      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId: new Uint8Array(16).fill(0x11) },
       keys: [{ epoch: 1, key: k1 }], nextSeq: 5, transport, nowMs: () => 1_766_000_000_000,
     });
     const res = await session.sendClipPut("hello");
@@ -92,11 +92,11 @@ describe("MemberSession", () => {
     const k1 = new Uint8Array(32).fill(1), k2 = new Uint8Array(32).fill(2);
     const transport = new FakeMemberTransport(hubId, hubEd);
     const session = await MemberSession.connect({
-      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId: new Uint8Array(16).fill(0x11) },
+      identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId: new Uint8Array(16).fill(0x11) },
       keys: [{ epoch: 1, key: k1 }], nextSeq: 1, transport, nowMs: () => 1_766_000_000_000,
     });
     const g = sealKeyGrant({
-      knotId: new Uint8Array(16).fill(0x11), recipientDeviceId: identity.deviceId, recipientXPub: identity.x25519Public,
+      groupId: new Uint8Array(16).fill(0x11), recipientDeviceId: identity.deviceId, recipientXPub: identity.x25519Public,
       epoch: 2, entries: [{ epoch: 2, key: k2 }], issuedAtMs: 1_766_000_000_000, random: (n) => new Uint8Array(n).fill(7),
     });
     transport.queue.push({ kind: SealedKind.KeyGrant, payload: encodeKeyGrant(g) });
@@ -120,7 +120,7 @@ describe("MemberSession.sendFile", () => {
     const receiver = generateIdentity();
     const hubId = new Uint8Array(16).fill(0xac);
     const hubEd = generateIdentity().ed25519Public;
-    const knotId = new Uint8Array(16).fill(0x11);
+    const groupId = new Uint8Array(16).fill(0x11);
     const k1 = new Uint8Array(32).fill(1);
     const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 31 + Math.floor(i / 251)) & 0xff);
     const queue: SealedMessage[] = [];
@@ -157,7 +157,7 @@ describe("MemberSession.sendFile", () => {
         const reply = (bodyType: number, body: Uint8Array, fill: number): SealedMessage => ({
           kind: SealedKind.Envelope,
           payload: encodeEnvelope(sealEnvelopeCBOR({
-            knotId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
+            groupId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
             sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [browser.deviceId], bodyType,
           }, k1, receiver.ed25519Seed, body)),
         });
@@ -177,7 +177,7 @@ describe("MemberSession.sendFile", () => {
       setChunkHandler() {},
     };
     const session = await MemberSession.connect({
-      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId },
       keys: [{ epoch: 1, key: k1 }], nowMs: () => 1_766_000_000_000, transport,
     });
     // DevList teaches the browser the receiver's Ed25519 key for response verification.
@@ -207,7 +207,7 @@ describe("MemberSession.sendFileStream", () => {
     const receiver = generateIdentity();
     const hubId = new Uint8Array(16).fill(0xad);
     const hubEd = generateIdentity().ed25519Public;
-    const knotId = new Uint8Array(16).fill(0x12);
+    const groupId = new Uint8Array(16).fill(0x12);
     const k1 = new Uint8Array(32).fill(1);
     const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 37 + Math.floor(i / 199)) & 0xff);
     const queue: SealedMessage[] = [];
@@ -228,7 +228,7 @@ describe("MemberSession.sendFileStream", () => {
         const reply = (bodyType: number, body: Uint8Array, fill: number): SealedMessage => ({
           kind: SealedKind.Envelope,
           payload: encodeEnvelope(sealEnvelopeCBOR({
-            knotId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
+            groupId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
             sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [browser.deviceId], bodyType,
           }, k1, receiver.ed25519Seed, body)),
         });
@@ -250,7 +250,7 @@ describe("MemberSession.sendFileStream", () => {
     };
     const replays: any[] = [];
     const session = await MemberSession.connect({
-      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId },
       keys: [{ epoch: 1, key: k1 }], nowMs: () => 1_766_000_000_000, transport,
     });
     queue.push(control(MessageTypes.DevList, new Map<number, any>([
@@ -299,7 +299,7 @@ describe("MemberSession.sendFileStream", () => {
     const hubEd = generateIdentity().ed25519Public;
     const transport = new FakeMemberTransport(hubId, hubEd);
     const session = await MemberSession.connect({
-      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId: new Uint8Array(16).fill(0x13) },
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId: new Uint8Array(16).fill(0x13) },
       keys: [{ epoch: 1, key: new Uint8Array(32).fill(1) }], transport,
     });
     // The fake transport queues a Pong for sync(), but no FileOffer is sent
@@ -316,7 +316,7 @@ describe("MemberSession manifest exchange", () => {
     const receiver = generateIdentity();
     const hubId = new Uint8Array(16).fill(0xaf);
     const hubEd = generateIdentity().ed25519Public;
-    const knotId = new Uint8Array(16).fill(0x14);
+    const groupId = new Uint8Array(16).fill(0x14);
     const k1 = new Uint8Array(32).fill(1);
     const data = Uint8Array.from({ length: 700_000 }, (_, i) => (i * 19 + 7) & 0xff);
     const queue: SealedMessage[] = [];
@@ -337,7 +337,7 @@ describe("MemberSession manifest exchange", () => {
         const reply = (bodyType: number, body: Uint8Array, fill: number): SealedMessage => ({
           kind: SealedKind.Envelope,
           payload: encodeEnvelope(sealEnvelopeCBOR({
-            knotId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
+            groupId, epoch: 1, sender: receiver.deviceId, msgId: new Uint8Array(16).fill(fill),
             sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [browser.deviceId], bodyType,
           }, k1, receiver.ed25519Seed, body)),
         });
@@ -369,7 +369,7 @@ describe("MemberSession manifest exchange", () => {
       setChunkHandler() {},
     };
     const session = await MemberSession.connect({
-      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+      identity: browser, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId },
       keys: [{ epoch: 1, key: k1 }], nowMs: () => 1_766_000_000_000, transport,
     });
     queue.push(control(MessageTypes.DevList, new Map<number, any>([

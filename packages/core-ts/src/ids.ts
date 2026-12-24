@@ -2,7 +2,7 @@ import { blake3 } from "@noble/hashes/blake3.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 
 export const DEVICE_ID_SIZE = 16;
-export const KNOT_ID_SIZE = 16;
+export const GROUP_ID_SIZE = 16;
 export const MSG_ID_SIZE = 16;
 export const TRANSFER_ID_SIZE = 16;
 export const CONTENT_ID_SIZE = 32;

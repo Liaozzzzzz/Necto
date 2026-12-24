@@ -173,9 +173,9 @@ export function decodeClipPut(data: Uint8Array): ClipPut {
 }
 
 /** Open an Envelope carrying body_type ClipPut, verify its signature and decode the body. */
-export function openClipPut(env: Envelope, knotKey: Uint8Array, senderPub: Uint8Array): ClipPut {
+export function openClipPut(env: Envelope, groupKey: Uint8Array, senderPub: Uint8Array): ClipPut {
   if (env.bodyType !== 0x0010) throw new ClipboardError("clipboard: envelope body_type is not ClipPut");
-  const opened = openEnvelope(env, knotKey, senderPub);
+  const opened = openEnvelope(env, groupKey, senderPub);
   return decodeClipPut(opened.msgBytes);
 }
 
@@ -228,9 +228,9 @@ export function decodeClipAck(data: Uint8Array): ClipAck {
   return a;
 }
 
-export function openClipAck(env: Envelope, knotKey: Uint8Array, senderPub: Uint8Array): ClipAck {
+export function openClipAck(env: Envelope, groupKey: Uint8Array, senderPub: Uint8Array): ClipAck {
   if (env.bodyType !== 0x0011) throw new ClipboardError("clipboard: envelope body_type is not ClipAck");
-  const opened = openEnvelope(env, knotKey, senderPub);
+  const opened = openEnvelope(env, groupKey, senderPub);
   return decodeClipAck(opened.msgBytes);
 }
 

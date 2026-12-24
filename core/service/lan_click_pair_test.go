@@ -28,7 +28,7 @@ func TestServeLANPairingAnswersPairRequestWithInvitation(t *testing.T) {
 	})
 	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: trustedID,
-		Capabilities: trusted.svc.Capabilities(), KnotID: h.rt.KnotID(), KeyEpoch: h.rt.Epoch(),
+		Capabilities: trusted.svc.Capabilities(), GroupID: h.rt.GroupID(), KeyEpoch: h.rt.Epoch(),
 		AllowPairing: true, PeerLookup: trusted.svc.relayPeerLookup(), HandshakeTimeout: time.Second,
 	})
 	if err != nil {

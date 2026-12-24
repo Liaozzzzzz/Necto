@@ -28,7 +28,7 @@ func TestServeLANPeerAppliesTextWithoutTheHub(t *testing.T) {
 
 	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: aID, Capabilities: a.svc.Capabilities(),
-		KnotID: h.rt.KnotID(), KeyEpoch: h.rt.Epoch(), HandshakeTimeout: time.Second,
+		GroupID: h.rt.GroupID(), KeyEpoch: h.rt.Epoch(), HandshakeTimeout: time.Second,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
 			if bytes.Equal(deviceID, bID.DeviceID) {
 				return append(ed25519.PublicKey(nil), bID.Ed25519Public...), nil
@@ -132,7 +132,7 @@ func TestServeLANPeerAcceptsAFileWithoutTheHub(t *testing.T) {
 
 	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: aID, Capabilities: a.svc.Capabilities(),
-		KnotID: h.rt.KnotID(), KeyEpoch: h.rt.Epoch(), HandshakeTimeout: time.Second,
+		GroupID: h.rt.GroupID(), KeyEpoch: h.rt.Epoch(), HandshakeTimeout: time.Second,
 		PeerLookup: func(deviceID []byte) (ed25519.PublicKey, error) {
 			if bytes.Equal(deviceID, bID.DeviceID) {
 				return append(ed25519.PublicKey(nil), bID.Ed25519Public...), nil

@@ -7,7 +7,7 @@ import OnboardingPage from '@/pages/onboarding';
 import type {RuntimeSnapshot} from '@/services/runtime';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
-  uri: 'necto://pair?knot=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
+  uri: 'necto://pair?group=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
   expiresAtMs: Date.now() + 300_000,
 }));
 const mockCancelPairingInvitation = jest.fn();
@@ -263,7 +263,7 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
     });
   });
   const pairingUri = encodePairingURI({
-    knotId: new Uint8Array(16).fill(1),
+    groupId: new Uint8Array(16).fill(1),
     inviterDeviceId: new Uint8Array(16).fill(2),
     token: new Uint8Array(32).fill(3),
     expiresAtMs: Date.now() + 60_000,

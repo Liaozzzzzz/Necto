@@ -52,7 +52,7 @@ type QueuedEnvelope struct {
 //
 // The hub never verifies the envelope signature or decrypts its body: both
 // require content-layer keys the NAS deliberately does not have. It does
-// enforce membership, knot ownership, recipient validity and the (sender,
+// enforce membership, group ownership, recipient validity and the (sender,
 // msg_id) idempotency key.
 func (s *Store) EnqueueEnvelope(ctx context.Context, env envelope.Envelope, nowMs int64, defaultTTLMs uint64) (EnqueueResult, error) {
 	var zero EnqueueResult
@@ -73,8 +73,8 @@ func (s *Store) EnqueueEnvelope(ctx context.Context, env envelope.Envelope, nowM
 	if !sender.Active() {
 		return zero, ErrMemberRevoked
 	}
-	if !bytes.Equal(sender.KnotID, env.KnotID) {
-		return zero, ErrKnotMismatch
+	if !bytes.Equal(sender.GroupID, env.GroupID) {
+		return zero, ErrGroupMismatch
 	}
 	recipients, err := resolveRecipientsTx(ctx, tx, env, sender)
 	if err != nil {
@@ -125,10 +125,10 @@ func (s *Store) EnqueueEnvelope(ctx context.Context, env envelope.Envelope, nowM
 		threadID = env.MsgID
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO envelopes(msg_id,sender,knot_id,epoch,body_type,sent_at_ms,ttl_ms,
+		`INSERT INTO envelopes(msg_id,sender,group_id,epoch,body_type,sent_at_ms,ttl_ms,
 		 expires_at_ms,received_at_ms,body,body_len,state,thread_id)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?)`,
-		env.MsgID, env.Sender, env.KnotID, env.Epoch, bodyType, env.SentAtMs, ttl,
+		env.MsgID, env.Sender, env.GroupID, env.Epoch, bodyType, env.SentAtMs, ttl,
 		expiresAt, nowMs, body, len(env.Body), threadID)
 	if err != nil {
 		return zero, fmt.Errorf("store: insert envelope: %w", err)
@@ -169,8 +169,8 @@ func resolveRecipientsTx(ctx context.Context, tx *sql.Tx, env envelope.Envelope,
 	if len(env.Recipients) == 0 {
 		rows, err := tx.QueryContext(ctx,
 			`SELECT device_id FROM members
-			  WHERE state = 0 AND knot_id = ? AND device_id <> ?
-			  ORDER BY device_id`, env.KnotID, sender.DeviceID)
+			  WHERE state = 0 AND group_id = ? AND device_id <> ?
+			  ORDER BY device_id`, env.GroupID, sender.DeviceID)
 		if err != nil {
 			return nil, fmt.Errorf("store: resolve broadcast recipients: %w", err)
 		}
@@ -212,8 +212,8 @@ func resolveRecipientsTx(ctx context.Context, tx *sql.Tx, env envelope.Envelope,
 		if !m.Active() {
 			return nil, ErrMemberRevoked
 		}
-		if !bytes.Equal(m.KnotID, env.KnotID) {
-			return nil, ErrKnotMismatch
+		if !bytes.Equal(m.GroupID, env.GroupID) {
+			return nil, ErrGroupMismatch
 		}
 		out = append(out, append([]byte(nil), id...))
 	}
@@ -244,7 +244,7 @@ func envelopeRecipientsTx(ctx context.Context, tx *sql.Tx, envelopeID int64) ([]
 // ListQueuedEnvelopes returns only still-queued rows for an active device.
 // Already delivered (DeliveredAck) or expired rows are not returned. The
 // query uses the (device_id,state,envelope_id) index and never scans on
-// behalf of another knot's device because device ids are globally derived.
+// behalf of another group's device because device ids are globally derived.
 func (s *Store) ListQueuedEnvelopes(ctx context.Context, deviceID []byte, nowMs int64, limit int) ([]QueuedEnvelope, error) {
 	m, err := s.GetMember(ctx, deviceID)
 	if err != nil {

@@ -93,9 +93,9 @@ func newDesktopPairFixture(t *testing.T) *desktopPairFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knotKey := bytes.Repeat([]byte{0x5c}, 32)
+	groupKey := bytes.Repeat([]byte{0x5c}, 32)
 	if err := f.st.CreateMember(ctx, store.Member{
-		DeviceID: trustedID.DeviceID, KnotID: f.rt.KnotID(), Name: "Trusted laptop",
+		DeviceID: trustedID.DeviceID, GroupID: f.rt.GroupID(), Name: "Trusted laptop",
 		Platform: 1, IDPub: trustedID.Ed25519Public, XPub: trustedID.X25519Public,
 		Capabilities: wss.DefaultCapabilities, JoinedAtMs: time.Now().UnixMilli(),
 	}); err != nil {
@@ -106,10 +106,10 @@ func newDesktopPairFixture(t *testing.T) *desktopPairFixture {
 		t.Fatal(err)
 	}
 	trusted, err := service.New(ctx, service.Options{
-		Store: trustedStore, Identity: trustedID, Keys: service.MapKeyRing{1: knotKey},
+		Store: trustedStore, Identity: trustedID, Keys: service.MapKeyRing{1: groupKey},
 		Hub: service.HubConfig{
 			URL: f.wsURL, DeviceID: f.rt.DeviceID(), Ed25519Public: f.rt.Identity().Ed25519Public,
-			KnotID: f.rt.KnotID(), Epoch: 1,
+			GroupID: f.rt.GroupID(), Epoch: 1,
 		},
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		RetryMin: 10 * time.Millisecond, RetryMax: 20 * time.Millisecond,
@@ -173,7 +173,7 @@ func TestDesktopJoinsHubOverLANWhileServerIsOffline(t *testing.T) {
 	}
 	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: f.trustedID,
-		Capabilities: f.trusted.Capabilities(), KnotID: f.rt.KnotID(), KeyEpoch: 1,
+		Capabilities: f.trusted.Capabilities(), GroupID: f.rt.GroupID(), KeyEpoch: 1,
 		AllowPairing: true, PeerLookup: peerLookup, HandshakeTimeout: 2 * time.Second,
 	})
 	if err != nil {

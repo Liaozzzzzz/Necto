@@ -47,7 +47,7 @@ type Sealed struct {
 // is the one place such a nonce is allowed) because chunk_key is derived from
 // the full plaintext and a given plaintext is encrypted only once for a given
 // key/epoch. A random nonce would destroy deterministic deduplication.
-func Seal(knotKey, transferID []byte, index uint32, offset uint64, plaintext []byte) (Sealed, error) {
+func Seal(groupKey, transferID []byte, index uint32, offset uint64, plaintext []byte) (Sealed, error) {
 	var zero Sealed
 	if len(plaintext) == 0 {
 		return zero, fmt.Errorf("%w: empty chunk", ErrBadChunk)
@@ -56,7 +56,7 @@ func Seal(knotKey, transferID []byte, index uint32, offset uint64, plaintext []b
 		return zero, fmt.Errorf("%w: plaintext is %d bytes, max %d", ErrBadChunk, len(plaintext), MaxSize)
 	}
 	cid := ids.CID(uint32(len(plaintext)), plaintext)
-	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	key, err := crypto.DeriveChunkKey(groupKey, cid)
 	if err != nil {
 		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
@@ -82,7 +82,7 @@ func Seal(knotKey, transferID []byte, index uint32, offset uint64, plaintext []b
 // Open authenticates/decrypts one chunk and verifies that the decrypted bytes
 // match plainLen and the convergent cid from the encrypted manifest. The caller
 // must additionally verify BLAKE3(ciphertext) == manifest.ChunkID before use.
-func Open(knotKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+func Open(groupKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
 	if len(cid) != 32 {
 		return nil, fmt.Errorf("%w: cid is %d bytes, want 32", ErrBadChunk, len(cid))
 	}
@@ -95,7 +95,7 @@ func Open(knotKey, transferID []byte, index uint32, offset uint64, ciphertext, c
 	if int(plainLen) > MaxSize {
 		return nil, fmt.Errorf("%w: plain_len %d exceeds max", ErrBadChunk, plainLen)
 	}
-	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	key, err := crypto.DeriveChunkKey(groupKey, cid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
@@ -129,7 +129,7 @@ var syncAAD = []byte("necto/1/sync-chunk")
 // SealContent encrypts one folder-sync chunk with a position-independent,
 // content-addressed address. Files with unchanged regions therefore keep the
 // same ChunkID even when an insertion shifts later chunk offsets.
-func SealContent(knotKey, plaintext []byte) (Sealed, error) {
+func SealContent(groupKey, plaintext []byte) (Sealed, error) {
 	var zero Sealed
 	if len(plaintext) == 0 {
 		return zero, fmt.Errorf("%w: empty chunk", ErrBadChunk)
@@ -138,7 +138,7 @@ func SealContent(knotKey, plaintext []byte) (Sealed, error) {
 		return zero, fmt.Errorf("%w: plaintext is %d bytes, max %d", ErrBadChunk, len(plaintext), MaxSize)
 	}
 	cid := ids.CID(uint32(len(plaintext)), plaintext)
-	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	key, err := crypto.DeriveChunkKey(groupKey, cid)
 	if err != nil {
 		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
@@ -159,7 +159,7 @@ func SealContent(knotKey, plaintext []byte) (Sealed, error) {
 // OpenContent verifies and decrypts a folder-sync chunk produced by
 // SealContent. It performs the same AEAD, plaintext length and CID checks as
 // Open; callers must still verify BLAKE3(ciphertext) == manifest.ChunkID.
-func OpenContent(knotKey, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+func OpenContent(groupKey, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
 	if len(cid) != 32 {
 		return nil, fmt.Errorf("%w: cid is %d bytes, want 32", ErrBadChunk, len(cid))
 	}
@@ -172,7 +172,7 @@ func OpenContent(knotKey, ciphertext, cid []byte, plainLen uint32) ([]byte, erro
 	if int(plainLen) > MaxSize {
 		return nil, fmt.Errorf("%w: plain_len %d exceeds max", ErrBadChunk, plainLen)
 	}
-	key, err := crypto.DeriveChunkKey(knotKey, cid)
+	key, err := crypto.DeriveChunkKey(groupKey, cid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}

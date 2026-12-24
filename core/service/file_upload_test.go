@@ -232,7 +232,7 @@ func TestLazyUploadResumesFromPersistedPrefixWithoutNewAccept(t *testing.T) {
 		UploadPolicy: "lazy", FileRetryInterval: 20 * time.Millisecond,
 		Hub: HubConfig{
 			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
-			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
+			GroupID: h.rt.GroupID(), Epoch: h.rt.Epoch(),
 		},
 		Logger:   discardLoggerForTest(),
 		RetryMin: 10 * time.Millisecond, RetryMax: 30 * time.Millisecond,

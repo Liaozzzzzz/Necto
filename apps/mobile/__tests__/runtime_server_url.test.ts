@@ -16,12 +16,12 @@ test('binding a local group to a server does not use React Native URL stubs', as
   const runtime = new MobileRuntime();
   const identity = generateIdentity();
   const server = generateIdentity();
-  const knotId = new Uint8Array(16).fill(0x33);
+  const groupId = new Uint8Array(16).fill(0x33);
   const binding: StoredBinding = {
     url: 'ws://local-group.invalid:9/ws/v1',
     deviceId: encodeBase64(identity.deviceId),
     ed25519Public: encodeBase64(identity.ed25519Public),
-    knotId: encodeBase64(knotId),
+    groupId: encodeBase64(groupId),
   };
   const internal = runtime as unknown as {
     identity: unknown;

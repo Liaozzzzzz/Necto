@@ -19,7 +19,7 @@ func TestLocalOnlySelfRevokeControl(t *testing.T) {
 		opts.OnSelfRevoked = func() { called <- struct{}{} }
 	})
 	current := d.svc.currentEpoch()
-	msg := map[uint8]any{1: d.svc.hub.KnotID, 2: id.DeviceID, 3: uint64(current) + 1, 4: uint64(current)}
+	msg := map[uint8]any{1: d.svc.hub.GroupID, 2: id.DeviceID, 3: uint64(current) + 1, 4: uint64(current)}
 	if err := d.svc.handleControl(context.Background(), nil, frame.Control{Type: protocol.MsgRevoke, Msg: msg}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestLocalOnlySelfRevokeControl(t *testing.T) {
 	// could already have consumed one; use a fresh device and a different target.
 	if err := otherCalled.handleControl(context.Background(), nil, frame.Control{
 		Type: protocol.MsgRevoke, Msg: map[uint8]any{
-			1: h.rt.KnotID(), 2: id.DeviceID,
+			1: h.rt.GroupID(), 2: id.DeviceID,
 			3: uint64(otherCalled.currentEpoch()) + 1, 4: uint64(otherCalled.currentEpoch()),
 		},
 	}); err != nil {
@@ -66,8 +66,8 @@ func TestLocalOnlySelfRevokeRequiresNextEpoch(t *testing.T) {
 	})
 	current := uint64(d.svc.currentEpoch())
 	for _, fields := range []map[uint8]any{
-		{1: d.svc.hub.KnotID, 2: id.DeviceID, 3: current + 2, 4: current},
-		{1: d.svc.hub.KnotID, 2: id.DeviceID, 3: current + 1, 4: current + 5},
+		{1: d.svc.hub.GroupID, 2: id.DeviceID, 3: current + 2, 4: current},
+		{1: d.svc.hub.GroupID, 2: id.DeviceID, 3: current + 1, 4: current + 5},
 	} {
 		if err := d.svc.handleControl(context.Background(), nil, frame.Control{Type: protocol.MsgRevoke, Msg: fields}); err != nil {
 			t.Fatal(err)

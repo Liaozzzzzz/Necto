@@ -23,7 +23,7 @@ func FuzzPairingWireDecodersNoPanic(f *testing.F) {
 	f.Add(confirm, uint8(2))
 	f.Add([]byte{0xff}, uint8(3))
 	f.Add([]byte{}, uint8(4))
-	f.Add([]byte("necto://pair?v=1&knot=x&inv=y&t=z&exp=1"), uint8(5))
+	f.Add([]byte("necto://pair?v=1&group=x&inv=y&t=z&exp=1"), uint8(5))
 
 	f.Fuzz(func(t *testing.T, data []byte, which uint8) {
 		switch which % 6 {

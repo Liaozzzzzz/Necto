@@ -75,7 +75,7 @@ async function waitFor(condition: () => boolean, what = "condition", timeoutMs =
 const hex = (bytes: Uint8Array) => bytes.reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
 const hubId = new Uint8Array(16).fill(0xab);
 const hubEd = generateIdentity().ed25519Public;
-const knotId = new Uint8Array(16).fill(0x11);
+const groupId = new Uint8Array(16).fill(0x11);
 const k1 = new Uint8Array(32).fill(1);
 const NOW = 1_766_000_000_000;
 /** The session clock; tests advance it to age outbox entries. */
@@ -86,7 +86,7 @@ function connect(
   extra: Partial<Parameters<typeof DeviceSession.connect>[0]> = {},
 ): Promise<DeviceSession> {
   return DeviceSession.connect({
-    identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+    identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId },
     keys: [{ epoch: 1, key: k1 }], transport, nowMs: () => clock, random: counterRandom(randomStart),
     ...extra,
   });
@@ -122,7 +122,7 @@ function clipEnvelope(
     body.set(new Uint8Array(32).fill(0xee), at);
   }
   const header: EnvelopeHeader = {
-    knotId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: NOW, ttlMs: 0,
+    groupId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: NOW, ttlMs: 0,
     recipients: [], bodyType: MessageTypes.ClipPut,
   };
   return { env: sealEnvelopeCBOR(header, k1, sender.ed25519Seed, body), msgId };

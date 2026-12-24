@@ -113,7 +113,7 @@ func (s *Service) CreateInvitation(ctx context.Context, opts InvitationOptions) 
 		fingerprint = s.identity.Fingerprint()
 	}
 	inv, token, err := pairing.NewInvitation(pairing.InvitationConfig{
-		Identity: s.identity, KnotID: s.hub.KnotID, KeyEntries: entries,
+		Identity: s.identity, GroupID: s.hub.GroupID, KeyEntries: entries,
 		Epoch: epoch, TTL: opts.TTL, Now: s.now, Rand: s.random,
 	})
 	if err != nil {
@@ -371,8 +371,8 @@ func (s *Service) finishPairAdmission(ctx context.Context, client hubClient, res
 // MemberAdmit. The queue is durable and idempotent, which is what lets a LAN
 // pairing finish while the NAS is offline and be admitted on a later connect.
 func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result) error {
-	if !bytesEqual(result.KnotID, s.hub.KnotID) {
-		return errors.New("service: paired knot does not match configured hub knot")
+	if !bytesEqual(result.GroupID, s.hub.GroupID) {
+		return errors.New("service: paired group does not match configured hub group")
 	}
 	nowMs := s.now().UnixMilli()
 	// Upserting an inviter peer is idempotent for an identical active row. If a
@@ -384,7 +384,7 @@ func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result)
 	existing, err := s.store.GetPeer(ctx, result.PeerDeviceID)
 	if errors.Is(err, localstore.ErrNotFound) {
 		if err := s.store.UpsertPeer(ctx, localstore.Peer{
-			DeviceID: result.PeerDeviceID, KnotID: result.KnotID, Name: peerName,
+			DeviceID: result.PeerDeviceID, GroupID: result.GroupID, Name: peerName,
 			Platform: result.PeerPlatform, IDPub: result.PeerEd25519Public, XPub: result.PeerX25519Public,
 			JoinedAtMs: nowMs,
 		}); err != nil {
@@ -393,7 +393,7 @@ func (s *Service) persistPairedPeer(ctx context.Context, result *pairing.Result)
 	} else if err != nil {
 		return err
 	} else {
-		if !bytesEqual(existing.KnotID, result.KnotID) ||
+		if !bytesEqual(existing.GroupID, result.GroupID) ||
 			!bytesEqual(existing.IDPub, result.PeerEd25519Public) ||
 			!bytesEqual(existing.XPub, result.PeerX25519Public) {
 			return localstore.ErrPeerConflict
@@ -514,7 +514,7 @@ type JoinResult struct {
 
 // Join consumes a necto://pair QR URI: connects to the hub as a needs_pairing
 // device, relays PairHello to online trusted members, accepts the matching
-// inviter's PairAccept, sends PairConfirm and persists the wrapped knot keys,
+// inviter's PairAccept, sends PairConfirm and persists the wrapped group keys,
 // hub binding and inviter peer locally. The caller can then start a Service
 // with the saved binding; hub admission may race the first reconnect, so Run's
 // normal retry handles it.
@@ -572,11 +572,11 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		return out, err
 	}
 	defer pairResult.Wipe()
-	if !bytesEqual(pairResult.KnotID, uri.KnotID) {
-		return out, errors.New("service: pairing result knot does not match QR")
+	if !bytesEqual(pairResult.GroupID, uri.GroupID) {
+		return out, errors.New("service: pairing result group does not match QR")
 	}
-	if err := opts.KeyStore.StoreKnotKeys(ctx, uri.KnotID, pairResult.Keys); err != nil {
-		return out, fmt.Errorf("service: persist paired knot keys: %w", err)
+	if err := opts.KeyStore.StoreGroupKeys(ctx, uri.GroupID, pairResult.Keys); err != nil {
+		return out, fmt.Errorf("service: persist paired group keys: %w", err)
 	}
 	if _, err := opts.Store.BindDeviceID(ctx, opts.Identity.DeviceID); err != nil {
 		return out, fmt.Errorf("service: bind paired device id: %w", err)
@@ -584,7 +584,7 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 	hubRes := client.Result()
 	binding := localstore.HubBinding{
 		URL: hubURL, DeviceID: append([]byte(nil), hubRes.PeerDeviceID...),
-		IDPub: append([]byte(nil), hubRes.PeerEd25519Public...), KnotID: append([]byte(nil), uri.KnotID...),
+		IDPub: append([]byte(nil), hubRes.PeerEd25519Public...), GroupID: append([]byte(nil), uri.GroupID...),
 	}
 	if uri.QUICPort != 0 {
 		hostOnly := uri.Host
@@ -604,13 +604,13 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		inviterName = "Inviter"
 	}
 	inviter := localstore.Peer{
-		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), KnotID: uri.KnotID,
+		DeviceID: append([]byte(nil), pairResult.PeerDeviceID...), GroupID: uri.GroupID,
 		Name: inviterName, Platform: pairResult.PeerPlatform,
 		IDPub: append([]byte(nil), pairResult.PeerEd25519Public...),
 		XPub:  append([]byte(nil), pairResult.PeerX25519Public...), JoinedAtMs: now().UnixMilli(),
 	}
 	// The bootstrap flow uses the hub's own identity as a temporary inviter.
-	// That identity is not a knot member and must not be persisted as a peer;
+	// That identity is not a group member and must not be persisted as a peer;
 	// after bootstrap it is removed from the hub's member table too.
 	if !bytesEqual(hubRes.PeerDeviceID, inviter.DeviceID) {
 		if err := opts.Store.UpsertPeer(ctx, inviter); err != nil {
@@ -634,7 +634,7 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 func pairOverTransport(client hubClient, uri pairing.URI, identity *identity.Identity, random io.Reader, now func() time.Time, timeout time.Duration, deviceName string, platform uint8,
 	confirmSAS func(string) (bool, error), confirmSASWithInviter func(string, string) (bool, error)) (*pairing.Result, error) {
 	pclient, err := pairing.NewClient(pairing.ClientConfig{
-		Identity: identity, KnotID: uri.KnotID, InviterDeviceID: uri.InviterDeviceID,
+		Identity: identity, GroupID: uri.GroupID, InviterDeviceID: uri.InviterDeviceID,
 		JoinToken: uri.Token, Name: deviceName, Platform: platform, Rand: random,
 	})
 	if err != nil {

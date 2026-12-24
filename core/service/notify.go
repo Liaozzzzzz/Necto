@@ -112,7 +112,7 @@ func (s *Service) sendNotificationEnvelope(
 		return fmt.Errorf("service: generate notification message id: %w", err)
 	}
 	header := envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
 		TTLMs: 0, Recipients: recipients, BodyType: bodyType,
 	}

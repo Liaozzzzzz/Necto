@@ -46,7 +46,7 @@ interface ListenerEntry {
  */
 function serveNasRelay(
   bridge: FakeQuicBridge, listenerHandle: number, nas: DeviceIdentity,
-  members: DeviceIdentity[], knotId: Uint8Array,
+  members: DeviceIdentity[], groupId: Uint8Array,
 ) {
   const listeners = new Map<string, ListenerEntry>();
   void (async () => {
@@ -63,7 +63,7 @@ function serveNasRelay(
     const hs = new HandshakeServer({
       identity: nas, binding: BindingMethod.QUIC,
       bindingData: await bridge.exportKeyingMaterial(conn, QUIC_EXPORTER_LABEL, 32),
-      capabilities: 57, knotId, keyEpoch: 1,
+      capabilities: 57, groupId, keyEpoch: 1,
       peerLookup: (id) => members.find((m) => same(m.deviceId, id))?.ed25519Public,
       allowPairing: false,
     });
@@ -137,13 +137,13 @@ describe("RelayClient / RelayListener", () => {
     const nas = generateIdentity();
     const a = generateIdentity();
     const b = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x51);
+    const groupId = new Uint8Array(16).fill(0x51);
     const address = "nas.relay.test:4433";
     const { handle } = await bridge.listen(address, "necto/1-relay");
-    serveNasRelay(bridge, handle, nas, [a, b], knotId);
+    serveNasRelay(bridge, handle, nas, [a, b], groupId);
 
     const listener = await RelayListener.connect(bridge, `quic://${address}`, {
-      identity: b, capabilities: 57, knotId, keyEpoch: 1,
+      identity: b, capabilities: 57, groupId, keyEpoch: 1,
       peerLookup: (id) => id.every((byte, i) => byte === a.deviceId[i]) ? a.ed25519Public : undefined,
       serverDeviceId: nas.deviceId, serverPublicKey: nas.ed25519Public,
       handshakeTimeoutMs: 10_000, dialTimeoutMs: 10_000,

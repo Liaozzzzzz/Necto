@@ -20,7 +20,7 @@ describe("pair wrap golden vector", () => {
     const t = identityFromSecrets(tStream.slice(0, 32), tStream.slice(32, 64));
     const entries: KeyEntry[] = v.entries.map((e: { epoch: number; key_hex: string }) => ({ epoch: e.epoch, key: fromHex(e.key_hex) }));
     const wrap = sealPairWrap({
-      knotId: fromHex(v.knot_id_hex), cDeviceId: c.deviceId, tDeviceId: t.deviceId,
+      groupId: fromHex(v.group_id_hex), cDeviceId: c.deviceId, tDeviceId: t.deviceId,
       cXPub: c.x25519Public, tXPriv: t.x25519Private, epoch: v.epoch, entries,
       issuedAtMs: v.issued_at_ms, nonce: fromHex(v.nonce_hex),
     });
@@ -28,7 +28,7 @@ describe("pair wrap golden vector", () => {
     expect(hex(encodePairWrap(wrap))).toBe(v.wrap_hex);
     const decoded = decodePairWrap(fromHex(v.wrap_hex));
     expect(decoded.keyEpochs).toEqual(entries.map((e) => e.epoch));
-    const opened = openPairWrap(decoded, fromHex(v.knot_id_hex), c.deviceId, t.deviceId, c.x25519Private, t.x25519Public);
+    const opened = openPairWrap(decoded, fromHex(v.group_id_hex), c.deviceId, t.deviceId, c.x25519Private, t.x25519Public);
     expect(opened).toEqual(entries);
   });
 });

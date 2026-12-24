@@ -24,7 +24,7 @@ type BindGroupMember struct {
 
 type BindGroupRequest struct {
 	Token   string            `json:"token"`
-	KnotID  []byte            `json:"knot_id"`
+	GroupID  []byte            `json:"group_id"`
 	Epoch   uint32            `json:"epoch"`
 	Members []BindGroupMember `json:"members"`
 }

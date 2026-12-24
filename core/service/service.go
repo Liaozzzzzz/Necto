@@ -41,7 +41,7 @@ import (
 
 var (
 	// ErrMissingKey means the KeyRing has no key for the requested epoch.
-	ErrMissingKey = errors.New("service: knot key for epoch is not available")
+	ErrMissingKey = errors.New("service: group key for epoch is not available")
 	// ErrNeedsPairing means the hub accepted the handshake but this device is
 	// not yet a member and must complete pairing before syncing.
 	ErrNeedsPairing = errors.New("service: device needs pairing before sync")
@@ -52,9 +52,9 @@ var (
 	ErrClipboardUnsupported = errors.New("service: clipboard content kind is not supported on this platform")
 )
 
-// KeyRing returns knot_key[epoch]. core/keystore is the production source.
+// KeyRing returns group_key[epoch]. core/keystore is the production source.
 type KeyRing interface {
-	KnotKey(epoch uint32) ([]byte, error)
+	GroupKey(epoch uint32) ([]byte, error)
 }
 
 // MapKeyRing is an in-memory KeyRing used by tests and temporary callers. The
@@ -67,8 +67,8 @@ type MapKeyRing map[uint32][]byte
 // after sharing the ring.
 var mapKeyRingMu sync.RWMutex
 
-// KnotKey implements KeyRing.
-func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
+// GroupKey implements KeyRing.
+func (m MapKeyRing) GroupKey(epoch uint32) ([]byte, error) {
 	mapKeyRingMu.RLock()
 	defer mapKeyRingMu.RUnlock()
 	key, ok := m[epoch]
@@ -78,8 +78,8 @@ func (m MapKeyRing) KnotKey(epoch uint32) ([]byte, error) {
 	return append([]byte(nil), key...), nil
 }
 
-// InstallKnotKeys adds keys from a received KeyGrant to the in-memory ring.
-func (m MapKeyRing) InstallKnotKeys(entries []keygrant.KeyEntry) error {
+// InstallGroupKeys adds keys from a received KeyGrant to the in-memory ring.
+func (m MapKeyRing) InstallGroupKeys(entries []keygrant.KeyEntry) error {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for _, e := range entries {
@@ -91,10 +91,10 @@ func (m MapKeyRing) InstallKnotKeys(entries []keygrant.KeyEntry) error {
 	return nil
 }
 
-// PruneKnotKeysBelow removes in-memory keys for epochs strictly below the
+// PruneGroupKeysBelow removes in-memory keys for epochs strictly below the
 // supplied epoch. It is used after the keystore's age-based cleanup; epochs
 // below current-1 are outside the protocol's accepted epoch window.
-func (m MapKeyRing) PruneKnotKeysBelow(epoch uint32) {
+func (m MapKeyRing) PruneGroupKeysBelow(epoch uint32) {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for keyEpoch, key := range m {
@@ -106,11 +106,11 @@ func (m MapKeyRing) PruneKnotKeysBelow(epoch uint32) {
 	}
 }
 
-// PruneKnotKeysExcept removes every in-memory key whose epoch is not in keep.
+// PruneGroupKeysExcept removes every in-memory key whose epoch is not in keep.
 // It lets the in-memory ring follow the keystore's age-based retention: an
 // old epoch stays usable until the persisted copy expires, so envelopes and
 // ClipAcks sealed under it are still decryptable during the retention window.
-func (m MapKeyRing) PruneKnotKeysExcept(keep map[uint32]struct{}) {
+func (m MapKeyRing) PruneGroupKeysExcept(keep map[uint32]struct{}) {
 	mapKeyRingMu.Lock()
 	defer mapKeyRingMu.Unlock()
 	for keyEpoch, key := range m {
@@ -123,7 +123,7 @@ func (m MapKeyRing) PruneKnotKeysExcept(keep map[uint32]struct{}) {
 }
 
 type keyInstaller interface {
-	InstallKnotKeys(entries []keygrant.KeyEntry) error
+	InstallGroupKeys(entries []keygrant.KeyEntry) error
 }
 
 // hubClient is the common API of the WSS and QUIC device transports.
@@ -188,7 +188,7 @@ type HubConfig struct {
 	QUICURL       string
 	DeviceID      []byte
 	Ed25519Public ed25519.PublicKey
-	KnotID        []byte
+	GroupID        []byte
 	// Epoch is the epoch used before the first successful handshake. After a
 	// handshake the authenticated AuthOk.KeyEpoch becomes authoritative.
 	Epoch uint32
@@ -515,7 +515,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	}
 	if (wssURL == "" && quicURL == "") || len(opts.Hub.DeviceID) != ids.DeviceIDSize ||
 		len(opts.Hub.Ed25519Public) != ed25519.PublicKeySize ||
-		len(opts.Hub.KnotID) != ids.KnotIDSize {
+		len(opts.Hub.GroupID) != ids.GroupIDSize {
 		return nil, fmt.Errorf("%w: malformed hub config", ErrInvalidConfig)
 	}
 	opts.Hub.URL, opts.Hub.QUICURL = wssURL, quicURL
@@ -875,7 +875,7 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 			return fmt.Errorf("service: generate message id: %w", idErr)
 		}
 		env, sealErr := clipsync.SealClipPut(envelope.Header{
-			Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
+			Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
 			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
 			SentAtMs: nowMs, TTLMs: 0, BodyType: protocol.MsgClipPut,
 		}, key, s.identity.Ed25519Private, clip, s.random)
@@ -906,7 +906,7 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 		}
 		one := [][]byte{recipient}
 		env, sealErr := clipsync.SealClipPut(envelope.Header{
-			Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
+			Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
 			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
 			SentAtMs: nowMs, TTLMs: 0, Recipients: one, BodyType: protocol.MsgClipPut,
 			Backlog: s.shouldMarkBacklog(recipient),
@@ -954,12 +954,12 @@ func (s *Service) keyForSend() (uint32, []byte, error) {
 	s.mu.Lock()
 	epoch := s.epoch
 	s.mu.Unlock()
-	key, err := s.keys.KnotKey(epoch)
+	key, err := s.keys.GroupKey(epoch)
 	if err != nil {
 		return 0, nil, err
 	}
 	if len(key) != 32 {
-		return 0, nil, fmt.Errorf("service: knot key for epoch %d is %d bytes", epoch, len(key))
+		return 0, nil, fmt.Errorf("service: group key for epoch %d is %d bytes", epoch, len(key))
 	}
 	return epoch, key, nil
 }
@@ -1231,7 +1231,7 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 	// A KeyGrant may already have advanced this device beyond the epoch the
 	// hub still reports; never downgrade to AuthOk.KeyEpoch.
 	if res.KeyEpoch > s.epoch {
-		if _, keyErr := s.keys.KnotKey(res.KeyEpoch); keyErr == nil {
+		if _, keyErr := s.keys.GroupKey(res.KeyEpoch); keyErr == nil {
 			s.epoch = res.KeyEpoch
 		} else {
 			// A member offline during a rotation has no key for the hub's
@@ -1540,13 +1540,13 @@ func (s *Service) handleMessage(ctx context.Context, client hubClient, m frame.M
 
 // handleKeyGrant opens a KeyGrant addressed to this device, persists/installs
 // its epoch key(s), advances the local current epoch when newer, and sends the
-// protocol KeyAck. A grant with a wrong knot or recipient is ignored.
+// protocol KeyAck. A grant with a wrong group or recipient is ignored.
 func (s *Service) handleKeyGrant(ctx context.Context, client hubClient, payload []byte) error {
 	g, err := keygrant.Decode(payload)
 	if err != nil {
 		return nil
 	}
-	if !bytes.Equal(g.KnotID, s.hub.KnotID) || !bytes.Equal(g.GrantTo, s.identity.DeviceID) {
+	if !bytes.Equal(g.GroupID, s.hub.GroupID) || !bytes.Equal(g.GrantTo, s.identity.DeviceID) {
 		return nil
 	}
 	entries, err := g.Open(s.identity.X25519Private)
@@ -1562,12 +1562,12 @@ func (s *Service) handleKeyGrant(ctx context.Context, client hubClient, payload 
 		}
 	}()
 	if s.keyStore != nil {
-		if err := s.keyStore.StoreKnotKeys(ctx, g.KnotID, entries); err != nil {
+		if err := s.keyStore.StoreGroupKeys(ctx, g.GroupID, entries); err != nil {
 			return err
 		}
 	}
 	if installer, ok := s.keys.(keyInstaller); ok {
-		if err := installer.InstallKnotKeys(entries); err != nil {
+		if err := installer.InstallGroupKeys(entries); err != nil {
 			return err
 		}
 	}
@@ -1601,7 +1601,7 @@ func (s *Service) pruneExpiredEpochKeys(ctx context.Context) {
 	below := current - 1
 	cutoffMs := s.now().Add(-time.Duration(s.keyRetentionDays) * 24 * time.Hour).UnixMilli()
 	if s.keyStore != nil {
-		n, err := s.keyStore.DeleteKnotKeysExpired(ctx, s.hub.KnotID, below, cutoffMs)
+		n, err := s.keyStore.DeleteGroupKeysExpired(ctx, s.hub.GroupID, below, cutoffMs)
 		if err != nil {
 			s.logger.Warn("prune expired epoch keys failed", "error", err)
 		} else if n > 0 {
@@ -1610,19 +1610,19 @@ func (s *Service) pruneExpiredEpochKeys(ctx context.Context) {
 		// Mirror the persisted set: the in-memory ring used to drop every key
 		// below current-1 immediately, so two rotations inside the retention
 		// window made still-valid old-epoch envelopes undecryptable.
-		if entries, loadErr := s.keyStore.LoadKnotKeys(ctx, s.hub.KnotID); loadErr == nil {
+		if entries, loadErr := s.keyStore.LoadGroupKeys(ctx, s.hub.GroupID); loadErr == nil {
 			keep := make(map[uint32]struct{}, len(entries))
 			for _, entry := range entries {
 				keep[entry.Epoch] = struct{}{}
 			}
-			if pruner, ok := s.keys.(interface{ PruneKnotKeysExcept(map[uint32]struct{}) }); ok {
-				pruner.PruneKnotKeysExcept(keep)
+			if pruner, ok := s.keys.(interface{ PruneGroupKeysExcept(map[uint32]struct{}) }); ok {
+				pruner.PruneGroupKeysExcept(keep)
 			}
 			return
 		}
 	}
-	if pruner, ok := s.keys.(interface{ PruneKnotKeysBelow(uint32) }); ok {
-		pruner.PruneKnotKeysBelow(below)
+	if pruner, ok := s.keys.(interface{ PruneGroupKeysBelow(uint32) }); ok {
+		pruner.PruneGroupKeysBelow(below)
 	}
 }
 
@@ -1693,7 +1693,7 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		if err != nil || !bytes.Equal(target, s.identity.DeviceID) {
 			return nil
 		}
-		if knotID, err := codec.GetBytes(c.Msg, 1); err == nil && !bytes.Equal(knotID, s.hub.KnotID) {
+		if groupID, err := codec.GetBytes(c.Msg, 1); err == nil && !bytes.Equal(groupID, s.hub.GroupID) {
 			return nil
 		}
 		// A server-less Revoke notice must be for the transition directly
@@ -1820,7 +1820,7 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			continue
 		}
 		peer := localstore.Peer{
-			DeviceID: append([]byte(nil), id...), KnotID: append([]byte(nil), s.hub.KnotID...),
+			DeviceID: append([]byte(nil), id...), GroupID: append([]byte(nil), s.hub.GroupID...),
 			Name: name, Platform: platform, IDPub: append([]byte(nil), idPub...),
 			XPub: append([]byte(nil), xPub...), Capabilities: capabilities,
 			JoinedAtMs: joined, LastSeenMs: lastSeen,
@@ -1921,10 +1921,10 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(env.KnotID, s.hub.KnotID) {
-		return s.settleUnusable(ctx, client, env.MsgID, "knot does not match hub")
+	if !bytes.Equal(env.GroupID, s.hub.GroupID) {
+		return s.settleUnusable(ctx, client, env.MsgID, "group does not match hub")
 	}
-	key, err := s.keys.KnotKey(env.Epoch)
+	key, err := s.keys.GroupKey(env.Epoch)
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "unknown epoch")
 	}

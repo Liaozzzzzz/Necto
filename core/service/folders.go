@@ -299,7 +299,7 @@ func (s *Service) sendFolderFile(ctx context.Context, folder *folderRuntime, ent
 	defer corecrypto.Wipe(key)
 	absPath := folderAbs(folder, entry.Path)
 	prepared, err := transfer.PrepareFile(ctx, absPath, transfer.DropOptions{
-		KnotKey: key, Name: pathBase(entry.Path), Epoch: epoch, CreatedAtMs: s.now().UnixMilli(),
+		GroupKey: key, Name: pathBase(entry.Path), Epoch: epoch, CreatedAtMs: s.now().UnixMilli(),
 		KeepSeed: true, Mode: folder.opts.Mode, FolderID: folder.opts.ID, RelPath: entry.Path,
 		BaseHash: baseHash, FileHash: entry.Hash, Vector: vector, MtimeMs: entry.MtimeMs,
 	}, s.chunks)

@@ -10,7 +10,7 @@ import (
 
 // ErrRevoked means the hub rejected this device's handshake because its
 // membership was revoked. Run returns this error instead of retrying forever.
-var ErrRevoked = errors.New("service: this device was revoked from the knot")
+var ErrRevoked = errors.New("service: this device was revoked from the group")
 
 // IsRevokedError reports whether err carries the hub's ERR_REVOKED handshake
 // rejection. Transports wrap the handshake error, so callers must use errors.As

@@ -105,7 +105,7 @@ func (f *wssFixture) newIdentity() *identity.Identity {
 func (f *wssFixture) addMember(t *testing.T, id *identity.Identity, name string) {
 	t.Helper()
 	err := f.st.CreateMember(context.Background(), store.Member{
-		DeviceID: id.DeviceID, KnotID: f.rt.KnotID(), Name: name, Platform: 2,
+		DeviceID: id.DeviceID, GroupID: f.rt.GroupID(), Name: name, Platform: 2,
 		IDPub: id.Ed25519Public, XPub: id.X25519Public,
 		Capabilities: DefaultCapabilities, JoinedAtMs: 1000,
 	})
@@ -380,17 +380,17 @@ func (f *wssFixture) envelopeFor(t *testing.T, id *identity.Identity, text strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	knotKey := bytes.Repeat([]byte{0x5a}, 32)
+	groupKey := bytes.Repeat([]byte{0x5a}, 32)
 	clip, err := sync.NewTextClipPut(id.DeviceID, msgID, []byte(text), now,
 		sync.TextClipOptions{Seq: seq})
 	if err != nil {
 		t.Fatal(err)
 	}
 	env, err := sync.SealClipPut(envelope.Header{
-		Version: envelope.Version, KnotID: f.rt.KnotID(), Epoch: f.rt.Epoch(),
+		Version: envelope.Version, GroupID: f.rt.GroupID(), Epoch: f.rt.Epoch(),
 		Sender: id.DeviceID, MsgID: msgID, SentAtMs: now, TTLMs: 60_000,
 		BodyType: protocol.MsgClipPut,
-	}, knotKey, id.Ed25519Private, clip, rand.Reader)
+	}, groupKey, id.Ed25519Private, clip, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

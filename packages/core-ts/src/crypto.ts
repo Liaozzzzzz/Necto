@@ -14,18 +14,18 @@ export function hkdfExpand(prk: Uint8Array, info: Uint8Array, length = KEY_SIZE)
   return expand(sha256, prk, info, length);
 }
 
-export function deriveEnvKey(knotKey: Uint8Array): Uint8Array {
-  return hkdfExpand(knotKey, encoder.encode("necto/1/env"));
+export function deriveEnvKey(groupKey: Uint8Array): Uint8Array {
+  return hkdfExpand(groupKey, encoder.encode("necto/1/env"));
 }
-export function deriveManifestKey(knotKey: Uint8Array): Uint8Array {
-  return hkdfExpand(knotKey, encoder.encode("necto/1/manifest"));
+export function deriveManifestKey(groupKey: Uint8Array): Uint8Array {
+  return hkdfExpand(groupKey, encoder.encode("necto/1/manifest"));
 }
-export function deriveMetaKey(knotKey: Uint8Array): Uint8Array {
-  return hkdfExpand(knotKey, encoder.encode("necto/1/meta"));
+export function deriveMetaKey(groupKey: Uint8Array): Uint8Array {
+  return hkdfExpand(groupKey, encoder.encode("necto/1/meta"));
 }
-export function deriveChunkKey(knotKey: Uint8Array, cidBytes: Uint8Array): Uint8Array {
+export function deriveChunkKey(groupKey: Uint8Array, cidBytes: Uint8Array): Uint8Array {
   if (cidBytes.length !== 32) throw new Error("deriveChunkKey: cid must be 32 bytes");
-  return hkdfExpand(knotKey, new Uint8Array([...encoder.encode("necto/1/chunk"), ...cidBytes]));
+  return hkdfExpand(groupKey, new Uint8Array([...encoder.encode("necto/1/chunk"), ...cidBytes]));
 }
 
 /** SAS = (BE32(BLAKE3("necto/1/sas" || transcript)[0..4]) % 1_000_000), zero-padded. */
@@ -62,14 +62,14 @@ export interface SealedChunk {
 
 /** Deterministic convergent chunk sealing with a fixed all-zero 24-byte nonce. */
 export function sealChunk(
-  knotKey: Uint8Array,
+  groupKey: Uint8Array,
   transferId: Uint8Array,
   index: number | bigint,
   offset: number | bigint,
   plaintext: Uint8Array,
 ): SealedChunk {
   const cidBytes = cid(plaintext.length, plaintext);
-  const chunkKey = deriveChunkKey(knotKey, cidBytes);
+  const chunkKey = deriveChunkKey(groupKey, cidBytes);
   // chunk_len is the ciphertext length (plaintext + 16-byte Poly1305 tag), not
   // the plaintext length. Go chunk.Seal uses the same convention.
   const aad = chunkAad(transferId, index, offset, plaintext.length + TAG_SIZE);
@@ -79,7 +79,7 @@ export function sealChunk(
 
 /** Open a convergent chunk and verify both its plaintext length and CID. */
 export function openChunk(
-  knotKey: Uint8Array,
+  groupKey: Uint8Array,
   transferId: Uint8Array,
   index: number | bigint,
   offset: number | bigint,
@@ -90,7 +90,7 @@ export function openChunk(
   if (cidBytes.length !== 32) throw new Error("openChunk: cid must be 32 bytes");
   if (ciphertext.length <= TAG_SIZE || ciphertext.length > (512 << 10) + TAG_SIZE) throw new Error("openChunk: ciphertext length out of range");
   if (!Number.isInteger(plainLen) || plainLen <= 0 || plainLen > (512 << 10)) throw new Error("openChunk: plainLen out of range");
-  const chunkKey = deriveChunkKey(knotKey, cidBytes);
+  const chunkKey = deriveChunkKey(groupKey, cidBytes);
   const aad = chunkAad(transferId, index, offset, ciphertext.length);
   let plain: Uint8Array;
   try { plain = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).decrypt(ciphertext); }

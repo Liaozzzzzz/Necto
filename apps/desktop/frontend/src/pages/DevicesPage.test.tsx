@@ -11,7 +11,7 @@ function installBindings(overrides: Record<string, unknown> = {}) {
   ];
   const GetDevices = vi.fn(async () => devices);
   const JoinHub = vi.fn(async () => ({ device_id: "local-id", hub_url: "ws://nas:8080/ws/v1", sas: "123456", epoch: 1 }));
-  const CreatePairingInvitation = vi.fn(async () => ({ uri: "necto://pair?v=1&knot=test", qr_data_url: "data:image/png;base64,AA==", expires_at_ms: Date.now() + 300_000 }));
+  const CreatePairingInvitation = vi.fn(async () => ({ uri: "necto://pair?v=1&group=test", qr_data_url: "data:image/png;base64,AA==", expires_at_ms: Date.now() + 300_000 }));
   const PendingPairings = vi.fn(async () => []);
   const SendFiles = vi.fn(async (paths: string[]) => paths.map((path, i) => ({ path, name: path.split("/").pop() ?? path, transfer_id: `t${i}` })));
   const ChooseFilesToSend = vi.fn(async () => [{ path: "/tmp/a.txt", name: "a.txt", transfer_id: "t0" }]);
@@ -51,9 +51,9 @@ describe("DevicesPage", () => {
     );
 
     const input = await screen.findByLabelText("配对码");
-    await user.type(input, "necto://pair?v=1&knot=abc");
+    await user.type(input, "necto://pair?v=1&group=abc");
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
-    await waitFor(() => expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&knot=abc"));
+    await waitFor(() => expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&group=abc"));
     await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/配对成功/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe("DevicesPage", () => {
       />,
     );
 
-    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&group=abc");
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
     await waitFor(() => expect(JoinHub).toHaveBeenCalled());
     const subscription = (bindings.EventsOn.mock.calls as unknown as [string, (payload: {sas: string}) => void][])
@@ -194,7 +194,7 @@ describe("DevicesPage", () => {
       { timeout: 8000 },
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByDisplayValue("necto://pair?v=1&knot=test")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("necto://pair?v=1&group=test")).not.toBeInTheDocument();
   }, 10_000);
 
   it("shows the new SAS when the same candidate retries the pairing", async () => {
@@ -227,7 +227,7 @@ describe("DevicesPage", () => {
     expect(screen.getByRole("dialog", { name: "请核对新设备的验证码" })).toBeInTheDocument();
   });
 
-  it("rotates the knot key only after confirmation", async () => {
+  it("rotates the group key only after confirmation", async () => {
     const user = userEvent.setup();
     const bindings = installBindings();
     const refresh = vi.fn(async () => undefined);

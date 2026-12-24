@@ -70,7 +70,7 @@ class ServerConnection {
     const serverEphPublic = x25519.getPublicKey(serverEphPrivate);
     const ack: HelloAck = {
       deviceId: serverIdentity.deviceId, chosenVersion: 1, capabilities: 15, nonce: serverNonce,
-      serverTimeMs: 1766000000000, needsPairing: false, knotId: seq(0x30, 16), ephPub: serverEphPublic,
+      serverTimeMs: 1766000000000, needsPairing: false, groupId: seq(0x30, 16), ephPub: serverEphPublic,
       idPub: serverIdentity.ed25519Public,
     };
     const ackBody = encodeHelloAckBody(ack);

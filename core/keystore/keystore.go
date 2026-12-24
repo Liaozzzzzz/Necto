@@ -1,7 +1,7 @@
-// Package keystore persists the device identity and encrypted knot keys in the
+// Package keystore persists the device identity and encrypted group keys in the
 // device-local keys.db (docs/security.md §5.4). Every secret is sealed with
 // XChaCha20-Poly1305 under a 32-byte master key (KEK) supplied by a
-// KeyProvider; keys.db never contains a plaintext private key or knot key.
+// KeyProvider; keys.db never contains a plaintext private key or group key.
 //
 // This package deliberately does not generate or persist the KEK itself. On
 // Linux/NAS the explicit KeyfileProvider implements the documented --keyfile
@@ -43,7 +43,7 @@ var migrations embed.FS
 const (
 	identityVersion = 1
 	identityAADBase = "necto/1/keys/identity"
-	knotKeyAADBase  = "necto/1/keys/knot"
+	groupKeyAADBase  = "necto/1/keys/group"
 )
 
 var (
@@ -389,25 +389,25 @@ func identityAAD(deviceID []byte) []byte {
 	return out
 }
 
-func knotKeyAAD(knotID []byte, epoch uint32) []byte {
-	out := make([]byte, 0, len(knotKeyAADBase)+ids.KnotIDSize+4)
-	out = append(out, knotKeyAADBase...)
-	out = append(out, knotID...)
+func groupKeyAAD(groupID []byte, epoch uint32) []byte {
+	out := make([]byte, 0, len(groupKeyAADBase)+ids.GroupIDSize+4)
+	out = append(out, groupKeyAADBase...)
+	out = append(out, groupID...)
 	var b [4]byte
 	binary.BigEndian.PutUint32(b[:], epoch)
 	out = append(out, b[:]...)
 	return out
 }
 
-// StoreKnotKeys encrypts and persists one or more epoch keys. Re-storing an
+// StoreGroupKeys encrypts and persists one or more epoch keys. Re-storing an
 // existing epoch with the same key is idempotent; a different key for that
 // epoch is rejected with ErrKeyConflict instead of silently replacing it.
-func (s *Store) StoreKnotKeys(ctx context.Context, knotID []byte, entries []keygrant.KeyEntry) error {
-	if len(knotID) != ids.KnotIDSize {
-		return fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) StoreGroupKeys(ctx context.Context, groupID []byte, entries []keygrant.KeyEntry) error {
+	if len(groupID) != ids.GroupIDSize {
+		return fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	if len(entries) == 0 {
-		return errors.New("keystore: no knot keys to store")
+		return errors.New("keystore: no group keys to store")
 	}
 	seen := make(map[uint32]bool, len(entries))
 	for i, e := range entries {
@@ -431,27 +431,27 @@ func (s *Store) StoreKnotKeys(ctx context.Context, knotID []byte, entries []keyg
 	defer func() { _ = tx.Rollback() }()
 	now := time.Now().UnixMilli()
 	for _, e := range entries {
-		nonce, ct, err := crypto.SealRandom(s.kek, e.Key, knotKeyAAD(knotID, e.Epoch), rand.Reader)
+		nonce, ct, err := crypto.SealRandom(s.kek, e.Key, groupKeyAAD(groupID, e.Epoch), rand.Reader)
 		if err != nil {
 			return fmt.Errorf("keystore: seal epoch %d: %w", e.Epoch, err)
 		}
 		res, err := tx.ExecContext(ctx, `
-			INSERT INTO knot_keys(knot_id, epoch, nonce, ciphertext, stored_at_ms)
+			INSERT INTO group_keys(group_id, epoch, nonce, ciphertext, stored_at_ms)
 			VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT(knot_id, epoch) DO NOTHING`, knotID, e.Epoch, nonce, ct, now)
+			ON CONFLICT(group_id, epoch) DO NOTHING`, groupID, e.Epoch, nonce, ct, now)
 		if err != nil {
 			return fmt.Errorf("keystore: insert epoch %d: %w", e.Epoch, err)
 		}
 		n, _ := res.RowsAffected()
 		if n == 0 {
-			old, err := loadOneKnotKey(ctx, tx, s.kek, knotID, e.Epoch)
+			old, err := loadOneGroupKey(ctx, tx, s.kek, groupID, e.Epoch)
 			if err != nil {
 				return err
 			}
 			equal := subtle.ConstantTimeCompare(old, e.Key) == 1
 			crypto.Wipe(old)
 			if !equal {
-				return fmt.Errorf("%w: knot %x epoch %d", ErrKeyConflict, knotID, e.Epoch)
+				return fmt.Errorf("%w: group %x epoch %d", ErrKeyConflict, groupID, e.Epoch)
 			}
 		}
 	}
@@ -465,9 +465,9 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func loadOneKnotKey(ctx context.Context, q rowQuerier, kek, knotID []byte, epoch uint32) ([]byte, error) {
+func loadOneGroupKey(ctx context.Context, q rowQuerier, kek, groupID []byte, epoch uint32) ([]byte, error) {
 	var nonce, ct []byte
-	err := q.QueryRowContext(ctx, `SELECT nonce, ciphertext FROM knot_keys WHERE knot_id = ? AND epoch = ?`, knotID, epoch).
+	err := q.QueryRowContext(ctx, `SELECT nonce, ciphertext FROM group_keys WHERE group_id = ? AND epoch = ?`, groupID, epoch).
 		Scan(&nonce, &ct)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("keystore: key disappeared during transaction")
@@ -475,7 +475,7 @@ func loadOneKnotKey(ctx context.Context, q rowQuerier, kek, knotID []byte, epoch
 	if err != nil {
 		return nil, fmt.Errorf("keystore: read epoch %d: %w", epoch, err)
 	}
-	key, err := crypto.Open(kek, nonce, ct, knotKeyAAD(knotID, epoch))
+	key, err := crypto.Open(kek, nonce, ct, groupKeyAAD(groupID, epoch))
 	if err != nil {
 		return nil, fmt.Errorf("%w: epoch %d: %v", ErrWrongKey, epoch, err)
 	}
@@ -486,20 +486,20 @@ func loadOneKnotKey(ctx context.Context, q rowQuerier, kek, knotID []byte, epoch
 	return key, nil
 }
 
-// LoadKnotKeys decrypts all stored epoch keys for knotID, ordered by epoch.
+// LoadGroupKeys decrypts all stored epoch keys for groupID, ordered by epoch.
 // Call Wipe on every returned key when done with them.
-func (s *Store) LoadKnotKeys(ctx context.Context, knotID []byte) ([]keygrant.KeyEntry, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) LoadGroupKeys(ctx context.Context, groupID []byte) ([]keygrant.KeyEntry, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return nil, ErrClosed
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT epoch, nonce, ciphertext FROM knot_keys WHERE knot_id = ? ORDER BY epoch`, knotID)
+	rows, err := s.db.QueryContext(ctx, `SELECT epoch, nonce, ciphertext FROM group_keys WHERE group_id = ? ORDER BY epoch`, groupID)
 	if err != nil {
-		return nil, fmt.Errorf("keystore: query knot keys: %w", err)
+		return nil, fmt.Errorf("keystore: query group keys: %w", err)
 	}
 	defer rows.Close()
 	var out []keygrant.KeyEntry
@@ -508,13 +508,13 @@ func (s *Store) LoadKnotKeys(ctx context.Context, knotID []byte) ([]keygrant.Key
 		var nonce, ct []byte
 		if err := rows.Scan(&epoch, &nonce, &ct); err != nil {
 			wipeEntries(out)
-			return nil, fmt.Errorf("keystore: scan knot key: %w", err)
+			return nil, fmt.Errorf("keystore: scan group key: %w", err)
 		}
 		if epoch < 0 || epoch > int64(^uint32(0)) {
 			wipeEntries(out)
 			return nil, fmt.Errorf("keystore: invalid epoch %d", epoch)
 		}
-		key, err := crypto.Open(s.kek, nonce, ct, knotKeyAAD(knotID, uint32(epoch)))
+		key, err := crypto.Open(s.kek, nonce, ct, groupKeyAAD(groupID, uint32(epoch)))
 		if err != nil {
 			wipeEntries(out)
 			return nil, fmt.Errorf("%w: epoch %d: %v", ErrWrongKey, epoch, err)
@@ -523,7 +523,7 @@ func (s *Store) LoadKnotKeys(ctx context.Context, knotID []byte) ([]keygrant.Key
 	}
 	if err := rows.Err(); err != nil {
 		wipeEntries(out)
-		return nil, fmt.Errorf("keystore: read knot keys: %w", err)
+		return nil, fmt.Errorf("keystore: read group keys: %w", err)
 	}
 	if out == nil {
 		out = []keygrant.KeyEntry{}
@@ -531,51 +531,51 @@ func (s *Store) LoadKnotKeys(ctx context.Context, knotID []byte) ([]keygrant.Key
 	return out, nil
 }
 
-// DeleteKnotKeysBelow removes epochs strictly below beforeEpoch and returns
+// DeleteGroupKeysBelow removes epochs strictly below beforeEpoch and returns
 // the number of deleted rows. Callers apply the 30-day retention policy; this
 // method just performs the explicit epoch cutoff.
-func (s *Store) DeleteKnotKeysBelow(ctx context.Context, knotID []byte, beforeEpoch uint32) (int64, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return 0, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) DeleteGroupKeysBelow(ctx context.Context, groupID []byte, beforeEpoch uint32) (int64, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return 0, fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return 0, ErrClosed
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM knot_keys WHERE knot_id = ? AND epoch < ?`, knotID, beforeEpoch)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM group_keys WHERE group_id = ? AND epoch < ?`, groupID, beforeEpoch)
 	if err != nil {
-		return 0, fmt.Errorf("keystore: delete old knot keys: %w", err)
+		return 0, fmt.Errorf("keystore: delete old group keys: %w", err)
 	}
 	return res.RowsAffected()
 }
 
-// DeleteKnotKeys removes every stored epoch key for knotID. The desktop uses
-// it when the hub revokes this device, so no key for the old knot survives a
+// DeleteGroupKeys removes every stored epoch key for groupID. The desktop uses
+// it when the hub revokes this device, so no key for the old group survives a
 // return to the unpaired state.
-func (s *Store) DeleteKnotKeys(ctx context.Context, knotID []byte) (int64, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return 0, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) DeleteGroupKeys(ctx context.Context, groupID []byte) (int64, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return 0, fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return 0, ErrClosed
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM knot_keys WHERE knot_id = ?`, knotID)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM group_keys WHERE group_id = ?`, groupID)
 	if err != nil {
-		return 0, fmt.Errorf("keystore: delete knot keys: %w", err)
+		return 0, fmt.Errorf("keystore: delete group keys: %w", err)
 	}
 	return res.RowsAffected()
 }
 
-// DeleteKnotKeysExpired removes only keys that are both strictly below
-// belowEpoch and older than storedBeforeMs (using knot_keys.stored_at_ms).
+// DeleteGroupKeysExpired removes only keys that are both strictly below
+// belowEpoch and older than storedBeforeMs (using group_keys.stored_at_ms).
 // Callers pass currentEpoch-1 as belowEpoch so the previous epoch remains
 // decryptable for the protocol's min_accepted_epoch window.
-func (s *Store) DeleteKnotKeysExpired(ctx context.Context, knotID []byte, belowEpoch uint32, storedBeforeMs int64) (int64, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return 0, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) DeleteGroupKeysExpired(ctx context.Context, groupID []byte, belowEpoch uint32, storedBeforeMs int64) (int64, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return 0, fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -583,20 +583,20 @@ func (s *Store) DeleteKnotKeysExpired(ctx context.Context, knotID []byte, belowE
 		return 0, ErrClosed
 	}
 	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM knot_keys WHERE knot_id = ? AND epoch < ? AND stored_at_ms < ?`,
-		knotID, belowEpoch, storedBeforeMs)
+		`DELETE FROM group_keys WHERE group_id = ? AND epoch < ? AND stored_at_ms < ?`,
+		groupID, belowEpoch, storedBeforeMs)
 	if err != nil {
-		return 0, fmt.Errorf("keystore: delete expired knot keys: %w", err)
+		return 0, fmt.Errorf("keystore: delete expired group keys: %w", err)
 	}
 	return res.RowsAffected()
 }
 
-// KnotKeyStoredAt reports when an epoch key was stored. The boolean is false
+// GroupKeyStoredAt reports when an epoch key was stored. The boolean is false
 // when the epoch is absent (for example after retention cleanup). Callers use
 // the timestamp to decide whether a scheduled rotation is due.
-func (s *Store) KnotKeyStoredAt(ctx context.Context, knotID []byte, epoch uint32) (int64, bool, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return 0, false, fmt.Errorf("keystore: knot_id is %d bytes, want %d", len(knotID), ids.KnotIDSize)
+func (s *Store) GroupKeyStoredAt(ctx context.Context, groupID []byte, epoch uint32) (int64, bool, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return 0, false, fmt.Errorf("keystore: group_id is %d bytes, want %d", len(groupID), ids.GroupIDSize)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -605,13 +605,13 @@ func (s *Store) KnotKeyStoredAt(ctx context.Context, knotID []byte, epoch uint32
 	}
 	var storedAt int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT stored_at_ms FROM knot_keys WHERE knot_id = ? AND epoch = ?`, knotID, epoch).
+		`SELECT stored_at_ms FROM group_keys WHERE group_id = ? AND epoch = ?`, groupID, epoch).
 		Scan(&storedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("keystore: read knot key stored time: %w", err)
+		return 0, false, fmt.Errorf("keystore: read group key stored time: %w", err)
 	}
 	return storedAt, true, nil
 }

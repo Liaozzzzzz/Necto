@@ -20,7 +20,7 @@ func TestAdoptLocalGroupOnlyOnEmptyServerAndRoundTripsOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knot, err := ids.NewKnotID()
+	group, err := ids.NewGroupID()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,17 +30,17 @@ func TestAdoptLocalGroupOnlyOnEmptyServerAndRoundTripsOnRestart(t *testing.T) {
 		{DeviceID: a.DeviceID, Name: "Laptop", Platform: 1, IDPub: a.Ed25519Public, XPub: a.X25519Public, JoinedAtMs: 1000},
 		{DeviceID: b.DeviceID, Name: "Phone", Platform: 3, IDPub: b.Ed25519Public, XPub: b.X25519Public, JoinedAtMs: 1001},
 	}
-	if err := r.AdoptLocalGroup(ctx, knot, 1, members); err != nil {
+	if err := r.AdoptLocalGroup(ctx, group, 1, members); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(r.KnotID(), knot) || r.Epoch() != 1 || r.MinAcceptedEpoch() != 1 {
-		t.Fatalf("adopted state knot=%x epoch=%d min=%d", r.KnotID(), r.Epoch(), r.MinAcceptedEpoch())
+	if !bytes.Equal(r.GroupID(), group) || r.Epoch() != 1 || r.MinAcceptedEpoch() != 1 {
+		t.Fatalf("adopted state group=%x epoch=%d min=%d", r.GroupID(), r.Epoch(), r.MinAcceptedEpoch())
 	}
 	stored, err := st.ListMembers(ctx, true)
 	if err != nil || len(stored) != 2 {
 		t.Fatalf("members = %d, %v", len(stored), err)
 	}
-	if err := r.AdoptLocalGroup(ctx, knot, 1, members); !errors.Is(err, ErrGroupNotEmpty) {
+	if err := r.AdoptLocalGroup(ctx, group, 1, members); !errors.Is(err, ErrGroupNotEmpty) {
 		t.Fatalf("second adopt error = %v, want ErrGroupNotEmpty", err)
 	}
 	if err := r.Close(); err != nil {
@@ -56,8 +56,8 @@ func TestAdoptLocalGroupOnlyOnEmptyServerAndRoundTripsOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(reopened.KnotID(), knot) || reopened.Epoch() != 1 {
-		t.Fatalf("reopened runtime changed adopted group: %x, %d", reopened.KnotID(), reopened.Epoch())
+	if !bytes.Equal(reopened.GroupID(), group) || reopened.Epoch() != 1 {
+		t.Fatalf("reopened runtime changed adopted group: %x, %d", reopened.GroupID(), reopened.Epoch())
 	}
 }
 

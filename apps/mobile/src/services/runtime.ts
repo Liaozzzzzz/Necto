@@ -1085,7 +1085,7 @@ export class MobileRuntime {
       url: LOCAL_GROUP_URL,
       deviceId: encodeBase64(this.identity.deviceId),
       ed25519Public: encodeBase64(this.identity.ed25519Public),
-      knotId: encodeBase64(secureRandomBytes(16)),
+      groupId: encodeBase64(secureRandomBytes(16)),
     };
     const key = secureRandomBytes(32);
     this.binding = binding;
@@ -1297,7 +1297,7 @@ export class MobileRuntime {
     this.invitations = [];
     const {invitation, token} = createInvitation({
       identity: this.identity,
-      knotId: decodeBase64(this.binding.knotId),
+      groupId: decodeBase64(this.binding.groupId),
       keyEntries: this.state.keys.map((entry) => ({epoch: entry.epoch, key: entry.key.slice()})),
       epoch, ttlMs: PAIRING_INVITE_TTL_MS, nowMs: now,
     });
@@ -1423,7 +1423,7 @@ export class MobileRuntime {
     let server: QuicServer | null = null;
     try {
       server = await QuicServer.listen(quicBridge, bindAddress ?? '0.0.0.0:0', {
-        identity: this.identity, capabilities: CAPABILITIES, knotId: decodeBase64(this.binding.knotId), keyEpoch,
+        identity: this.identity, capabilities: CAPABILITIES, groupId: decodeBase64(this.binding.groupId), keyEpoch,
         allowPairing: true,
         peerLookup: (id) => this.lanPeerKey(id),
         acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
@@ -1526,7 +1526,7 @@ export class MobileRuntime {
     try {
       server = await QuicServer.listen(quicBridge, bindAddress ?? '0.0.0.0:0', {
         identity: this.identity, capabilities: CAPABILITIES,
-        knotId: new Uint8Array(16), keyEpoch: 0, allowPairing: true,
+        groupId: new Uint8Array(16), keyEpoch: 0, allowPairing: true,
         peerLookup: () => undefined, acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
       });
       if (generation !== this.unpairedGeneration || this.binding || this.paused) {
@@ -1666,7 +1666,7 @@ export class MobileRuntime {
       const binding = this.binding;
       if (!binding.quicUrl) return;
       listener = await RelayListener.connect(quicBridge, binding.quicUrl, {
-        identity: this.identity, capabilities: CAPABILITIES, knotId: decodeBase64(binding.knotId),
+        identity: this.identity, capabilities: CAPABILITIES, groupId: decodeBase64(binding.groupId),
         keyEpoch, serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
         peerLookup: (id) => {
           const peers = this.state?.peers ?? [];
@@ -2052,7 +2052,7 @@ export class MobileRuntime {
       identity: this.identity,
       hub: {
         url: '', deviceId: transport.result.peerDeviceId,
-        ed25519Public: transport.result.peerEd25519Public, knotId: decodeBase64(this.binding.knotId),
+        ed25519Public: transport.result.peerEd25519Public, groupId: decodeBase64(this.binding.groupId),
       },
       keys: this.state.keys, nextSeq: this.state.nextSeq,
       originSeqs: this.state.originSeqs,
@@ -2295,7 +2295,7 @@ export class MobileRuntime {
 
   /**
    * The hub rejected this device because its membership was revoked. Drop all
-   * knot-specific state and return to the pairing screen; the identity and
+   * group-specific state and return to the pairing screen; the identity and
    * local history stay on the device for a future pairing.
    */
   private async handleRevoked(cause: unknown): Promise<void> {
@@ -2759,10 +2759,10 @@ export class MobileRuntime {
     const newEpoch = previousEpoch + 1;
     const newKey = secureRandomBytes(32);
     const now = Date.now();
-    const knotId = decodeBase64(this.binding.knotId);
+    const groupId = decodeBase64(this.binding.groupId);
     for (const peer of remaining) {
       const grant = sealKeyGrant({
-        knotId: knotId.slice(), recipientDeviceId: peer.deviceId.slice(),
+        groupId: groupId.slice(), recipientDeviceId: peer.deviceId.slice(),
         recipientXPub: peer.xPub!, epoch: newEpoch,
         entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: secureRandomBytes,
       });
@@ -2863,7 +2863,7 @@ export class MobileRuntime {
       const response = await fetch(`${endpoints.httpBase}/api/group/bind`, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          token: tokenText, knot_id: encodeBase64(decodeBase64(this.binding.knotId)),
+          token: tokenText, group_id: encodeBase64(decodeBase64(this.binding.groupId)),
           epoch, members,
         }),
       });
@@ -2879,12 +2879,12 @@ export class MobileRuntime {
     } else {
       const response = await fetch(`${endpoints.httpBase}/api/group/info`);
       const payload = await response.json() as {
-        knot_id?: string; device_id?: string; ed25519_public?: string;
+        group_id?: string; device_id?: string; ed25519_public?: string;
         error?: {code?: string; message?: string};
       };
       if (!response.ok) throw new Error(payload.error?.message || `读取服务器设备组信息失败（HTTP ${response.status}）`);
-      if (!payload.knot_id ||
-          !sameBytes(decodeBase64(payload.knot_id), decodeBase64(this.binding.knotId))) {
+      if (!payload.group_id ||
+          !sameBytes(decodeBase64(payload.group_id), decodeBase64(this.binding.groupId))) {
         throw new Error('这台服务器还没有绑定当前局域网设备组；请先在主设备上用一次性令牌完成绑定。');
       }
       serverID = payload.device_id ?? '';
@@ -2897,7 +2897,7 @@ export class MobileRuntime {
     }
     this.binding = {
       url: endpoints.wsUrl, deviceId: serverID, ed25519Public: serverPub,
-      knotId: this.binding.knotId,
+      groupId: this.binding.groupId,
     };
     await AsyncStorage.setItem(BINDING_KEY, JSON.stringify(this.binding));
     this.phase = 'connecting';
@@ -4164,9 +4164,9 @@ export class MobileRuntime {
         !native.finishPreparedFile || !native.closePreparedFile) {
       return Promise.reject(new Error('当前版本不支持原生分享编码，请更新 Necto。'));
     }
-    return session.sendPreparedFile(async ({transferId, epoch: _epoch, knotKey}) => {
+    return session.sendPreparedFile(async ({transferId, epoch: _epoch, groupKey}) => {
       const prepared = await native.prepareSharedFile!(
-        item.id, encodeBase64(knotKey), encodeBase64(transferId),
+        item.id, encodeBase64(groupKey), encodeBase64(transferId),
       );
       return {
         size: prepared.size,

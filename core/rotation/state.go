@@ -20,13 +20,13 @@ var (
 	// ErrKeyConflict means a grant proposes a different key for an epoch that
 	// is already installed locally.
 	ErrKeyConflict = errors.New("rotation: conflicting key for an existing epoch")
-	// ErrGrantForOtherKnot means a KeyGrant names a different knot.
-	ErrGrantForOtherKnot = errors.New("rotation: KeyGrant names a different knot")
+	// ErrGrantForOtherGroup means a KeyGrant names a different group.
+	ErrGrantForOtherGroup = errors.New("rotation: KeyGrant names a different group")
 	// ErrGrantForOtherDevice means a KeyGrant was addressed to another device.
 	ErrGrantForOtherDevice = errors.New("rotation: KeyGrant was addressed to another device")
 )
 
-// EpochState is the in-memory keyring for one locally known knot. It enforces
+// EpochState is the in-memory keyring for one locally known group. It enforces
 // the accepted-epoch window and refuses to replace an epoch key with a
 // different value. Persistence is the caller's job (for example via
 // core/keystore): callers save the accepted entries or replace their persisted
@@ -35,7 +35,7 @@ var (
 // EpochState is intentionally transport-independent. Feed it accepted KeyGrants
 // with AcceptGrant, or the initiator's own Plan with InstallPlan.
 type EpochState struct {
-	knotID           []byte
+	groupID           []byte
 	deviceID         []byte
 	currentEpoch     uint32
 	minAcceptedEpoch uint32
@@ -45,9 +45,9 @@ type EpochState struct {
 // NewEpochState builds a keyring from currentEpoch and its key entries. The
 // current epoch must be present. The accepted window starts at current-1
 // (or 0 when current is 0).
-func NewEpochState(knotID, deviceID []byte, currentEpoch uint32, entries []keygrant.KeyEntry) (*EpochState, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes, want %d", ErrBadRotation, len(knotID), ids.KnotIDSize)
+func NewEpochState(groupID, deviceID []byte, currentEpoch uint32, entries []keygrant.KeyEntry) (*EpochState, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes, want %d", ErrBadRotation, len(groupID), ids.GroupIDSize)
 	}
 	if len(deviceID) != ids.DeviceIDSize {
 		return nil, fmt.Errorf("%w: device_id is %d bytes, want %d", ErrBadRotation, len(deviceID), ids.DeviceIDSize)
@@ -56,7 +56,7 @@ func NewEpochState(knotID, deviceID []byte, currentEpoch uint32, entries []keygr
 		return nil, fmt.Errorf("%w: no epoch keys", ErrBadRotation)
 	}
 	s := &EpochState{
-		knotID:   append([]byte(nil), knotID...),
+		groupID:   append([]byte(nil), groupID...),
 		deviceID: append([]byte(nil), deviceID...),
 		keys:     make(map[uint32][]byte, len(entries)),
 	}
@@ -109,7 +109,7 @@ func (s *EpochState) KeyForEpoch(epoch uint32) ([]byte, error) {
 }
 
 // InstallPlan applies the initiator's own rotation plan. It accepts only the
-// immediate next epoch (plan.Epoch == current+1) and the plan's knot. Recipient
+// immediate next epoch (plan.Epoch == current+1) and the plan's group. Recipient
 // Grants are not consulted here; they are queued by the caller.
 func (s *EpochState) InstallPlan(p *Plan) error {
 	if p == nil {
@@ -118,8 +118,8 @@ func (s *EpochState) InstallPlan(p *Plan) error {
 	if len(p.Key) != crypto.KeySize {
 		return fmt.Errorf("%w: plan key is %d bytes", ErrBadRotation, len(p.Key))
 	}
-	if !bytesEqual(p.Rotate.KnotID, s.knotID) {
-		return fmt.Errorf("%w: plan names another knot", ErrBadRotation)
+	if !bytesEqual(p.Rotate.GroupID, s.groupID) {
+		return fmt.Errorf("%w: plan names another group", ErrBadRotation)
 	}
 	if err := p.Rotate.Validate(); err != nil {
 		return err
@@ -145,7 +145,7 @@ func (s *EpochState) InstallPlan(p *Plan) error {
 	return nil
 }
 
-// AcceptGrant validates a KeyGrant for this device/knot, decrypts its key
+// AcceptGrant validates a KeyGrant for this device/group, decrypts its key
 // material with xPrivate, installs the keys without changing a conflicting
 // existing epoch, and returns the KeyAck to send back.
 func (s *EpochState) AcceptGrant(g keygrant.Grant, xPrivate []byte) (keygrant.KeyAck, error) {
@@ -153,8 +153,8 @@ func (s *EpochState) AcceptGrant(g keygrant.Grant, xPrivate []byte) (keygrant.Ke
 	if err := g.Validate(); err != nil {
 		return zero, err
 	}
-	if !bytesEqual(g.KnotID, s.knotID) {
-		return zero, ErrGrantForOtherKnot
+	if !bytesEqual(g.GroupID, s.groupID) {
+		return zero, ErrGrantForOtherGroup
 	}
 	if !bytesEqual(g.GrantTo, s.deviceID) {
 		return zero, ErrGrantForOtherDevice

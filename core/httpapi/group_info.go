@@ -5,7 +5,7 @@ import (
 )
 
 type GroupInfoResult struct {
-	KnotID        []byte `json:"knot_id"`
+	GroupID        []byte `json:"group_id"`
 	DeviceID      []byte `json:"device_id"`
 	Ed25519Public []byte `json:"ed25519_public"`
 }

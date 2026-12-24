@@ -18,8 +18,8 @@ var (
 	ErrNotMember = errors.New("store: device is not a member")
 	// ErrMemberRevoked means the device exists but its state is revoked.
 	ErrMemberRevoked = errors.New("store: device is revoked")
-	// ErrKnotMismatch means a member or envelope belongs to another knot.
-	ErrKnotMismatch = errors.New("store: member belongs to another knot")
+	// ErrGroupMismatch means a member or envelope belongs to another group.
+	ErrGroupMismatch = errors.New("store: member belongs to another group")
 	// ErrInvalidMember means a member row or lookup argument is malformed.
 	ErrInvalidMember = errors.New("store: invalid member")
 	// ErrInvalidEnvelope means an envelope cannot enter the hub queue.
@@ -30,7 +30,7 @@ var (
 // revoked. []byte fields are copies of the BLOB columns.
 type Member struct {
 	DeviceID     []byte
-	KnotID       []byte
+	GroupID       []byte
 	Name         string
 	Platform     uint8
 	IDPub        []byte
@@ -50,8 +50,8 @@ func validateMember(m Member) error {
 	if len(m.DeviceID) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: device_id is %d bytes", ErrInvalidMember, len(m.DeviceID))
 	}
-	if len(m.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes", ErrInvalidMember, len(m.KnotID))
+	if len(m.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes", ErrInvalidMember, len(m.GroupID))
 	}
 	if len(m.IDPub) != 32 || len(m.XPub) != 32 {
 		return fmt.Errorf("%w: public keys must be 32 bytes (id=%d x=%d)", ErrInvalidMember, len(m.IDPub), len(m.XPub))
@@ -68,7 +68,7 @@ func validateMember(m Member) error {
 	return nil
 }
 
-const memberColumns = `device_id, knot_id, name, platform, id_pub, x_pub, capabilities,
+const memberColumns = `device_id, group_id, name, platform, id_pub, x_pub, capabilities,
 	joined_at_ms, last_seen_ms, state, revoked_at_ms, revoked_by`
 
 type rowScanner interface{ Scan(...any) error }
@@ -77,7 +77,7 @@ func scanMember(row rowScanner) (Member, error) {
 	var m Member
 	var platform int
 	var lastSeen, revokedAt sql.NullInt64
-	if err := row.Scan(&m.DeviceID, &m.KnotID, &m.Name, &platform, &m.IDPub, &m.XPub,
+	if err := row.Scan(&m.DeviceID, &m.GroupID, &m.Name, &platform, &m.IDPub, &m.XPub,
 		&m.Capabilities, &m.JoinedAtMs, &lastSeen, &m.State, &revokedAt, &m.RevokedBy); err != nil {
 		return Member{}, err
 	}
@@ -96,7 +96,7 @@ func scanMember(row rowScanner) (Member, error) {
 	return m, nil
 }
 
-// CreateMember inserts a new active member. Public keys and knot_id are
+// CreateMember inserts a new active member. Public keys and group_id are
 // immutable in this schema; changing a key requires revoking the old device
 // and admitting a new one.
 func (s *Store) CreateMember(ctx context.Context, m Member) error {
@@ -128,10 +128,10 @@ func (s *Store) CreateMember(ctx context.Context, m Member) error {
 		revokedBy = m.RevokedBy
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO members(device_id,knot_id,name,platform,id_pub,x_pub,capabilities,
+		`INSERT INTO members(device_id,group_id,name,platform,id_pub,x_pub,capabilities,
 		 joined_at_ms,last_seen_ms,state,revoked_at_ms,revoked_by)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.DeviceID, m.KnotID, m.Name, m.Platform, m.IDPub, m.XPub, m.Capabilities,
+		m.DeviceID, m.GroupID, m.Name, m.Platform, m.IDPub, m.XPub, m.Capabilities,
 		m.JoinedAtMs, nullableInt64(m.LastSeenMs), m.State, revokedAt, revokedBy); err != nil {
 		return fmt.Errorf("store: insert member: %w", err)
 	}
@@ -320,7 +320,7 @@ func (s *Store) RevokeMember(ctx context.Context, deviceID []byte, nowMs int64, 
 }
 
 // ReactivateMember re-admits a previously revoked member after a fresh,
-// invitation-authorized pairing. The device id, knot and public keys must
+// invitation-authorized pairing. The device id, group and public keys must
 // match the revoked row; profile fields and the join timestamp are refreshed.
 // An already-active member is a no-op with the same identity check.
 func (s *Store) ReactivateMember(ctx context.Context, m Member) error {
@@ -338,19 +338,19 @@ func (s *Store) ReactivateMember(ctx context.Context, m Member) error {
 		return fmt.Errorf("store: begin member reactivate: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var knotID, idPub, xPub []byte
+	var groupID, idPub, xPub []byte
 	var state int
 	err = tx.QueryRowContext(ctx,
-		`SELECT knot_id, id_pub, x_pub, state FROM members WHERE device_id = ?`, m.DeviceID).
-		Scan(&knotID, &idPub, &xPub, &state)
+		`SELECT group_id, id_pub, x_pub, state FROM members WHERE device_id = ?`, m.DeviceID).
+		Scan(&groupID, &idPub, &xPub, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotMember
 	}
 	if err != nil {
 		return fmt.Errorf("store: read member for reactivation: %w", err)
 	}
-	if !bytes.Equal(knotID, m.KnotID) || !bytes.Equal(idPub, m.IDPub) || !bytes.Equal(xPub, m.XPub) {
-		return fmt.Errorf("%w: revoked member keys or knot differ", ErrInvalidMember)
+	if !bytes.Equal(groupID, m.GroupID) || !bytes.Equal(idPub, m.IDPub) || !bytes.Equal(xPub, m.XPub) {
+		return fmt.Errorf("%w: revoked member keys or group differ", ErrInvalidMember)
 	}
 	if state == 0 {
 		return nil

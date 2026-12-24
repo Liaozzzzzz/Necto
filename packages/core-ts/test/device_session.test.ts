@@ -84,14 +84,14 @@ async function waitFor(condition: () => boolean, what = "condition", timeoutMs =
 
 const hubId = new Uint8Array(16).fill(0xab);
 const hubEd = generateIdentity().ed25519Public;
-const knotId = new Uint8Array(16).fill(0x11);
+const groupId = new Uint8Array(16).fill(0x11);
 const k1 = new Uint8Array(32).fill(1);
 
 function baseSession(
   identity: DeviceIdentity, transport: FakeTransport, extra: Partial<Parameters<typeof DeviceSession.connect>[0]> = {},
 ): Promise<DeviceSession> {
   return DeviceSession.connect({
-    identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, knotId },
+    identity, hub: { url: "ws://example/ws/v1", deviceId: hubId, ed25519Public: hubEd, groupId },
     keys: [{ epoch: 1, key: k1 }], transport, nowMs: () => 1_766_000_000_000, random: (n) => new Uint8Array(n).fill(9),
     ...extra,
   });
@@ -118,7 +118,7 @@ function clipEnvelope(sender: DeviceIdentity, text: string, seq: number, sensiti
     sensitive, preview: text, mime: "text/plain", pinned: false, ttlMs: 0, ts: now, schema: 1,
   });
   const header: EnvelopeHeader = {
-    knotId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
+    groupId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
     recipients: [], bodyType: MessageTypes.ClipPut,
   };
   return { env: sealEnvelopeCBOR(header, k1, sender.ed25519Seed, body), header, eventId };
@@ -265,7 +265,7 @@ describe("DeviceSession", () => {
     session.start();
     const k2 = new Uint8Array(32).fill(2);
     const grant = sealKeyGrant({
-      knotId, recipientDeviceId: identity.deviceId, recipientXPub: identity.x25519Public,
+      groupId, recipientDeviceId: identity.deviceId, recipientXPub: identity.x25519Public,
       epoch: 2, entries: [{ epoch: 2, key: k2 }], issuedAtMs: 1_766_000_000_000,
       random: (n) => new Uint8Array(n).fill(7),
     });
@@ -303,7 +303,7 @@ describe("DeviceSession", () => {
       chunkCount: offer.chunkCount, ok: true,
     });
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x66),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x66),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, doneBody);
@@ -332,7 +332,7 @@ describe("DeviceSession", () => {
     const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
     expect(transport.chunks).toHaveLength(0);
     const acceptEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x68),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x68),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileAccept, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileAccept({
@@ -341,7 +341,7 @@ describe("DeviceSession", () => {
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(acceptEnv) });
     await waitFor(() => transport.chunks.length === offer.chunkCount, "lazy chunks after FileAccept");
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x69),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x69),
       sentAtMs: 1_766_000_000_002, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileDone({
@@ -386,7 +386,7 @@ describe("DeviceSession", () => {
     expect(bytesProgress[bytesProgress.length - 1]).toBe(data.length);
 
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6d),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6d),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileDone({
@@ -433,7 +433,7 @@ describe("DeviceSession", () => {
     const offerEnv = transport.sentEnvelopes.map(decodeEnvelope).find((e) => e.bodyType === MessageTypes.FileOffer)!;
     const offer = decodeFileOffer(openEnvelope(offerEnv, k1, sender.ed25519Public).msgBytes);
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6e),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6e),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileDone({
@@ -490,7 +490,7 @@ describe("DeviceSession", () => {
       const parts = fastCdcSplit(data);
       let offset = 0;
       const frames = parts.map((part, index) => {
-        const sealed = sealChunk(ctx.knotKey, ctx.transferId, index, offset, part);
+        const sealed = sealChunk(ctx.groupKey, ctx.transferId, index, offset, part);
         const frame = encodeChunkFrame({
           transferId: ctx.transferId, index, offset,
           chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
@@ -536,7 +536,7 @@ describe("DeviceSession", () => {
     expect(computeManifestId(manifest)).toEqual(offer.manifestDigest);
 
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6f),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x6f),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileDone({
@@ -568,7 +568,7 @@ describe("DeviceSession", () => {
       const parts = fastCdcSplit(data);
       let offset = 0;
       const frames = parts.map((part, index) => {
-        const sealed = sealChunk(ctx.knotKey, ctx.transferId, index, offset, part);
+        const sealed = sealChunk(ctx.groupKey, ctx.transferId, index, offset, part);
         const frame = encodeChunkFrame({
           transferId: ctx.transferId, index, offset,
           chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
@@ -621,7 +621,7 @@ describe("DeviceSession", () => {
     expect(offer.chunks).toBeUndefined();
     expect(offer.manifest).toBeTruthy();
     const doneEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x70),
+      groupId, epoch: 1, sender: receiver.deviceId.slice(), msgId: new Uint8Array(16).fill(0x70),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [sender.deviceId.slice()],
       bodyType: MessageTypes.FileDone, threadId: offer.transferId.slice(),
     }, k1, receiver.ed25519Seed, encodeFileDone({
@@ -693,7 +693,7 @@ describe("DeviceSession notification mirror", () => {
 
     const incoming = encodeNotifyPut({...put, text: "from laptop"});
     const incomingEnv = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x71),
+      groupId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x71),
       sentAtMs: 1_766_000_000_001, ttlMs: 0, recipients: [], bodyType: MessageTypes.NotifyPut,
     }, k1, laptop.ed25519Seed, incoming);
     transport.push({kind: SealedKind.Envelope, payload: encodeEnvelope(incomingEnv)});
@@ -718,7 +718,7 @@ describe("DeviceSession notification mirror", () => {
       notificationId, text: "On my way too", sentAtMs: 1_766_000_000_002,
     });
     const replyIn = sealEnvelopeCBOR({
-      knotId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x72),
+      groupId, epoch: 1, sender: laptop.deviceId.slice(), msgId: new Uint8Array(16).fill(0x72),
       sentAtMs: 1_766_000_000_002, ttlMs: 0, recipients: [phone.deviceId.slice()],
       bodyType: MessageTypes.NotifyReply,
     }, k1, laptop.ed25519Seed, incomingReply);
@@ -932,7 +932,7 @@ function richClipEnvelope(sender: DeviceIdentity, kind: number, inline: Uint8Arr
     sensitive: false, preview: "rich preview", mime: undefined, pinned: false, ttlMs: 0, ts: now, schema: 1,
   });
   const header: EnvelopeHeader = {
-    knotId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
+    groupId, epoch: 1, sender: sender.deviceId.slice(), msgId, sentAtMs: now, ttlMs: 0,
     recipients: [], bodyType: MessageTypes.ClipPut,
   };
   return { env: sealEnvelopeCBOR(header, k1, sender.ed25519Seed, body), header, eventId };
@@ -1079,7 +1079,7 @@ describe("DeviceSession clipboard controls", () => {
     const now = 1_766_000_000_000;
     const eventId = new Uint8Array(16).fill(7);
     const header = (fill: number, bodyType: number): EnvelopeHeader => ({
-      knotId, epoch: 1, sender: sender.deviceId.slice(), msgId: uuidV7(now, new Uint8Array(10).fill(fill)),
+      groupId, epoch: 1, sender: sender.deviceId.slice(), msgId: uuidV7(now, new Uint8Array(10).fill(fill)),
       sentAtMs: now, ttlMs: 0, recipients: [], bodyType,
     });
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(

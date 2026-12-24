@@ -106,7 +106,7 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 	}
 	defer corecrypto.Wipe(key)
 	prepared, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
-		KnotKey: key, Name: filepath.Base(path), Epoch: epoch,
+		GroupKey: key, Name: filepath.Base(path), Epoch: epoch,
 		CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
 	}, s.chunks)
 	if err != nil {
@@ -300,7 +300,7 @@ func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient,
 		return err
 	}
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...), Epoch: epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...), Epoch: epoch,
 		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
 		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
 		BodyType: typ, ThreadID: append([]byte(nil), threadID...),

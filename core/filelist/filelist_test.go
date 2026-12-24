@@ -37,7 +37,7 @@ func prepared(t *testing.T, name string, data []byte) transfer.PreparedDrop {
 	store := &memChunks{}
 	key := bytes.Repeat([]byte{7}, 32)
 	p, err := transfer.PrepareDrop(context.Background(), bytes.NewReader(data), transfer.DropOptions{
-		KnotKey: key, Name: name, Epoch: 1, KeepSeed: true,
+		GroupKey: key, Name: name, Epoch: 1, KeepSeed: true,
 	}, store)
 	if err != nil {
 		t.Fatal(err)

@@ -55,7 +55,7 @@ func TestScheduledRotationRunsWhenCurrentEpochKeyIsOldEnough(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ks.Close() })
-	if err := ks.StoreKnotKeys(ctx, h.rt.KnotID(), []keygrant.KeyEntry{{Epoch: h.rt.Epoch(), Key: key}}); err != nil {
+	if err := ks.StoreGroupKeys(ctx, h.rt.GroupID(), []keygrant.KeyEntry{{Epoch: h.rt.Epoch(), Key: key}}); err != nil {
 		t.Fatal(err)
 	}
 	// Age the stored key past the 90-day schedule through the same DB file.
@@ -64,14 +64,14 @@ func TestScheduledRotationRunsWhenCurrentEpochKeyIsOldEnough(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldMs := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
-	if _, err := raw.ExecContext(ctx, `UPDATE knot_keys SET stored_at_ms = ?`, oldMs); err != nil {
+	if _, err := raw.ExecContext(ctx, `UPDATE group_keys SET stored_at_ms = ?`, oldMs); err != nil {
 		_ = raw.Close()
 		t.Fatal(err)
 	}
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	storedAt, ok, err := ks.KnotKeyStoredAt(ctx, h.rt.KnotID(), h.rt.Epoch())
+	storedAt, ok, err := ks.GroupKeyStoredAt(ctx, h.rt.GroupID(), h.rt.Epoch())
 	if err != nil || !ok || storedAt != oldMs {
 		t.Fatalf("seeded stored_at = %d, %v, %v; want %d", storedAt, ok, err, oldMs)
 	}

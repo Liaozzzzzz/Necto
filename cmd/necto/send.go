@@ -97,7 +97,7 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 	})
 	if err != nil {

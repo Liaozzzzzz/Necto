@@ -15,7 +15,7 @@ export interface StoredBinding {
   quicUrl?: string;
   deviceId: string;
   ed25519Public: string;
-  knotId: string;
+  groupId: string;
 }
 
 export interface HistoryEntry {
@@ -86,7 +86,7 @@ export function parseBinding(text: string | null): StoredBinding | null {
       typeof raw.url !== 'string' ||
       typeof raw.deviceId !== 'string' ||
       typeof raw.ed25519Public !== 'string' ||
-      typeof raw.knotId !== 'string'
+      typeof raw.groupId !== 'string'
     ) {
       return null;
     }
@@ -95,7 +95,7 @@ export function parseBinding(text: string | null): StoredBinding | null {
       quicUrl: typeof raw.quicUrl === 'string' ? raw.quicUrl : undefined,
       deviceId: raw.deviceId,
       ed25519Public: raw.ed25519Public,
-      knotId: raw.knotId,
+      groupId: raw.groupId,
     };
   } catch {
     return null;
@@ -107,7 +107,7 @@ export function storedToHub(binding: StoredBinding): HubBindingInfo {
     url: binding.url,
     deviceId: decodeBase64(binding.deviceId),
     ed25519Public: decodeBase64(binding.ed25519Public),
-    knotId: decodeBase64(binding.knotId),
+    groupId: decodeBase64(binding.groupId),
   };
 }
 
@@ -120,7 +120,7 @@ export function bindingFromJoinResult(
     quicUrl,
     deviceId: encodeBase64(result.hub.deviceId),
     ed25519Public: encodeBase64(result.hub.ed25519Public),
-    knotId: encodeBase64(result.knotId),
+    groupId: encodeBase64(result.groupId),
   };
 }
 

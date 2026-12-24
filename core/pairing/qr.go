@@ -34,7 +34,7 @@ var pairBase32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 // optional. Token is the raw one-time join token; it must not be logged or
 // persisted by the joining device either.
 type URI struct {
-	KnotID          []byte
+	GroupID          []byte
 	InviterDeviceID []byte
 	Token           []byte
 	ExpiresAtMs     int64
@@ -81,7 +81,7 @@ func (i *Invitation) URI(token []byte, opts URIOptions) (string, error) {
 	i.mu.Lock()
 	used := i.used
 	tokenHash := i.tokenHash
-	knotID := append([]byte(nil), i.knotID...)
+	groupID := append([]byte(nil), i.groupID...)
 	inviterID := append([]byte(nil), i.inviterID...)
 	expiresAt := i.expiresAtMs
 	i.mu.Unlock()
@@ -93,7 +93,7 @@ func (i *Invitation) URI(token []byte, opts URIOptions) (string, error) {
 		return "", ErrBadToken
 	}
 	u := URI{
-		KnotID: knotID, InviterDeviceID: inviterID, Token: append([]byte(nil), token...),
+		GroupID: groupID, InviterDeviceID: inviterID, Token: append([]byte(nil), token...),
 		ExpiresAtMs: expiresAt, Host: opts.Host, WebPort: opts.WebPort, QUICPort: opts.QUICPort,
 		Fingerprint: append([]byte(nil), opts.Fingerprint...),
 		HubURL:      opts.HubURL, HubQUICURL: opts.HubQUICURL,
@@ -122,7 +122,7 @@ func (u URI) Encode() (string, error) {
 	}
 	q := url.Values{}
 	q.Set("v", "1")
-	q.Set("knot", encodePairBase32(u.KnotID))
+	q.Set("knot", encodePairBase32(u.GroupID)) // wire/QR parameter name is frozen by the vectors
 	q.Set("inv", encodePairBase32(u.InviterDeviceID))
 	q.Set("t", base64.RawURLEncoding.EncodeToString(u.Token))
 	q.Set("exp", strconv.FormatInt(u.ExpiresAtMs, 10))
@@ -157,8 +157,8 @@ func (u URI) Encode() (string, error) {
 // Validate checks required field lengths, optional ports/hosts and the
 // fingerprint size.
 func (u URI) Validate() error {
-	if len(u.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes, want %d", ErrBadURI, len(u.KnotID), ids.KnotIDSize)
+	if len(u.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes, want %d", ErrBadURI, len(u.GroupID), ids.GroupIDSize)
 	}
 	if len(u.InviterDeviceID) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: inviter device_id is %d bytes, want %d", ErrBadURI, len(u.InviterDeviceID), ids.DeviceIDSize)
@@ -241,9 +241,9 @@ func ParseURI(raw string) (URI, error) {
 			return out, fmt.Errorf("%w: missing %s parameter", ErrBadURI, key)
 		}
 	}
-	out.KnotID, err = decodePairBase32(q.Get("knot"), ids.KnotIDSize)
+	out.GroupID, err = decodePairBase32(q.Get("knot"), ids.GroupIDSize)
 	if err != nil {
-		return out, fmt.Errorf("%w: knot: %v", ErrBadURI, err)
+		return out, fmt.Errorf("%w: group: %v", ErrBadURI, err)
 	}
 	out.InviterDeviceID, err = decodePairBase32(q.Get("inv"), ids.DeviceIDSize)
 	if err != nil {
@@ -342,7 +342,7 @@ func ParseURI(raw string) (URI, error) {
 // expiry; call Expired first if that matters to the caller.
 func (u URI) NewClient(identity *identity.Identity, r io.Reader) (*Client, error) {
 	return NewClient(ClientConfig{
-		Identity: identity, KnotID: u.KnotID, InviterDeviceID: u.InviterDeviceID,
+		Identity: identity, GroupID: u.GroupID, InviterDeviceID: u.InviterDeviceID,
 		JoinToken: u.Token, Rand: r,
 	})
 }

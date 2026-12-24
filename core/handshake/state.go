@@ -332,7 +332,7 @@ type ServerConfig struct {
 	Binding      BindingMethod
 	BindingData  []byte // QUIC: 32-byte TLS exporter; ignored for WSS
 	Capabilities uint64
-	KnotID       []byte
+	GroupID       []byte
 	KeyEpoch     uint32
 	PeerLookup   PeerLookup
 	// PairingPeerLookup is consulted instead of PeerLookup when the client
@@ -388,8 +388,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if cfg.Rand == nil {
 		return nil, fmt.Errorf("%w: nil random reader", ErrBadHandshake)
 	}
-	if len(cfg.KnotID) != 0 && len(cfg.KnotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes", ErrBadHandshake, len(cfg.KnotID))
+	if len(cfg.GroupID) != 0 && len(cfg.GroupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes", ErrBadHandshake, len(cfg.GroupID))
 	}
 	bindingData, err := normalizeBindingData(cfg.Binding, cfg.BindingData)
 	if err != nil {
@@ -486,7 +486,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 		Nonce:         nonce,
 		ServerTimeMs:  s.now().UnixMilli(),
 		NeedsPairing:  needsPairing,
-		KnotID:        s.cfg.KnotID,
+		GroupID:        s.cfg.GroupID,
 		EphPub:        ephPub,
 	}
 	if needsPairing {

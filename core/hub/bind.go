@@ -28,12 +28,12 @@ type LocalGroupMember struct {
 }
 
 // AdoptLocalGroup imports a server-independent group's public membership and
-// identity metadata into an empty hub. The hub still never holds knot keys or
+// identity metadata into an empty hub. The hub still never holds group keys or
 // plaintext content. If the server already has any member (including revoked
 // history), it refuses the import so a caller cannot silently replace a group.
-func (r *Runtime) AdoptLocalGroup(ctx context.Context, knotID []byte, epoch uint32, members []LocalGroupMember) error {
-	if len(knotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes", ErrInvalidRuntime, len(knotID))
+func (r *Runtime) AdoptLocalGroup(ctx context.Context, groupID []byte, epoch uint32, members []LocalGroupMember) error {
+	if len(groupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes", ErrInvalidRuntime, len(groupID))
 	}
 	if epoch == 0 {
 		return fmt.Errorf("%w: local group epoch must be positive", ErrInvalidRuntime)
@@ -72,7 +72,7 @@ func (r *Runtime) AdoptLocalGroup(ctx context.Context, knotID []byte, epoch uint
 	}
 	for _, member := range members {
 		row := store.Member{
-			DeviceID: append([]byte(nil), member.DeviceID...), KnotID: append([]byte(nil), knotID...),
+			DeviceID: append([]byte(nil), member.DeviceID...), GroupID: append([]byte(nil), groupID...),
 			Name: member.Name, Platform: member.Platform,
 			IDPub: append([]byte(nil), member.IDPub...), XPub: append([]byte(nil), member.XPub...),
 			Capabilities: member.Capabilities, JoinedAtMs: member.JoinedAtMs,
@@ -86,9 +86,9 @@ func (r *Runtime) AdoptLocalGroup(ctx context.Context, knotID []byte, epoch uint
 		}
 		created = append(created, row)
 	}
-	if err := r.Store.SetKV(ctx, kvKnotID, fmt.Sprintf("%x", knotID)); err != nil {
+	if err := r.Store.SetKV(ctx, kvGroupID, fmt.Sprintf("%x", groupID)); err != nil {
 		rollback()
-		return fmt.Errorf("hub: persist adopted knot id: %w", err)
+		return fmt.Errorf("hub: persist adopted group id: %w", err)
 	}
 	if err := r.Store.SetKV(ctx, kvEpochCurrent, strconv.FormatUint(uint64(epoch), 10)); err != nil {
 		rollback()
@@ -98,7 +98,7 @@ func (r *Runtime) AdoptLocalGroup(ctx context.Context, knotID []byte, epoch uint
 		rollback()
 		return fmt.Errorf("hub: persist adopted min epoch: %w", err)
 	}
-	r.knotID = append([]byte(nil), knotID...)
+	r.groupID = append([]byte(nil), groupID...)
 	r.epoch = epoch
 	r.minEpoch = epoch
 	return nil

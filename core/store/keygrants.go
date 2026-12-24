@@ -19,7 +19,7 @@ const DefaultKeyGrantTTLMs = uint64(30 * 24 * 60 * 60 * 1000)
 // KeyGrantRecord is one opaque, already-sealed KeyGrant stored by the hub.
 type KeyGrantRecord struct {
 	GrantID     []byte
-	KnotID      []byte
+	GroupID      []byte
 	Epoch       uint32
 	GrantTo     []byte
 	Body        []byte
@@ -100,16 +100,16 @@ func (s *Store) EnqueueKeyGrant(ctx context.Context, g keygrant.Grant, actor []b
 		actorVal = actor
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO key_grants(grant_id, knot_id, epoch, grant_to, actor, body, created_at_ms, expires_at_ms, state)
+		INSERT INTO key_grants(grant_id, group_id, epoch, grant_to, actor, body, created_at_ms, expires_at_ms, state)
 		VALUES (?,?,?,?,?,?,?,?,0)`,
-		id, g.KnotID, g.Epoch, g.GrantTo, actorVal, body, nowMs, expiresAt); err != nil {
+		id, g.GroupID, g.Epoch, g.GrantTo, actorVal, body, nowMs, expiresAt); err != nil {
 		return zero, false, fmt.Errorf("store: insert keygrant: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return zero, false, fmt.Errorf("store: commit keygrant: %w", err)
 	}
 	return KeyGrantRecord{
-		GrantID: append([]byte(nil), id...), KnotID: append([]byte(nil), g.KnotID...),
+		GrantID: append([]byte(nil), id...), GroupID: append([]byte(nil), g.GroupID...),
 		Epoch: g.Epoch, GrantTo: append([]byte(nil), g.GrantTo...), Body: body,
 		CreatedAtMs: nowMs, ExpiresAtMs: expiresPtr,
 	}, false, nil
@@ -127,7 +127,7 @@ func (s *Store) ListPendingKeyGrants(ctx context.Context, recipient []byte, nowM
 		limit = MaxQueueBatch
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT grant_id, knot_id, epoch, grant_to, body, created_at_ms, expires_at_ms
+		SELECT grant_id, group_id, epoch, grant_to, body, created_at_ms, expires_at_ms
 		  FROM key_grants
 		 WHERE grant_to = ? AND state = 0
 		   AND (expires_at_ms IS NULL OR expires_at_ms > ?)
@@ -141,7 +141,7 @@ func (s *Store) ListPendingKeyGrants(ctx context.Context, recipient []byte, nowM
 	for rows.Next() {
 		var r KeyGrantRecord
 		var expires sql.NullInt64
-		if err := rows.Scan(&r.GrantID, &r.KnotID, &r.Epoch, &r.GrantTo, &r.Body,
+		if err := rows.Scan(&r.GrantID, &r.GroupID, &r.Epoch, &r.GrantTo, &r.Body,
 			&r.CreatedAtMs, &expires); err != nil {
 			return nil, fmt.Errorf("store: scan keygrant: %w", err)
 		}

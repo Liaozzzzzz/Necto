@@ -4,7 +4,7 @@
   "confirm_t_hex": "73e9674f4ed10ea970b699f6d1aeeb4046dea21f292496bc73dd04893b77ae15ba52ae59dc58443a9b4c0d2c5a3d7c412587a38da271a5c392d3017cfb3c8100",
   "join_token_hash_hex": "ffd0caca455d9a030add473e8148e3c38ab9927e1ed47d879be29abc1478877f",
   "join_token_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-  "knot_id_hex": "101112131415161718191a1b1c1d1e1f",
+  "group_id_hex": "101112131415161718191a1b1c1d1e1f",
   "nonce_c_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
   "nonce_s_hex": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
   "note": "QR/SAS pairing transcript vector. C and T identities come from identity.Generate over the 64-byte seed readers below (Ed25519 seed || X25519 seed). token_hash = BLAKE3(join_token). Transcript binds C.x_pub and T.x_pub as well as the Ed25519 identity keys.",

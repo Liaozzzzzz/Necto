@@ -47,9 +47,9 @@ func TestOpenFreshAndRestartStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	deviceID := r.DeviceID()
-	knotID := r.KnotID()
-	if len(deviceID) != 16 || len(knotID) != 16 || bytes.Equal(knotID, make([]byte, 16)) {
-		t.Fatalf("fresh ids: device=%x knot=%x", deviceID, knotID)
+	groupID := r.GroupID()
+	if len(deviceID) != 16 || len(groupID) != 16 || bytes.Equal(groupID, make([]byte, 16)) {
+		t.Fatalf("fresh ids: device=%x group=%x", deviceID, groupID)
 	}
 	if r.Epoch() != 1 || r.MinAcceptedEpoch() != 1 {
 		t.Fatalf("fresh epochs = %d/%d, want 1/1", r.Epoch(), r.MinAcceptedEpoch())
@@ -57,10 +57,10 @@ func TestOpenFreshAndRestartStable(t *testing.T) {
 	if err := r.Identity().Validate(); err != nil {
 		t.Fatalf("generated NAS identity invalid: %v", err)
 	}
-	// The NAS must not receive or persist a content-layer knot_key.
-	keys, err := ks.LoadKnotKeys(ctx, knotID)
+	// The NAS must not receive or persist a content-layer group_key.
+	keys, err := ks.LoadGroupKeys(ctx, groupID)
 	if err != nil || len(keys) != 0 {
-		t.Fatalf("fresh NAS holds %d knot keys, want none (%v)", len(keys), err)
+		t.Fatalf("fresh NAS holds %d group keys, want none (%v)", len(keys), err)
 	}
 	// PeerLookup must not offer the server's own key as a member.
 	if _, err := r.PeerLookup(ctx)(deviceID); !errors.Is(err, handshake.ErrUnknownPeer) {
@@ -82,22 +82,22 @@ func TestOpenFreshAndRestartStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r2.Close()
-	if !bytes.Equal(r2.DeviceID(), deviceID) || !bytes.Equal(r2.KnotID(), knotID) {
-		t.Fatalf("restart changed ids: device=%x/%x knot=%x/%x",
-			r2.DeviceID(), deviceID, r2.KnotID(), knotID)
+	if !bytes.Equal(r2.DeviceID(), deviceID) || !bytes.Equal(r2.GroupID(), groupID) {
+		t.Fatalf("restart changed ids: device=%x/%x group=%x/%x",
+			r2.DeviceID(), deviceID, r2.GroupID(), groupID)
 	}
 	if r2.Epoch() != 1 || r2.MinAcceptedEpoch() != 1 {
 		t.Fatalf("restart changed epochs = %d/%d", r2.Epoch(), r2.MinAcceptedEpoch())
 	}
 }
 
-func TestOpenAdoptsMemberKnotAndRejectsInconsistentState(t *testing.T) {
+func TestOpenAdoptsMemberGroupAndRejectsInconsistentState(t *testing.T) {
 	ctx := context.Background()
 	st, ks, _ := openHubFixture(t)
-	knot := bytes.Repeat([]byte{0x21}, 16)
+	group := bytes.Repeat([]byte{0x21}, 16)
 	sid := bytes.Repeat([]byte{0x31}, 16)
 	err := st.CreateMember(ctx, store.Member{
-		DeviceID: sid, KnotID: knot, Name: "Laptop", Platform: 0,
+		DeviceID: sid, GroupID: group, Name: "Laptop", Platform: 0,
 		IDPub: bytes.Repeat([]byte{0x41}, 32), XPub: bytes.Repeat([]byte{0x51}, 32),
 		JoinedAtMs: 1000,
 	})
@@ -105,31 +105,31 @@ func TestOpenAdoptsMemberKnotAndRejectsInconsistentState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The keystore still needs 64 random bytes to create a first identity; the
-	// reader then fails if knot bootstrap tries to generate anything new.
+	// reader then fails if group bootstrap tries to generate anything new.
 	random := io.MultiReader(bytes.NewReader(bytes.Repeat([]byte{7}, 64)), failingReader{t})
 	r, err := Open(ctx, Options{Store: st, KeyStore: ks, Rand: random})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(r.KnotID(), knot) {
-		t.Fatalf("adopted knot = %x, want %x", r.KnotID(), knot)
+	if !bytes.Equal(r.GroupID(), group) {
+		t.Fatalf("adopted group = %x, want %x", r.GroupID(), group)
 	}
-	value, found, err := st.GetKV(ctx, kvKnotID)
+	value, found, err := st.GetKV(ctx, kvGroupID)
 	if err != nil || !found || value != "21212121212121212121212121212121" {
-		t.Fatalf("persisted knot id = %q, found=%v, err=%v", value, found, err)
+		t.Fatalf("persisted group id = %q, found=%v, err=%v", value, found, err)
 	}
 	r.Identity().Wipe()
 }
 
-func TestOpenRejectsForeignKnotMembers(t *testing.T) {
+func TestOpenRejectsForeignGroupMembers(t *testing.T) {
 	ctx := context.Background()
 	st, ks, _ := openHubFixture(t)
-	if err := st.SetKV(ctx, kvKnotID, "01010101010101010101010101010101"); err != nil {
+	if err := st.SetKV(ctx, kvGroupID, "01010101010101010101010101010101"); err != nil {
 		t.Fatal(err)
 	}
 	err := st.CreateMember(ctx, store.Member{
 		DeviceID: bytes.Repeat([]byte{0x31}, 16),
-		KnotID:   bytes.Repeat([]byte{0x22}, 16), Name: "Laptop", Platform: 0,
+		GroupID:   bytes.Repeat([]byte{0x22}, 16), Name: "Laptop", Platform: 0,
 		IDPub: bytes.Repeat([]byte{0x41}, 32), XPub: bytes.Repeat([]byte{0x51}, 32),
 		JoinedAtMs: 1000,
 	})
@@ -137,7 +137,7 @@ func TestOpenRejectsForeignKnotMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Open(ctx, Options{Store: st, KeyStore: ks}); !errors.Is(err, ErrInvalidRuntime) {
-		t.Fatalf("mismatched knot error = %v, want ErrInvalidRuntime", err)
+		t.Fatalf("mismatched group error = %v, want ErrInvalidRuntime", err)
 	}
 }
 
@@ -169,7 +169,7 @@ func TestPeerLookupMapsUnknownAndRevokedDistinctly(t *testing.T) {
 	id := bytes.Repeat([]byte{0x33}, 16)
 	idPub := bytes.Repeat([]byte{0x44}, 32)
 	if err := st.CreateMember(ctx, store.Member{
-		DeviceID: id, KnotID: r.KnotID(), Name: "Laptop", Platform: 0,
+		DeviceID: id, GroupID: r.GroupID(), Name: "Laptop", Platform: 0,
 		IDPub: idPub, XPub: bytes.Repeat([]byte{0x55}, 32), JoinedAtMs: 1000,
 	}); err != nil {
 		t.Fatal(err)

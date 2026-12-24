@@ -165,15 +165,15 @@ func TestRandomIDs(t *testing.T) {
 	if _, err := RandomID(0); err == nil {
 		t.Error("RandomID(0) must fail")
 	}
-	knot, err := NewKnotID()
-	if err != nil || len(knot) != KnotIDSize {
-		t.Fatalf("NewKnotID = %d, %v", len(knot), err)
+	group, err := NewGroupID()
+	if err != nil || len(group) != GroupIDSize {
+		t.Fatalf("NewGroupID = %d, %v", len(group), err)
 	}
 	transfer, err := NewTransferID()
 	if err != nil || len(transfer) != TransferIDSize {
 		t.Fatalf("NewTransferID = %d, %v", len(transfer), err)
 	}
-	if strings.TrimSpace(Hex(knot)) == "" {
+	if strings.TrimSpace(Hex(group)) == "" {
 		t.Fatal("Hex returned empty")
 	}
 }

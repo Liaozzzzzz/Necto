@@ -28,7 +28,7 @@ func TestPairHelloRetryBySameCandidateReplacesPendingSession(t *testing.T) {
 	hello := func(seed byte) *pairing.Client {
 		t.Helper()
 		client, err := pairing.NewClient(pairing.ClientConfig{
-			Identity: candidateID, KnotID: h.rt.KnotID(), InviterDeviceID: trustedID.DeviceID,
+			Identity: candidateID, GroupID: h.rt.GroupID(), InviterDeviceID: trustedID.DeviceID,
 			JoinToken: uri.Token, Rand: bytes.NewReader(bytes.Repeat([]byte{seed}, 32)),
 		})
 		if err != nil {
@@ -68,7 +68,7 @@ func TestPairHelloRetryBySameCandidateReplacesPendingSession(t *testing.T) {
 	// The retry exception must not open the invitation to a different device.
 	otherID := newIdentity(t)
 	other, err := pairing.NewClient(pairing.ClientConfig{
-		Identity: otherID, KnotID: h.rt.KnotID(), InviterDeviceID: trustedID.DeviceID,
+		Identity: otherID, GroupID: h.rt.GroupID(), InviterDeviceID: trustedID.DeviceID,
 		JoinToken: uri.Token, Rand: bytes.NewReader(bytes.Repeat([]byte{0x33}, 32)),
 	})
 	if err != nil {

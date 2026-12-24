@@ -42,10 +42,10 @@ describe('phone as LAN pairing inviter', () => {
     const inviter = generateIdentity();
     const candidate = generateIdentity();
     const hub = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x37);
+    const groupId = new Uint8Array(16).fill(0x37);
     const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
     const {invitation, token} = createInvitation({
-      identity: inviter, knotId, keyEntries: keys, epoch: 1,
+      identity: inviter, groupId, keyEntries: keys, epoch: 1,
       nowMs: Date.now() - 1000, ttlMs: 300_000,
     });
     invitation.uri(token, {
@@ -57,7 +57,7 @@ describe('phone as LAN pairing inviter', () => {
     const binding: StoredBinding = {
       url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
       deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
-      knotId: encodeBase64(knotId),
+      groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
       nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
@@ -100,7 +100,7 @@ describe('phone as LAN pairing inviter', () => {
     let seenSas = '';
     let seenCandidateName: string | null | undefined;
     const joined = await performPairingOverTransport(clientTransport, {
-      knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
+      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
       hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
     }, candidate, {
       nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,
@@ -174,7 +174,7 @@ describe('phone as LAN pairing inviter', () => {
     };
     const otherHandling = internal.handlePairingTransport(otherServerTransport);
     await expect(performPairingOverTransport(otherClientTransport, {
-      knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
+      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
       hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
     }, other, {
       nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Second phone', platform: 3,
@@ -189,10 +189,10 @@ describe('phone as LAN pairing inviter', () => {
     const inviter = generateIdentity();
     const candidate = generateIdentity();
     const hub = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x37);
+    const groupId = new Uint8Array(16).fill(0x37);
     const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
     const {invitation, token} = createInvitation({
-      identity: inviter, knotId, keyEntries: keys, epoch: 1,
+      identity: inviter, groupId, keyEntries: keys, epoch: 1,
       nowMs: Date.now() - 1000, ttlMs: 300_000,
     });
 
@@ -200,7 +200,7 @@ describe('phone as LAN pairing inviter', () => {
     const binding: StoredBinding = {
       url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
       deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
-      knotId: encodeBase64(knotId),
+      groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
       nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
@@ -244,7 +244,7 @@ describe('phone as LAN pairing inviter', () => {
     };
     const firstHandling = internal.handlePairingTransport(firstServer);
     const firstPairing = new PairingClient({
-      identity: candidate, knotId, inviterDeviceId: inviter.deviceId, joinToken: token,
+      identity: candidate, groupId, inviterDeviceId: inviter.deviceId, joinToken: token,
       random: () => new Uint8Array(32).fill(0x21),
     });
     firstServerBox.push(control(MessageTypes.PairHello, asMap(decodeCbor(firstPairing.hello()))));
@@ -276,7 +276,7 @@ describe('phone as LAN pairing inviter', () => {
       close: () => undefined,
     };
     const joined = await performPairingOverTransport(secondClient, {
-      knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
+      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
       hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId,
       hubEd25519Public: hub.ed25519Public,
     }, candidate, {
@@ -297,10 +297,10 @@ describe('phone as LAN pairing inviter', () => {
     const inviter = generateIdentity();
     const candidate = generateIdentity();
     const hub = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x37);
+    const groupId = new Uint8Array(16).fill(0x37);
     const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
     const {invitation, token} = createInvitation({
-      identity: inviter, knotId, keyEntries: keys, epoch: 1,
+      identity: inviter, groupId, keyEntries: keys, epoch: 1,
       nowMs: Date.now() - 1000, ttlMs: 300_000,
     });
 
@@ -308,7 +308,7 @@ describe('phone as LAN pairing inviter', () => {
     const binding: StoredBinding = {
       url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
       deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
-      knotId: encodeBase64(knotId),
+      groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
       nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
@@ -349,7 +349,7 @@ describe('phone as LAN pairing inviter', () => {
 
     const handling = internal.handlePairingTransport(serverTransport);
     await expect(performPairingOverTransport(clientTransport, {
-      knotId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
+      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
       hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
     }, candidate, {
       nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,

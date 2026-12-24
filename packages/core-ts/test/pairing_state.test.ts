@@ -21,12 +21,12 @@ describe("pairing state machines", () => {
     const t = identityFromSecrets(tStream.slice(0, 32), tStream.slice(32, 64));
     const keyEntries = wrapV.entries.map((e: any) => ({ epoch: e.epoch, key: fromHex(e.key_hex) }));
     const { invitation, token } = createInvitation({
-      identity: t, knotId: fromHex(v.knot_id_hex), keyEntries, epoch: wrapV.epoch,
+      identity: t, groupId: fromHex(v.group_id_hex), keyEntries, epoch: wrapV.epoch,
       nowMs: 1_000_000, ttlMs: 300_000, random: (n) => { expect(n).toBe(32); return fromHex(v.join_token_hex); },
     });
     expect(hex(token)).toBe(v.join_token_hex);
     const client = new PairingClient({
-      identity: c, knotId: fromHex(v.knot_id_hex), inviterDeviceId: t.deviceId,
+      identity: c, groupId: fromHex(v.group_id_hex), inviterDeviceId: t.deviceId,
       joinToken: fromHex(v.join_token_hex), random: () => fromHex(v.nonce_c_hex),
     });
     expect(hex(client.hello())).toBe(v.pair_hello_hex);
@@ -51,13 +51,13 @@ describe("pairing state machines", () => {
     const c = identityFromSecrets(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2));
     const other = identityFromSecrets(new Uint8Array(32).fill(9), new Uint8Array(32).fill(10));
     const t = identityFromSecrets(new Uint8Array(32).fill(3), new Uint8Array(32).fill(4));
-    const knotId = new Uint8Array(16).fill(5);
+    const groupId = new Uint8Array(16).fill(5);
     const { invitation, token } = createInvitation({
-      identity: t, knotId, keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(6) }], epoch: 1,
+      identity: t, groupId, keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(6) }], epoch: 1,
       nowMs: 1_000_000, ttlMs: 300_000, random: () => new Uint8Array(32).fill(7),
     });
     const first = new PairingClient({
-      identity: c, knotId, inviterDeviceId: t.deviceId, joinToken: token,
+      identity: c, groupId, inviterDeviceId: t.deviceId, joinToken: token,
       random: () => new Uint8Array(32).fill(8),
     });
     const firstServer = new PairingServer({
@@ -68,7 +68,7 @@ describe("pairing state machines", () => {
     expect(invitation.reopenForRetry(c.deviceId, 1_000_002)).toBe(true);
 
     const retry = new PairingClient({
-      identity: c, knotId, inviterDeviceId: t.deviceId, joinToken: token,
+      identity: c, groupId, inviterDeviceId: t.deviceId, joinToken: token,
       random: () => new Uint8Array(32).fill(11),
     });
     const retryServer = new PairingServer({
@@ -87,7 +87,7 @@ describe("invitation URI state", () => {
     const inviter = identityFromSecrets(stream.slice(0, 32), stream.slice(32, 64));
     const entries = v.key_entries.map((e: any) => ({ epoch: e.epoch, key: fromHex(e.key_hex) }));
     const { invitation, token } = createInvitation({
-      identity: inviter, knotId: fromHex(v.knot_id_hex), keyEntries: entries,
+      identity: inviter, groupId: fromHex(v.group_id_hex), keyEntries: entries,
       epoch: v.current_epoch, ttlMs: v.ttl_ms, nowMs: v.now_ms,
       random: () => fromHex(v.invitation_rand_reader_hex),
     });

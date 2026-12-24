@@ -53,7 +53,7 @@ func runRevoke(configPath string, explicit bool, keyfile string, args []string) 
 		return 2
 	}
 	if !*yes {
-		fmt.Fprintf(os.Stderr, "Revoke device %s and rotate the knot to a new epoch? Type yes to continue: ", idText)
+		fmt.Fprintf(os.Stderr, "Revoke device %s and rotate the group to a new epoch? Type yes to continue: ", idText)
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.ToLower(strings.TrimSpace(line)) != "yes" {
 			fmt.Fprintln(os.Stderr, "necto revoke: cancelled")
@@ -87,7 +87,7 @@ func runRotate(configPath string, explicit bool, keyfile string, revoked []byte)
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 	})
 	if err != nil {
@@ -134,7 +134,7 @@ func runRotate(configPath string, explicit bool, keyfile string, revoked []byte)
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
 	}
-	fmt.Printf("Rotated knot to epoch %d.\n", newEpoch)
+	fmt.Printf("Rotated group to epoch %d.\n", newEpoch)
 	if len(revoked) != 0 {
 		fmt.Printf("Revoked device %x.\n", revoked)
 	} else {

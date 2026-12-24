@@ -40,7 +40,7 @@ var (
 // input.
 type Header struct {
 	Version    uint8
-	KnotID     []byte
+	GroupID     []byte
 	Epoch      uint32
 	Sender     []byte
 	MsgID      []byte
@@ -79,8 +79,8 @@ func (h Header) validate() error {
 	if h.Version != Version {
 		return fmt.Errorf("%w: version %d, want %d", ErrBadEnvelope, h.Version, Version)
 	}
-	if len(h.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes", ErrBadEnvelope, len(h.KnotID))
+	if len(h.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes", ErrBadEnvelope, len(h.GroupID))
 	}
 	if len(h.Sender) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: sender is %d bytes", ErrBadEnvelope, len(h.Sender))
@@ -121,7 +121,7 @@ func (h Header) Encode() ([]byte, error) {
 	}
 	b, err := codec.Encode(map[uint8]any{
 		1: h.Version,
-		2: h.KnotID,
+		2: h.GroupID,
 		3: h.Epoch,
 		4: h.Sender,
 		5: h.MsgID,
@@ -157,7 +157,7 @@ func (e Envelope) Encode() ([]byte, error) {
 	}
 	fields := map[uint8]any{
 		1:  e.Version,
-		2:  e.KnotID,
+		2:  e.GroupID,
 		3:  e.Epoch,
 		4:  e.Sender,
 		5:  e.MsgID,
@@ -195,7 +195,7 @@ func Decode(data []byte) (Envelope, error) {
 	if e.Version, err = codec.GetUint8(m, 1); err != nil {
 		return e, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
 	}
-	if e.KnotID, err = codec.GetBytes(m, 2); err != nil {
+	if e.GroupID, err = codec.GetBytes(m, 2); err != nil {
 		return e, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
 	}
 	if e.Epoch, err = codec.GetUint32(m, 3); err != nil {
@@ -269,25 +269,25 @@ func SignatureInput(aadBytes, nonce, msgCBOR []byte) []byte {
 }
 
 // Seal encrypts and signs a message. The caller supplies the clear header
-// (all fields except nonce/body), the current knot key, the sender's Ed25519
+// (all fields except nonce/body), the current group key, the sender's Ed25519
 // private key, and the message map from protocol.md §7. r supplies the 24-byte
 // nonce; production callers use crypto/rand.Reader.
-func Seal(h Header, knotKey []byte, senderKey ed25519.PrivateKey, msg map[uint8]any, r io.Reader) (Envelope, error) {
+func Seal(h Header, groupKey []byte, senderKey ed25519.PrivateKey, msg map[uint8]any, r io.Reader) (Envelope, error) {
 	var env Envelope
 	msgCBOR, err := codec.Encode(msg)
 	if err != nil {
 		return env, fmt.Errorf("%w: msg: %v", ErrBadEnvelope, err)
 	}
-	return sealCBOR(h, knotKey, senderKey, msgCBOR, r)
+	return sealCBOR(h, groupKey, senderKey, msgCBOR, r)
 }
 
 // SealCBOR is Seal for callers that already encoded a typed message body. The
 // bytes must be canonical CBOR for a map of integer-keyed fields.
-func SealCBOR(h Header, knotKey []byte, senderKey ed25519.PrivateKey, msgCBOR []byte, r io.Reader) (Envelope, error) {
-	return sealCBOR(h, knotKey, senderKey, msgCBOR, r)
+func SealCBOR(h Header, groupKey []byte, senderKey ed25519.PrivateKey, msgCBOR []byte, r io.Reader) (Envelope, error) {
+	return sealCBOR(h, groupKey, senderKey, msgCBOR, r)
 }
 
-func sealCBOR(h Header, knotKey []byte, senderKey ed25519.PrivateKey, msgCBOR []byte, r io.Reader) (Envelope, error) {
+func sealCBOR(h Header, groupKey []byte, senderKey ed25519.PrivateKey, msgCBOR []byte, r io.Reader) (Envelope, error) {
 	var env Envelope
 	if err := h.validate(); err != nil {
 		return env, err
@@ -332,7 +332,7 @@ func sealCBOR(h Header, knotKey []byte, senderKey ed25519.PrivateKey, msgCBOR []
 	if err != nil {
 		return env, fmt.Errorf("%w: body: %v", ErrBadEnvelope, err)
 	}
-	kEnv, err := crypto.DeriveEnvKey(knotKey)
+	kEnv, err := crypto.DeriveEnvKey(groupKey)
 	if err != nil {
 		return env, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
 	}
@@ -365,7 +365,7 @@ func decodeMessageCBOR(msgCBOR []byte) (map[uint8]any, error) {
 
 // Open decrypts Body and verifies BodyWrapper.sig against senderPub. The
 // public key must derive the sender device_id carried in the clear header.
-func (e Envelope) Open(knotKey []byte, senderPub ed25519.PublicKey) (*Body, error) {
+func (e Envelope) Open(groupKey []byte, senderPub ed25519.PublicKey) (*Body, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func (e Envelope) Open(knotKey []byte, senderPub ed25519.PublicKey) (*Body, erro
 	if err != nil {
 		return nil, err
 	}
-	kEnv, err := crypto.DeriveEnvKey(knotKey)
+	kEnv, err := crypto.DeriveEnvKey(groupKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadEnvelope, err)
 	}

@@ -27,7 +27,7 @@ describe("HandshakeServer", () => {
     const bindingData = counterRandom(200)(32);
     const server = new HandshakeServer({
       identity: serverId, binding: BindingMethod.QUIC, bindingData,
-      capabilities: 0x1b, knotId: new Uint8Array(16).fill(0x11), keyEpoch: 3,
+      capabilities: 0x1b, groupId: new Uint8Array(16).fill(0x11), keyEpoch: 3,
       peerLookup: (id) => bytesEqual(id, clientId.deviceId) ? clientId.ed25519Public : undefined,
       random: counterRandom(10), nowMs: () => 1_766_000_000_000,
     });
@@ -63,7 +63,7 @@ describe("HandshakeServer", () => {
     const bindingData = counterRandom(170)(32);
     const server = new HandshakeServer({
       identity: serverId, binding: BindingMethod.QUIC, bindingData,
-      capabilities: 1, knotId: new Uint8Array(16).fill(0x12), keyEpoch: 1,
+      capabilities: 1, groupId: new Uint8Array(16).fill(0x12), keyEpoch: 1,
       peerLookup: () => undefined, allowPairing: true, random: counterRandom(70),
     });
     const client = new HandshakeClient({

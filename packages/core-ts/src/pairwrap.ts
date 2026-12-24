@@ -81,32 +81,32 @@ export function decodePairWrap(data: Uint8Array): PairWrap {
   return w;
 }
 
-export function wrapAAD(knotId: Uint8Array, epoch: number, cDeviceId: Uint8Array, tDeviceId: Uint8Array): Uint8Array {
-  if (knotId.length !== 16) throw new PairingError("pairwrap: knot_id must be 16 bytes");
+export function wrapAAD(groupId: Uint8Array, epoch: number, cDeviceId: Uint8Array, tDeviceId: Uint8Array): Uint8Array {
+  if (groupId.length !== 16) throw new PairingError("pairwrap: group_id must be 16 bytes");
   if (cDeviceId.length !== 16 || tDeviceId.length !== 16) throw new PairingError("pairwrap: device ids must be 16 bytes");
   if (!Number.isInteger(epoch) || epoch < 0 || epoch > 0xffffffff) throw new PairingError("pairwrap: invalid epoch");
   const out = new Uint8Array(16 + 4 + 16 + 16);
-  out.set(knotId, 0);
+  out.set(groupId, 0);
   new DataView(out.buffer).setUint32(16, epoch, false);
   out.set(cDeviceId, 20);
   out.set(tDeviceId, 36);
   return out;
 }
 
-/** Full HKDF-SHA256 with empty salt over "necto/1/wrap" || knot_id || epoch(BE) || C.device_id. */
-export function deriveWrapKey(shared: Uint8Array, knotId: Uint8Array, epoch: number, recipientDeviceId: Uint8Array): Uint8Array {
+/** Full HKDF-SHA256 with empty salt over "necto/1/wrap" || group_id || epoch(BE) || C.device_id. */
+export function deriveWrapKey(shared: Uint8Array, groupId: Uint8Array, epoch: number, recipientDeviceId: Uint8Array): Uint8Array {
   if (shared.length !== 32) throw new PairingError("pairwrap: shared secret must be 32 bytes");
-  if (knotId.length !== 16 || recipientDeviceId.length !== 16) throw new PairingError("pairwrap: knot_id/device_id must be 16 bytes");
+  if (groupId.length !== 16 || recipientDeviceId.length !== 16) throw new PairingError("pairwrap: group_id/device_id must be 16 bytes");
   const prefix = new TextEncoder().encode("necto/1/wrap");
   const info = new Uint8Array(prefix.length + 16 + 4 + 16);
-  info.set(prefix, 0); info.set(knotId, prefix.length);
+  info.set(prefix, 0); info.set(groupId, prefix.length);
   new DataView(info.buffer).setUint32(prefix.length + 16, epoch, false);
   info.set(recipientDeviceId, prefix.length + 20);
   return hkdf(sha256, shared, undefined, info, 32);
 }
 
 export interface SealPairWrapInput {
-  knotId: Uint8Array; cDeviceId: Uint8Array; tDeviceId: Uint8Array;
+  groupId: Uint8Array; cDeviceId: Uint8Array; tDeviceId: Uint8Array;
   cXPub: Uint8Array; tXPriv: Uint8Array; epoch: number; entries: KeyEntry[]; issuedAtMs: number;
   nonce?: Uint8Array;
 }
@@ -117,8 +117,8 @@ export function sealPairWrap(args: SealPairWrapInput): PairWrap {
   if (!args.entries.some((e) => e.epoch === args.epoch)) throw new PairingError("pairwrap: entries do not include epoch");
   const material = encodeKeyMaterial(args.entries);
   const shared = x25519SharedSecret(args.tXPriv, args.cXPub);
-  const kWrap = deriveWrapKey(shared, args.knotId, args.epoch, args.cDeviceId);
-  const aad = wrapAAD(args.knotId, args.epoch, args.cDeviceId, args.tDeviceId);
+  const kWrap = deriveWrapKey(shared, args.groupId, args.epoch, args.cDeviceId);
+  const aad = wrapAAD(args.groupId, args.epoch, args.cDeviceId, args.tDeviceId);
   const nonce = args.nonce ?? randomBytes(NONCE_SIZE);
   if (nonce.length !== NONCE_SIZE) throw new PairingError("pairwrap: nonce must be 24 bytes");
   const ct = xchacha20poly1305(kWrap, nonce, aad).encrypt(material);
@@ -126,14 +126,14 @@ export function sealPairWrap(args: SealPairWrapInput): PairWrap {
 }
 
 export function openPairWrap(
-  w: PairWrap, knotId: Uint8Array, cDeviceId: Uint8Array, tDeviceId: Uint8Array,
+  w: PairWrap, groupId: Uint8Array, cDeviceId: Uint8Array, tDeviceId: Uint8Array,
   cXPriv: Uint8Array, tXPub: Uint8Array,
 ): KeyEntry[] {
   validatePairWrap(w);
   if (cXPriv.length !== 32 || tXPub.length !== 32) throw new PairingError("pairwrap: X25519 keys must be 32 bytes");
   const shared = x25519SharedSecret(cXPriv, tXPub);
-  const kWrap = deriveWrapKey(shared, knotId, w.epoch, cDeviceId);
-  const aad = wrapAAD(knotId, w.epoch, cDeviceId, tDeviceId);
+  const kWrap = deriveWrapKey(shared, groupId, w.epoch, cDeviceId);
+  const aad = wrapAAD(groupId, w.epoch, cDeviceId, tDeviceId);
   let material: Uint8Array;
   try { material = xchacha20poly1305(kWrap, w.nonce, aad).decrypt(w.ct); }
   catch { throw new PairingError("pairwrap: wrap_C decryption failed"); }

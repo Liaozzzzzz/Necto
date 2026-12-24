@@ -81,7 +81,7 @@ var (
 
 // Config configures a WSS server endpoint.
 type Config struct {
-	// Runtime supplies the NAS identity, knot/epoch metadata and PeerLookup.
+	// Runtime supplies the NAS identity, group/epoch metadata and PeerLookup.
 	Runtime *hub.Runtime
 	// Chunks is the NAS content-addressed store for encrypted file chunks.
 	// Nil disables BLOB_CHUNK/ChunkFetch handling.
@@ -158,8 +158,8 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Runtime.Identity() == nil || len(cfg.Runtime.Identity().DeviceID) != ids.DeviceIDSize {
 		return nil, errors.New("wss: runtime identity is not loaded")
 	}
-	if len(cfg.Runtime.KnotID()) != ids.KnotIDSize {
-		return nil, errors.New("wss: runtime knot id is malformed")
+	if len(cfg.Runtime.GroupID()) != ids.GroupIDSize {
+		return nil, errors.New("wss: runtime group id is malformed")
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -380,7 +380,7 @@ func (s *Server) serveTransport(ctx context.Context, c FrameTransport, binding h
 	rt := s.cfg.Runtime
 	hs, err := handshake.NewServer(handshake.ServerConfig{
 		Identity: rt.Identity(), Binding: binding, BindingData: bindingData,
-		Capabilities: s.cfg.Capabilities, KnotID: rt.KnotID(),
+		Capabilities: s.cfg.Capabilities, GroupID: rt.GroupID(),
 		KeyEpoch: rt.Epoch(), PeerLookup: rt.PeerLookup(ctx),
 		PairingPeerLookup: rt.PairingPeerLookup(ctx),
 		AllowPairing:      s.cfg.AllowPairing, Rand: s.random, Now: s.now,
@@ -561,8 +561,8 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			}
 			return true, nil
 		}
-		if !sameBytes(env.KnotID, s.cfg.Runtime.KnotID()) {
-			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrNotMember, "envelope knot does not match hub"); err != nil {
+		if !sameBytes(env.GroupID, s.cfg.Runtime.GroupID()) {
+			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrNotMember, "envelope group does not match hub"); err != nil {
 				return false, err
 			}
 			return true, nil
@@ -689,7 +689,7 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				return false, fmt.Errorf("%w: KeyRotate body", ErrBadControl)
 			}
 			rotate, err := rotation.DecodeRotate(body)
-			if err != nil || !bytes.Equal(rotate.KnotID, s.cfg.Runtime.KnotID()) {
+			if err != nil || !bytes.Equal(rotate.GroupID, s.cfg.Runtime.GroupID()) {
 				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "invalid KeyRotate"); sendErr != nil {
 					return false, sendErr
 				}
@@ -709,7 +709,7 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				return false, fmt.Errorf("%w: Revoke body", ErrBadControl)
 			}
 			revoke, err := rotation.DecodeRevoke(body)
-			if err != nil || !bytes.Equal(revoke.KnotID, s.cfg.Runtime.KnotID()) ||
+			if err != nil || !bytes.Equal(revoke.GroupID, s.cfg.Runtime.GroupID()) ||
 				bytes.Equal(revoke.DeviceID, s.cfg.Runtime.DeviceID()) {
 				if sendErr := wc.sendError(ctx, protocol.ErrInvalidContent, "invalid Revoke"); sendErr != nil {
 					return false, sendErr
@@ -870,8 +870,8 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 		if err != nil {
 			return false, fmt.Errorf("wss: decode KeyGrant: %w", err)
 		}
-		if !bytes.Equal(g.KnotID, s.cfg.Runtime.KnotID()) {
-			if sendErr := wc.sendError(ctx, protocol.ErrNotMember, "KeyGrant knot does not match hub"); sendErr != nil {
+		if !bytes.Equal(g.GroupID, s.cfg.Runtime.GroupID()) {
+			if sendErr := wc.sendError(ctx, protocol.ErrNotMember, "KeyGrant group does not match hub"); sendErr != nil {
 				return false, sendErr
 			}
 			return true, nil
@@ -930,7 +930,7 @@ func decodeDeliveredAck(c frame.Control) ([]byte, [][]byte, error) {
 
 func envelopeRejectCode(err error) protocol.ErrorCode {
 	switch {
-	case errors.Is(err, store.ErrNotMember), errors.Is(err, store.ErrKnotMismatch):
+	case errors.Is(err, store.ErrNotMember), errors.Is(err, store.ErrGroupMismatch):
 		return protocol.ErrNotMember
 	case errors.Is(err, store.ErrMemberRevoked):
 		return protocol.ErrRevoked
@@ -1427,7 +1427,7 @@ func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte)
 		joinedAt = s.now().UnixMilli()
 	}
 	member := store.Member{
-		DeviceID: append([]byte(nil), deviceID...), KnotID: s.cfg.Runtime.KnotID(),
+		DeviceID: append([]byte(nil), deviceID...), GroupID: s.cfg.Runtime.GroupID(),
 		Name: name, Platform: platform, IDPub: append([]byte(nil), idPub...),
 		XPub: append([]byte(nil), xPub...), Capabilities: capabilities, JoinedAtMs: joinedAt,
 	}
@@ -1440,8 +1440,8 @@ func (s *Server) admitMember(ctx context.Context, c frame.Control, actor []byte)
 			return getErr
 		}
 		if !bytes.Equal(existing.IDPub, idPub) || !bytes.Equal(existing.XPub, xPub) ||
-			!bytes.Equal(existing.KnotID, member.KnotID) {
-			return fmt.Errorf("%w: member already exists with different keys or knot", store.ErrInvalidMember)
+			!bytes.Equal(existing.GroupID, member.GroupID) {
+			return fmt.Errorf("%w: member already exists with different keys or group", store.ErrInvalidMember)
 		}
 		if err := s.cfg.Runtime.Store.ReactivateMember(ctx, member); err != nil {
 			return err

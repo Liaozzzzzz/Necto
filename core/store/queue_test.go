@@ -24,21 +24,21 @@ func memberKey(v byte) []byte {
 	return b
 }
 
-func testMember(id byte, knot []byte, name string) Member {
+func testMember(id byte, group []byte, name string) Member {
 	return Member{
-		DeviceID: memberID(id), KnotID: append([]byte(nil), knot...), Name: name,
+		DeviceID: memberID(id), GroupID: append([]byte(nil), group...), Name: name,
 		Platform: 2, IDPub: memberKey(id), XPub: memberKey(id + 100),
 		Capabilities: 7, JoinedAtMs: 1000,
 	}
 }
 
-func testEnvelope(sender, knot, msg []byte, recipients [][]byte, sentAtMs int64, ttl uint64) envelope.Envelope {
+func testEnvelope(sender, group, msg []byte, recipients [][]byte, sentAtMs int64, ttl uint64) envelope.Envelope {
 	if len(msg) == 0 {
 		msg = memberID(0x90)
 	}
 	return envelope.Envelope{
 		Header: envelope.Header{
-			Version: envelope.Version, KnotID: knot, Epoch: 1, Sender: sender,
+			Version: envelope.Version, GroupID: group, Epoch: 1, Sender: sender,
 			MsgID: msg, SentAtMs: sentAtMs, TTLMs: ttl, Recipients: recipients,
 			BodyType: protocol.MsgClipPut,
 		},
@@ -50,11 +50,11 @@ func testEnvelope(sender, knot, msg []byte, recipients [][]byte, sentAtMs int64,
 func TestMemberLifecycleAndLookup(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	otherKnot := memberID(0x02)
-	a := testMember(0x10, knot, "Laptop")
-	b := testMember(0x20, knot, "Phone")
-	c := testMember(0x30, otherKnot, "Other")
+	group := memberID(0x01)
+	otherGroup := memberID(0x02)
+	a := testMember(0x10, group, "Laptop")
+	b := testMember(0x20, group, "Phone")
+	c := testMember(0x30, otherGroup, "Other")
 	for _, m := range []Member{a, b, c} {
 		if err := st.CreateMember(ctx, m); err != nil {
 			t.Fatal(err)
@@ -140,10 +140,10 @@ func TestDeleteMemberRemovesRow(t *testing.T) {
 func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Sender")
-	recipientA := testMember(0x02, knot, "A")
-	recipientB := testMember(0x05, knot, "B")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Sender")
+	recipientA := testMember(0x02, group, "A")
+	recipientB := testMember(0x05, group, "B")
 	outsider := testMember(0x20, memberID(0x02), "Outsider")
 	for _, m := range []Member{sender, recipientA, recipientB, outsider} {
 		if err := st.CreateMember(ctx, m); err != nil {
@@ -151,8 +151,8 @@ func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 		}
 	}
 	now := int64(10_000)
-	later := testEnvelope(sender.DeviceID, knot, memberID(0x72), nil, 200, 0)
-	earlier := testEnvelope(sender.DeviceID, knot, memberID(0x71), nil, 100, 0)
+	later := testEnvelope(sender.DeviceID, group, memberID(0x72), nil, 200, 0)
+	earlier := testEnvelope(sender.DeviceID, group, memberID(0x71), nil, 100, 0)
 	res, err := st.EnqueueEnvelope(ctx, later, now, 6000)
 	if err != nil {
 		t.Fatal(err)
@@ -229,9 +229,9 @@ func TestEnqueueBroadcastDedupeAndQueueOrder(t *testing.T) {
 func TestTrimQueuedEnvelopesDropsOldestPerDevice(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Sender")
-	recipient := testMember(0x20, knot, "Phone")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Sender")
+	recipient := testMember(0x20, group, "Phone")
 	for _, m := range []Member{sender, recipient} {
 		if err := st.CreateMember(ctx, m); err != nil {
 			t.Fatal(err)
@@ -239,7 +239,7 @@ func TestTrimQueuedEnvelopesDropsOldestPerDevice(t *testing.T) {
 	}
 	now := int64(5000)
 	for i, sent := range []int64{100, 200, 300} {
-		env := testEnvelope(sender.DeviceID, knot, memberID(0xa0+byte(i)), [][]byte{recipient.DeviceID}, sent, 0)
+		env := testEnvelope(sender.DeviceID, group, memberID(0xa0+byte(i)), [][]byte{recipient.DeviceID}, sent, 0)
 		if _, err := st.EnqueueEnvelope(ctx, env, now, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -266,11 +266,11 @@ func TestTrimQueuedEnvelopesDropsOldestPerDevice(t *testing.T) {
 func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Sender")
-	r1 := testMember(0x20, knot, "R1")
-	r2 := testMember(0x30, knot, "R2")
-	revoked := testMember(0x40, knot, "Revoked")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Sender")
+	r1 := testMember(0x20, group, "R1")
+	r2 := testMember(0x30, group, "R2")
+	revoked := testMember(0x40, group, "Revoked")
 	outsider := testMember(0x50, memberID(0x02), "Outsider")
 	for _, m := range []Member{sender, r1, r2, outsider} {
 		if err := st.CreateMember(ctx, m); err != nil {
@@ -289,14 +289,14 @@ func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {
 		env  envelope.Envelope
 		want error
 	}{
-		{"unknown sender", testEnvelope(memberID(0x99), knot, nil, nil, now, 0), ErrNotMember},
-		{"revoked sender", testEnvelope(revoked.DeviceID, knot, nil, nil, now, 0), ErrMemberRevoked},
-		{"wrong sender knot", testEnvelope(outsider.DeviceID, knot, nil, nil, now, 0), ErrKnotMismatch},
-		{"unknown recipient", testEnvelope(sender.DeviceID, knot, nil, [][]byte{memberID(0x98)}, now, 0), ErrNotMember},
-		{"revoked recipient", testEnvelope(sender.DeviceID, knot, nil, [][]byte{revoked.DeviceID}, now, 0), ErrMemberRevoked},
-		{"other knot recipient", testEnvelope(sender.DeviceID, knot, nil, [][]byte{outsider.DeviceID}, now, 0), ErrKnotMismatch},
-		{"duplicate recipient", testEnvelope(sender.DeviceID, knot, nil, [][]byte{r1.DeviceID, r1.DeviceID}, now, 0), ErrInvalidEnvelope},
-		{"self recipient", testEnvelope(sender.DeviceID, knot, nil, [][]byte{sender.DeviceID}, now, 0), ErrInvalidEnvelope},
+		{"unknown sender", testEnvelope(memberID(0x99), group, nil, nil, now, 0), ErrNotMember},
+		{"revoked sender", testEnvelope(revoked.DeviceID, group, nil, nil, now, 0), ErrMemberRevoked},
+		{"wrong sender group", testEnvelope(outsider.DeviceID, group, nil, nil, now, 0), ErrGroupMismatch},
+		{"unknown recipient", testEnvelope(sender.DeviceID, group, nil, [][]byte{memberID(0x98)}, now, 0), ErrNotMember},
+		{"revoked recipient", testEnvelope(sender.DeviceID, group, nil, [][]byte{revoked.DeviceID}, now, 0), ErrMemberRevoked},
+		{"other group recipient", testEnvelope(sender.DeviceID, group, nil, [][]byte{outsider.DeviceID}, now, 0), ErrGroupMismatch},
+		{"duplicate recipient", testEnvelope(sender.DeviceID, group, nil, [][]byte{r1.DeviceID, r1.DeviceID}, now, 0), ErrInvalidEnvelope},
+		{"self recipient", testEnvelope(sender.DeviceID, group, nil, [][]byte{sender.DeviceID}, now, 0), ErrInvalidEnvelope},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,26 +309,26 @@ func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM envelopes").Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("failed enqueues left %d envelope rows, %v", rows, err)
 	}
-	// Broadcast skips the revoked same-knot member.
-	res, err := st.EnqueueEnvelope(ctx, testEnvelope(sender.DeviceID, knot, nil, nil, now, 0), now, 0)
+	// Broadcast skips the revoked same-group member.
+	res, err := st.EnqueueEnvelope(ctx, testEnvelope(sender.DeviceID, group, nil, nil, now, 0), now, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res.Recipients) != 2 {
-		t.Fatalf("broadcast recipients = %d, want only the two active same-knot members", len(res.Recipients))
+		t.Fatalf("broadcast recipients = %d, want only the two active same-group members", len(res.Recipients))
 	}
 	// A broadcast with no other active members is a valid zero-recipient queue.
-	soloKnot := memberID(0x03)
-	solo := testMember(0x60, soloKnot, "Solo")
+	soloGroup := memberID(0x03)
+	solo := testMember(0x60, soloGroup, "Solo")
 	if err := st.CreateMember(ctx, solo); err != nil {
 		t.Fatal(err)
 	}
-	soloRes, err := st.EnqueueEnvelope(ctx, testEnvelope(solo.DeviceID, soloKnot, nil, nil, now, 0), now, 0)
+	soloRes, err := st.EnqueueEnvelope(ctx, testEnvelope(solo.DeviceID, soloGroup, nil, nil, now, 0), now, 0)
 	if err != nil || len(soloRes.Recipients) != 0 {
 		t.Fatalf("solo broadcast = %+v, %v", soloRes, err)
 	}
 	// TTL overflow is rejected before inserting a row.
-	bad := testEnvelope(sender.DeviceID, knot, memberID(0x77), [][]byte{r1.DeviceID}, now, ^uint64(0))
+	bad := testEnvelope(sender.DeviceID, group, memberID(0x77), [][]byte{r1.DeviceID}, now, ^uint64(0))
 	if _, err := st.EnqueueEnvelope(ctx, bad, now, 0); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("overflow TTL error = %v", err)
 	}
@@ -337,18 +337,18 @@ func TestEnqueueRejectsInvalidMembershipAndRecipients(t *testing.T) {
 func TestDeliveredAckExpiryAndBatches(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	knot := memberID(0x01)
-	sender := testMember(0x10, knot, "Sender")
-	r1 := testMember(0x20, knot, "R1")
-	r2 := testMember(0x30, knot, "R2")
+	group := memberID(0x01)
+	sender := testMember(0x10, group, "Sender")
+	r1 := testMember(0x20, group, "R1")
+	r2 := testMember(0x30, group, "R2")
 	for _, m := range []Member{sender, r1, r2} {
 		if err := st.CreateMember(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := int64(20_000)
-	e1 := testEnvelope(sender.DeviceID, knot, memberID(0x81), nil, 100, 500)
-	e2 := testEnvelope(sender.DeviceID, knot, memberID(0x82), nil, 200, 500)
+	e1 := testEnvelope(sender.DeviceID, group, memberID(0x81), nil, 100, 500)
+	e2 := testEnvelope(sender.DeviceID, group, memberID(0x82), nil, 200, 500)
 	if _, err := st.EnqueueEnvelope(ctx, e1, now, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -392,11 +392,11 @@ func TestDeliveredAckExpiryAndBatches(t *testing.T) {
 	}
 
 	// Add another active device, then observe TTL expiry through r1's inbox.
-	r3 := testMember(0x40, knot, "R3")
+	r3 := testMember(0x40, group, "R3")
 	if err := st.CreateMember(ctx, r3); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.EnqueueEnvelope(ctx, testEnvelope(sender.DeviceID, knot, memberID(0x83), nil, 300, 500), now, 0); err != nil {
+	if _, err := st.EnqueueEnvelope(ctx, testEnvelope(sender.DeviceID, group, memberID(0x83), nil, 300, 500), now, 0); err != nil {
 		t.Fatal(err)
 	}
 	if q, err := st.ListQueuedEnvelopes(ctx, r1.DeviceID, now+499, 10); err != nil || len(q) != 2 {

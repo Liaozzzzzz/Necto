@@ -166,7 +166,7 @@ func TestQueueDetailEndpoint(t *testing.T) {
 		}
 		return key
 	}
-	knot := memberID(1)
+	group := memberID(1)
 	sender := memberID(2)
 	recipient := memberID(3)
 	for i, id := range [][]byte{sender, recipient} {
@@ -175,7 +175,7 @@ func TestQueueDetailEndpoint(t *testing.T) {
 			name = "Recipient Phone"
 		}
 		if err := f.store.CreateMember(ctx, store.Member{
-			DeviceID: id, KnotID: knot, Name: name, Platform: uint8(i + 1),
+			DeviceID: id, GroupID: group, Name: name, Platform: uint8(i + 1),
 			IDPub: memberKey(byte(0x10 + i*0x10)), XPub: memberKey(byte(0x18 + i*0x10)),
 			JoinedAtMs: *f.now,
 		}); err != nil {
@@ -184,7 +184,7 @@ func TestQueueDetailEndpoint(t *testing.T) {
 	}
 	env := envelope.Envelope{
 		Header: envelope.Header{
-			Version: envelope.Version, KnotID: knot, Epoch: 1, Sender: sender,
+			Version: envelope.Version, GroupID: group, Epoch: 1, Sender: sender,
 			MsgID: memberID(0x77), SentAtMs: *f.now, TTLMs: 60_000,
 			BodyType: protocol.MsgClipPut,
 		},
@@ -538,12 +538,12 @@ func TestDeviceOnlineUsesLiveConnectionSource(t *testing.T) {
 	disconnectedID := bytes.Repeat([]byte{0x22}, 16)
 	for i, m := range []store.Member{
 		{
-			DeviceID: connectedID, KnotID: bytes.Repeat([]byte{0x44}, 16), Name: "已连接设备",
+			DeviceID: connectedID, GroupID: bytes.Repeat([]byte{0x44}, 16), Name: "已连接设备",
 			Platform: 1, IDPub: bytes.Repeat([]byte{0x11}, 32), XPub: bytes.Repeat([]byte{0x12}, 32),
 			Capabilities: 0x1b, JoinedAtMs: now - 100_000, LastSeenMs: &staleSeen,
 		},
 		{
-			DeviceID: disconnectedID, KnotID: bytes.Repeat([]byte{0x44}, 16), Name: "已断开设备",
+			DeviceID: disconnectedID, GroupID: bytes.Repeat([]byte{0x44}, 16), Name: "已断开设备",
 			Platform: 2, IDPub: bytes.Repeat([]byte{0x22}, 32), XPub: bytes.Repeat([]byte{0x23}, 32),
 			Capabilities: 0x1b, JoinedAtMs: now - 100_000, LastSeenMs: &freshSeen,
 		},

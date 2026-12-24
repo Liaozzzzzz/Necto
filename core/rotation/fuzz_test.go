@@ -4,11 +4,11 @@ import "testing"
 
 func FuzzRotationDecodersNoPanic(f *testing.F) {
 	rot, _ := (Rotate{
-		KnotID: seq(1, 16), Epoch: 8, PreviousEpoch: 7,
+		GroupID: seq(1, 16), Epoch: 8, PreviousEpoch: 7,
 		IssuedAtMs: 1234, Reason: ReasonScheduled,
 	}).Encode()
 	rev, _ := (Revoke{
-		KnotID: seq(1, 16), DeviceID: seq(0x30, 16), Epoch: 9,
+		GroupID: seq(1, 16), DeviceID: seq(0x30, 16), Epoch: 9,
 		PreviousEpoch: 8, IssuedAtMs: 1234, Reason: ReasonSuspectedLeak,
 	}).Encode()
 	f.Add(rot, uint8(0))

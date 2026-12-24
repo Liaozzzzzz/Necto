@@ -1,4 +1,4 @@
-// Package keygrant implements the sealed knot-key distribution message from
+// Package keygrant implements the sealed group-key distribution message from
 // docs/protocol.md §7.9. A KeyGrant is not wrapped in a content-layer
 // Envelope; it travels in a SEALED Message(kind=KeyGrant) and is addressed to
 // exactly one recipient.
@@ -19,8 +19,8 @@ import (
 // malformed.
 var ErrBadGrant = errors.New("keygrant: invalid key grant")
 
-// AADLength is len(knot_id) + epoch(u32 BE) + grant_to + kem.
-const AADLength = ids.KnotIDSize + 4 + ids.DeviceIDSize + 32
+// AADLength is len(group_id) + epoch(u32 BE) + grant_to + kem.
+const AADLength = ids.GroupIDSize + 4 + ids.DeviceIDSize + 32
 
 // KeyEntry is one epoch/key pair inside key_material.
 type KeyEntry struct {
@@ -31,7 +31,7 @@ type KeyEntry struct {
 // Grant is the SEALED(kind=KeyGrant).payload body (protocol.md §7.9).
 type Grant struct {
 	Epoch      uint32
-	KnotID     []byte
+	GroupID     []byte
 	GrantTo    []byte
 	KEM        []byte // sender ephemeral X25519 public key
 	Nonce      []byte
@@ -112,13 +112,13 @@ func DecodeKeyMaterial(data []byte) ([]KeyEntry, error) {
 
 // AAD builds the KeyGrant AEAD additional data:
 //
-//	knot_id ‖ epoch(u32 BE) ‖ grant_to ‖ kem
+//	group_id ‖ epoch(u32 BE) ‖ grant_to ‖ kem
 //
 // The earlier duplicated "recipient.device_id" in protocol.md §7.9 is the
 // same value as grant_to; v0.7 keeps it once (matching security.md §2.1).
-func AAD(knotID []byte, epoch uint32, grantTo, kem []byte) ([]byte, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes", ErrBadGrant, len(knotID))
+func AAD(groupID []byte, epoch uint32, grantTo, kem []byte) ([]byte, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes", ErrBadGrant, len(groupID))
 	}
 	if len(grantTo) != ids.DeviceIDSize {
 		return nil, fmt.Errorf("%w: grant_to is %d bytes", ErrBadGrant, len(grantTo))
@@ -127,7 +127,7 @@ func AAD(knotID []byte, epoch uint32, grantTo, kem []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: kem is %d bytes", ErrBadGrant, len(kem))
 	}
 	out := make([]byte, AADLength)
-	copy(out[0:16], knotID)
+	copy(out[0:16], groupID)
 	binary.BigEndian.PutUint32(out[16:20], epoch)
 	copy(out[20:36], grantTo)
 	copy(out[36:68], kem)
@@ -136,8 +136,8 @@ func AAD(knotID []byte, epoch uint32, grantTo, kem []byte) ([]byte, error) {
 
 // Validate checks field lengths and the epoch set.
 func (g Grant) Validate() error {
-	if len(g.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes", ErrBadGrant, len(g.KnotID))
+	if len(g.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes", ErrBadGrant, len(g.GroupID))
 	}
 	if len(g.GrantTo) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: grant_to is %d bytes", ErrBadGrant, len(g.GrantTo))
@@ -178,7 +178,7 @@ func (g Grant) Encode() ([]byte, error) {
 	}
 	b, err := codec.Encode(map[uint8]any{
 		1: g.Epoch,
-		2: g.KnotID,
+		2: g.GroupID,
 		3: g.GrantTo,
 		4: g.KEM,
 		5: g.Nonce,
@@ -206,7 +206,7 @@ func Decode(data []byte) (Grant, error) {
 	if g.Epoch, err = codec.GetUint32(m, 1); err != nil {
 		return g, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
-	if g.KnotID, err = codec.GetBytes(m, 2); err != nil {
+	if g.GroupID, err = codec.GetBytes(m, 2); err != nil {
 		return g, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
 	if g.GrantTo, err = codec.GetBytes(m, 3); err != nil {
@@ -245,7 +245,7 @@ func Decode(data []byte) (Grant, error) {
 // Seal creates a KeyGrant addressed to recipientDeviceID. It draws a fresh
 // ephemeral X25519 private key (32 bytes) and then a 24-byte AEAD nonce from
 // r. Production callers pass crypto/rand.Reader.
-func Seal(r io.Reader, knotID, recipientDeviceID, recipientXPub []byte, epoch uint32, entries []KeyEntry, issuedAtMs int64) (Grant, error) {
+func Seal(r io.Reader, groupID, recipientDeviceID, recipientXPub []byte, epoch uint32, entries []KeyEntry, issuedAtMs int64) (Grant, error) {
 	var g Grant
 	if r == nil {
 		return g, fmt.Errorf("%w: nil random reader", ErrBadGrant)
@@ -280,7 +280,7 @@ func Seal(r io.Reader, knotID, recipientDeviceID, recipientXPub []byte, epoch ui
 		return g, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
 	defer crypto.Wipe(shared)
-	kWrap, err := crypto.DeriveWrapKey(shared, knotID, epoch, recipientDeviceID)
+	kWrap, err := crypto.DeriveWrapKey(shared, groupID, epoch, recipientDeviceID)
 	if err != nil {
 		return g, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
@@ -293,7 +293,7 @@ func Seal(r io.Reader, knotID, recipientDeviceID, recipientXPub []byte, epoch ui
 	if err != nil {
 		return g, err
 	}
-	aad, err := AAD(knotID, epoch, recipientDeviceID, ephPub)
+	aad, err := AAD(groupID, epoch, recipientDeviceID, ephPub)
 	if err != nil {
 		return g, err
 	}
@@ -306,7 +306,7 @@ func Seal(r io.Reader, knotID, recipientDeviceID, recipientXPub []byte, epoch ui
 		epochs[i] = e.Epoch
 	}
 	g = Grant{
-		Epoch: epoch, KnotID: append([]byte(nil), knotID...),
+		Epoch: epoch, GroupID: append([]byte(nil), groupID...),
 		GrantTo: append([]byte(nil), recipientDeviceID...), KEM: ephPub,
 		Nonce: nonce, CT: ct, KeyEpochs: epochs, IssuedAtMs: issuedAtMs,
 	}
@@ -328,12 +328,12 @@ func (g Grant) Open(recipientXPriv []byte) ([]KeyEntry, error) {
 		return nil, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
 	defer crypto.Wipe(shared)
-	kWrap, err := crypto.DeriveWrapKey(shared, g.KnotID, g.Epoch, g.GrantTo)
+	kWrap, err := crypto.DeriveWrapKey(shared, g.GroupID, g.Epoch, g.GrantTo)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadGrant, err)
 	}
 	defer crypto.Wipe(kWrap)
-	aad, err := AAD(g.KnotID, g.Epoch, g.GrantTo, g.KEM)
+	aad, err := AAD(g.GroupID, g.Epoch, g.GrantTo, g.KEM)
 	if err != nil {
 		return nil, err
 	}

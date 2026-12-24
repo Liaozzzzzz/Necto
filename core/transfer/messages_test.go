@@ -23,13 +23,13 @@ func strptr(s string) *string { return &s }
 
 func testOffer(t *testing.T) (FileOffer, manifest.Manifest) {
 	t.Helper()
-	knotKey := seq(0, 32)
+	groupKey := seq(0, 32)
 	transferID := seq(0x10, 16)
 	parts := [][]byte{[]byte("hello offer"), []byte("second chunk")}
 	var refs []manifest.ChunkRef
 	var offset uint64
 	for i, p := range parts {
-		s, err := chunk.Seal(knotKey, transferID, uint32(i), offset, p)
+		s, err := chunk.Seal(groupKey, transferID, uint32(i), offset, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,10 +217,10 @@ func TestFileDoneAndCancel(t *testing.T) {
 }
 
 func TestChunkFetchAndChunkFrame(t *testing.T) {
-	knotKey := seq(0, 32)
+	groupKey := seq(0, 32)
 	tid := seq(0x10, 16)
 	plain := []byte("hello chunk fetch")
-	sealed, err := chunk.Seal(knotKey, tid, 3, 99, plain)
+	sealed, err := chunk.Seal(groupKey, tid, 3, 99, plain)
 	if err != nil {
 		t.Fatal(err)
 	}

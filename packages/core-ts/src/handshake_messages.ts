@@ -32,7 +32,7 @@ export interface HelloAck {
   nonce: Uint8Array;
   serverTimeMs: number;
   needsPairing: boolean;
-  knotId?: Uint8Array;
+  groupId?: Uint8Array;
   ephPub?: Uint8Array;
   idPub?: Uint8Array;
 }
@@ -110,7 +110,7 @@ export function validateHelloAck(a: HelloAck): void {
   if (a.deviceId.length !== 16) throw new HandshakeError("handshake: HelloAck.device_id must be 16 bytes");
   if (a.nonce.length !== 32) throw new HandshakeError("handshake: HelloAck.nonce must be 32 bytes");
   if (a.chosenVersion === 0) throw new HandshakeError("handshake: HelloAck.chosen_version is 0");
-  if (a.knotId !== undefined && a.knotId.length !== 16) throw new HandshakeError("handshake: HelloAck.knot_id must be 16 bytes or absent");
+  if (a.groupId !== undefined && a.groupId.length !== 16) throw new HandshakeError("handshake: HelloAck.group_id must be 16 bytes or absent");
   if (a.ephPub !== undefined && a.ephPub.length !== 32) throw new HandshakeError("handshake: HelloAck.eph_pub must be 32 bytes or absent");
   if (a.idPub !== undefined && a.idPub.length !== 32) throw new HandshakeError("handshake: HelloAck.id_pub must be 32 bytes or absent");
 }
@@ -140,7 +140,7 @@ export function encodeHelloAckBody(a: HelloAck): Uint8Array {
   validateHelloAck(a);
   const map: CborMap = new Map<number, CborValue>([
     [1, a.deviceId], [2, a.chosenVersion], [3, a.capabilities], [4, a.nonce],
-    [5, a.serverTimeMs], [6, a.needsPairing], [7, nullable(a.knotId)], [8, nullable(a.ephPub)],
+    [5, a.serverTimeMs], [6, a.needsPairing], [7, nullable(a.groupId)], [8, nullable(a.ephPub)],
   ]);
   if (a.idPub !== undefined) map.set(9, a.idPub);
   return encodeCbor(map);
@@ -151,7 +151,7 @@ export function decodeHelloAckBody(data: Uint8Array): HelloAck {
   const a: HelloAck = {
     deviceId: getBytes(map, 1), chosenVersion: requireU8(map, 2), capabilities: getU64(map, 3),
     nonce: getBytes(map, 4), serverTimeMs: getInt(map, 5), needsPairing: getBool(map, 6),
-    knotId: optionalBytes(map, 7), ephPub: optionalBytes(map, 8), idPub: optionalBytes(map, 9),
+    groupId: optionalBytes(map, 7), ephPub: optionalBytes(map, 8), idPub: optionalBytes(map, 9),
   };
   validateHelloAck(a);
   return a;

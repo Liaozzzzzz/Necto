@@ -68,7 +68,7 @@ func newQUICFixture(t *testing.T) *quicFixture {
 		t.Fatal(err)
 	}
 	if err := st.CreateMember(ctx, store.Member{
-		DeviceID: clientID.DeviceID, KnotID: rt.KnotID(), Name: "QUIC laptop",
+		DeviceID: clientID.DeviceID, GroupID: rt.GroupID(), Name: "QUIC laptop",
 		Platform: uint8(protocol.PlatformMacOS), IDPub: clientID.Ed25519Public, XPub: clientID.X25519Public,
 		Capabilities: wss.DefaultCapabilities, JoinedAtMs: time.Now().UnixMilli(),
 	}); err != nil {

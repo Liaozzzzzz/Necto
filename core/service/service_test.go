@@ -104,7 +104,7 @@ func newIdentity(t *testing.T) *identity.Identity {
 func addHubMember(t *testing.T, h *testHub, id *identity.Identity, name string) {
 	t.Helper()
 	err := h.st.CreateMember(context.Background(), store.Member{
-		DeviceID: id.DeviceID, KnotID: h.rt.KnotID(), Name: name, Platform: 2,
+		DeviceID: id.DeviceID, GroupID: h.rt.GroupID(), Name: name, Platform: 2,
 		IDPub: id.Ed25519Public, XPub: id.X25519Public,
 		Capabilities: wss.DefaultCapabilities, JoinedAtMs: 1000,
 	})
@@ -123,7 +123,7 @@ type device struct {
 	downloads string
 }
 
-func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, knotKey []byte, tweaks ...func(*Options)) *device {
+func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, groupKey []byte, tweaks ...func(*Options)) *device {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -141,7 +141,7 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	}
 	for i, peer := range peers {
 		err := ls.UpsertPeer(ctx, localstore.Peer{
-			DeviceID: peer.DeviceID, KnotID: h.rt.KnotID(), Name: "peer",
+			DeviceID: peer.DeviceID, GroupID: h.rt.GroupID(), Name: "peer",
 			Platform: 2, IDPub: peer.Ed25519Public, XPub: peer.X25519Public,
 			Capabilities: wss.DefaultCapabilities, JoinedAtMs: int64(1000 + i),
 		})
@@ -150,14 +150,14 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 		}
 	}
 	applied := make(chan string, 16)
-	keys := MapKeyRing{h.rt.Epoch(): knotKey}
+	keys := MapKeyRing{h.rt.Epoch(): groupKey}
 	opts := Options{
 		Store: ls, Identity: id, Keys: keys,
 		ChunkStore: chunks, DownloadDir: downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
 			URL: h.wsURL, QUICURL: "quic://" + h.quicAddr,
 			DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
-			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
+			GroupID: h.rt.GroupID(), Epoch: h.rt.Epoch(),
 		},
 		ApplyText: func(ctx context.Context, text string) error {
 			applied <- text

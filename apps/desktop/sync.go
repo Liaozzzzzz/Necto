@@ -146,7 +146,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	if _, err := a.store.BindDeviceID(ctx, id.DeviceID); err != nil {
 		return fmt.Errorf("bind desktop device id: %w", err)
 	}
-	entries, err := ks.LoadKnotKeys(ctx, binding.KnotID)
+	entries, err := ks.LoadGroupKeys(ctx, binding.GroupID)
 	if err != nil {
 		return fmt.Errorf("读取本机设备组密钥失败：%w", err)
 	}
@@ -198,7 +198,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		RotateIntervalDays:    a.cfg.Security.RotateIntervalDays,
 		Hub: service.HubConfig{
 			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, KnotID: binding.KnotID, Epoch: epoch,
+			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 		DeviceName: a.cfg.Device.Name, Platform: localPlatform(),
 		ApplyText:         a.applyRemoteText,
@@ -306,8 +306,8 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 		log.Printf("necto: reset revoked group data: %v", err)
 	}
 	if rt.keyStore != nil {
-		if _, err := rt.keyStore.DeleteKnotKeys(ctx, rt.binding.KnotID); err != nil {
-			log.Printf("necto: delete revoked knot keys: %v", err)
+		if _, err := rt.keyStore.DeleteGroupKeys(ctx, rt.binding.GroupID); err != nil {
+			log.Printf("necto: delete revoked group keys: %v", err)
 		}
 	}
 	if err := a.store.SetMeta(ctx, metaHubRevoked, "1"); err != nil {

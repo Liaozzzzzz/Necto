@@ -13,9 +13,9 @@
   ],
   "epoch": 3,
   "issued_at_ms": 1766000000000,
-  "knot_id_hex": "101112131415161718191a1b1c1d1e1f",
+  "group_id_hex": "101112131415161718191a1b1c1d1e1f",
   "nonce_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
-  "note": "wrap_C for PairAccept field 5: canonical CBOR of {1:epoch,2:nonce,3:ct,4:key_epochs,5:issued_at_ms}. AAD = knot_id || epoch(u32 BE) || C.device_id || T.device_id. key_material format matches KeyGrant.",
+  "note": "wrap_C for PairAccept field 5: canonical CBOR of {1:epoch,2:nonce,3:ct,4:key_epochs,5:issued_at_ms}. AAD = group_id || epoch(u32 BE) || C.device_id || T.device_id. key_material format matches KeyGrant.",
   "random_reader_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
   "t_identity_seed_reader_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
   "wrap_hex": "a50103025818a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b703585ddeb0306eb934f19d7d2dd0b97f62cb834ed19efafba7676ed63dc45bf722a73d4c0e0e493efe6c01affb697a6ad6b5bcacdb1c7e02aa468ddaf267e9df42e287ab23841906128a5496857a2b84013b7486e8f39c8d0a4b6ef1d480a42804820203051b0000019b2dcd7c00"

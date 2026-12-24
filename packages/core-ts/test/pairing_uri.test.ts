@@ -13,14 +13,14 @@ describe("pairing QR URI golden vector", () => {
   const v = JSON.parse(readFileSync(fileURLToPath(new URL("../../../tests/vectors/pairing-uri-01.json", import.meta.url)), "utf8"));
   it("encodes and parses the canonical vector URI", () => {
     const uri: PairingURI = {
-      knotId: fromHex(v.knot_id_hex), inviterDeviceId: fromHex(v.inviter_device_id_hex),
+      groupId: fromHex(v.group_id_hex), inviterDeviceId: fromHex(v.inviter_device_id_hex),
       token: fromHex(v.token_hex), expiresAtMs: v.expires_at_ms,
       host: v.uri_options.host, webPort: v.uri_options.web_port, quicPort: v.uri_options.quic_port,
       fingerprint: fromHex(v.uri_options.fingerprint_hex),
     };
     expect(encodePairingURI(uri)).toBe(v.uri);
     const parsed = parsePairingURI(v.uri);
-    expect(parsed.knotId).toEqual(uri.knotId);
+    expect(parsed.groupId).toEqual(uri.groupId);
     expect(parsed.inviterDeviceId).toEqual(uri.inviterDeviceId);
     expect(parsed.token).toEqual(uri.token);
     expect(parsed.expiresAtMs).toBe(uri.expiresAtMs);
@@ -44,7 +44,7 @@ describe("pairing QR URI golden vector", () => {
 
   it("does not depend on React Native's unimplemented URL API", () => {
     const uri: PairingURI = {
-      knotId: new Uint8Array(16).fill(1),
+      groupId: new Uint8Array(16).fill(1),
       inviterDeviceId: new Uint8Array(16).fill(2),
       token: new Uint8Array(32).fill(3),
       expiresAtMs: 1760000000000,
@@ -64,7 +64,7 @@ describe("pairing QR URI golden vector", () => {
       };
       const encoded = encodePairingURI(uri);
       const parsed = parsePairingURI(encoded);
-      expect(parsed.knotId).toEqual(uri.knotId);
+      expect(parsed.groupId).toEqual(uri.groupId);
       expect(parsed.inviterDeviceId).toEqual(uri.inviterDeviceId);
       expect(parsed.token).toEqual(uri.token);
       expect(parsed.host).toBe(uri.host);

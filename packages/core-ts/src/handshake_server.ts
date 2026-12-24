@@ -20,7 +20,7 @@ export interface HandshakeServerConfig {
   binding: BindingMethod;
   bindingData?: Uint8Array;
   capabilities: number | bigint;
-  knotId?: Uint8Array;
+  groupId?: Uint8Array;
   keyEpoch: number;
   peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
   allowPairing?: boolean;
@@ -55,8 +55,8 @@ export class HandshakeServer {
     } else {
       this.bindingData = bindingDataWSS();
     }
-    if (cfg.knotId !== undefined && cfg.knotId.length !== 16) {
-      throw new HandshakeError("handshake: knot_id must be 16 bytes");
+    if (cfg.groupId !== undefined && cfg.groupId.length !== 16) {
+      throw new HandshakeError("handshake: group_id must be 16 bytes");
     }
     this.cfg = cfg;
     this.random = cfg.random ?? randomBytes;
@@ -119,7 +119,7 @@ export class HandshakeServer {
       deviceId: this.cfg.identity.deviceId.slice(), chosenVersion: PROTOCOL_VERSION,
       capabilities: this.cfg.capabilities, nonce: nonce.slice(0, 32),
       serverTimeMs: Math.trunc(this.nowMs()), needsPairing,
-      knotId: this.cfg.knotId?.slice(), ephPub: ephPublic,
+      groupId: this.cfg.groupId?.slice(), ephPub: ephPublic,
       idPub: needsPairing ? this.cfg.identity.ed25519Public.slice() : undefined,
     };
     validatePairForBinding(this.cfg.binding, hello, ack);

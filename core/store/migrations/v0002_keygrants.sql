@@ -1,9 +1,9 @@
 -- Queued KeyGrant delivery for offline members (protocol.md §7.9 / §8.1).
 -- Each row is one sealed grant addressed to exactly one recipient; the hub
--- stores the opaque Grant CBOR and never sees knot_key material.
+-- stores the opaque Grant CBOR and never sees group_key material.
 CREATE TABLE key_grants (
   grant_id       BLOB PRIMARY KEY,
-  knot_id        BLOB NOT NULL,
+  group_id        BLOB NOT NULL,
   epoch          INTEGER NOT NULL,
   grant_to       BLOB NOT NULL,
   actor          BLOB,

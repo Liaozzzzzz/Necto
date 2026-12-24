@@ -108,7 +108,7 @@ func TestOverviewAndDeviceOnline(t *testing.T) {
 	revokedID[0] = 2
 
 	_, err := st.db.ExecContext(ctx,
-		`INSERT INTO members(device_id,knot_id,name,platform,id_pub,x_pub,capabilities,joined_at_ms,last_seen_ms,state,revoked_at_ms)
+		`INSERT INTO members(device_id,group_id,name,platform,id_pub,x_pub,capabilities,joined_at_ms,last_seen_ms,state,revoked_at_ms)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?),
 		        (?,?,?,?,?,?,?,?,?,?,?)`,
 		activeID, make([]byte, 16), "Laptop", 0, make([]byte, 32), make([]byte, 32), 3, 500, now-1000, 0, nil,
@@ -118,7 +118,7 @@ func TestOverviewAndDeviceOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.db.ExecContext(ctx,
-		`INSERT INTO envelopes(envelope_id,msg_id,sender,knot_id,epoch,body_type,sent_at_ms,ttl_ms,expires_at_ms,received_at_ms,body,body_len,state)
+		`INSERT INTO envelopes(envelope_id,msg_id,sender,group_id,epoch,body_type,sent_at_ms,ttl_ms,expires_at_ms,received_at_ms,body,body_len,state)
 		 VALUES (1,?,?,?,1,16,?,1000,?,?,?,?,0)`,
 		make([]byte, 16), activeID, make([]byte, 16), now-100, now+900, now, []byte("ciphertext"), 120); err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestQueueCursorAndAuditPagination(t *testing.T) {
 		msg := make([]byte, 16)
 		msg[0] = byte(i + 1)
 		if _, err := st.db.ExecContext(ctx,
-			`INSERT INTO envelopes(msg_id,sender,knot_id,epoch,body_type,sent_at_ms,ttl_ms,received_at_ms,body,body_len)
+			`INSERT INTO envelopes(msg_id,sender,group_id,epoch,body_type,sent_at_ms,ttl_ms,received_at_ms,body,body_len)
 			 VALUES (?,?,?,1,16,?,0,?,?,1)`,
 			msg, make([]byte, 16), make([]byte, 16), 100+i, 200+i, []byte{1}); err != nil {
 			t.Fatal(err)
@@ -230,16 +230,16 @@ func TestPurgeMemberQueuesRemovesOnlyTheRevokedRecipient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knot := memberID(0x01)
+	group := memberID(0x01)
 	for _, id := range []*identity.Identity{a, b, sender} {
 		if err := st.CreateMember(ctx, Member{
-			DeviceID: id.DeviceID, KnotID: knot, Name: "member",
+			DeviceID: id.DeviceID, GroupID: group, Name: "member",
 			IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: 1000,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	env := testEnvelope(sender.DeviceID, knot, memberID(0x90), [][]byte{a.DeviceID, b.DeviceID}, 1000, 0)
+	env := testEnvelope(sender.DeviceID, group, memberID(0x90), [][]byte{a.DeviceID, b.DeviceID}, 1000, 0)
 	if _, err := st.EnqueueEnvelope(ctx, env, 1000, 0); err != nil {
 		t.Fatal(err)
 	}

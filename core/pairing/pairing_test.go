@@ -125,7 +125,7 @@ func testTranscriptInput(t *testing.T) TranscriptInput {
 	c, s := testIdentities(t)
 	tokenHash := JoinTokenHash(seq(0x40, 32))
 	return TranscriptInput{
-		KnotID:        seq(0x10, 16),
+		GroupID:        seq(0x10, 16),
 		CDeviceID:     c.DeviceID,
 		CIDPub:        c.Ed25519Public,
 		CXPub:         c.X25519Public,
@@ -172,7 +172,7 @@ func TestTranscriptAndConfirm(t *testing.T) {
 
 	// Changing any transcript component changes the transcript.
 	mutations := []func(*TranscriptInput){
-		func(x *TranscriptInput) { x.KnotID[0] ^= 1 },
+		func(x *TranscriptInput) { x.GroupID[0] ^= 1 },
 		func(x *TranscriptInput) { x.CDeviceID[0] ^= 1 },
 		func(x *TranscriptInput) { x.CIDPub[0] ^= 1 },
 		func(x *TranscriptInput) { x.CXPub[0] ^= 1 },
@@ -194,7 +194,7 @@ func TestTranscriptAndConfirm(t *testing.T) {
 
 func TestTranscriptRejectsBadInput(t *testing.T) {
 	mutations := []func(*TranscriptInput){
-		func(x *TranscriptInput) { x.KnotID = x.KnotID[:15] },
+		func(x *TranscriptInput) { x.GroupID = x.GroupID[:15] },
 		func(x *TranscriptInput) { x.CDeviceID[0] ^= 1 },
 		func(x *TranscriptInput) { x.TDeviceID[0] ^= 1 },
 		func(x *TranscriptInput) { x.NonceC = x.NonceC[:31] },

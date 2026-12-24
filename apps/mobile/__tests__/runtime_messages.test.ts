@@ -48,7 +48,7 @@ test('the mobile reconnect loop publishes a friendly error instead of the WSS me
     url: 'ws://127.0.0.1:8080/ws/v1',
     deviceId: encodeBase64(hub.deviceId),
     ed25519Public: encodeBase64(hub.ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   internal.state = {
     nextSeq: 1,

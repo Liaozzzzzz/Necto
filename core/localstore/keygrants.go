@@ -23,7 +23,7 @@ const (
 // Body is opaque ciphertext; the hub never sees its plaintext.
 type OutgoingKeyGrant struct {
 	GrantID     []byte
-	KnotID      []byte
+	GroupID      []byte
 	Epoch       uint32
 	GrantTo     []byte
 	Body        []byte
@@ -50,8 +50,8 @@ func (g OutgoingKeyGrant) Validate() error {
 	if len(g.GrantID) != ids.MsgIDSize {
 		return fmt.Errorf("localstore: outgoing grant_id is %d bytes", len(g.GrantID))
 	}
-	if len(g.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("localstore: outgoing keygrant knot_id is %d bytes", len(g.KnotID))
+	if len(g.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("localstore: outgoing keygrant group_id is %d bytes", len(g.GroupID))
 	}
 	if len(g.GrantTo) != ids.DeviceIDSize {
 		return fmt.Errorf("localstore: outgoing keygrant recipient is %d bytes", len(g.GrantTo))
@@ -82,12 +82,12 @@ func (s *Store) SaveOutgoingKeyGrant(ctx context.Context, g OutgoingKeyGrant) er
 		return errors.New("localstore: store is closed")
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO key_grants_out(grant_id, knot_id, epoch, grant_to, body, state,
+		INSERT INTO key_grants_out(grant_id, group_id, epoch, grant_to, body, state,
 		                          attempts, next_try_ms, created_at_ms, expires_at_ms,
 		                          acked_at_ms, last_error)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(grant_id) DO NOTHING`,
-		g.GrantID, g.KnotID, g.Epoch, g.GrantTo, g.Body, int(g.State),
+		g.GrantID, g.GroupID, g.Epoch, g.GrantTo, g.Body, int(g.State),
 		g.Attempts, g.NextTryMs, g.CreatedAtMs, g.ExpiresAtMs,
 		nullableInt64(g.AckedAtMs), nullableText(g.LastError))
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *Store) SaveOutgoingKeyGrant(ctx context.Context, g OutgoingKeyGrant) er
 	return nil
 }
 
-const outgoingKeyGrantColumns = `grant_id, knot_id, epoch, grant_to, body, state,
+const outgoingKeyGrantColumns = `grant_id, group_id, epoch, grant_to, body, state,
 	attempts, next_try_ms, created_at_ms, expires_at_ms, acked_at_ms, last_error`
 
 func scanOutgoingKeyGrant(scanner interface{ Scan(...any) error }) (OutgoingKeyGrant, error) {
@@ -104,7 +104,7 @@ func scanOutgoingKeyGrant(scanner interface{ Scan(...any) error }) (OutgoingKeyG
 	var state int
 	var acked sql.NullInt64
 	var lastError sql.NullString
-	err := scanner.Scan(&g.GrantID, &g.KnotID, &g.Epoch, &g.GrantTo, &g.Body, &state,
+	err := scanner.Scan(&g.GrantID, &g.GroupID, &g.Epoch, &g.GrantTo, &g.Body, &state,
 		&g.Attempts, &g.NextTryMs, &g.CreatedAtMs, &g.ExpiresAtMs, &acked, &lastError)
 	if err != nil {
 		return g, err

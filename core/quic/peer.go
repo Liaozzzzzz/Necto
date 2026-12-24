@@ -29,7 +29,7 @@ type PeerServerConfig struct {
 	// Capabilities is the local direct-peer capability set. Zero selects the
 	// protocol defaults used by Dial.
 	Capabilities uint64
-	KnotID       []byte
+	GroupID       []byte
 	KeyEpoch     uint32
 	// PeerLookup must only return active members of the same device group.
 	PeerLookup handshake.PeerLookup
@@ -167,7 +167,7 @@ func (s *PeerServer) Accept(ctx context.Context) (*Client, error) {
 	}
 	hs, err := handshake.NewServer(handshake.ServerConfig{
 		Identity: s.cfg.Identity, Binding: handshake.BindingQUIC, BindingData: exporter,
-		Capabilities: s.cfg.Capabilities, KnotID: s.cfg.KnotID, KeyEpoch: s.cfg.KeyEpoch,
+		Capabilities: s.cfg.Capabilities, GroupID: s.cfg.GroupID, KeyEpoch: s.cfg.KeyEpoch,
 		PeerLookup: s.cfg.PeerLookup, AllowPairing: s.cfg.AllowPairing,
 		Rand: s.cfg.Rand, Now: s.cfg.Now,
 	})

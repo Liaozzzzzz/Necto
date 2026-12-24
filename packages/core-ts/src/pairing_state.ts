@@ -32,7 +32,7 @@ export class PairingInviterMismatchError extends PairingError {
 }
 
 export interface PairingResult {
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   peerDeviceId: Uint8Array;
   peerEd25519Public: Uint8Array;
   peerX25519Public: Uint8Array;
@@ -59,7 +59,7 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 export interface InvitationConfig {
   identity: DeviceIdentity;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   keyEntries: KeyEntry[];
   epoch: number;
   ttlMs?: number;
@@ -78,7 +78,7 @@ export class Invitation {
   private claimedBy?: Uint8Array;
   private readonly tokenHash: Uint8Array;
   private readonly identity: DeviceIdentity;
-  private readonly _knotId: Uint8Array;
+  private readonly _groupId: Uint8Array;
   private readonly _entries: KeyEntry[];
   private readonly _epoch: number;
   private readonly _issuedAtMs: number;
@@ -89,7 +89,7 @@ export class Invitation {
     encodeKeyMaterial(cfg.keyEntries);
     if (!cfg.keyEntries.some((e) => e.epoch === cfg.epoch)) throw new PairingError("pairing: key entries do not include epoch");
     this.identity = cfg.identity;
-    this._knotId = cfg.knotId.slice();
+    this._groupId = cfg.groupId.slice();
     this._entries = copyEntries(cfg.keyEntries);
     this._epoch = cfg.epoch;
     this._issuedAtMs = cfg.nowMs ?? Date.now();
@@ -97,7 +97,7 @@ export class Invitation {
     this.tokenHash = joinTokenHash(token);
   }
 
-  get knotId(): Uint8Array { return this._knotId.slice(); }
+  get groupId(): Uint8Array { return this._groupId.slice(); }
   get epoch(): number { return this._epoch; }
   get issuedAtMs(): number { return this._issuedAtMs; }
   get expiresAtMs(): number { return this._expiresAtMs; }
@@ -114,7 +114,7 @@ export class Invitation {
     if (this.used) throw new PairingError("pairing: invitation already used");
     if (!equalBytes(joinTokenHash(token), this.tokenHash)) throw new PairingError("pairing: join token does not match the invitation");
     const u: PairingURI = {
-      knotId: this._knotId.slice(), inviterDeviceId: this.identity.deviceId.slice(),
+      groupId: this._groupId.slice(), inviterDeviceId: this.identity.deviceId.slice(),
       token: token.slice(), expiresAtMs: this._expiresAtMs,
     };
     if (opts.host !== undefined) u.host = opts.host;
@@ -162,7 +162,7 @@ export class Invitation {
 /** Create a fresh 256-bit join token and invitation state. */
 export function createInvitation(cfg: InvitationConfig, random: RandomBytes = cfg.random ?? nobleRandomBytes): { invitation: Invitation; token: Uint8Array } {
   validateIdentity(cfg.identity);
-  if (cfg.knotId.length !== 16) throw new PairingError("pairing: knot_id must be 16 bytes");
+  if (cfg.groupId.length !== 16) throw new PairingError("pairing: group_id must be 16 bytes");
   const ttl = cfg.ttlMs ?? DEFAULT_INVITATION_TTL_MS;
   if (!Number.isFinite(ttl) || ttl <= 0 || ttl > MAX_INVITATION_TTL_MS) throw new PairingError("pairing: invalid invitation ttl");
   const now = cfg.nowMs ?? Date.now();
@@ -222,13 +222,13 @@ export class PairingServer {
     const nonceS = this.random(32);
     if (nonceS.length !== 32) throw new PairingError("pairing: random source returned too few bytes");
     const transcript = pairingTranscript({
-      knotId: this.invitation.knotId, cDeviceId: hello.deviceId, cIdPub: hello.idPub, cXPub: hello.xPub,
+      groupId: this.invitation.groupId, cDeviceId: hello.deviceId, cIdPub: hello.idPub, cXPub: hello.xPub,
       tDeviceId: this.identity.deviceId, tIdPub: this.identity.ed25519Public, tXPub: this.identity.x25519Public,
       nonceC: hello.nonce, nonceS, joinTokenHash: joinTokenHash(hello.joinToken),
     });
     const confirm = confirmTranscript(this.identity, transcript);
     const wrap = sealPairWrap({
-      knotId: this.invitation.knotId, cDeviceId: hello.deviceId, tDeviceId: this.identity.deviceId,
+      groupId: this.invitation.groupId, cDeviceId: hello.deviceId, tDeviceId: this.identity.deviceId,
       cXPub: hello.xPub, tXPriv: this.identity.x25519Private, epoch: this.invitation.epoch,
       entries: this.invitation.keyEntries, issuedAtMs: nowMs, nonce: this.random(24),
     });
@@ -267,7 +267,7 @@ export class PairingServer {
     const confirm = decodePairConfirm(data);
     if (!verifyPairConfirm(this.peer, this.transcript, confirm.confirm)) throw new PairingError("pairing: invalid confirmation");
     const res: PairingResult = {
-      knotId: this.invitation.knotId, peerDeviceId: this.hello.deviceId.slice(),
+      groupId: this.invitation.groupId, peerDeviceId: this.hello.deviceId.slice(),
       peerEd25519Public: this.hello.idPub.slice(), peerX25519Public: this.hello.xPub.slice(),
       peerName: this.hello.name, peerPlatform: this.hello.platform,
       keyEpoch: this.invitation.epoch, keys: this.invitation.keyEntries,
@@ -281,7 +281,7 @@ export class PairingServer {
 
 export interface PairingClientConfig {
   identity: DeviceIdentity;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   inviterDeviceId: Uint8Array;
   joinToken: Uint8Array;
   /** This candidate's display name/platform, sent in PairHello (optional). */
@@ -300,7 +300,7 @@ export class PairingClient {
 
   constructor(cfg: PairingClientConfig) {
     validateIdentity(cfg.identity);
-    if (cfg.knotId.length !== 16) throw new PairingError("pairing: knot_id must be 16 bytes");
+    if (cfg.groupId.length !== 16) throw new PairingError("pairing: group_id must be 16 bytes");
     if (cfg.inviterDeviceId.length !== 16) throw new PairingError("pairing: inviter device_id must be 16 bytes");
     if (cfg.joinToken.length !== 32) throw new PairingError("pairing: join_token must be 32 bytes");
     const random = cfg.random ?? nobleRandomBytes;
@@ -326,13 +326,13 @@ export class PairingClient {
     if (!equalBytes(tID, this.config.inviterDeviceId)) throw new PairingInviterMismatchError();
     if (equalBytes(tID, this.config.identity.deviceId)) throw new PairingError("pairing: PairAccept identity is self");
     const transcript = pairingTranscript({
-      knotId: this.config.knotId, cDeviceId: this.helloValue.deviceId, cIdPub: this.helloValue.idPub,
+      groupId: this.config.groupId, cDeviceId: this.helloValue.deviceId, cIdPub: this.helloValue.idPub,
       cXPub: this.helloValue.xPub, tDeviceId: tID, tIdPub: accept.idPub, tXPub: accept.xPub,
       nonceC: this.helloValue.nonce, nonceS: accept.nonce, joinTokenHash: this.tokenHash,
     });
     if (!verifyPairConfirm(accept.idPub, transcript, accept.confirm)) throw new PairingError("pairing: invalid confirm_T");
     const wrap = decodePairWrap(accept.wrapC);
-    const entries = openPairWrap(wrap, this.config.knotId, this.config.identity.deviceId, tID,
+    const entries = openPairWrap(wrap, this.config.groupId, this.config.identity.deviceId, tID,
       this.config.identity.x25519Private, accept.xPub);
     const confirm: PairConfirm = { confirm: confirmTranscript(this.config.identity, transcript), ack: true };
     const confirmBody = encodePairConfirm(confirm);
@@ -340,7 +340,7 @@ export class PairingClient {
     return {
       confirm: confirmBody,
       result: {
-        knotId: this.config.knotId.slice(), peerDeviceId: tID, peerEd25519Public: accept.idPub.slice(),
+        groupId: this.config.groupId.slice(), peerDeviceId: tID, peerEd25519Public: accept.idPub.slice(),
         peerX25519Public: accept.xPub.slice(), peerName: accept.name, peerPlatform: accept.platform,
         keyEpoch: wrap.epoch, keys: entries,
         wrapC: accept.wrapC.slice(), issuedAtMs: wrap.issuedAtMs, transcript: transcript.slice(),

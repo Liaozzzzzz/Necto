@@ -310,7 +310,7 @@ func (a *DesktopApp) loadRevocationState(ctx context.Context) error {
 		a.mu.Unlock()
 		// The normal revocation handler removes the binding before persisting
 		// this flag. Clear a leftover binding defensively so a restart cannot
-		// reconnect to the old knot.
+		// reconnect to the old group.
 		if err := a.store.DeleteHubBinding(ctx); err != nil {
 			log.Printf("necto: clear stale revoked hub binding: %v", err)
 		}

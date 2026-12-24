@@ -42,7 +42,7 @@ function runtimeWithOfflinePeer(peer: DeviceIdentity): MobileRuntime {
     url: '',
     deviceId: encodeBase64(peer.deviceId),
     ed25519Public: encodeBase64(peer.ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   internal.state = {
     nextSeq: 1,

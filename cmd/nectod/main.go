@@ -170,7 +170,7 @@ func run(args []string) error {
 	}()
 	logger.Info("server identity loaded",
 		"device_id", hex.EncodeToString(rt.DeviceID()),
-		"knot_id", hex.EncodeToString(rt.KnotID()),
+		"group_id", hex.EncodeToString(rt.GroupID()),
 		"epoch", rt.Epoch())
 	if flags.check {
 		schemaVersion, _ := st.SchemaVersion(ctx)
@@ -356,7 +356,7 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 		Settings: queueCfg.hooks(),
 		GroupInfo: func(context.Context) (httpapi.GroupInfoResult, error) {
 			return httpapi.GroupInfoResult{
-				KnotID: rt.KnotID(), DeviceID: rt.DeviceID(),
+				GroupID: rt.GroupID(), DeviceID: rt.DeviceID(),
 				Ed25519Public: append([]byte(nil), rt.Identity().Ed25519Public...),
 			}, nil
 		},
@@ -369,7 +369,7 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 					Capabilities: member.Capabilities, JoinedAtMs: member.JoinedAtMs,
 				})
 			}
-			if err := rt.AdoptLocalGroup(ctx, req.KnotID, req.Epoch, members); err != nil {
+			if err := rt.AdoptLocalGroup(ctx, req.GroupID, req.Epoch, members); err != nil {
 				return httpapi.BindGroupResult{}, err
 			}
 			return httpapi.BindGroupResult{

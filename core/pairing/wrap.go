@@ -29,21 +29,21 @@ type PairWrap struct {
 	IssuedAtMs int64
 }
 
-// WrapAADLength is len(knot_id) + epoch(u32 BE) + C.device_id + T.device_id.
-const WrapAADLength = ids.KnotIDSize + 4 + ids.DeviceIDSize + ids.DeviceIDSize
+// WrapAADLength is len(group_id) + epoch(u32 BE) + C.device_id + T.device_id.
+const WrapAADLength = ids.GroupIDSize + 4 + ids.DeviceIDSize + ids.DeviceIDSize
 
 // WrapAAD returns the AAD used by wrap_C:
 //
-//	knot_id ‖ epoch(u32 BE) ‖ C.device_id ‖ T.device_id
-func WrapAAD(knotID []byte, epoch uint32, cDeviceID, tDeviceID []byte) ([]byte, error) {
-	if len(knotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes", ErrBadPairing, len(knotID))
+//	group_id ‖ epoch(u32 BE) ‖ C.device_id ‖ T.device_id
+func WrapAAD(groupID []byte, epoch uint32, cDeviceID, tDeviceID []byte) ([]byte, error) {
+	if len(groupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes", ErrBadPairing, len(groupID))
 	}
 	if len(cDeviceID) != ids.DeviceIDSize || len(tDeviceID) != ids.DeviceIDSize {
 		return nil, fmt.Errorf("%w: device ids must be %d bytes", ErrBadPairing, ids.DeviceIDSize)
 	}
 	out := make([]byte, WrapAADLength)
-	copy(out[0:16], knotID)
+	copy(out[0:16], groupID)
 	binary.BigEndian.PutUint32(out[16:20], epoch)
 	copy(out[20:36], cDeviceID)
 	copy(out[36:52], tDeviceID)
@@ -139,7 +139,7 @@ func DecodePairWrap(data []byte) (PairWrap, error) {
 
 // SealWrap creates wrap_C from T's static X25519 private key and C's X25519
 // public key. r supplies the 24-byte AEAD nonce.
-func SealWrap(r io.Reader, knotID, cDeviceID, tDeviceID, cXPub, tXPriv []byte, epoch uint32, entries []keygrant.KeyEntry, issuedAtMs int64) (PairWrap, error) {
+func SealWrap(r io.Reader, groupID, cDeviceID, tDeviceID, cXPub, tXPriv []byte, epoch uint32, entries []keygrant.KeyEntry, issuedAtMs int64) (PairWrap, error) {
 	var w PairWrap
 	if r == nil {
 		return w, fmt.Errorf("%w: nil random reader", ErrBadPairing)
@@ -169,12 +169,12 @@ func SealWrap(r io.Reader, knotID, cDeviceID, tDeviceID, cXPub, tXPriv []byte, e
 		return w, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
 	defer crypto.Wipe(shared)
-	kWrap, err := crypto.DeriveWrapKey(shared, knotID, epoch, cDeviceID)
+	kWrap, err := crypto.DeriveWrapKey(shared, groupID, epoch, cDeviceID)
 	if err != nil {
 		return w, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
 	defer crypto.Wipe(kWrap)
-	aad, err := WrapAAD(knotID, epoch, cDeviceID, tDeviceID)
+	aad, err := WrapAAD(groupID, epoch, cDeviceID, tDeviceID)
 	if err != nil {
 		return w, err
 	}
@@ -199,7 +199,7 @@ func SealWrap(r io.Reader, knotID, cDeviceID, tDeviceID, cXPub, tXPriv []byte, e
 
 // Open unwraps wrap_C using C's static X25519 private key and T's X25519 public
 // key, then returns the carried key entries.
-func (w PairWrap) Open(knotID, cDeviceID, tDeviceID, cXPriv, tXPub []byte) ([]keygrant.KeyEntry, error) {
+func (w PairWrap) Open(groupID, cDeviceID, tDeviceID, cXPriv, tXPub []byte) ([]keygrant.KeyEntry, error) {
 	if err := w.Validate(); err != nil {
 		return nil, err
 	}
@@ -211,12 +211,12 @@ func (w PairWrap) Open(knotID, cDeviceID, tDeviceID, cXPriv, tXPub []byte) ([]ke
 		return nil, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
 	defer crypto.Wipe(shared)
-	kWrap, err := crypto.DeriveWrapKey(shared, knotID, w.Epoch, cDeviceID)
+	kWrap, err := crypto.DeriveWrapKey(shared, groupID, w.Epoch, cDeviceID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadPairing, err)
 	}
 	defer crypto.Wipe(kWrap)
-	aad, err := WrapAAD(knotID, w.Epoch, cDeviceID, tDeviceID)
+	aad, err := WrapAAD(groupID, w.Epoch, cDeviceID, tDeviceID)
 	if err != nil {
 		return nil, err
 	}

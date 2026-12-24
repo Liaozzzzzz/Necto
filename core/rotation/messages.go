@@ -30,12 +30,12 @@ const (
 
 // Rotate is the Control message body for KeyRotate (0x0051):
 //
-//	{1: knot_id, 2: epoch, 3: previous_epoch, 4: issued_at_ms, 5: reason}
+//	{1: group_id, 2: epoch, 3: previous_epoch, 4: issued_at_ms, 5: reason}
 //
 // Epoch must be previous_epoch+1. A KeyRotate is only an announcement: the
 // new key itself is delivered in one KeyGrant per remaining member.
 type Rotate struct {
-	KnotID        []byte
+	GroupID        []byte
 	Epoch         uint32
 	PreviousEpoch uint32
 	IssuedAtMs    int64
@@ -44,8 +44,8 @@ type Rotate struct {
 
 // Validate checks field lengths and that the epoch is the immediate successor.
 func (r Rotate) Validate() error {
-	if len(r.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes, want %d", ErrBadRotation, len(r.KnotID), ids.KnotIDSize)
+	if len(r.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes, want %d", ErrBadRotation, len(r.GroupID), ids.GroupIDSize)
 	}
 	if r.PreviousEpoch == ^uint32(0) || r.Epoch != r.PreviousEpoch+1 {
 		return fmt.Errorf("%w: epoch %d is not the successor of %d", ErrBadRotation, r.Epoch, r.PreviousEpoch)
@@ -59,7 +59,7 @@ func (r Rotate) Encode() ([]byte, error) {
 		return nil, err
 	}
 	b, err := codec.Encode(map[uint8]any{
-		1: r.KnotID,
+		1: r.GroupID,
 		2: r.Epoch,
 		3: r.PreviousEpoch,
 		4: r.IssuedAtMs,
@@ -78,7 +78,7 @@ func DecodeRotate(data []byte) (Rotate, error) {
 	if err != nil {
 		return r, err
 	}
-	if r.KnotID, err = codec.GetBytes(m, 1); err != nil {
+	if r.GroupID, err = codec.GetBytes(m, 1); err != nil {
 		return r, err
 	}
 	if r.Epoch, err = codec.GetUint32(m, 2); err != nil {
@@ -103,12 +103,12 @@ func DecodeRotate(data []byte) (Rotate, error) {
 
 // Revoke is the Control message body for Revoke (0x0052):
 //
-//	{1: knot_id, 2: device_id, 3: epoch, 4: previous_epoch, 5: issued_at_ms, 6: reason}
+//	{1: group_id, 2: device_id, 3: epoch, 4: previous_epoch, 5: issued_at_ms, 6: reason}
 //
 // Epoch is the new epoch after removing DeviceID, again previous_epoch+1.
 // The new key is distributed only to the remaining members in KeyGrants.
 type Revoke struct {
-	KnotID        []byte
+	GroupID        []byte
 	DeviceID      []byte
 	Epoch         uint32
 	PreviousEpoch uint32
@@ -118,8 +118,8 @@ type Revoke struct {
 
 // Validate checks field lengths and the immediate-successor epoch rule.
 func (r Revoke) Validate() error {
-	if len(r.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: knot_id is %d bytes, want %d", ErrBadRotation, len(r.KnotID), ids.KnotIDSize)
+	if len(r.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: group_id is %d bytes, want %d", ErrBadRotation, len(r.GroupID), ids.GroupIDSize)
 	}
 	if len(r.DeviceID) != ids.DeviceIDSize {
 		return fmt.Errorf("%w: revoked device_id is %d bytes, want %d", ErrBadRotation, len(r.DeviceID), ids.DeviceIDSize)
@@ -136,7 +136,7 @@ func (r Revoke) Encode() ([]byte, error) {
 		return nil, err
 	}
 	b, err := codec.Encode(map[uint8]any{
-		1: r.KnotID,
+		1: r.GroupID,
 		2: r.DeviceID,
 		3: r.Epoch,
 		4: r.PreviousEpoch,
@@ -156,7 +156,7 @@ func DecodeRevoke(data []byte) (Revoke, error) {
 	if err != nil {
 		return r, err
 	}
-	if r.KnotID, err = codec.GetBytes(m, 1); err != nil {
+	if r.GroupID, err = codec.GetBytes(m, 1); err != nil {
 		return r, err
 	}
 	if r.DeviceID, err = codec.GetBytes(m, 2); err != nil {

@@ -30,7 +30,7 @@ type filePreparation struct {
 	mu         sync.Mutex
 	file       *os.File
 	chunker    *chunk.Chunker
-	knotKey    []byte
+	groupKey    []byte
 	transferID []byte
 	index      uint32
 	offset     uint64
@@ -90,32 +90,32 @@ func decodeKeyMaterial(encoded string, expected int, label string) ([]byte, erro
 	return value, nil
 }
 
-func (r *filePreparationRegistry) open(path, knotKeyB64, transferIDB64 string) (uint64, uint64, error) {
-	knotKey, err := decodeKeyMaterial(knotKeyB64, 32, "knot key")
+func (r *filePreparationRegistry) open(path, groupKeyB64, transferIDB64 string) (uint64, uint64, error) {
+	groupKey, err := decodeKeyMaterial(groupKeyB64, 32, "group key")
 	if err != nil {
 		return 0, 0, err
 	}
 	transferID, err := decodeKeyMaterial(transferIDB64, 16, "transfer id")
 	if err != nil {
-		crypto.Wipe(knotKey)
+		crypto.Wipe(groupKey)
 		return 0, 0, err
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		crypto.Wipe(knotKey)
+		crypto.Wipe(groupKey)
 		return 0, 0, fmt.Errorf("quicbridge: open shared file: %w", err)
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		crypto.Wipe(knotKey)
+		crypto.Wipe(groupKey)
 		if err == nil {
 			err = errors.New("not a regular file")
 		}
 		return 0, 0, fmt.Errorf("quicbridge: stat shared file: %w", err)
 	}
 	item := &filePreparation{
-		file: file, chunker: chunk.NewChunker(file), knotKey: knotKey, transferID: transferID,
+		file: file, chunker: chunk.NewChunker(file), groupKey: groupKey, transferID: transferID,
 	}
 	return r.add(item), uint64(info.Size()), nil
 }
@@ -140,7 +140,7 @@ func (item *filePreparation) nextChunkLocked() ([]byte, uint32, bool, error) {
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("quicbridge: read file chunk: %w", err)
 	}
-	sealed, err := chunk.Seal(item.knotKey, item.transferID, item.index, item.offset, part)
+	sealed, err := chunk.Seal(item.groupKey, item.transferID, item.index, item.offset, part)
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("quicbridge: seal file chunk: %w", err)
 	}
@@ -326,8 +326,8 @@ func (r *filePreparationRegistry) close(handle uint64) error {
 		return nil
 	}
 	item.closed = true
-	crypto.Wipe(item.knotKey)
-	item.knotKey = nil
+	crypto.Wipe(item.groupKey)
+	item.groupKey = nil
 	if item.file != nil {
 		return item.file.Close()
 	}

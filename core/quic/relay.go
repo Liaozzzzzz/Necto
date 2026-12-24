@@ -50,7 +50,7 @@ type RelayListenerConfig struct {
 	// members should be returned; the inner Auth signature is still verified.
 	PeerLookup       handshake.PeerLookup
 	Capabilities     uint64
-	KnotID           []byte
+	GroupID           []byte
 	KeyEpoch         uint32
 	Rand             io.Reader
 	HandshakeTimeout time.Duration
@@ -309,7 +309,7 @@ func (l *RelayListener) Accept(ctx context.Context) (*Client, error) {
 	rt := &relayFrameTransport{outer: l.outer}
 	hs, err := handshake.NewServer(handshake.ServerConfig{
 		Identity: l.cfg.Identity, Binding: handshake.BindingWSS, Capabilities: l.cfg.Capabilities,
-		KnotID: l.cfg.KnotID, KeyEpoch: l.cfg.KeyEpoch, PeerLookup: l.cfg.PeerLookup,
+		GroupID: l.cfg.GroupID, KeyEpoch: l.cfg.KeyEpoch, PeerLookup: l.cfg.PeerLookup,
 		AllowPairing: false, Rand: l.cfg.Rand, Now: l.cfg.Now,
 	})
 	if err != nil {

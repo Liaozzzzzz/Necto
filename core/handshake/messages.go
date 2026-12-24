@@ -50,7 +50,7 @@ type HelloAck struct {
 	Nonce         []byte
 	ServerTimeMs  int64
 	NeedsPairing  bool
-	KnotID        []byte // optional; nil means CBOR null
+	GroupID        []byte // optional; nil means CBOR null
 	EphPub        []byte // optional
 	// IDPub is the server's Ed25519 identity public key. It is present when
 	// NeedsPairing is true so an as-yet-unpaired client can verify AuthOk and
@@ -131,8 +131,8 @@ func (a HelloAck) Validate() error {
 	if a.ChosenVersion == 0 {
 		return fmt.Errorf("%w: HelloAck.chosen_version is 0", ErrBadHandshake)
 	}
-	if len(a.KnotID) != 0 && len(a.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("%w: HelloAck.knot_id is %d bytes, want 16 or null", ErrBadHandshake, len(a.KnotID))
+	if len(a.GroupID) != 0 && len(a.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("%w: HelloAck.group_id is %d bytes, want 16 or null", ErrBadHandshake, len(a.GroupID))
 	}
 	if len(a.EphPub) != 0 && len(a.EphPub) != 32 {
 		return fmt.Errorf("%w: HelloAck.eph_pub is %d bytes, want 32 or null", ErrBadHandshake, len(a.EphPub))
@@ -200,7 +200,7 @@ func (a HelloAck) encode() ([]byte, error) {
 		4: a.Nonce,
 		5: a.ServerTimeMs,
 		6: a.NeedsPairing,
-		7: nullableBytes(a.KnotID),
+		7: nullableBytes(a.GroupID),
 		8: nullableBytes(a.EphPub),
 	}
 	if a.IDPub != nil {
@@ -315,7 +315,7 @@ func decodeHelloAck(m map[uint8]any) (HelloAck, error) {
 	if a.NeedsPairing, err = codec.GetBool(m, 6); err != nil {
 		return a, err
 	}
-	if a.KnotID, _, err = codec.GetOptionalBytes(m, 7); err != nil {
+	if a.GroupID, _, err = codec.GetOptionalBytes(m, 7); err != nil {
 		return a, err
 	}
 	if a.EphPub, _, err = codec.GetOptionalBytes(m, 8); err != nil {

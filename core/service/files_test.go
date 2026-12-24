@@ -160,7 +160,7 @@ func TestOutgoingTransferSurvivesSenderRestart(t *testing.T) {
 		DownloadDir: a.downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
 			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
-			KnotID: h.rt.KnotID(), Epoch: h.rt.Epoch(),
+			GroupID: h.rt.GroupID(), Epoch: h.rt.Epoch(),
 		},
 		ApplyText: func(context.Context, string) error { return nil },
 		Logger:    discardLoggerForTest(),
@@ -292,7 +292,7 @@ func TestIncomingTransferPersistsChunkProgress(t *testing.T) {
 	data := bytes.Repeat([]byte("necto-progress-0123456789"), 70000)
 	now := time.Now()
 	prepared, err := transfer.PrepareDrop(ctx, bytes.NewReader(data), transfer.DropOptions{
-		KnotKey: key, Name: "progress.bin", Epoch: 3,
+		GroupKey: key, Name: "progress.bin", Epoch: 3,
 		CreatedAtMs: now.UnixMilli(), KeepSeed: true,
 	}, chunks)
 	if err != nil {
@@ -307,7 +307,7 @@ func TestIncomingTransferPersistsChunkProgress(t *testing.T) {
 	}
 	epoch := prepared.Manifest.Epoch
 	receiver, err := transfer.NewReceiver(transfer.ReceiverOptions{
-		KnotKey: key, Store: recvChunks, ExpectedEpoch: &epoch, Concurrency: 4,
+		GroupKey: key, Store: recvChunks, ExpectedEpoch: &epoch, Concurrency: 4,
 	})
 	if err != nil {
 		t.Fatal(err)

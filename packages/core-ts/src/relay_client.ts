@@ -298,7 +298,7 @@ export interface RelayListenerConfig {
   peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
   serverDeviceId: Uint8Array;
   serverPublicKey: Uint8Array;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   keyEpoch: number;
   random?: RandomBytes;
   nowMs?: () => number;
@@ -367,7 +367,7 @@ export class RelayListener {
     this.consumed = true;
     const hs = new HandshakeServer({
       identity: this.cfg.identity, binding: BindingMethod.WSS, capabilities: this.cfg.capabilities,
-      knotId: this.cfg.knotId, keyEpoch: this.cfg.keyEpoch, peerLookup: this.cfg.peerLookup,
+      groupId: this.cfg.groupId, keyEpoch: this.cfg.keyEpoch, peerLookup: this.cfg.peerLookup,
       allowPairing: false, random: this.random, nowMs: this.cfg.nowMs,
     });
     const hello = await withTimeout(this.edge.nextData(), timeout, "relay peer Hello");

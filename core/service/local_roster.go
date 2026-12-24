@@ -32,7 +32,7 @@ func (s *Service) localRosterControl(ctx context.Context) frame.Control {
 		10: append([]byte(nil), s.identity.X25519Public...),
 	})
 	for _, peer := range peers {
-		if !bytes.Equal(peer.KnotID, s.hub.KnotID) {
+		if !bytes.Equal(peer.GroupID, s.hub.GroupID) {
 			// Rows from a previous group can linger after a local reset or a
 			// rebind. They must never leak back into this group's roster.
 			continue

@@ -31,7 +31,7 @@ type localGroupBindMember struct {
 
 type localGroupBindRequest struct {
 	Token   string                 `json:"token"`
-	KnotID  []byte                 `json:"knot_id"`
+	GroupID  []byte                 `json:"group_id"`
 	Epoch   uint32                 `json:"epoch"`
 	Members []localGroupBindMember `json:"members"`
 }
@@ -42,7 +42,7 @@ type serverBindResponse struct {
 }
 
 type serverGroupInfo struct {
-	KnotID        []byte `json:"knot_id"`
+	GroupID        []byte `json:"group_id"`
 	DeviceID      []byte `json:"device_id"`
 	Ed25519Public []byte `json:"ed25519_public"`
 }
@@ -127,7 +127,7 @@ func (a *DesktopApp) localGroupDescriptor(ctx context.Context) (localGroupBindRe
 	if epoch == 0 {
 		epoch = 1
 	}
-	req.KnotID = append([]byte(nil), binding.KnotID...)
+	req.GroupID = append([]byte(nil), binding.GroupID...)
 	req.Epoch = epoch
 	nowMs := a.now().UnixMilli()
 	req.Members = append(req.Members, localGroupBindMember{
@@ -143,9 +143,9 @@ func (a *DesktopApp) localGroupDescriptor(ctx context.Context) (localGroupBindRe
 	for _, peer := range peers {
 		// Peers from a previous group can remain in the local table after this
 		// device was itself removed. Never import them as members of a new
-		// local group: only this binding's knot is part of the roster.
+		// local group: only this binding's group is part of the roster.
 		if peer.State != localstore.PeerActive || bytes.Equal(peer.DeviceID, rt.identity.DeviceID) ||
-			!bytes.Equal(peer.KnotID, binding.KnotID) {
+			!bytes.Equal(peer.GroupID, binding.GroupID) {
 			continue
 		}
 		req.Members = append(req.Members, localGroupBindMember{
@@ -202,7 +202,7 @@ func postServerJSON(ctx context.Context, endpoint string, body any, out any) (in
 // ConnectLocalGroupToServer binds a local-only group to a server. With a token
 // it claims an empty server via the one-time admin token and imports all local
 // members. Without a token it attaches this already-admitted member by
-// fetching the server's public group identity and verifying the knot id.
+// fetching the server's public group identity and verifying the group id.
 //
 // Existing local-group peers can repeat the no-token form with the same server
 // URL after the first member has claimed the server.
@@ -256,7 +256,7 @@ func (a *DesktopApp) ConnectLocalGroupToServer(serverURL, token string) (Desktop
 		if err := json.Unmarshal(raw, &info); err != nil {
 			return DesktopStatus{}, errors.New("服务器返回了无法识别的设备组信息")
 		}
-		if !bytes.Equal(info.KnotID, binding.KnotID) {
+		if !bytes.Equal(info.GroupID, binding.GroupID) {
 			return DesktopStatus{}, errors.New("这台服务器上还没有绑定当前局域网设备组，请先在主设备上用绑定令牌完成绑定")
 		}
 		serverID, serverPub = info.DeviceID, info.Ed25519Public
@@ -264,16 +264,16 @@ func (a *DesktopApp) ConnectLocalGroupToServer(serverURL, token string) (Desktop
 	if len(serverID) != 16 || len(serverPub) != 32 {
 		return DesktopStatus{}, errors.New("服务器返回的身份信息不完整")
 	}
-	if err := a.applyServerBinding(ctx, binding.KnotID, endpoints.hub, serverID, serverPub); err != nil {
+	if err := a.applyServerBinding(ctx, binding.GroupID, endpoints.hub, serverID, serverPub); err != nil {
 		return DesktopStatus{}, err
 	}
 	return a.GetStatus()
 }
 
-func (a *DesktopApp) applyServerBinding(ctx context.Context, knotID []byte, hubURL string, serverID, serverPub []byte) error {
+func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hubURL string, serverID, serverPub []byte) error {
 	binding := localstore.HubBinding{
 		URL: hubURL, DeviceID: append([]byte(nil), serverID...),
-		IDPub: append([]byte(nil), serverPub...), KnotID: append([]byte(nil), knotID...),
+		IDPub: append([]byte(nil), serverPub...), GroupID: append([]byte(nil), groupID...),
 	}
 	if err := binding.Validate(); err != nil {
 		return fmt.Errorf("无法保存服务器连接: %w", err)

@@ -199,7 +199,7 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 				return s.failPendingFileList(ctx, p, "invalid file-list entry")
 			}
 			r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-				KnotKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
+				GroupKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
 				ExpectedEpoch: &env.Epoch, Concurrency: 4,
 			})
 			if err != nil {

@@ -13,7 +13,7 @@ it('creates a valid LAN invitation without any hub identity', async () => {
   const {MobileRuntime} = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const identity = generateIdentity();
-  const knotId = new Uint8Array(16).fill(0x42);
+  const groupId = new Uint8Array(16).fill(0x42);
   const internal = runtime as unknown as {
     identity: unknown;
     binding: unknown;
@@ -24,7 +24,7 @@ it('creates a valid LAN invitation without any hub identity', async () => {
     url: 'ws://local-group.invalid:9/ws/v1',
     deviceId: encodeBase64(identity.deviceId),
     ed25519Public: encodeBase64(identity.ed25519Public),
-    knotId: encodeBase64(knotId),
+    groupId: encodeBase64(groupId),
   };
   internal.state = {
     nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
@@ -34,7 +34,7 @@ it('creates a valid LAN invitation without any hub identity', async () => {
   const invitation = await runtime.createPairingInvitation();
   const parsed = parsePairingURI(invitation.uri);
   expect(parsed.inviterDeviceId).toEqual(identity.deviceId);
-  expect(parsed.knotId).toEqual(knotId);
+  expect(parsed.groupId).toEqual(groupId);
   expect(parsed.hubUrl).toBe('ws://local-group.invalid:9/ws/v1');
   expect(parsed.hubDeviceId).toEqual(identity.deviceId);
   expect(parsed.hubEd25519Public).toEqual(identity.ed25519Public);

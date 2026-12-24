@@ -385,7 +385,7 @@ export class QuicClient {
 export interface QuicServerConfig {
   identity: DeviceIdentity;
   capabilities: number | bigint;
-  knotId?: Uint8Array;
+  groupId?: Uint8Array;
   keyEpoch: number;
   peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
   allowPairing?: boolean;
@@ -429,7 +429,7 @@ export class QuicServer {
       if (exporter.length !== 32) throw new QuicError("quic: exporter must be 32 bytes");
       const hs = new HandshakeServer({
         identity: this.config.identity, binding: BindingMethod.QUIC, bindingData: exporter,
-        capabilities: this.config.capabilities, knotId: this.config.knotId,
+        capabilities: this.config.capabilities, groupId: this.config.groupId,
         keyEpoch: this.config.keyEpoch, peerLookup: this.config.peerLookup,
         allowPairing: this.config.allowPairing, random: this.config.random, nowMs: this.config.nowMs,
       });

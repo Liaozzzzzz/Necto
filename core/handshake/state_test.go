@@ -53,7 +53,7 @@ func newHandshakeFixture(t *testing.T, binding BindingMethod, clientBindingData,
 	}
 	server, err := NewServer(ServerConfig{
 		Identity: serverID, Binding: binding, BindingData: serverBindingData,
-		Capabilities: 0x0f, KnotID: seq(0x10, 16), KeyEpoch: 3,
+		Capabilities: 0x0f, GroupID: seq(0x10, 16), KeyEpoch: 3,
 		PeerLookup: lookup, Rand: bytes.NewReader(seq(0xc0, 128)),
 	})
 	if err != nil {
@@ -293,7 +293,7 @@ func TestFirstTimeHandshakeWithAllowPairing(t *testing.T) {
 	}
 	server, err := NewServer(ServerConfig{
 		Identity: serverID, Binding: BindingQUIC, BindingData: exporter,
-		Capabilities: 2, KnotID: seq(0x10, 16), KeyEpoch: 0,
+		Capabilities: 2, GroupID: seq(0x10, 16), KeyEpoch: 0,
 		PeerLookup: unknownPeerLookup, AllowPairing: true,
 		Rand: bytes.NewReader(seq(0xc0, 128)),
 	})

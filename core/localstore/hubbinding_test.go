@@ -17,11 +17,11 @@ func testHubBinding(t *testing.T) HubBinding {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knot := make([]byte, 16)
-	for i := range knot {
-		knot[i] = byte(0x80 + i)
+	group := make([]byte, 16)
+	for i := range group {
+		group[i] = byte(0x80 + i)
 	}
-	return HubBinding{URL: "ws://127.0.0.1:8080/ws/v1", DeviceID: deviceID, IDPub: pub, KnotID: knot}
+	return HubBinding{URL: "ws://127.0.0.1:8080/ws/v1", DeviceID: deviceID, IDPub: pub, GroupID: group}
 }
 
 func TestHubBindingRoundTrip(t *testing.T) {
@@ -39,7 +39,7 @@ func TestHubBindingRoundTrip(t *testing.T) {
 		t.Fatalf("GetHubBinding = ok:%v err:%v", ok, err)
 	}
 	if got.URL != b.URL || string(got.DeviceID) != string(b.DeviceID) ||
-		string(got.IDPub) != string(b.IDPub) || string(got.KnotID) != string(b.KnotID) {
+		string(got.IDPub) != string(b.IDPub) || string(got.GroupID) != string(b.GroupID) {
 		t.Fatalf("binding mismatch: %+v", got)
 	}
 	if err := st.DeleteHubBinding(ctx); err != nil {
@@ -64,9 +64,9 @@ func TestHubBindingValidation(t *testing.T) {
 		t.Fatal("binding with mismatched device_id accepted")
 	}
 	bad = base
-	bad.KnotID = bad.KnotID[:15]
+	bad.GroupID = bad.GroupID[:15]
 	if err := st.SaveHubBinding(ctx, bad); err == nil {
-		t.Fatal("short knot_id accepted")
+		t.Fatal("short group_id accepted")
 	}
 	if err := st.SetMeta(ctx, metaHubBinding, "{bad-json"); err != nil {
 		t.Fatal(err)

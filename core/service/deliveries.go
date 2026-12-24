@@ -54,7 +54,7 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	// by sending under it, and a just-rotated current epoch might not yet be
 	// available on the other side.
 	ackEnv, err := clipsync.SealClipAck(envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), s.hub.KnotID...),
+		Version: envelope.Version, GroupID: append([]byte(nil), s.hub.GroupID...),
 		Epoch: env.Epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
 		SentAtMs: nowMs, TTLMs: 0, Recipients: [][]byte{append([]byte(nil), clip.Origin...)},
 		BodyType: protocol.MsgClipAck,

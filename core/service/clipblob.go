@@ -126,7 +126,7 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 		mime = *in.Mime
 	}
 	prepared, err := transfer.PrepareDrop(ctx, bytes.NewReader(in.Payload), transfer.DropOptions{
-		KnotKey: key, Name: blobClipName(in.Kind), Mime: &mime,
+		GroupKey: key, Name: blobClipName(in.Kind), Mime: &mime,
 		Epoch: epoch, CreatedAtMs: ev.CreatedAtMs, KeepSeed: true,
 	}, s.chunks)
 	if err != nil {
@@ -269,7 +269,7 @@ func (s *Service) handleBlobRichClip(ctx context.Context, client hubClient, env 
 			return s.failPendingBlobClip(ctx, p, "invalid blob manifest")
 		}
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-			KnotKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
+			GroupKey: s.currentEpochKey(env.Epoch), Store: s.chunks,
 			ExpectedEpoch: &env.Epoch, Concurrency: 4,
 		})
 		if err != nil {

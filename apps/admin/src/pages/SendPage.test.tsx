@@ -34,15 +34,15 @@ vi.mock("../lib/memberAccess", async (importOriginal) => {
 function pairedState() {
   const identity = generateIdentity();
   const inviter = generateIdentity();
-  const knotId = new Uint8Array(16).fill(4);
+  const groupId = new Uint8Array(16).fill(4);
   const entries: KeyEntry[] = [{ epoch: 1, key: new Uint8Array(32).fill(5) }];
   const wrap = sealPairWrap({
-    knotId, cDeviceId: identity.deviceId, tDeviceId: inviter.deviceId,
+    groupId, cDeviceId: identity.deviceId, tDeviceId: inviter.deviceId,
     cXPub: identity.x25519Public, tXPriv: inviter.x25519Private, epoch: 1, entries,
     issuedAtMs: 1_766_000_000_000, nonce: new Uint8Array(24),
   });
   const join = {
-    uri: {} as PairingJoinResult["uri"], inviterDeviceId: inviter.deviceId, knotId, keyEpoch: 1,
+    uri: {} as PairingJoinResult["uri"], inviterDeviceId: inviter.deviceId, groupId, keyEpoch: 1,
     keys: entries, wrapC: encodePairWrap(wrap), peerX25519Public: inviter.x25519Public,
     issuedAtMs: 1_766_000_000_000, transcript: new Uint8Array(32), sas: "000000",
     hub: { url: "ws://nas.example/ws/v1", deviceId: new Uint8Array(16).fill(2), ed25519Public: new Uint8Array(32).fill(3), capabilities: 15, sessionId: new Uint8Array(16), keyEpoch: 1 },
@@ -172,7 +172,7 @@ describe("SendPage", () => {
     });
     const user = userEvent.setup();
     render(<SendPage />);
-    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&group=abc");
     await user.click(screen.getByRole("button", { name: /配对并连接/ }));
 
     const dialog = await screen.findByRole("dialog", { name: "核对另一台设备上的验证码" });

@@ -74,7 +74,7 @@ func TestRevokeFromLocalGroupRemovesDeviceFromLocalStore(t *testing.T) {
 		t.Fatalf("local binding = %+v, ok=%v, err=%v", binding, ok, err)
 	}
 	if err := env.app.store.UpsertPeer(context.Background(), localstore.Peer{
-		DeviceID: peer.DeviceID, KnotID: binding.KnotID, Name: "Phone", Platform: 3,
+		DeviceID: peer.DeviceID, GroupID: binding.GroupID, Name: "Phone", Platform: 3,
 		IDPub: peer.Ed25519Public, XPub: peer.X25519Public, Capabilities: 1, JoinedAtMs: 1,
 	}); err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ export class KeyGrantError extends Error {
 
 export interface KeyGrant {
   epoch: number;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   grantTo: Uint8Array;
   kem: Uint8Array;
   nonce: Uint8Array;
@@ -33,7 +33,7 @@ export interface KeyAck { epoch: number; grantId: Uint8Array; }
 
 export function validateKeyGrant(g: KeyGrant): void {
   if (!Number.isInteger(g.epoch) || g.epoch < 0 || g.epoch > 0xffffffff) throw new KeyGrantError("keygrant: invalid epoch");
-  if (g.knotId.length !== 16) throw new KeyGrantError("keygrant: knot_id must be 16 bytes");
+  if (g.groupId.length !== 16) throw new KeyGrantError("keygrant: group_id must be 16 bytes");
   if (g.grantTo.length !== 16) throw new KeyGrantError("keygrant: grant_to must be 16 bytes");
   if (g.kem.length !== 32) throw new KeyGrantError("keygrant: kem must be 32 bytes");
   if (g.nonce.length !== NONCE_SIZE) throw new KeyGrantError("keygrant: nonce must be 24 bytes");
@@ -50,7 +50,7 @@ export function validateKeyGrant(g: KeyGrant): void {
 export function encodeKeyGrant(g: KeyGrant): Uint8Array {
   validateKeyGrant(g);
   return encodeCbor(new Map<number, CborValue>([
-    [1, g.epoch], [2, g.knotId], [3, g.grantTo], [4, g.kem], [5, g.nonce], [6, g.ct],
+    [1, g.epoch], [2, g.groupId], [3, g.grantTo], [4, g.kem], [5, g.nonce], [6, g.ct],
     [7, g.keyEpochs], [8, g.issuedAtMs],
   ]));
 }
@@ -60,18 +60,18 @@ export function decodeKeyGrant(data: Uint8Array): KeyGrant {
   const rawEpochs = getArray(m, 7);
   const epochs = rawEpochs.map((v) => { if (typeof v !== "number") throw new KeyGrantError("keygrant: invalid epoch array"); return v; });
   const g: KeyGrant = {
-    epoch: getUint(m, 1), knotId: getBytes(m, 2), grantTo: getBytes(m, 3), kem: getBytes(m, 4),
+    epoch: getUint(m, 1), groupId: getBytes(m, 2), grantTo: getBytes(m, 3), kem: getBytes(m, 4),
     nonce: getBytes(m, 5), ct: getBytes(m, 6), keyEpochs: epochs, issuedAtMs: getInt(m, 8),
   };
   validateKeyGrant(g);
   return g;
 }
 
-export function grantAAD(knotId: Uint8Array, epoch: number, grantTo: Uint8Array, kem: Uint8Array): Uint8Array {
-  if (knotId.length !== 16 || grantTo.length !== 16) throw new KeyGrantError("keygrant: invalid knot_id/grant_to");
+export function grantAAD(groupId: Uint8Array, epoch: number, grantTo: Uint8Array, kem: Uint8Array): Uint8Array {
+  if (groupId.length !== 16 || grantTo.length !== 16) throw new KeyGrantError("keygrant: invalid group_id/grant_to");
   if (kem.length !== 32) throw new KeyGrantError("keygrant: kem must be 32 bytes");
   const out = new Uint8Array(16 + 4 + 16 + 32);
-  out.set(knotId, 0);
+  out.set(groupId, 0);
   new DataView(out.buffer).setUint32(16, epoch, false);
   out.set(grantTo, 20);
   out.set(kem, 36);
@@ -84,7 +84,7 @@ export function keyGrantID(g: KeyGrant): Uint8Array {
 }
 
 export interface SealKeyGrantInput {
-  knotId: Uint8Array; recipientDeviceId: Uint8Array; recipientXPub: Uint8Array;
+  groupId: Uint8Array; recipientDeviceId: Uint8Array; recipientXPub: Uint8Array;
   epoch: number; entries: KeyEntry[]; issuedAtMs: number; random?: RandomBytes;
 }
 
@@ -100,12 +100,12 @@ export function sealKeyGrant(args: SealKeyGrantInput): KeyGrant {
   if (ephPrivate.length !== 32 || nonce.length !== 24) throw new KeyGrantError("keygrant: random source returned too few bytes");
   const kem = x25519.getPublicKey(ephPrivate);
   const shared = x25519SharedSecret(ephPrivate, args.recipientXPub);
-  const kWrap = deriveWrapKey(shared, args.knotId, args.epoch, args.recipientDeviceId);
-  const aad = grantAAD(args.knotId, args.epoch, args.recipientDeviceId, kem);
+  const kWrap = deriveWrapKey(shared, args.groupId, args.epoch, args.recipientDeviceId);
+  const aad = grantAAD(args.groupId, args.epoch, args.recipientDeviceId, kem);
   const material = encodeKeyMaterial(entries);
   const ct = xchacha20poly1305(kWrap, nonce, aad).encrypt(material);
   const g: KeyGrant = {
-    epoch: args.epoch, knotId: args.knotId.slice(), grantTo: args.recipientDeviceId.slice(), kem,
+    epoch: args.epoch, groupId: args.groupId.slice(), grantTo: args.recipientDeviceId.slice(), kem,
     nonce, ct, keyEpochs: entries.map((e) => e.epoch), issuedAtMs: args.issuedAtMs,
   };
   validateKeyGrant(g);
@@ -116,8 +116,8 @@ export function openKeyGrant(g: KeyGrant, recipientXPrivate: Uint8Array): KeyEnt
   validateKeyGrant(g);
   if (recipientXPrivate.length !== 32) throw new KeyGrantError("keygrant: recipient X25519 private key must be 32 bytes");
   const shared = x25519SharedSecret(recipientXPrivate, g.kem);
-  const kWrap = deriveWrapKey(shared, g.knotId, g.epoch, g.grantTo);
-  const aad = grantAAD(g.knotId, g.epoch, g.grantTo, g.kem);
+  const kWrap = deriveWrapKey(shared, g.groupId, g.epoch, g.grantTo);
+  const aad = grantAAD(g.groupId, g.epoch, g.grantTo, g.kem);
   let material: Uint8Array;
   try { material = xchacha20poly1305(kWrap, g.nonce, aad).decrypt(g.ct); }
   catch { throw new KeyGrantError("keygrant: decryption failed"); }

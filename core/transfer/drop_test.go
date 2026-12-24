@@ -39,7 +39,7 @@ func newDropStore(t *testing.T) (*cas.Store, string) {
 
 func dropOptions() DropOptions {
 	return DropOptions{
-		KnotKey:     seq(0, 32),
+		GroupKey:     seq(0, 32),
 		TransferID:  seq(0x10, 16),
 		Name:        "report.bin",
 		Mime:        strptr("application/octet-stream"),
@@ -113,7 +113,7 @@ func TestPrepareOfferAndSenderReceiverRoundTrip(t *testing.T) {
 	}
 
 	receiverStore, _ := newDropStore(t)
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: receiverStore})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: receiverStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestResumeReturnsHaveAndOnlyMissingFrames(t *testing.T) {
 		t.Fatalf("test data produced %d chunks, want at least 3", len(prepared.Manifest.Chunks))
 	}
 	receiverStore, _ := newDropStore(t)
-	r1, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: receiverStore})
+	r1, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: receiverStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestResumeReturnsHaveAndOnlyMissingFrames(t *testing.T) {
 		}
 	}
 	// A new Receiver backed by the same chunk store simulates reconnect.
-	r2, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: receiverStore})
+	r2, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: receiverStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestManifestFollowupPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	receiverStore, _ := newDropStore(t)
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: receiverStore})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: receiverStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,12 +285,12 @@ func TestHandleChunkRejectsTamperingAndNeedsManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	frames := allDropFrames(t, prepared, acceptDrop(t, r, prepared.Offer))
-	withoutManifest, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+	withoutManifest, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestFinalizeMissingAndChecksumFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	baseStore, _ := newDropStore(t)
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: baseStore})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: baseStore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestFinalizeMissingAndChecksumFailure(t *testing.T) {
 	}
 	// A corrupted cache entry must fail closed without leaving a destination.
 	tampered := &tamperStore{ChunkStore: baseStore, badID: prepared.Manifest.Chunks[0].ChunkID}
-	r2, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: tampered})
+	r2, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: tampered})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestFinalizeEmptyFileAndNoOverwrite(t *testing.T) {
 	if !bytes.Equal(prepared.BlobID, ids.BlobID(nil)) {
 		t.Fatal("empty blob id mismatch")
 	}
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,9 +466,9 @@ func TestPrepareDropRejectsBadInputsAndCancellation(t *testing.T) {
 		t.Fatalf("nil store error = %v", err)
 	}
 	bad := good
-	bad.KnotKey = bad.KnotKey[:31]
+	bad.GroupKey = bad.GroupKey[:31]
 	if _, err := PrepareDrop(context.Background(), bytes.NewReader([]byte("x")), bad, s); !errors.Is(err, ErrBadTransfer) {
-		t.Fatalf("short knot key error = %v", err)
+		t.Fatalf("short group key error = %v", err)
 	}
 	bad = good
 	bad.Name = "../escape.txt"
@@ -494,11 +494,11 @@ func TestReceiverRejectsUnsupportedAndOversize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t)})
+	r, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tooBig, err := NewReceiver(ReceiverOptions{KnotKey: opts.KnotKey, Store: mustDropStore(t), MaxBytes: 4})
+	tooBig, err := NewReceiver(ReceiverOptions{GroupKey: opts.GroupKey, Store: mustDropStore(t), MaxBytes: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +538,7 @@ func TestReceiverRejectsUnsupportedAndOversize(t *testing.T) {
 	}
 	epoch := opts.Epoch + 1
 	wrongEpoch, err := NewReceiver(ReceiverOptions{
-		KnotKey: opts.KnotKey, Store: mustDropStore(t), ExpectedEpoch: &epoch,
+		GroupKey: opts.GroupKey, Store: mustDropStore(t), ExpectedEpoch: &epoch,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -637,7 +637,7 @@ func TestRestorePreparedDropKeepsSenderSeedUsable(t *testing.T) {
 	}
 	receiverStore, _ := newDropStore(t)
 	accept, err := NewReceiver(ReceiverOptions{
-		KnotKey: dropOptions().KnotKey, Store: receiverStore, Concurrency: 1,
+		GroupKey: dropOptions().GroupKey, Store: receiverStore, Concurrency: 1,
 	})
 	if err != nil {
 		t.Fatal(err)

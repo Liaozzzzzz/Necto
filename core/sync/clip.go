@@ -173,7 +173,7 @@ func NewFileListClipPut(origin, eventID []byte, listBytes []byte, nowMs int64, o
 // SealClipPut seals a ClipPut body in an Envelope. The header must carry
 // body_type=ClipPut and sender==clip.Origin; the envelope's signing key must
 // derive that sender device_id (envelope.SealCBOR checks it).
-func SealClipPut(header envelope.Header, knotKey []byte, senderKey ed25519.PrivateKey, clip clipboard.ClipPut, r io.Reader) (envelope.Envelope, error) {
+func SealClipPut(header envelope.Header, groupKey []byte, senderKey ed25519.PrivateKey, clip clipboard.ClipPut, r io.Reader) (envelope.Envelope, error) {
 	if header.BodyType != protocol.MsgClipPut {
 		return envelope.Envelope{}, fmt.Errorf("%w: header body_type %s is not ClipPut", ErrBadClipSync, header.BodyType)
 	}
@@ -184,16 +184,16 @@ func SealClipPut(header envelope.Header, knotKey []byte, senderKey ed25519.Priva
 	if err != nil {
 		return envelope.Envelope{}, fmt.Errorf("%w: %v", ErrBadClipSync, err)
 	}
-	return envelope.SealCBOR(header, knotKey, senderKey, body, r)
+	return envelope.SealCBOR(header, groupKey, senderKey, body, r)
 }
 
 // OpenClipPut opens a MsgClipPut envelope, verifies its sender key and ensures
 // the ClipPut.origin equals the envelope sender.
-func OpenClipPut(env envelope.Envelope, knotKey []byte, senderPub ed25519.PublicKey) (clipboard.ClipPut, error) {
+func OpenClipPut(env envelope.Envelope, groupKey []byte, senderPub ed25519.PublicKey) (clipboard.ClipPut, error) {
 	if env.BodyType != protocol.MsgClipPut {
 		return clipboard.ClipPut{}, fmt.Errorf("%w: envelope body_type %s is not ClipPut", ErrBadClipSync, env.BodyType)
 	}
-	body, err := env.Open(knotKey, senderPub)
+	body, err := env.Open(groupKey, senderPub)
 	if err != nil {
 		return clipboard.ClipPut{}, err
 	}
@@ -211,7 +211,7 @@ func OpenClipPut(env envelope.Envelope, knotKey []byte, senderPub ed25519.Public
 // envelope sender is the receiving device that applied the event, while
 // ack.Origin names the original event sender; callers explicitly address the
 // envelope to ack.Origin.
-func SealClipAck(header envelope.Header, knotKey []byte, senderKey ed25519.PrivateKey, ack clipboard.ClipAck, r io.Reader) (envelope.Envelope, error) {
+func SealClipAck(header envelope.Header, groupKey []byte, senderKey ed25519.PrivateKey, ack clipboard.ClipAck, r io.Reader) (envelope.Envelope, error) {
 	if header.BodyType != protocol.MsgClipAck {
 		return envelope.Envelope{}, fmt.Errorf("%w: header body_type %s is not ClipAck", ErrBadClipSync, header.BodyType)
 	}
@@ -219,17 +219,17 @@ func SealClipAck(header envelope.Header, knotKey []byte, senderKey ed25519.Priva
 	if err != nil {
 		return envelope.Envelope{}, fmt.Errorf("%w: %v", ErrBadClipSync, err)
 	}
-	return envelope.SealCBOR(header, knotKey, senderKey, body, r)
+	return envelope.SealCBOR(header, groupKey, senderKey, body, r)
 }
 
 // OpenClipAck opens and validates a MsgClipAck envelope. The caller must
 // check that ack.Origin is this device and relate it to an outstanding
 // delivery; this function only verifies the envelope signature and codec.
-func OpenClipAck(env envelope.Envelope, knotKey []byte, senderPub ed25519.PublicKey) (clipboard.ClipAck, error) {
+func OpenClipAck(env envelope.Envelope, groupKey []byte, senderPub ed25519.PublicKey) (clipboard.ClipAck, error) {
 	if env.BodyType != protocol.MsgClipAck {
 		return clipboard.ClipAck{}, fmt.Errorf("%w: envelope body_type %s is not ClipAck", ErrBadClipSync, env.BodyType)
 	}
-	body, err := env.Open(knotKey, senderPub)
+	body, err := env.Open(groupKey, senderPub)
 	if err != nil {
 		return clipboard.ClipAck{}, err
 	}

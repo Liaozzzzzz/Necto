@@ -20,9 +20,9 @@ func seedSendPeer(t *testing.T, st *localstore.Store, name string) *identity.Ide
 	if err != nil {
 		t.Fatal(err)
 	}
-	knotID := bytes.Repeat([]byte{0x33}, 16)
+	groupID := bytes.Repeat([]byte{0x33}, 16)
 	if err := st.UpsertPeer(context.Background(), localstore.Peer{
-		DeviceID: id.DeviceID, KnotID: knotID, Name: name, Platform: 2,
+		DeviceID: id.DeviceID, GroupID: groupID, Name: name, Platform: 2,
 		IDPub: id.Ed25519Public, XPub: id.X25519Public, JoinedAtMs: 1,
 	}); err != nil {
 		t.Fatal(err)

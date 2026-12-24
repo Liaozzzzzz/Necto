@@ -133,7 +133,7 @@
     --wails-draggable: no-drag;
   }
 
-  .knot-lines {
+  .group-lines {
     background-image:
       radial-gradient(circle at 84% 18%, transparent 0 55px, rgb(244 240 231 / 8%) 56px 58px, transparent 59px),
       radial-gradient(circle at 84% 18%, transparent 0 118px, rgb(244 240 231 / 5%) 119px 120px, transparent 121px),

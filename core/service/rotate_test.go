@@ -51,7 +51,7 @@ func TestRotateEpochAndRevokeMember(t *testing.T) {
 		var key []byte
 		waitFor(t, func() bool {
 			var err error
-			key, err = d.keys.KnotKey(2)
+			key, err = d.keys.GroupKey(2)
 			return err == nil && d.svc.Status().Epoch == 2
 		}, name+" to install epoch 2 from its KeyGrant")
 		return key
@@ -91,7 +91,7 @@ func TestRotateEpochAndRevokeMember(t *testing.T) {
 		return err == nil && m.State == 1
 	}, "hub to mark C revoked")
 	waitFor(t, func() bool {
-		k, err := b.keys.KnotKey(3)
+		k, err := b.keys.GroupKey(3)
 		return err == nil && len(k) == 32 && b.svc.Status().Epoch == 3
 	}, "B to install epoch 3")
 	waitFor(t, func() bool {
@@ -102,7 +102,7 @@ func TestRotateEpochAndRevokeMember(t *testing.T) {
 		p, err := a.ls.GetPeer(ctx, cID.DeviceID)
 		return err == nil && p.State == localstore.PeerRevoked
 	}, "A to revoke C in its peer table")
-	if _, err := c.keys.KnotKey(3); err == nil {
+	if _, err := c.keys.GroupKey(3); err == nil {
 		t.Fatal("revoked C somehow installed the epoch 3 key")
 	}
 	// Stop C's reconnect loop; the hub refuses its handshake after revocation.

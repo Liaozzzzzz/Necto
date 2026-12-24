@@ -66,7 +66,7 @@ export interface PairingJoinResult {
   /** Display metadata supplied by the inviter in PairAccept, when present. */
   inviterName?: string;
   inviterPlatform?: number;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   keyEpoch: number;
   keys: { epoch: number; key: Uint8Array }[];
   /** wrap_C ciphertext and inviter X25519 public key for persisting unlock state. */
@@ -116,7 +116,7 @@ export async function performPairingOverTransport(
   const localDeadline = uri.expiresAtMs > initialNow ? uri.expiresAtMs : null;
   if (!transport.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
   const pclient = new PairingClient({
-    identity, knotId: uri.knotId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token,
+    identity, groupId: uri.groupId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token,
     name: options.deviceName, platform: options.platform, random: options.random,
   });
   const helloBody = pclient.hello();
@@ -236,7 +236,7 @@ export async function joinPairingViaWss(
     return {
       uri, inviterDeviceId: result.peerDeviceId.slice(),
       inviterEd25519Public: result.peerEd25519Public.slice(),
-      inviterName: result.peerName, inviterPlatform: result.peerPlatform, knotId: result.knotId.slice(),
+      inviterName: result.peerName, inviterPlatform: result.peerPlatform, groupId: result.groupId.slice(),
       keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
       peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
       transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
@@ -307,7 +307,7 @@ export async function joinPairingViaLan(
     return {
       uri, inviterDeviceId: result.peerDeviceId.slice(),
       inviterEd25519Public: result.peerEd25519Public.slice(),
-      inviterName: result.peerName, inviterPlatform: result.peerPlatform, knotId: result.knotId.slice(),
+      inviterName: result.peerName, inviterPlatform: result.peerPlatform, groupId: result.groupId.slice(),
       keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
       peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
       transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,

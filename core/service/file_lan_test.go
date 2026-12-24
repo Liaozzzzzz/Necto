@@ -23,7 +23,7 @@ type fakeLANFilePeer struct {
 	t          *testing.T
 	peer       *identity.Identity
 	recipient  *identity.Identity
-	knotID     []byte
+	groupID     []byte
 	epoch      uint32
 	key        []byte
 	inbox      chan frame.Message
@@ -95,7 +95,7 @@ func (f *fakeLANFilePeer) SendChunkFrame(payload []byte) error {
 func (f *fakeLANFilePeer) seal(typ protocol.MessageType, body, threadID []byte) []byte {
 	now := time.Now().UnixMilli()
 	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, KnotID: append([]byte(nil), f.knotID...), Epoch: f.epoch,
+		Version: envelope.Version, GroupID: append([]byte(nil), f.groupID...), Epoch: f.epoch,
 		Sender: append([]byte(nil), f.peer.DeviceID...), MsgID: bytes.Repeat([]byte{byte(now)}, 16),
 		SentAtMs: now, Recipients: [][]byte{append([]byte(nil), f.recipient.DeviceID...)},
 		BodyType: typ, ThreadID: threadID,
@@ -142,7 +142,7 @@ func TestSendFileToLANSendsPreparedChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeLANFilePeer{
-		t: t, peer: peer, recipient: sender, knotID: h.rt.KnotID(), epoch: h.rt.Epoch(), key: key,
+		t: t, peer: peer, recipient: sender, groupID: h.rt.GroupID(), epoch: h.rt.Epoch(), key: key,
 		inbox: make(chan frame.Message, 8),
 	}
 	oldDial := dialLANFileClient
@@ -181,7 +181,7 @@ func TestCancelTransferCancelsLANFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeLANFilePeer{
-		t: t, peer: peer, recipient: sender, knotID: h.rt.KnotID(), epoch: h.rt.Epoch(), key: key,
+		t: t, peer: peer, recipient: sender, groupID: h.rt.GroupID(), epoch: h.rt.Epoch(), key: key,
 		inbox: make(chan frame.Message, 8), holdDone: true, closed: make(chan struct{}),
 	}
 	oldDial := dialLANFileClient

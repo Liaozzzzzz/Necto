@@ -37,7 +37,7 @@ func TestHashKnownVectors(t *testing.T) {
 }
 
 func TestKDFVectors(t *testing.T) {
-	knotKey := seq(0, 32)
+	groupKey := seq(0, 32)
 	cid := bytes.Repeat([]byte{0xab}, 32)
 
 	tests := []struct {
@@ -45,13 +45,13 @@ func TestKDFVectors(t *testing.T) {
 		got  func() ([]byte, error)
 		want string
 	}{
-		{"env", func() ([]byte, error) { return DeriveEnvKey(knotKey) },
+		{"env", func() ([]byte, error) { return DeriveEnvKey(groupKey) },
 			"9a6a457c46acad15f71f599cfb3a734f8825be229a4caac8fa5c0513b73bb336"},
-		{"manifest", func() ([]byte, error) { return DeriveManifestKey(knotKey) },
+		{"manifest", func() ([]byte, error) { return DeriveManifestKey(groupKey) },
 			"be34b15de62af865faa3842f8532c0b9c8b1282d67a30a88bac978c628c8d044"},
-		{"meta", func() ([]byte, error) { return DeriveMetaKey(knotKey) },
+		{"meta", func() ([]byte, error) { return DeriveMetaKey(groupKey) },
 			"a8c67fc0ad5bb4c9060e843098cfebc9ff2afdc923b708a6f7d20fe4840e1338"},
-		{"chunk", func() ([]byte, error) { return DeriveChunkKey(knotKey, cid) },
+		{"chunk", func() ([]byte, error) { return DeriveChunkKey(groupKey, cid) },
 			"02650884be5947add65d63ef90bfce276644caa19c772a0ada566040cb702114"},
 	}
 	for _, tc := range tests {
@@ -71,12 +71,12 @@ func TestKDFVectors(t *testing.T) {
 }
 
 func TestSubkeysAreDomainSeparated(t *testing.T) {
-	knotKey := seq(10, 32)
-	env, _ := DeriveEnvKey(knotKey)
-	manifest, _ := DeriveManifestKey(knotKey)
-	meta, _ := DeriveMetaKey(knotKey)
-	chunkA, _ := DeriveChunkKey(knotKey, seq(0, 32))
-	chunkB, _ := DeriveChunkKey(knotKey, seq(1, 32))
+	groupKey := seq(10, 32)
+	env, _ := DeriveEnvKey(groupKey)
+	manifest, _ := DeriveManifestKey(groupKey)
+	meta, _ := DeriveMetaKey(groupKey)
+	chunkA, _ := DeriveChunkKey(groupKey, seq(0, 32))
+	chunkB, _ := DeriveChunkKey(groupKey, seq(1, 32))
 	all := [][]byte{env, manifest, meta, chunkA, chunkB}
 	for i := range all {
 		for j := i + 1; j < len(all); j++ {
@@ -87,14 +87,14 @@ func TestSubkeysAreDomainSeparated(t *testing.T) {
 	}
 	other, _ := DeriveEnvKey(seq(11, 32))
 	if bytes.Equal(env, other) {
-		t.Error("different knot_key must give a different env key")
+		t.Error("different group_key must give a different env key")
 	}
 }
 
 func TestKDFRejectsBadLengths(t *testing.T) {
 	good := seq(0, 32)
 	if _, err := DeriveEnvKey(make([]byte, 31)); err == nil {
-		t.Error("short knot_key must fail")
+		t.Error("short group_key must fail")
 	}
 	if _, err := DeriveChunkKey(good, make([]byte, 31)); err == nil {
 		t.Error("short cid must fail")
@@ -109,7 +109,7 @@ func TestKDFRejectsBadLengths(t *testing.T) {
 		t.Error("short nonce must fail")
 	}
 	if _, err := DeriveWrapKey(good, make([]byte, 15), 1, seq(0, 16)); err == nil {
-		t.Error("short knot_id must fail")
+		t.Error("short group_id must fail")
 	}
 }
 

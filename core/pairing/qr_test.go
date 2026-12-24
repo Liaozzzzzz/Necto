@@ -35,11 +35,11 @@ func TestInvitationURIRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := URI{
-		KnotID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID, Token: f.token,
+		GroupID: seq(0x10, 16), InviterDeviceID: f.inviter.DeviceID, Token: f.token,
 		ExpiresAtMs: f.now.Add(5 * time.Minute).UnixMilli(), Host: "nas.example:7443",
 		WebPort: 8443, Fingerprint: fp,
 	}
-	if !bytes.Equal(got.KnotID, want.KnotID) ||
+	if !bytes.Equal(got.GroupID, want.GroupID) ||
 		!bytes.Equal(got.InviterDeviceID, want.InviterDeviceID) ||
 		!bytes.Equal(got.Token, want.Token) ||
 		got.ExpiresAtMs != want.ExpiresAtMs || got.Host != want.Host ||
@@ -136,12 +136,12 @@ func TestParseURIRejectsMalformedInput(t *testing.T) {
 		{"version", change(func(q url.Values) { q.Set("v", "2") })},
 		{"missing version", change(func(q url.Values) { q.Del("v") })},
 		{"duplicate version", base + "&v=1"},
-		{"duplicate knot", base + "&knot=x"},
-		{"missing knot", change(func(q url.Values) { q.Del("knot") })},
+		{"duplicate group", base + "&group=x"},
+		{"missing group", change(func(q url.Values) { q.Del("group") })},
 		{"missing token", change(func(q url.Values) { q.Del("t") })},
 		{"missing expiry", change(func(q url.Values) { q.Del("exp") })},
-		{"bad knot base32", change(func(q url.Values) { q.Set("knot", "!!!") })},
-		{"short knot", change(func(q url.Values) { q.Set("knot", "aa") })},
+		{"bad group base32", change(func(q url.Values) { q.Set("group", "!!!") })},
+		{"short group", change(func(q url.Values) { q.Set("group", "aa") })},
 		{"bad token base64", change(func(q url.Values) { q.Set("t", "%%%") })},
 		{"short token", change(func(q url.Values) { q.Set("t", "abcd") })},
 		{"bad expiry", change(func(q url.Values) { q.Set("exp", "not-a-number") })},

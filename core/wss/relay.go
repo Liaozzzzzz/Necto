@@ -197,7 +197,7 @@ func (s *Server) serveRelayTransport(ctx context.Context, c FrameTransport, bind
 	rt := s.cfg.Runtime
 	hs, err := handshake.NewServer(handshake.ServerConfig{
 		Identity: rt.Identity(), Binding: binding, BindingData: bindingData,
-		Capabilities: s.cfg.Capabilities, KnotID: rt.KnotID(),
+		Capabilities: s.cfg.Capabilities, GroupID: rt.GroupID(),
 		KeyEpoch: rt.Epoch(), PeerLookup: rt.PeerLookup(ctx),
 		AllowPairing: false, Rand: s.random, Now: s.now,
 	})

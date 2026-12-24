@@ -11,7 +11,7 @@ import (
 
 // PlanRequest describes one immediate rotation.
 type PlanRequest struct {
-	KnotID        []byte
+	GroupID        []byte
 	PreviousEpoch uint32
 	// Recipients are the members that remain after this rotation, excluding
 	// the initiator. The initiator already has Plan.Key and must not receive a
@@ -25,7 +25,7 @@ type PlanRequest struct {
 }
 
 // Plan is the initiator's complete proposal for epoch PreviousEpoch+1: the
-// new knot key, one KeyGrant per remaining other member, and the
+// new group key, one KeyGrant per remaining other member, and the
 // KeyRotate/Revoke announcement. The key is secret; call Wipe after persisting
 // it (and after all grants have been queued).
 type Plan struct {
@@ -44,8 +44,8 @@ func PlanRotation(r io.Reader, req PlanRequest) (*Plan, error) {
 	if r == nil {
 		return nil, fmt.Errorf("%w: nil random reader", ErrBadRotation)
 	}
-	if len(req.KnotID) != ids.KnotIDSize {
-		return nil, fmt.Errorf("%w: knot_id is %d bytes, want %d", ErrBadRotation, len(req.KnotID), ids.KnotIDSize)
+	if len(req.GroupID) != ids.GroupIDSize {
+		return nil, fmt.Errorf("%w: group_id is %d bytes, want %d", ErrBadRotation, len(req.GroupID), ids.GroupIDSize)
 	}
 	if req.PreviousEpoch == ^uint32(0) {
 		return nil, fmt.Errorf("%w: epoch overflow", ErrBadRotation)
@@ -64,7 +64,7 @@ func PlanRotation(r io.Reader, req PlanRequest) (*Plan, error) {
 		reason = ReasonDeviceRemoved
 	}
 	rotate := Rotate{
-		KnotID:        append([]byte(nil), req.KnotID...),
+		GroupID:        append([]byte(nil), req.GroupID...),
 		Epoch:         newEpoch,
 		PreviousEpoch: req.PreviousEpoch,
 		IssuedAtMs:    req.IssuedAtMs,
@@ -76,7 +76,7 @@ func PlanRotation(r io.Reader, req PlanRequest) (*Plan, error) {
 	var revoke *Revoke
 	if len(req.RevokedDeviceID) != 0 {
 		revoke = &Revoke{
-			KnotID:        append([]byte(nil), req.KnotID...),
+			GroupID:        append([]byte(nil), req.GroupID...),
 			DeviceID:      append([]byte(nil), req.RevokedDeviceID...),
 			Epoch:         newEpoch,
 			PreviousEpoch: req.PreviousEpoch,
@@ -87,11 +87,11 @@ func PlanRotation(r io.Reader, req PlanRequest) (*Plan, error) {
 			return nil, err
 		}
 	}
-	key, err := keygrant.NewKnotKey(r)
+	key, err := keygrant.NewGroupKey(r)
 	if err != nil {
 		return nil, err
 	}
-	grants, err := keygrant.SealForRecipients(r, req.KnotID, newEpoch, key, req.Recipients, req.IssuedAtMs)
+	grants, err := keygrant.SealForRecipients(r, req.GroupID, newEpoch, key, req.Recipients, req.IssuedAtMs)
 	if err != nil {
 		crypto.Wipe(key)
 		return nil, fmt.Errorf("%w: %v", ErrBadRotation, err)

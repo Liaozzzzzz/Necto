@@ -23,14 +23,14 @@ func strptr(s string) *string { return &s }
 
 func testManifest(t *testing.T) (Manifest, [][]byte, []chunk.Sealed) {
 	t.Helper()
-	knotKey := seq(0, 32)
+	groupKey := seq(0, 32)
 	transferID := seq(0x10, 16)
 	parts := [][]byte{[]byte("hello manifest"), []byte("second part")}
 	var sealed []chunk.Sealed
 	var refs []ChunkRef
 	var offset uint64
 	for i, p := range parts {
-		s, err := chunk.Seal(knotKey, transferID, uint32(i), offset, p)
+		s, err := chunk.Seal(groupKey, transferID, uint32(i), offset, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,10 +78,10 @@ func TestManifestRoundTrip(t *testing.T) {
 	}
 	// Every manifest ref points at a chunk that decrypts back to the input.
 	transferID := seq(0x10, 16)
-	knotKey := seq(0, 32)
+	groupKey := seq(0, 32)
 	var all []byte
 	for i, ref := range m.Chunks {
-		plain, err := chunk.Open(knotKey, transferID, uint32(i), ref.Offset, sealed[i].Ciphertext, ref.CID, ref.PlainLen)
+		plain, err := chunk.Open(groupKey, transferID, uint32(i), ref.Offset, sealed[i].Ciphertext, ref.CID, ref.PlainLen)
 		if err != nil {
 			t.Fatalf("chunk %d: %v", i, err)
 		}

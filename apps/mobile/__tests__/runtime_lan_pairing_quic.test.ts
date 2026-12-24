@@ -28,10 +28,10 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
   const inviter = generateIdentity();
   const candidate = generateIdentity();
   const hub = generateIdentity();
-  const knotId = new Uint8Array(16).fill(0x37);
+  const groupId = new Uint8Array(16).fill(0x37);
   const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
   const { invitation, token } = createInvitation({
-    identity: inviter, knotId, keyEntries: keys, epoch: 1,
+    identity: inviter, groupId, keyEntries: keys, epoch: 1,
     nowMs: Date.now() - 1000, ttlMs: 300_000,
   });
   const uriText = invitation.uri(token, {
@@ -43,7 +43,7 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
   const binding: StoredBinding = {
     url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
     deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
-    knotId: encodeBase64(knotId),
+    groupId: encodeBase64(groupId),
   };
   const state: DeviceSessionState = { nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [] };
   const internal = runtime as unknown as {

@@ -27,7 +27,7 @@ func envelopeWithTTL(t *testing.T, f *wssFixture, senderID []byte, private []byt
 		t.Fatal(err)
 	}
 	env, err := sync.SealClipPut(envelope.Header{
-		Version: envelope.Version, KnotID: f.rt.KnotID(), Epoch: f.rt.Epoch(),
+		Version: envelope.Version, GroupID: f.rt.GroupID(), Epoch: f.rt.Epoch(),
 		Sender: senderID, MsgID: msgID, SentAtMs: now, TTLMs: ttl,
 		BodyType: protocol.MsgClipPut,
 	}, bytes.Repeat([]byte{0x5a}, 32), private, clip, rand.Reader)

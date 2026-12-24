@@ -128,7 +128,7 @@ interface HelperInfo {
   quicAddr: string;
   nasId: string;
   nasPublic: string;
-  knotId: string;
+  groupId: string;
   targetId: string;
   targetPublic: string;
   clientEdSeed: string;

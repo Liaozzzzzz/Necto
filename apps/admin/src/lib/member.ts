@@ -9,7 +9,7 @@ export interface StoredHubBinding {
   url: string;
   deviceId: Uint8Array;
   ed25519Public: Uint8Array;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
 }
 
 /** Encrypted wrap_C + inviter identity needed to re-open it after reload. */
@@ -21,7 +21,7 @@ export interface StoredKeyWrap {
 
 /**
  * Local browser member state. Only the identity private keys and the wrapped
- * key material (wrap_C) are stored; decrypted knot_key values stay in memory.
+ * key material (wrap_C) are stored; decrypted group_key values stay in memory.
  */
 export interface StoredMemberState {
   version: 1;
@@ -81,7 +81,7 @@ function storedBytes(value: unknown): Uint8Array | null {
 export function unlockStoredMemberKeys(state: StoredMemberState): KeyEntry[] {
   const wrap = decodePairWrap(state.keyWrap.wrapC);
   return openPairWrap(
-    wrap, state.hub.knotId, state.identity.deviceId, state.keyWrap.peerDeviceId,
+    wrap, state.hub.groupId, state.identity.deviceId, state.keyWrap.peerDeviceId,
     state.identity.x25519Private, state.keyWrap.peerX25519Public,
   );
 }
@@ -108,15 +108,15 @@ export function normalizeMemberState(value: unknown): StoredMemberState | null {
   const peerX25519Public = storedBytes(v.keyWrap.peerX25519Public);
   const hubDeviceId = storedBytes(v.hub.deviceId);
   const hubEd = storedBytes(v.hub.ed25519Public);
-  const knotId = storedBytes(v.hub.knotId);
-  if (!wrapC || !peerDeviceId || !peerX25519Public || !hubDeviceId || !hubEd || !knotId) return null;
-  if (peerDeviceId.length !== 16 || peerX25519Public.length !== 32 || hubDeviceId.length !== 16 || hubEd.length !== 32 || knotId.length !== 16) return null;
+  const groupId = storedBytes(v.hub.groupId);
+  if (!wrapC || !peerDeviceId || !peerX25519Public || !hubDeviceId || !hubEd || !groupId) return null;
+  if (peerDeviceId.length !== 16 || peerX25519Public.length !== 32 || hubDeviceId.length !== 16 || hubEd.length !== 32 || groupId.length !== 16) return null;
 
   const normalized: StoredMemberState = {
     version: 1,
     identity: { deviceId, ed25519Seed, ed25519Public, x25519Private, x25519Public },
     keyWrap: { wrapC, peerDeviceId, peerX25519Public },
-    hub: { url: v.hub.url, deviceId: hubDeviceId, ed25519Public: hubEd, knotId },
+    hub: { url: v.hub.url, deviceId: hubDeviceId, ed25519Public: hubEd, groupId },
     nextSeq: v.nextSeq,
   };
   try {
@@ -162,7 +162,7 @@ export function memberStateFromPairing(identity: DeviceIdentity, join: PairingJo
       url: join.hub.url,
       deviceId: join.hub.deviceId.slice(),
       ed25519Public: join.hub.ed25519Public.slice(),
-      knotId: join.knotId.slice(),
+      groupId: join.groupId.slice(),
     },
     nextSeq,
   };

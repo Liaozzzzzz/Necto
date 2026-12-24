@@ -19,8 +19,8 @@ func TestJoinLANPairsWithoutHubThenAdmitsOnReconnect(t *testing.T) {
 	ctx := context.Background()
 	trustedID := newIdentity(t)
 	addHubMember(t, h, trustedID, "Phone")
-	knotKey := bytes.Repeat([]byte{0x6b}, 32)
-	trusted := newDevice(t, h, trustedID, nil, knotKey, func(o *Options) {
+	groupKey := bytes.Repeat([]byte{0x6b}, 32)
+	trusted := newDevice(t, h, trustedID, nil, groupKey, func(o *Options) {
 		o.DeviceName = "Phone"
 		o.Platform = 3
 	})
@@ -43,7 +43,7 @@ func TestJoinLANPairsWithoutHubThenAdmitsOnReconnect(t *testing.T) {
 
 	server, addr, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: trustedID,
-		Capabilities: trusted.svc.Capabilities(), KnotID: h.rt.KnotID(), KeyEpoch: h.rt.Epoch(),
+		Capabilities: trusted.svc.Capabilities(), GroupID: h.rt.GroupID(), KeyEpoch: h.rt.Epoch(),
 		AllowPairing: true, PeerLookup: trusted.svc.relayPeerLookup(),
 		HandshakeTimeout: time.Second,
 	})
@@ -121,8 +121,8 @@ func TestJoinLANPairsWithoutHubThenAdmitsOnReconnect(t *testing.T) {
 		peer.Name != "Phone" || peer.Platform != 3 {
 		t.Fatalf("candidate inviter peer = %+v, %v", peer, err)
 	}
-	entries, err := cks.LoadKnotKeys(ctx, h.rt.KnotID())
-	if err != nil || len(entries) != 1 || !bytes.Equal(entries[0].Key, knotKey) {
+	entries, err := cks.LoadGroupKeys(ctx, h.rt.GroupID())
+	if err != nil || len(entries) != 1 || !bytes.Equal(entries[0].Key, groupKey) {
 		t.Fatalf("candidate keys after LAN pairing = %d, %v", len(entries), err)
 	}
 	// The inviter stored the candidate as a peer and queued its MemberAdmit.

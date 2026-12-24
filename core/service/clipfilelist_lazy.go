@@ -179,7 +179,7 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 			return err
 		}
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
-			KnotKey: s.currentEpochKey(epoch), Store: s.chunks,
+			GroupKey: s.currentEpochKey(epoch), Store: s.chunks,
 			ExpectedEpoch: &epoch, Concurrency: 4,
 		})
 		if err != nil {

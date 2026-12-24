@@ -34,7 +34,7 @@ type RotateOptions struct {
 	Reason          rotation.Reason
 }
 
-// Rotate plans and applies epoch+1: it installs/persists the new knot key,
+// Rotate plans and applies epoch+1: it installs/persists the new group key,
 // sends one sealed KeyGrant to every remaining member, then announces
 // KeyRotate (and Revoke when a member is removed) to the hub. The local epoch
 // advances only after the plan key is installed. On a send error the new key
@@ -82,7 +82,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 	}
 	nowMs := s.now().UnixMilli()
 	plan, err := rotation.PlanRotation(s.random, rotation.PlanRequest{
-		KnotID: s.hub.KnotID, PreviousEpoch: previous,
+		GroupID: s.hub.GroupID, PreviousEpoch: previous,
 		Recipients: recipients, Reason: opts.Reason, IssuedAtMs: nowMs,
 		RevokedDeviceID: opts.RevokedDeviceID,
 	})
@@ -92,12 +92,12 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 	defer plan.Wipe()
 	entry := keygrant.KeyEntry{Epoch: plan.Epoch, Key: plan.Key}
 	if s.keyStore != nil {
-		if err := s.keyStore.StoreKnotKeys(ctx, s.hub.KnotID, []keygrant.KeyEntry{entry}); err != nil {
+		if err := s.keyStore.StoreGroupKeys(ctx, s.hub.GroupID, []keygrant.KeyEntry{entry}); err != nil {
 			return previous, fmt.Errorf("service: persist rotated key: %w", err)
 		}
 	}
 	if installer, ok := s.keys.(keyInstaller); ok {
-		if err := installer.InstallKnotKeys([]keygrant.KeyEntry{entry}); err != nil {
+		if err := installer.InstallGroupKeys([]keygrant.KeyEntry{entry}); err != nil {
 			return previous, err
 		}
 	}
@@ -122,7 +122,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 			return plan.Epoch, err
 		}
 		row := localstore.OutgoingKeyGrant{
-			GrantID: grantID, KnotID: append([]byte(nil), g.KnotID...), Epoch: g.Epoch,
+			GrantID: grantID, GroupID: append([]byte(nil), g.GroupID...), Epoch: g.Epoch,
 			GrantTo: append([]byte(nil), g.GrantTo...), Body: body,
 			State: localstore.OutgoingKeyGrantPending, NextTryMs: nowMs,
 			CreatedAtMs: nowMs, ExpiresAtMs: expiresAtMs,
@@ -148,14 +148,14 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		}
 	}
 	if err := client.SendControl(protocol.MsgKeyRotate, map[uint8]any{
-		1: append([]byte(nil), plan.Rotate.KnotID...), 2: plan.Rotate.Epoch,
+		1: append([]byte(nil), plan.Rotate.GroupID...), 2: plan.Rotate.Epoch,
 		3: plan.Rotate.PreviousEpoch, 4: plan.Rotate.IssuedAtMs, 5: uint8(plan.Rotate.Reason),
 	}); err != nil {
 		return plan.Epoch, fmt.Errorf("service: announce KeyRotate: %w", err)
 	}
 	if plan.Revoke != nil {
 		if err := client.SendControl(protocol.MsgRevoke, map[uint8]any{
-			1: append([]byte(nil), plan.Revoke.KnotID...), 2: append([]byte(nil), plan.Revoke.DeviceID...),
+			1: append([]byte(nil), plan.Revoke.GroupID...), 2: append([]byte(nil), plan.Revoke.DeviceID...),
 			3: plan.Revoke.Epoch, 4: plan.Revoke.PreviousEpoch, 5: plan.Revoke.IssuedAtMs,
 			6: uint8(plan.Revoke.Reason),
 		}); err != nil {
@@ -365,7 +365,7 @@ func (s *Service) tryScheduledRotation(ctx context.Context) {
 	if !autoRotateLeader(s.identity.DeviceID, s.platform, peers) {
 		return
 	}
-	storedAt, ok, err := s.keyStore.KnotKeyStoredAt(ctx, s.hub.KnotID, current)
+	storedAt, ok, err := s.keyStore.GroupKeyStoredAt(ctx, s.hub.GroupID, current)
 	if err != nil {
 		s.logger.Warn("scheduled rotation: read key age failed", "error", err)
 		return

@@ -17,7 +17,7 @@ describe("chunk crypto vectors", () => {
     const v = JSON.parse(readFileSync(fileURLToPath(new URL("../../../tests/vectors/cid-01.json", import.meta.url)), "utf8"));
     const plain = new Uint8Array(65536);
     for (let i = 0; i < plain.length; i++) plain[i] = i % 256;
-    const sealed = sealChunk(fromHex(v.knot_key_hex), fromHex(v.transfer_id_hex), v.index, v.offset, plain);
+    const sealed = sealChunk(fromHex(v.group_key_hex), fromHex(v.transfer_id_hex), v.index, v.offset, plain);
     expect(hex(sealed.aad)).toBe(v.aad_hex);
     expect(hex(sealed.chunkKey)).toBe(v.chunk_key_hex);
     expect(hex(sealed.cid)).toBe(v.cid_hex);

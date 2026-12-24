@@ -13,9 +13,9 @@ function makeOffer() {
   const data = new TextEncoder().encode("hello file-drop ".repeat(10000));
   const chunks = fastCdcSplit(data);
   const transferId = new Uint8Array(16).fill(0x44);
-  const knot = new Uint8Array(32).fill(0x55);
+  const group = new Uint8Array(32).fill(0x55);
   const refs = chunks.map((chunk, i) => {
-    const sealed = sealChunk(knot, transferId, i, i, chunk);
+    const sealed = sealChunk(group, transferId, i, i, chunk);
     return { offset: i, len: chunk.length, chunkId: sealed.chunkId, plainLen: chunk.length, cid: sealed.cid };
   });
   // offsets must be contiguous in the manifest

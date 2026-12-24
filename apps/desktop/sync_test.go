@@ -34,9 +34,9 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("create device identity: created=%v err=%v", created, err)
 	}
-	knotID := bytes.Repeat([]byte{0x21}, 16)
-	knotKey := bytes.Repeat([]byte{0x42}, 32)
-	if err := ks.StoreKnotKeys(ctx, knotID, []keygrant.KeyEntry{{Epoch: 1, Key: knotKey}}); err != nil {
+	groupID := bytes.Repeat([]byte{0x21}, 16)
+	groupKey := bytes.Repeat([]byte{0x42}, 32)
+	if err := ks.StoreGroupKeys(ctx, groupID, []keygrant.KeyEntry{{Epoch: 1, Key: groupKey}}); err != nil {
 		t.Fatal(err)
 	}
 	hubID, err := identity.Generate(rand.Reader)
@@ -45,7 +45,7 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	}
 	binding := localstore.HubBinding{
 		URL: "ws://127.0.0.1:1/ws/v1", DeviceID: hubID.DeviceID,
-		IDPub: hubID.Ed25519Public, KnotID: knotID,
+		IDPub: hubID.Ed25519Public, GroupID: groupID,
 	}
 	if err := ks.Close(); err != nil {
 		t.Fatal(err)

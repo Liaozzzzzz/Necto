@@ -51,7 +51,7 @@ describe("handshake message codecs", () => {
     expect(hex(encodeHelloBody(hello))).toBe(v.hello_body_hex);
     const ack: HelloAck = {
       deviceId: serverId.deviceId, chosenVersion: 1, capabilities: v.capabilities_s, nonce: nonceS,
-      serverTimeMs: v.server_time_ms, needsPairing: true, knotId: fromHex(v.knot_id_hex),
+      serverTimeMs: v.server_time_ms, needsPairing: true, groupId: fromHex(v.group_id_hex),
       idPub: serverId.ed25519Public,
     };
     expect(hex(encodeHelloAckBody(ack))).toBe(v.hello_ack_body_hex);

@@ -27,15 +27,15 @@ func testIdentity(t *testing.T, start byte) *identity.Identity {
 }
 
 func TestRotateAndRevokeCodecs(t *testing.T) {
-	knot := seq(1, 16)
-	rot := Rotate{KnotID: knot, Epoch: 8, PreviousEpoch: 7, IssuedAtMs: 1234, Reason: ReasonScheduled}
+	group := seq(1, 16)
+	rot := Rotate{GroupID: group, Epoch: 8, PreviousEpoch: 7, IssuedAtMs: 1234, Reason: ReasonScheduled}
 	b, err := rot.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := DecodeRotate(b)
 	if err != nil || got.Epoch != 8 || got.PreviousEpoch != 7 || got.Reason != ReasonScheduled ||
-		got.IssuedAtMs != 1234 || !bytes.Equal(got.KnotID, knot) {
+		got.IssuedAtMs != 1234 || !bytes.Equal(got.GroupID, group) {
 		t.Fatalf("Rotate round trip = %+v, %v", got, err)
 	}
 	// Unknown reasons are preserved, not fatal (forward compatibility).
@@ -45,15 +45,15 @@ func TestRotateAndRevokeCodecs(t *testing.T) {
 	if err != nil || got.Reason != 0xee {
 		t.Fatalf("unknown reason round trip = %+v, %v", got, err)
 	}
-	positive := Rotate{KnotID: knot, Epoch: 1, PreviousEpoch: 0, IssuedAtMs: 1}
+	positive := Rotate{GroupID: group, Epoch: 1, PreviousEpoch: 0, IssuedAtMs: 1}
 	if err := positive.Validate(); err != nil {
 		t.Fatalf("zero-previous epoch rotation rejected: %v", err)
 	}
 	bad := []Rotate{
 		{},
-		{KnotID: knot[:15], Epoch: 1, PreviousEpoch: 0, IssuedAtMs: 1},
-		{KnotID: knot, Epoch: 3, PreviousEpoch: 1, IssuedAtMs: 1},
-		{KnotID: knot, Epoch: 0, PreviousEpoch: ^uint32(0), IssuedAtMs: 1},
+		{GroupID: group[:15], Epoch: 1, PreviousEpoch: 0, IssuedAtMs: 1},
+		{GroupID: group, Epoch: 3, PreviousEpoch: 1, IssuedAtMs: 1},
+		{GroupID: group, Epoch: 0, PreviousEpoch: ^uint32(0), IssuedAtMs: 1},
 	}
 	for i, r := range bad {
 		if err := r.Validate(); !errors.Is(err, ErrBadRotation) {
@@ -62,7 +62,7 @@ func TestRotateAndRevokeCodecs(t *testing.T) {
 	}
 
 	rev := Revoke{
-		KnotID: knot, DeviceID: seq(0x30, 16), Epoch: 9, PreviousEpoch: 8,
+		GroupID: group, DeviceID: seq(0x30, 16), Epoch: 9, PreviousEpoch: 8,
 		IssuedAtMs: 2000, Reason: ReasonSuspectedLeak,
 	}
 	rb, err := rev.Encode()
@@ -87,7 +87,7 @@ func TestRotateAndRevokeCodecs(t *testing.T) {
 }
 
 func TestPlanRotationGrantsAndRevocation(t *testing.T) {
-	knot := seq(1, 16)
+	group := seq(1, 16)
 	b := testIdentity(t, 0x10)
 	c := testIdentity(t, 0x50)
 	d := testIdentity(t, 0x90)
@@ -96,7 +96,7 @@ func TestPlanRotationGrantsAndRevocation(t *testing.T) {
 		{DeviceID: c.DeviceID, XPub: c.X25519Public},
 	}
 	plan, err := PlanRotation(bytes.NewReader(seq(0xa0, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 6, Recipients: recipients,
+		GroupID: group, PreviousEpoch: 6, Recipients: recipients,
 		Reason: ReasonManual, IssuedAtMs: 123456,
 	})
 	if err != nil {
@@ -111,7 +111,7 @@ func TestPlanRotationGrantsAndRevocation(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for i, g := range plan.Grants {
-		if !bytes.Equal(g.KnotID, knot) || g.Epoch != 7 || !bytes.Equal(g.KnotID, knot) {
+		if !bytes.Equal(g.GroupID, group) || g.Epoch != 7 || !bytes.Equal(g.GroupID, group) {
 			t.Fatalf("grant %d metadata = %+v", i, g)
 		}
 		var recipient *identity.Identity
@@ -146,7 +146,7 @@ func TestPlanRotationGrantsAndRevocation(t *testing.T) {
 	revoked := []byte(nil)
 	revoked = append(revoked, b.DeviceID...)
 	revPlan, err := PlanRotation(bytes.NewReader(seq(0xc0, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 7,
+		GroupID: group, PreviousEpoch: 7,
 		Recipients:      []keygrant.Recipient{{DeviceID: c.DeviceID, XPub: c.X25519Public}},
 		RevokedDeviceID: revoked,
 		Reason:          ReasonUnspecified, // defaults to ReasonDeviceRemoved
@@ -186,20 +186,20 @@ func TestPlanRotationGrantsAndRevocation(t *testing.T) {
 }
 
 func TestPlanRotationRejectsInvalidRequests(t *testing.T) {
-	knot := seq(1, 16)
+	group := seq(1, 16)
 	member := testIdentity(t, 0x20)
 	recipient := keygrant.Recipient{DeviceID: member.DeviceID, XPub: member.X25519Public}
 	base := PlanRequest{
-		KnotID: knot, PreviousEpoch: 1, Recipients: []keygrant.Recipient{recipient},
+		GroupID: group, PreviousEpoch: 1, Recipients: []keygrant.Recipient{recipient},
 		IssuedAtMs: 10,
 	}
 	if _, err := PlanRotation(nil, base); !errors.Is(err, ErrBadRotation) {
 		t.Errorf("nil random reader error = %v", err)
 	}
 	req := base
-	req.KnotID = knot[:15]
+	req.GroupID = group[:15]
 	if _, err := PlanRotation(bytes.NewReader(seq(1, 128)), req); !errors.Is(err, ErrBadRotation) {
-		t.Errorf("short knot error = %v", err)
+		t.Errorf("short group error = %v", err)
 	}
 	req = base
 	req.PreviousEpoch = ^uint32(0)

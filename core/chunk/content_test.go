@@ -22,14 +22,14 @@ func TestSealContentIsPositionIndependent(t *testing.T) {
 		t.Fatal("content seal is not deterministic")
 	}
 	// The same plaintext under a different key/epoch must produce a different
-	// ciphertext address, keeping dedupe scoped to one knot epoch.
+	// ciphertext address, keeping dedupe scoped to one group epoch.
 	otherKey := bytes.Repeat([]byte{4}, 32)
 	c, err := SealContent(otherKey, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(a.ChunkID, c.ChunkID) {
-		t.Fatal("chunk address did not depend on the knot key")
+		t.Fatal("chunk address did not depend on the group key")
 	}
 	opened, err := OpenContent(key, a.Ciphertext, a.CID, a.PlainLen)
 	if err != nil {

@@ -50,7 +50,7 @@ function recipientLabel(device: DeviceItem): string {
   return device.name?.trim() || shortId(device.device_id);
 }
 
-/** The browser must become a knot member (`platform=web`) before it can send.
+/** The browser must become a group member (`platform=web`) before it can send.
  * Admin login (Bearer token) is intentionally independent from this state. */
 export function SendPage() {
   const [phase, setPhase] = useState<Phase>("loading");

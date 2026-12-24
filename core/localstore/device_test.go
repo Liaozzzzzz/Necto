@@ -87,7 +87,7 @@ func TestRebindUnpairedLegacyDeviceID(t *testing.T) {
 	derived := bytes.Repeat([]byte{0x7a}, 16)
 	if err := st.SaveHubBinding(ctx, HubBinding{
 		URL: "ws://127.0.0.1:8080/ws/v1", DeviceID: bytes.Repeat([]byte{0x10}, 16),
-		IDPub: bytes.Repeat([]byte{0x21}, 32), KnotID: bytes.Repeat([]byte{0x31}, 16),
+		IDPub: bytes.Repeat([]byte{0x21}, 32), GroupID: bytes.Repeat([]byte{0x31}, 16),
 	}); err == nil {
 		// A valid binding needs a derived id_pub; use a raw meta marker to
 		// model a paired database without depending on identity crypto here.

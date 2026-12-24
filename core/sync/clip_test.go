@@ -120,20 +120,20 @@ func TestSealAndOpenClipPut(t *testing.T) {
 		t.Fatal(err)
 	}
 	header := envelope.Header{
-		Version: envelope.Version, KnotID: seq(0x20, 16), Epoch: 3,
+		Version: envelope.Version, GroupID: seq(0x20, 16), Epoch: 3,
 		Sender: ident.DeviceID, MsgID: seq(0x30, 16),
 		SentAtMs: 1766000000000, TTLMs: 604800000, Recipients: [][]byte{},
 		BodyType: protocol.MsgClipPut,
 	}
-	knotKey := seq(0x40, 32)
-	env, err := SealClipPut(header, knotKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24)))
+	groupKey := seq(0x40, 32)
+	env, err := SealClipPut(header, groupKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := env.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := OpenClipPut(env, knotKey, ident.Ed25519Public)
+	got, err := OpenClipPut(env, groupKey, ident.Ed25519Public)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,17 +143,17 @@ func TestSealAndOpenClipPut(t *testing.T) {
 	// Wrong envelope body type is rejected before opening.
 	wrongType := env
 	wrongType.BodyType = protocol.MsgClipAck
-	if _, err := OpenClipPut(wrongType, knotKey, ident.Ed25519Public); !errors.Is(err, ErrBadClipSync) {
+	if _, err := OpenClipPut(wrongType, groupKey, ident.Ed25519Public); !errors.Is(err, ErrBadClipSync) {
 		t.Errorf("wrong envelope body type error = %v", err)
 	}
 	wrongHeader := header
 	wrongHeader.BodyType = protocol.MsgClipAck
-	if _, err := SealClipPut(wrongHeader, knotKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); !errors.Is(err, ErrBadClipSync) {
+	if _, err := SealClipPut(wrongHeader, groupKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); !errors.Is(err, ErrBadClipSync) {
 		t.Errorf("wrong header body type error = %v", err)
 	}
 	wrongHeader = header
 	wrongHeader.Sender = seq(0x60, 16)
-	if _, err := SealClipPut(wrongHeader, knotKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); !errors.Is(err, ErrBadClipSync) {
+	if _, err := SealClipPut(wrongHeader, groupKey, ident.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); !errors.Is(err, ErrBadClipSync) {
 		t.Errorf("header/clip origin mismatch error = %v", err)
 	}
 }
@@ -170,17 +170,17 @@ func TestSealAndOpenClipAck(t *testing.T) {
 		Result: clipboard.AckApplied, Reason: &reason, AppliedAtMs: 1766000000123,
 	}
 	header := envelope.Header{
-		Version: envelope.Version, KnotID: seq(0x20, 16), Epoch: 3,
+		Version: envelope.Version, GroupID: seq(0x20, 16), Epoch: 3,
 		Sender: reader.DeviceID, MsgID: seq(0x30, 16),
 		SentAtMs: 1766000000000, TTLMs: 604800000,
 		Recipients: [][]byte{origin}, BodyType: protocol.MsgClipAck,
 	}
-	knotKey := seq(0x40, 32)
-	env, err := SealClipAck(header, knotKey, reader.Ed25519Private, ack, bytes.NewReader(seq(0x50, 24)))
+	groupKey := seq(0x40, 32)
+	env, err := SealClipAck(header, groupKey, reader.Ed25519Private, ack, bytes.NewReader(seq(0x50, 24)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := OpenClipAck(env, knotKey, reader.Ed25519Public)
+	got, err := OpenClipAck(env, groupKey, reader.Ed25519Public)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,14 +189,14 @@ func TestSealAndOpenClipAck(t *testing.T) {
 	}
 	wrongType := env
 	wrongType.BodyType = protocol.MsgClipPut
-	if _, err := OpenClipAck(wrongType, knotKey, reader.Ed25519Public); !errors.Is(err, ErrBadClipSync) {
+	if _, err := OpenClipAck(wrongType, groupKey, reader.Ed25519Public); !errors.Is(err, ErrBadClipSync) {
 		t.Fatalf("wrong type error = %v", err)
 	}
 	other, err := identity.Generate(bytes.NewReader(seq(0x60, 64)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SealClipAck(header, knotKey, other.Ed25519Private, ack, bytes.NewReader(seq(0x51, 24))); err == nil {
+	if _, err := SealClipAck(header, groupKey, other.Ed25519Private, ack, bytes.NewReader(seq(0x51, 24))); err == nil {
 		t.Fatal("SealClipAck accepted a body signed under another sender identity")
 	}
 }
@@ -211,7 +211,7 @@ func TestOpenClipPutChecksOriginMatchesSender(t *testing.T) {
 	}
 	body, _ := clip.Encode()
 	header := envelope.Header{
-		Version: envelope.Version, KnotID: seq(0x20, 16), Epoch: 3,
+		Version: envelope.Version, GroupID: seq(0x20, 16), Epoch: 3,
 		Sender: ident.DeviceID, MsgID: seq(0x30, 16),
 		SentAtMs: 1, TTLMs: 0, BodyType: protocol.MsgClipPut,
 	}
@@ -229,7 +229,7 @@ func TestSealClipPutSignerMismatch(t *testing.T) {
 	other, _ := identity.Generate(bytes.NewReader(seq(64, 64)))
 	clip, _ := NewTextClipPut(ident.DeviceID, seq(1, 16), []byte("x"), 1, TextClipOptions{})
 	header := envelope.Header{
-		Version: 1, KnotID: seq(0x20, 16), Epoch: 1, Sender: ident.DeviceID,
+		Version: 1, GroupID: seq(0x20, 16), Epoch: 1, Sender: ident.DeviceID,
 		MsgID: seq(0x30, 16), BodyType: protocol.MsgClipPut,
 	}
 	if _, err := SealClipPut(header, seq(0x40, 32), other.Ed25519Private, clip, bytes.NewReader(seq(0x50, 24))); err == nil {

@@ -13,9 +13,9 @@ import (
 
 func testGrant(t *testing.T, recipient *identity.Identity) keygrant.Grant {
 	t.Helper()
-	knot := memberID(0x01)
+	group := memberID(0x01)
 	key := bytes.Repeat([]byte{0x66}, 32)
-	g, err := keygrant.Seal(rand.Reader, knot, recipient.DeviceID, recipient.X25519Public, 2,
+	g, err := keygrant.Seal(rand.Reader, group, recipient.DeviceID, recipient.X25519Public, 2,
 		[]keygrant.KeyEntry{{Epoch: 2, Key: key}}, 5000)
 	if err != nil {
 		t.Fatal(err)

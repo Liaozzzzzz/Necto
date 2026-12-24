@@ -18,7 +18,7 @@ export class EnvelopeError extends Error {
 
 export interface EnvelopeHeader {
   version?: number;
-  knotId: Uint8Array;
+  groupId: Uint8Array;
   epoch: number;
   sender: Uint8Array;
   msgId: Uint8Array;
@@ -44,7 +44,7 @@ export interface Envelope extends EnvelopeHeader {
 
 function validateHeader(h: EnvelopeHeader): void {
   if ((h.version ?? ENVELOPE_VERSION) !== ENVELOPE_VERSION) throw new EnvelopeError("envelope: unsupported version");
-  if (h.knotId.length !== 16) throw new EnvelopeError("envelope: knot_id must be 16 bytes");
+  if (h.groupId.length !== 16) throw new EnvelopeError("envelope: group_id must be 16 bytes");
   if (h.sender.length !== 16) throw new EnvelopeError("envelope: sender must be 16 bytes");
   if (h.msgId.length !== 16) throw new EnvelopeError("envelope: msg_id must be 16 bytes");
   if (!Number.isInteger(h.epoch) || h.epoch < 0 || h.epoch > 0xffffffff) throw new EnvelopeError("envelope: invalid epoch");
@@ -60,7 +60,7 @@ function validateHeader(h: EnvelopeHeader): void {
 export function encodeHeader(h: EnvelopeHeader): Uint8Array {
   validateHeader(h);
   const map: CborMap = new Map<number, CborValue>([
-    [1, h.version ?? ENVELOPE_VERSION], [2, h.knotId], [3, h.epoch], [4, h.sender],
+    [1, h.version ?? ENVELOPE_VERSION], [2, h.groupId], [3, h.epoch], [4, h.sender],
     [5, h.msgId], [6, h.sentAtMs], [7, h.ttlMs], [8, h.recipients], [9, h.bodyType],
   ]);
   return encodeCbor(map);
@@ -81,7 +81,7 @@ export function encodeEnvelope(env: Envelope): Uint8Array {
   validateHeader(env);
   validateEnvelope(env);
   const map: CborMap = new Map<number, CborValue>([
-    [1, env.version], [2, env.knotId], [3, env.epoch], [4, env.sender], [5, env.msgId],
+    [1, env.version], [2, env.groupId], [3, env.epoch], [4, env.sender], [5, env.msgId],
     [6, env.sentAtMs], [7, env.ttlMs], [8, env.recipients], [9, env.bodyType],
     [10, env.nonce], [11, env.body],
   ]);
@@ -107,7 +107,7 @@ export function decodeEnvelope(data: Uint8Array): Envelope {
   const threadId = rawThread === undefined || rawThread === null ? undefined : asBytes(rawThread);
   const backlog = map.get(13) === true;
   const env: Envelope = {
-    version, knotId: getBytes(map, 2), epoch: getUint(map, 3), sender: getBytes(map, 4),
+    version, groupId: getBytes(map, 2), epoch: getUint(map, 3), sender: getBytes(map, 4),
     msgId: getBytes(map, 5), sentAtMs: getInt(map, 6), ttlMs: typeof map.get(7) === "bigint" ? map.get(7) as bigint : getUint(map, 7),
     recipients, bodyType: getUint(map, 9), nonce: getBytes(map, 10), body: getBytes(map, 11),
     ...(threadId === undefined ? {} : { threadId }),
@@ -129,33 +129,33 @@ function canonicalMsg(msgCbor: Uint8Array): CborMap {
 
 export function sealEnvelopeCBOR(
   header: EnvelopeHeader,
-  knotKey: Uint8Array,
+  groupKey: Uint8Array,
   senderSeed: Uint8Array,
   msgCbor: Uint8Array,
   nonce: Uint8Array = randomBytes(NONCE_SIZE),
 ): Envelope {
   validateHeader(header);
   if (nonce.length !== NONCE_SIZE) throw new EnvelopeError("envelope: nonce must be 24 bytes");
-  if (knotKey.length !== 32) throw new EnvelopeError("envelope: knot key must be 32 bytes");
+  if (groupKey.length !== 32) throw new EnvelopeError("envelope: group key must be 32 bytes");
   const msg = canonicalMsg(msgCbor);
   const senderPub = ed25519PublicFromSeed(senderSeed);
   if (!equalBytes(deviceId(senderPub), header.sender)) throw new EnvelopeError("envelope: sender does not match identity key");
   const aad = encodeHeader(header);
   const sig = signEd25519Seed(senderSeed, signatureInput(aad, nonce, msgCbor));
   const bodyPlain = encodeCbor(new Map<number, CborValue>([[1, sig], [2, msg]]));
-  const envKey = deriveEnvKey(knotKey);
+  const envKey = deriveEnvKey(groupKey);
   const body = xchacha20poly1305(envKey, nonce, aad).encrypt(bodyPlain);
   return { ...header, version: header.version ?? ENVELOPE_VERSION, nonce, body };
 }
 
 export function sealEnvelope(
   header: EnvelopeHeader,
-  knotKey: Uint8Array,
+  groupKey: Uint8Array,
   senderSeed: Uint8Array,
   msg: CborMap,
   nonce: Uint8Array = randomBytes(NONCE_SIZE),
 ): Envelope {
-  return sealEnvelopeCBOR(header, knotKey, senderSeed, encodeCbor(msg), nonce);
+  return sealEnvelopeCBOR(header, groupKey, senderSeed, encodeCbor(msg), nonce);
 }
 
 export interface OpenedEnvelope {
@@ -164,13 +164,13 @@ export interface OpenedEnvelope {
   msgBytes: Uint8Array;
 }
 
-export function openEnvelope(e: Envelope, knotKey: Uint8Array, senderPub: Uint8Array): OpenedEnvelope {
+export function openEnvelope(e: Envelope, groupKey: Uint8Array, senderPub: Uint8Array): OpenedEnvelope {
   validateEnvelope(e);
   if (e.sender.length !== 16) throw new EnvelopeError("envelope: sender must be 16 bytes");
   if (senderPub.length !== 32) throw new EnvelopeError("envelope: sender public key must be 32 bytes");
   if (!equalBytes(deviceId(senderPub), e.sender)) throw new EnvelopeError("envelope: sender does not match identity key");
   const aad = encodeHeader(e);
-  const envKey = deriveEnvKey(knotKey);
+  const envKey = deriveEnvKey(groupKey);
   let plain: Uint8Array;
   try {
     plain = xchacha20poly1305(envKey, e.nonce, aad).decrypt(e.body);

@@ -3,7 +3,7 @@
 
 CREATE TABLE peers (
   device_id      BLOB PRIMARY KEY,
-  knot_id        BLOB NOT NULL,
+  group_id        BLOB NOT NULL,
   name           TEXT NOT NULL DEFAULT '',
   platform       INTEGER NOT NULL DEFAULT 0,
   id_pub         BLOB NOT NULL,

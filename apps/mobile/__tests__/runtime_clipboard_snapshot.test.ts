@@ -35,7 +35,7 @@ function runtimeWithOnlineSession(sendClip: jest.Mock): MobileRuntime {
     url: 'ws://example/ws/v1',
     deviceId: encodeBase64(new Uint8Array(16).fill(0xab)),
     ed25519Public: encodeBase64(generateIdentity().ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const internal = runtime as unknown as {
     identity: DeviceIdentity;

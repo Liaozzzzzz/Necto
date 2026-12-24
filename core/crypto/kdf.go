@@ -9,8 +9,8 @@ import (
 	"golang.org/x/crypto/hkdf"
 )
 
-// hkdfExpand implements the HKDF-Expand step with knot_key as the PRK. The
-// necto/1 subkey formulas explicitly say "HKDF-Expand(knot_key, ...)" and do
+// hkdfExpand implements the HKDF-Expand step with group_key as the PRK. The
+// necto/1 subkey formulas explicitly say "HKDF-Expand(group_key, ...)" and do
 // not use an extract step.
 func hkdfExpand(prk, info []byte) ([]byte, error) {
 	if len(prk) != KeySize {
@@ -23,30 +23,30 @@ func hkdfExpand(prk, info []byte) ([]byte, error) {
 	return out, nil
 }
 
-// DeriveEnvKey returns k_env[epoch] = HKDF-Expand(knot_key, "necto/1/env", 32).
-func DeriveEnvKey(knotKey []byte) ([]byte, error) {
-	return hkdfExpand(knotKey, []byte("necto/1/env"))
+// DeriveEnvKey returns k_env[epoch] = HKDF-Expand(group_key, "necto/1/env", 32).
+func DeriveEnvKey(groupKey []byte) ([]byte, error) {
+	return hkdfExpand(groupKey, []byte("necto/1/env"))
 }
 
-// DeriveManifestKey returns HKDF-Expand(knot_key, "necto/1/manifest", 32).
-func DeriveManifestKey(knotKey []byte) ([]byte, error) {
-	return hkdfExpand(knotKey, []byte("necto/1/manifest"))
+// DeriveManifestKey returns HKDF-Expand(group_key, "necto/1/manifest", 32).
+func DeriveManifestKey(groupKey []byte) ([]byte, error) {
+	return hkdfExpand(groupKey, []byte("necto/1/manifest"))
 }
 
-// DeriveMetaKey returns HKDF-Expand(knot_key, "necto/1/meta", 32).
-func DeriveMetaKey(knotKey []byte) ([]byte, error) {
-	return hkdfExpand(knotKey, []byte("necto/1/meta"))
+// DeriveMetaKey returns HKDF-Expand(group_key, "necto/1/meta", 32).
+func DeriveMetaKey(groupKey []byte) ([]byte, error) {
+	return hkdfExpand(groupKey, []byte("necto/1/meta"))
 }
 
-// DeriveChunkKey returns HKDF-Expand(knot_key, "necto/1/chunk" ‖ cid, 32).
-func DeriveChunkKey(knotKey, cid []byte) ([]byte, error) {
+// DeriveChunkKey returns HKDF-Expand(group_key, "necto/1/chunk" ‖ cid, 32).
+func DeriveChunkKey(groupKey, cid []byte) ([]byte, error) {
 	if len(cid) != 32 {
 		return nil, fmt.Errorf("crypto: chunk cid is %d bytes, want 32", len(cid))
 	}
 	info := make([]byte, 0, len("necto/1/chunk")+len(cid))
 	info = append(info, "necto/1/chunk"...)
 	info = append(info, cid...)
-	return hkdfExpand(knotKey, info)
+	return hkdfExpand(groupKey, info)
 }
 
 // DeriveSessionKeys derives the directional session keys for one connection.
@@ -100,24 +100,24 @@ func readKey(prk, info []byte) ([]byte, error) {
 // DeriveWrapKey derives the KeyGrant wrapping key from the X25519 shared
 // secret:
 //
-//	HKDF(shared, info = "necto/1/wrap" ‖ knot_id ‖ epoch(u32 BE) ‖ recipient.device_id, 32)
+//	HKDF(shared, info = "necto/1/wrap" ‖ group_id ‖ epoch(u32 BE) ‖ recipient.device_id, 32)
 //
 // "HKDF" here is the full extract-then-expand function (empty salt), matching
 // the plain "HKDF(...)" notation in protocol.md §7.9, unlike the explicit
 // HKDF-Expand formulas above.
-func DeriveWrapKey(shared, knotID []byte, epoch uint32, recipientDeviceID []byte) ([]byte, error) {
+func DeriveWrapKey(shared, groupID []byte, epoch uint32, recipientDeviceID []byte) ([]byte, error) {
 	if len(shared) != 32 {
 		return nil, fmt.Errorf("crypto: wrap shared secret is %d bytes, want 32", len(shared))
 	}
-	if len(knotID) != 16 {
-		return nil, fmt.Errorf("crypto: knot_id is %d bytes, want 16", len(knotID))
+	if len(groupID) != 16 {
+		return nil, fmt.Errorf("crypto: group_id is %d bytes, want 16", len(groupID))
 	}
 	if len(recipientDeviceID) != 16 {
 		return nil, fmt.Errorf("crypto: recipient device_id is %d bytes, want 16", len(recipientDeviceID))
 	}
 	info := make([]byte, 0, len("necto/1/wrap")+16+4+16)
 	info = append(info, "necto/1/wrap"...)
-	info = append(info, knotID...)
+	info = append(info, groupID...)
 	var epochBuf [4]byte
 	binary.BigEndian.PutUint32(epochBuf[:], epoch)
 	info = append(info, epochBuf[:]...)

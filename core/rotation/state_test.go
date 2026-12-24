@@ -21,12 +21,12 @@ func findGrant(t *testing.T, grants []keygrant.Grant, deviceID []byte) keygrant.
 }
 
 func TestEpochStateAcceptGrantWindow(t *testing.T) {
-	knot := seq(1, 16)
+	group := seq(1, 16)
 	b := testIdentity(t, 0x10)
 	c := testIdentity(t, 0x50)
 	oldKey := seq(0x60, 32)
 	olderKey := seq(0x40, 32)
-	s, err := NewEpochState(knot, c.DeviceID, 6, []keygrant.KeyEntry{
+	s, err := NewEpochState(group, c.DeviceID, 6, []keygrant.KeyEntry{
 		{Epoch: 5, Key: olderKey}, {Epoch: 6, Key: oldKey},
 	})
 	if err != nil {
@@ -48,7 +48,7 @@ func TestEpochStateAcceptGrantWindow(t *testing.T) {
 	}
 
 	plan, err := PlanRotation(bytes.NewReader(seq(0xa0, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 6,
+		GroupID: group, PreviousEpoch: 6,
 		Recipients: []keygrant.Recipient{
 			{DeviceID: b.DeviceID, XPub: b.X25519Public},
 			{DeviceID: c.DeviceID, XPub: c.X25519Public},
@@ -82,7 +82,7 @@ func TestEpochStateAcceptGrantWindow(t *testing.T) {
 	}
 	// A second plan advances one more epoch and enforces the new window.
 	plan2, err := PlanRotation(bytes.NewReader(seq(0xe0, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 7,
+		GroupID: group, PreviousEpoch: 7,
 		Recipients: []keygrant.Recipient{{DeviceID: c.DeviceID, XPub: c.X25519Public}},
 		IssuedAtMs: 2000,
 	})
@@ -104,9 +104,9 @@ func TestEpochStateAcceptGrantWindow(t *testing.T) {
 }
 
 func TestEpochStateLateGrantDoesNotRollBack(t *testing.T) {
-	knot := seq(2, 16)
+	group := seq(2, 16)
 	c := testIdentity(t, 0x70)
-	current, err := NewEpochState(knot, c.DeviceID, 8, []keygrant.KeyEntry{{Epoch: 8, Key: seq(0x55, 32)}})
+	current, err := NewEpochState(group, c.DeviceID, 8, []keygrant.KeyEntry{{Epoch: 8, Key: seq(0x55, 32)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestEpochStateLateGrantDoesNotRollBack(t *testing.T) {
 	// A valid but late grant for an earlier epoch is decrypted and stored, yet
 	// it must not change current or widen the accepted window.
 	oldPlan, err := PlanRotation(bytes.NewReader(seq(0x10, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 4,
+		GroupID: group, PreviousEpoch: 4,
 		Recipients: []keygrant.Recipient{{DeviceID: c.DeviceID, XPub: c.X25519Public}},
 		IssuedAtMs: 1,
 	})
@@ -136,17 +136,17 @@ func TestEpochStateLateGrantDoesNotRollBack(t *testing.T) {
 }
 
 func TestEpochStateRejectsWrongTargetAndConflicts(t *testing.T) {
-	knot := seq(3, 16)
-	otherKnot := seq(4, 16)
+	group := seq(3, 16)
+	otherGroup := seq(4, 16)
 	b := testIdentity(t, 0x10)
 	c := testIdentity(t, 0x50)
-	s, err := NewEpochState(knot, c.DeviceID, 6, []keygrant.KeyEntry{{Epoch: 6, Key: seq(0x11, 32)}})
+	s, err := NewEpochState(group, c.DeviceID, 6, []keygrant.KeyEntry{{Epoch: 6, Key: seq(0x11, 32)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Wipe()
 	req := PlanRequest{
-		KnotID: knot, PreviousEpoch: 6,
+		GroupID: group, PreviousEpoch: 6,
 		Recipients: []keygrant.Recipient{
 			{DeviceID: b.DeviceID, XPub: b.X25519Public},
 			{DeviceID: c.DeviceID, XPub: c.X25519Public},
@@ -177,14 +177,14 @@ func TestEpochStateRejectsWrongTargetAndConflicts(t *testing.T) {
 	if _, err := s.AcceptGrant(grantB, c.X25519Private); !errors.Is(err, ErrGrantForOtherDevice) {
 		t.Fatalf("grant to another device error = %v", err)
 	}
-	// A grant for a different knot is rejected before decryption.
-	req.KnotID = otherKnot
-	otherKnotPlan, err := PlanRotation(bytes.NewReader(seq(0x30, 512)), req)
+	// A grant for a different group is rejected before decryption.
+	req.GroupID = otherGroup
+	otherGroupPlan, err := PlanRotation(bytes.NewReader(seq(0x30, 512)), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AcceptGrant(findGrant(t, otherKnotPlan.Grants, c.DeviceID), c.X25519Private); !errors.Is(err, ErrGrantForOtherKnot) {
-		t.Fatalf("grant for another knot error = %v", err)
+	if _, err := s.AcceptGrant(findGrant(t, otherGroupPlan.Grants, c.DeviceID), c.X25519Private); !errors.Is(err, ErrGrantForOtherGroup) {
+		t.Fatalf("grant for another group error = %v", err)
 	}
 	// A tampered grant ciphertext is never installed.
 	bad := grantC
@@ -199,16 +199,16 @@ func TestEpochStateRejectsWrongTargetAndConflicts(t *testing.T) {
 }
 
 func TestEpochStateInstallPlanAndValidation(t *testing.T) {
-	knot := seq(5, 16)
+	group := seq(5, 16)
 	a := testIdentity(t, 0x10)
 	b := testIdentity(t, 0x50)
-	s, err := NewEpochState(knot, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(0x21, 32)}})
+	s, err := NewEpochState(group, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(0x21, 32)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Wipe()
 	plan, err := PlanRotation(bytes.NewReader(seq(0x40, 512)), PlanRequest{
-		KnotID: knot, PreviousEpoch: 2,
+		GroupID: group, PreviousEpoch: 2,
 		Recipients: []keygrant.Recipient{{DeviceID: b.DeviceID, XPub: b.X25519Public}},
 		IssuedAtMs: 10,
 	})
@@ -229,19 +229,19 @@ func TestEpochStateInstallPlanAndValidation(t *testing.T) {
 		t.Fatal("same (stale) plan was installed twice")
 	}
 	// Basic malformed constructors.
-	if _, err := NewEpochState(knot[:15], a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
-		t.Errorf("short knot error = %v", err)
+	if _, err := NewEpochState(group[:15], a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
+		t.Errorf("short group error = %v", err)
 	}
-	if _, err := NewEpochState(knot, a.DeviceID[:15], 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
+	if _, err := NewEpochState(group, a.DeviceID[:15], 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
 		t.Errorf("short device id error = %v", err)
 	}
-	if _, err := NewEpochState(knot, a.DeviceID, 3, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
+	if _, err := NewEpochState(group, a.DeviceID, 3, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}}); !errors.Is(err, ErrBadRotation) {
 		t.Errorf("missing current epoch error = %v", err)
 	}
-	if _, err := NewEpochState(knot, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 31)}}); !errors.Is(err, ErrBadRotation) {
+	if _, err := NewEpochState(group, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 31)}}); !errors.Is(err, ErrBadRotation) {
 		t.Errorf("short key error = %v", err)
 	}
-	if _, err := NewEpochState(knot, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}, {Epoch: 2, Key: seq(2, 32)}}); !errors.Is(err, ErrBadRotation) {
+	if _, err := NewEpochState(group, a.DeviceID, 2, []keygrant.KeyEntry{{Epoch: 2, Key: seq(1, 32)}, {Epoch: 2, Key: seq(2, 32)}}); !errors.Is(err, ErrBadRotation) {
 		t.Errorf("duplicate epoch error = %v", err)
 	}
 	// Wipe clears all keys in place.

@@ -114,7 +114,7 @@ export function OverviewPage({
         }
       />
 
-      <section className="knot-lines relative overflow-hidden rounded-[26px] bg-pine-900 px-8 py-8 text-paper shadow-card">
+      <section className="group-lines relative overflow-hidden rounded-[26px] bg-pine-900 px-8 py-8 text-paper shadow-card">
         <div className="relative flex flex-wrap items-center justify-between gap-8">
           <div className="min-w-[280px] max-w-[540px] flex-1">
             <span className="inline-flex items-center gap-2 rounded-full border border-paper/12 bg-paper/[0.06] px-3 py-1 text-[11px] font-medium tracking-wide text-paper/80">

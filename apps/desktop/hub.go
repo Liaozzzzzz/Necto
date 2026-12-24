@@ -242,20 +242,20 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 		return DesktopStatus{}, fmt.Errorf("读取本机设备身份失败: %w", err)
 	}
 	defer id.Wipe()
-	knotID, err := ids.NewKnotID()
+	groupID, err := ids.NewGroupID()
 	if err != nil {
 		return DesktopStatus{}, err
 	}
-	key, err := keygrant.NewKnotKey(rand.Reader)
+	key, err := keygrant.NewGroupKey(rand.Reader)
 	if err != nil {
 		return DesktopStatus{}, err
 	}
-	if err := ks.StoreKnotKeys(ctx, knotID, []keygrant.KeyEntry{{Epoch: 1, Key: key}}); err != nil {
+	if err := ks.StoreGroupKeys(ctx, groupID, []keygrant.KeyEntry{{Epoch: 1, Key: key}}); err != nil {
 		return DesktopStatus{}, fmt.Errorf("保存本地设备组密钥失败: %w", err)
 	}
 	binding := localstore.HubBinding{
 		URL: localGroupURI, DeviceID: append([]byte(nil), id.DeviceID...),
-		IDPub: append([]byte(nil), id.Ed25519Public...), KnotID: append([]byte(nil), knotID...),
+		IDPub: append([]byte(nil), id.Ed25519Public...), GroupID: append([]byte(nil), groupID...),
 	}
 	if err := a.store.SaveHubBinding(ctx, binding); err != nil {
 		return DesktopStatus{}, fmt.Errorf("保存本地设备组失败: %w", err)

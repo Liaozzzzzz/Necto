@@ -14,9 +14,9 @@ describe("LAN pairing", () => {
   it("carries hub coordinates in the pairing URI", () => {
     const inviter = generateIdentity();
     const hub = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x71);
+    const groupId = new Uint8Array(16).fill(0x71);
     const { invitation, token } = createInvitation({
-      identity: inviter, knotId, keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(9) }],
+      identity: inviter, groupId, keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(9) }],
       epoch: 1, nowMs: 1000, ttlMs: 300_000,
     });
     const uri = parsePairingURI(invitation.uri(token, {
@@ -35,10 +35,10 @@ describe("LAN pairing", () => {
     const bridge = new FakeQuicBridge();
     const inviter = generateIdentity();
     const candidate = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x52);
+    const groupId = new Uint8Array(16).fill(0x52);
     const keys = [{ epoch: 3, key: new Uint8Array(32).fill(0x33) }];
     const { invitation, token } = createInvitation({
-      identity: inviter, knotId, keyEntries: keys, epoch: 3, nowMs: 10_000, ttlMs: 300_000,
+      identity: inviter, groupId, keyEntries: keys, epoch: 3, nowMs: 10_000, ttlMs: 300_000,
     });
     const uriText = invitation.uri(token, {
       hubUrl: "ws://nas.local:8080/ws/v1", hubQuicUrl: "quic://nas.local:4433",
@@ -46,7 +46,7 @@ describe("LAN pairing", () => {
     });
 
     const server = await QuicServer.listen(bridge, "inviter.test:4444", {
-      identity: inviter, capabilities: 0x1b, knotId, keyEpoch: 3,
+      identity: inviter, capabilities: 0x1b, groupId, keyEpoch: 3,
       peerLookup: () => undefined, allowPairing: true,
     });
     let serverSession: PairingServer | null = null;
@@ -95,7 +95,7 @@ describe("LAN pairing", () => {
     expect(serverResult.peerPlatform).toBe(0);
     expect(bytesEqual(joined.inviterDeviceId, inviter.deviceId)).toBe(true);
     expect(bytesEqual(joined.inviterEd25519Public, inviter.ed25519Public)).toBe(true);
-    expect(bytesEqual(joined.knotId, knotId)).toBe(true);
+    expect(bytesEqual(joined.groupId, groupId)).toBe(true);
     expect(joined.keys).toHaveLength(1);
     expect(bytesEqual(joined.keys[0].key, keys[0].key)).toBe(true);
     expect(joined.hub.url).toBe("ws://nas.local:8080/ws/v1");
@@ -110,9 +110,9 @@ describe("LAN pairing", () => {
     const bridge = new FakeQuicBridge();
     const serverIdentity = generateIdentity();
     const clientIdentity = generateIdentity();
-    const knotId = new Uint8Array(16).fill(0x53);
+    const groupId = new Uint8Array(16).fill(0x53);
     const server = await QuicServer.listen(bridge, "known.test:4444", {
-      identity: serverIdentity, capabilities: 0x1b, knotId, keyEpoch: 3,
+      identity: serverIdentity, capabilities: 0x1b, groupId, keyEpoch: 3,
       peerLookup: (id) => id.every((b, i) => b === clientIdentity.deviceId[i]) ? clientIdentity.ed25519Public : undefined,
       allowPairing: true,
     });

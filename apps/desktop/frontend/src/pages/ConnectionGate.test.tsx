@@ -25,7 +25,7 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
   const connected = vi.fn(async () => undefined);
   render(<ConnectionGate status={makeStatus({ paired: false, online: false })} onConnected={connected} />);
 
-  await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&knot=abc");
+  await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&group=abc");
   await user.click(screen.getByRole("button", { name: /配对并连接/ }));
   await waitFor(() => expect(JoinHub).toHaveBeenCalled());
 

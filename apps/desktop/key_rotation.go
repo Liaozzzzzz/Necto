@@ -47,7 +47,7 @@ func waitForMembersSynced(ctx context.Context, svc *service.Service) error {
 	}
 }
 
-// RotateKey advances the knot to the next key epoch immediately (manual
+// RotateKey advances the group to the next key epoch immediately (manual
 // rotation). The service installs the new key, sends each member a KeyGrant,
 // and announces KeyRotate to the hub before returning.
 func (a *DesktopApp) RotateKey() (uint32, error) {

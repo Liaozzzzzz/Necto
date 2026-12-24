@@ -8,15 +8,15 @@ import (
 	"github.com/liaozzzzzz/necto/core/identity"
 )
 
-func TestNewKnotKey(t *testing.T) {
-	key, err := NewKnotKey(bytes.NewReader(seq(0xaa, 32)))
+func TestNewGroupKey(t *testing.T) {
+	key, err := NewGroupKey(bytes.NewReader(seq(0xaa, 32)))
 	if err != nil || !bytes.Equal(key, seq(0xaa, 32)) {
-		t.Fatalf("NewKnotKey = %x, %v", key, err)
+		t.Fatalf("NewGroupKey = %x, %v", key, err)
 	}
-	if _, err := NewKnotKey(bytes.NewReader(make([]byte, 31))); err == nil {
+	if _, err := NewGroupKey(bytes.NewReader(make([]byte, 31))); err == nil {
 		t.Error("short entropy accepted")
 	}
-	if _, err := NewKnotKey(nil); err == nil {
+	if _, err := NewGroupKey(nil); err == nil {
 		t.Error("nil reader accepted")
 	}
 }
@@ -30,13 +30,13 @@ func TestSealForRecipients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	knotID := seq(0x10, 16)
+	groupID := seq(0x10, 16)
 	newKey := seq(0xaa, 32)
 	recipients := []Recipient{
 		{DeviceID: id1.DeviceID, XPub: id1.X25519Public},
 		{DeviceID: id2.DeviceID, XPub: id2.X25519Public},
 	}
-	grants, err := SealForRecipients(bytes.NewReader(seq(0xc0, 2*56)), knotID, 5, newKey, recipients, 1766000000000)
+	grants, err := SealForRecipients(bytes.NewReader(seq(0xc0, 2*56)), groupID, 5, newKey, recipients, 1766000000000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +71,15 @@ func TestSealForRecipients(t *testing.T) {
 	if bytes.Equal(grants[0].KEM, grants[1].KEM) {
 		t.Error("recipients got the same ephemeral KEM key")
 	}
-	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), knotID, 5, newKey[:31], recipients, 1); !errors.Is(err, ErrBadGrant) {
-		t.Error("short knot key accepted")
+	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), groupID, 5, newKey[:31], recipients, 1); !errors.Is(err, ErrBadGrant) {
+		t.Error("short group key accepted")
 	}
 	dup := []Recipient{recipients[0], recipients[0]}
-	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), knotID, 5, newKey, dup, 1); !errors.Is(err, ErrBadGrant) {
+	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), groupID, 5, newKey, dup, 1); !errors.Is(err, ErrBadGrant) {
 		t.Error("duplicate recipient accepted")
 	}
 	bad := []Recipient{{DeviceID: id1.DeviceID[:15], XPub: id1.X25519Public}}
-	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), knotID, 5, newKey, bad, 1); !errors.Is(err, ErrBadGrant) {
+	if _, err := SealForRecipients(bytes.NewReader(seq(1, 200)), groupID, 5, newKey, bad, 1); !errors.Is(err, ErrBadGrant) {
 		t.Error("bad recipient accepted")
 	}
 }

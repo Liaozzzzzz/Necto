@@ -30,7 +30,7 @@ func TestDialUnpairedLANRetriesWithFreshAddress(t *testing.T) {
 
 	server, freshAddress, err := quictransport.ListenPeer(quictransport.PeerServerConfig{
 		ListenAddr: "127.0.0.1:0", Identity: target,
-		Capabilities: 0x1b, KnotID: make([]byte, 16), KeyEpoch: 0,
+		Capabilities: 0x1b, GroupID: make([]byte, 16), KeyEpoch: 0,
 		AllowPairing: true, PeerLookup: func([]byte) (ed25519.PublicKey, error) {
 			return nil, handshake.ErrUnknownPeer
 		},

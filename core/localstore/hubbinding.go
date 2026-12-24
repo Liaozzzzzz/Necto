@@ -14,7 +14,7 @@ const metaHubBinding = "hub.binding"
 
 // HubBinding is the non-secret trust and addressing information for one hub.
 // It is populated by pairing and used by the device sync service to pin the
-// hub's Ed25519 identity. Secrets (knot_key) stay in keys.db.
+// hub's Ed25519 identity. Secrets (group_key) stay in keys.db.
 type HubBinding struct {
 	URL string `json:"url"`
 	// QUICURL is the preferred device/relay QUIC endpoint. URL remains the
@@ -22,7 +22,7 @@ type HubBinding struct {
 	QUICURL  string `json:"quic_url,omitempty"`
 	DeviceID []byte `json:"device_id"`
 	IDPub    []byte `json:"id_pub"`
-	KnotID   []byte `json:"knot_id"`
+	GroupID   []byte `json:"group_id"`
 }
 
 // Validate checks field lengths and that DeviceID derives from IDPub.
@@ -42,8 +42,8 @@ func (b HubBinding) Validate() error {
 	if len(b.IDPub) != 32 {
 		return fmt.Errorf("localstore: hub id_pub is %d bytes, want 32", len(b.IDPub))
 	}
-	if len(b.KnotID) != ids.KnotIDSize {
-		return fmt.Errorf("localstore: hub knot_id is %d bytes", len(b.KnotID))
+	if len(b.GroupID) != ids.GroupIDSize {
+		return fmt.Errorf("localstore: hub group_id is %d bytes", len(b.GroupID))
 	}
 	derived, err := ids.DeviceID(b.IDPub)
 	if err != nil {

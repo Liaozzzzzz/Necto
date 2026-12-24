@@ -65,7 +65,7 @@ export interface NectoNativeModule {
   /** Bounded read used by large-file streaming; absent in older builds. */
   readSharedFileChunk?(id: string, offset: number, length: number): Promise<string>;
   /** Native Go-core FastCDC + convergent chunk sealing; absent in older builds. */
-  prepareSharedFile?(id: string, knotKeyBase64: string, transferIDBase64: string): Promise<{handle: number; size: number}>;
+  prepareSharedFile?(id: string, groupKeyBase64: string, transferIDBase64: string): Promise<{handle: number; size: number}>;
   nextPreparedFileFrame?(handle: number): Promise<string | null>;
   finishPreparedFile?(handle: number, name: string, mime: string, epoch: number, createdAtMs: number): Promise<string>;
   closePreparedFile?(handle: number): Promise<void>;

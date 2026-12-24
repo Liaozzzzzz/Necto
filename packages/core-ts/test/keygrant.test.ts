@@ -25,7 +25,7 @@ describe("KeyGrant golden vector", () => {
     const rng = fromHex(v.random_reader_hex);
     let off = 0;
     const g = sealKeyGrant({
-      knotId: fromHex(v.knot_id_hex), recipientDeviceId: recipient.deviceId, recipientXPub: recipient.x25519Public,
+      groupId: fromHex(v.group_id_hex), recipientDeviceId: recipient.deviceId, recipientXPub: recipient.x25519Public,
       epoch: v.epoch, entries, issuedAtMs: v.issued_at_ms,
       random: (n) => { expect(n === 32 || n === 24).toBeTruthy(); const out = rng.slice(off, off + n); off += n; return out; },
     });

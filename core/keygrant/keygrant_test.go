@@ -48,7 +48,7 @@ func TestAADLayout(t *testing.T) {
 		t.Fatalf("AAD = %x\nwant %x", got, want)
 	}
 	if _, err := AAD(make([]byte, 15), 0, make([]byte, 16), make([]byte, 32)); !errors.Is(err, ErrBadGrant) {
-		t.Error("short knot_id accepted")
+		t.Error("short group_id accepted")
 	}
 }
 
@@ -79,9 +79,9 @@ func TestKeyMaterialRoundTrip(t *testing.T) {
 func TestSealOpenRoundTrip(t *testing.T) {
 	recipient := testRecipient(t)
 	entries := testEntries()
-	knotID := seq(0x10, 16)
+	groupID := seq(0x10, 16)
 	reader := bytes.NewReader(seq(0x80, 32+24))
-	g, err := Seal(reader, knotID, recipient.DeviceID, recipient.X25519Public, 3, entries, 1766000000000)
+	g, err := Seal(reader, groupID, recipient.DeviceID, recipient.X25519Public, 3, entries, 1766000000000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 		t.Fatalf("opened entries = %#v, want %#v", back, entries)
 	}
 	// A deterministic reader must reproduce the same grant.
-	g2, err := Seal(bytes.NewReader(seq(0x80, 32+24)), knotID, recipient.DeviceID, recipient.X25519Public, 3, entries, 1766000000000)
+	g2, err := Seal(bytes.NewReader(seq(0x80, 32+24)), groupID, recipient.DeviceID, recipient.X25519Public, 3, entries, 1766000000000)
 	if err != nil || !reflect.DeepEqual(g2, g) {
 		t.Fatal("Seal is not deterministic for a fixed reader")
 	}
@@ -132,7 +132,7 @@ func TestOpenRejectsTamperingAndWrongRecipient(t *testing.T) {
 	}
 	clone := func() Grant {
 		x := g
-		x.KnotID = append([]byte(nil), g.KnotID...)
+		x.GroupID = append([]byte(nil), g.GroupID...)
 		x.GrantTo = append([]byte(nil), g.GrantTo...)
 		x.KEM = append([]byte(nil), g.KEM...)
 		x.Nonce = append([]byte(nil), g.Nonce...)
@@ -144,7 +144,7 @@ func TestOpenRejectsTamperingAndWrongRecipient(t *testing.T) {
 		name   string
 		mutate func(*Grant)
 	}{
-		{"knot id", func(x *Grant) { x.KnotID[0] ^= 1 }},
+		{"group id", func(x *Grant) { x.GroupID[0] ^= 1 }},
 		{"grant_to", func(x *Grant) { x.GrantTo[0] ^= 1 }},
 		{"kem", func(x *Grant) { x.KEM[0] ^= 1 }},
 		{"nonce", func(x *Grant) { x.Nonce[0] ^= 1 }},
@@ -168,7 +168,7 @@ func TestGrantValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := []Grant{
-		func() Grant { x := g; x.KnotID = x.KnotID[:15]; return x }(),
+		func() Grant { x := g; x.GroupID = x.GroupID[:15]; return x }(),
 		func() Grant { x := g; x.GrantTo = x.GrantTo[:15]; return x }(),
 		func() Grant { x := g; x.KEM = x.KEM[:31]; return x }(),
 		func() Grant { x := g; x.Nonce = x.Nonce[:23]; return x }(),

@@ -20,8 +20,8 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 	ctx := context.Background()
 	trustedID := newIdentity(t)
 	addHubMember(t, h, trustedID, "Trusted laptop")
-	knotKey := bytes.Repeat([]byte{0x5c}, 32)
-	trusted := newDevice(t, h, trustedID, nil, knotKey, func(opts *Options) {
+	groupKey := bytes.Repeat([]byte{0x5c}, 32)
+	trusted := newDevice(t, h, trustedID, nil, groupKey, func(opts *Options) {
 		opts.DeviceName = "Trusted laptop"
 	})
 	stopTrusted := startService(t, trusted.svc)
@@ -37,8 +37,8 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(uri.InviterDeviceID, trustedID.DeviceID) ||
-		!bytes.Equal(uri.KnotID, h.rt.KnotID()) {
-		t.Fatalf("invitation URI ids = inviter %x knot %x", uri.InviterDeviceID, uri.KnotID)
+		!bytes.Equal(uri.GroupID, h.rt.GroupID()) {
+		t.Fatalf("invitation URI ids = inviter %x group %x", uri.InviterDeviceID, uri.GroupID)
 	}
 	if uri.QUICPort == 0 {
 		t.Fatal("invitation URI did not carry the hub QUIC port")
@@ -91,10 +91,10 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		t.Fatalf("JoinResult = %+v, want SAS %q epoch %d", joinRes, candidateSAS, h.rt.Epoch())
 	}
 	if !bytes.Equal(joinRes.Binding.DeviceID, h.rt.DeviceID()) ||
-		!bytes.Equal(joinRes.Binding.KnotID, h.rt.KnotID()) ||
+		!bytes.Equal(joinRes.Binding.GroupID, h.rt.GroupID()) ||
 		joinRes.Binding.URL != h.wsURL {
-		t.Fatalf("JoinResult binding = %+v, want hub %x knot %x url %s",
-			joinRes.Binding, h.rt.DeviceID(), h.rt.KnotID(), h.wsURL)
+		t.Fatalf("JoinResult binding = %+v, want hub %x group %x url %s",
+			joinRes.Binding, h.rt.DeviceID(), h.rt.GroupID(), h.wsURL)
 	}
 	if joinRes.Binding.QUICURL == "" {
 		t.Fatal("joining device did not persist the QUIC endpoint from the invitation")
@@ -108,8 +108,8 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 		_, err := trusted.ls.GetPeer(ctx, cID.DeviceID)
 		return err == nil
 	}, "trusted inviter to persist the candidate peer")
-	entries, err := cks.LoadKnotKeys(ctx, h.rt.KnotID())
-	if err != nil || len(entries) != 1 || !bytes.Equal(entries[0].Key, knotKey) {
+	entries, err := cks.LoadGroupKeys(ctx, h.rt.GroupID())
+	if err != nil || len(entries) != 1 || !bytes.Equal(entries[0].Key, groupKey) {
 		t.Fatalf("candidate keys after pairing = %d, %v", len(entries), err)
 	}
 	peer, err := cls.GetPeer(ctx, trustedID.DeviceID)
@@ -120,10 +120,10 @@ func TestQRInvitationPairingAdmitsCandidateAndSyncsText(t *testing.T) {
 
 	candidateApplied := make(chan string, 16)
 	candidate, err := New(ctx, Options{
-		Store: cls, Identity: cID, Keys: MapKeyRing{h.rt.Epoch(): knotKey},
+		Store: cls, Identity: cID, Keys: MapKeyRing{h.rt.Epoch(): groupKey},
 		Hub: HubConfig{
 			URL: joinRes.Binding.URL, DeviceID: joinRes.Binding.DeviceID,
-			Ed25519Public: joinRes.Binding.IDPub, KnotID: joinRes.Binding.KnotID,
+			Ed25519Public: joinRes.Binding.IDPub, GroupID: joinRes.Binding.GroupID,
 			Epoch: h.rt.Epoch(),
 		},
 		ApplyText: func(ctx context.Context, text string) error {

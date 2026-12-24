@@ -44,7 +44,7 @@ function runtimeWithOnlineSession(session: Partial<DeviceSession>): MobileRuntim
     url: 'ws://example/ws/v1',
     deviceId: encodeBase64(peerDeviceId()),
     ed25519Public: encodeBase64(generateIdentity().ed25519Public),
-    knotId: encodeBase64(new Uint8Array(16).fill(1)),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
   };
   const internal = runtime as unknown as {
     identity: DeviceIdentity;

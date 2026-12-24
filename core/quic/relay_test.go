@@ -23,7 +23,7 @@ func addQUICMember(t *testing.T, f *quicFixture) *identity.Identity {
 		t.Fatal(err)
 	}
 	if err := f.st.CreateMember(context.Background(), store.Member{
-		DeviceID: id.DeviceID, KnotID: f.rt.KnotID(), Name: "relay peer",
+		DeviceID: id.DeviceID, GroupID: f.rt.GroupID(), Name: "relay peer",
 		Platform: uint8(protocol.PlatformAndroid), IDPub: id.Ed25519Public, XPub: id.X25519Public,
 		Capabilities: wss.DefaultCapabilities, JoinedAtMs: time.Now().UnixMilli(),
 	}); err != nil {
@@ -53,7 +53,7 @@ func TestQUICRelayAuthenticatesBothMembersAndForwardsFrames(t *testing.T) {
 		Identity: peer, ServerDeviceID: f.rt.DeviceID(),
 		ServerPublicKey: ed25519.PublicKey(append([]byte(nil), f.rt.Identity().Ed25519Public...)),
 		PeerLookup:      memberLookup(t, f.st), Capabilities: wss.DefaultCapabilities,
-		KnotID: f.rt.KnotID(), KeyEpoch: f.rt.Epoch(),
+		GroupID: f.rt.GroupID(), KeyEpoch: f.rt.Epoch(),
 		HandshakeTimeout: 3 * time.Second,
 	})
 	if err != nil {

@@ -118,14 +118,14 @@ func buildIncomingState(t *testing.T, b *device, key []byte, name string, nowMs 
 		t.Fatal(err)
 	}
 	prepared, err := transfer.PrepareFile(context.Background(), src, transfer.DropOptions{
-		KnotKey: key, Name: name, Epoch: 1, CreatedAtMs: nowMs, KeepSeed: true,
+		GroupKey: key, Name: name, Epoch: 1, CreatedAtMs: nowMs, KeepSeed: true,
 	}, senderChunks)
 	if err != nil {
 		t.Fatal(err)
 	}
 	epoch := uint32(1)
 	receiver, err := transfer.NewReceiver(transfer.ReceiverOptions{
-		KnotKey: key, Store: b.chunks, ExpectedEpoch: &epoch, Concurrency: 4,
+		GroupKey: key, Store: b.chunks, ExpectedEpoch: &epoch, Concurrency: 4,
 	})
 	if err != nil {
 		t.Fatal(err)
