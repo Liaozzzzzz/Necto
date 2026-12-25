@@ -350,6 +350,89 @@ func (s *Store) RecordItemAction(ctx context.Context, originDevice, originID, ac
 	return n > 0, nil
 }
 
+// ApplyItemStateAction atomically records actionID (once) and, when it is
+// new, writes merge(currentState) as the item state in the same transaction.
+// A crash can therefore not leave the action recorded while its state write
+// is lost. merge is called with the state read by the transaction; it must
+// be pure (never call back into the store). Returning applied=false means
+// the action was already recorded and merge was not called.
+func (s *Store) ApplyItemStateAction(ctx context.Context, originDevice, originID, actionID []byte,
+	nowMs int64, merge func(ItemState) ItemState) (ItemState, bool, error) {
+	var empty ItemState
+	if err := validItemKey(originDevice, originID); err != nil {
+		return empty, false, err
+	}
+	if len(actionID) != 16 {
+		return empty, false, fmt.Errorf("localstore: action_id is %d bytes", len(actionID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return empty, false, fmt.Errorf("localstore: begin item state action: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO item_state_actions(origin_device, origin_id, action_id, applied_at_ms)
+		VALUES (?,?,?,?)`, originDevice, originID, actionID, nowMs)
+	if err != nil {
+		return empty, false, fmt.Errorf("localstore: record item action: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		if err := tx.Commit(); err != nil {
+			return empty, false, fmt.Errorf("localstore: commit item state action: %w", err)
+		}
+		return empty, false, nil
+	}
+	st := ItemState{OriginDevice: append([]byte(nil), originDevice...), OriginID: append([]byte(nil), originID...)}
+	var pinned, read, deleted int
+	var pinActor, pinAction, deleteActor, deleteAction []byte
+	var pinLamport, deleteLamport, maxLamport int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT pinned, read, deleted, pin_lamport, pin_actor, pin_action,
+		       delete_lamport, delete_actor, delete_action, max_lamport, updated_at_ms
+		  FROM item_state WHERE origin_device = ? AND origin_id = ?`, originDevice, originID).
+		Scan(&pinned, &read, &deleted, &pinLamport, &pinActor, &pinAction,
+			&deleteLamport, &deleteActor, &deleteAction, &maxLamport, &st.UpdatedAtMs)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return empty, false, fmt.Errorf("localstore: get item state: %w", err)
+	}
+	if err == nil {
+		st.Pinned, st.Read, st.Deleted = pinned != 0, read != 0, deleted != 0
+		st.PinLamport, st.MaxLamport = uint64(pinLamport), uint64(maxLamport)
+		st.PinActor, st.PinAction = pinActor, pinAction
+		st.DeleteLamport, st.DeleteActor, st.DeleteAction = uint64(deleteLamport), deleteActor, deleteAction
+	}
+	merged := merge(st)
+	merged.OriginDevice = append([]byte(nil), originDevice...)
+	merged.OriginID = append([]byte(nil), originID...)
+	if merged.UpdatedAtMs <= 0 {
+		merged.UpdatedAtMs = nowMs
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO item_state(origin_device, origin_id, pinned, read, deleted, pin_lamport,
+		                       pin_actor, pin_action, delete_lamport, delete_actor, delete_action,
+		                       max_lamport, updated_at_ms)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(origin_device, origin_id) DO UPDATE SET
+		  pinned = excluded.pinned, read = excluded.read, deleted = excluded.deleted,
+		  pin_lamport = excluded.pin_lamport, pin_actor = excluded.pin_actor,
+		  pin_action = excluded.pin_action, delete_lamport = excluded.delete_lamport,
+		  delete_actor = excluded.delete_actor, delete_action = excluded.delete_action,
+		  max_lamport = excluded.max_lamport, updated_at_ms = excluded.updated_at_ms`,
+		merged.OriginDevice, merged.OriginID, boolIntStore(merged.Pinned), boolIntStore(merged.Read),
+		boolIntStore(merged.Deleted), int64(merged.PinLamport), merged.PinActor, merged.PinAction,
+		int64(merged.DeleteLamport), merged.DeleteActor, merged.DeleteAction,
+		int64(merged.MaxLamport), merged.UpdatedAtMs); err != nil {
+		return empty, false, fmt.Errorf("localstore: put item state: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return empty, false, fmt.Errorf("localstore: commit item state action: %w", err)
+	}
+	return merged, true, nil
+}
+
 // ItemActionSeen reports whether one action_id was already applied.
 func (s *Store) ItemActionSeen(ctx context.Context, originDevice, originID, actionID []byte) (bool, error) {
 	if err := validItemKey(originDevice, originID); err != nil {

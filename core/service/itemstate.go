@@ -200,25 +200,17 @@ func (s *Service) applyItemState(ctx context.Context, originDevice, originID, bo
 	if err != nil {
 		return false, err
 	}
-	recorded, err := s.store.RecordItemAction(ctx, originDevice, originID, m.ActionID, nowMs)
+	merged, recorded, err := s.store.ApplyItemStateAction(ctx, originDevice, originID, m.ActionID, nowMs,
+		func(st localstore.ItemState) localstore.ItemState {
+			merged := mergeItemState(st, m)
+			merged.UpdatedAtMs = nowMs
+			return merged
+		})
 	if err != nil {
 		return false, err
 	}
 	if !recorded {
 		return false, nil
-	}
-	st, err := s.store.GetItemState(ctx, originDevice, originID)
-	if err != nil && !errors.Is(err, localstore.ErrNotFound) {
-		return false, err
-	}
-	if errors.Is(err, localstore.ErrNotFound) {
-		st = localstore.ItemState{OriginDevice: originDevice, OriginID: originID}
-	}
-	merged := mergeItemState(st, m)
-	merged.OriginDevice, merged.OriginID = originDevice, originID
-	merged.UpdatedAtMs = nowMs
-	if err := s.store.PutItemState(ctx, merged); err != nil {
-		return false, err
 	}
 	if merged.Deleted {
 		if err := s.store.PutTombstone(ctx, originDevice, originID, nowMs+tombstoneTTLMs); err != nil {
