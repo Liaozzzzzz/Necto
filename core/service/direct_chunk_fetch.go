@@ -5,6 +5,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/codec"
 	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/transfer"
 )
 
@@ -40,6 +41,13 @@ func (s *Service) serveDirectChunkFetch(ctx context.Context, client hubClient, c
 		return nil
 	}
 	if _, ok := gc.member(res.PeerDeviceID); !ok {
+		return nil
+	}
+	// A local-pair chunk fetch must come from a real LAN direct session.
+	// Membership alone is not enough: the same device may also reach this
+	// service through a server relay or hub session, which local-group traffic
+	// must never use (§6.3).
+	if gc.Kind == localstore.GroupLocalPair && (s.isRelayClient(client) || s.isHubClient(client)) {
 		return nil
 	}
 	for _, want := range fetch.Want {
