@@ -411,7 +411,10 @@ func (s *Service) tryScheduledRotation(ctx context.Context) {
 	if current == 0 || !connected || !synced || !autoRotateEligiblePlatform(s.platform) {
 		return
 	}
-	peers, err := s.store.ListPeers(ctx, false)
+	// Only the shared group's members take part in rotation leadership. A
+	// pending local group may still carry an invite-only self row and must
+	// never affect shared-group key rotation.
+	peers, err := s.store.ListGroupMembers(ctx, s.hub.GroupID, false)
 	if err != nil {
 		s.logger.Warn("scheduled rotation: list peers failed", "error", err)
 		return

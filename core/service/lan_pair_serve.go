@@ -44,9 +44,17 @@ func (s *Service) ServeLANPairing(ctx context.Context, client *quictransport.Cli
 				_ = client.SendControl(protocol.MsgPairReject, map[uint8]any{})
 				return
 			}
-			view, err := s.CreateInvitation(ctx, InvitationOptions{TTL: 5 * time.Minute})
+			// A LAN discovery request always creates a new local pair. Shared
+			// group membership is only granted by an explicitly generated
+			// server invitation; scanning must never silently join that group.
+			group, err := s.CreateLocalGroup(ctx)
 			if err != nil {
-				s.logger.Debug("LAN PairRequest could not create invitation", "error", err)
+				s.logger.Debug("LAN PairRequest could not create local group", "error", err)
+				return
+			}
+			view, err := s.CreateLocalInvitation(ctx, group.GroupID, InvitationOptions{TTL: 5 * time.Minute})
+			if err != nil {
+				s.logger.Debug("LAN PairRequest could not create local invitation", "error", err)
 				return
 			}
 			if err := client.SendControl(protocol.MsgPairOffer, map[uint8]any{1: view.URI}); err != nil {

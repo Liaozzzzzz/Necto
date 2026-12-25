@@ -195,3 +195,29 @@ func TestPeerValidation(t *testing.T) {
 		t.Fatalf("valid peer rejected: %v", err)
 	}
 }
+
+func TestListDevicesSkipsPendingLocalGroupMembers(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	group := seqBytes(0x55, 16)
+	peer := testPeer(t, 0x20, group, "Pending peer", 100)
+	if err := st.UpsertGroup(ctx, Group{
+		GroupID: group, Kind: GroupLocalPair, State: GroupPending,
+		CreatedAtMs: 1, PendingExpiresAtMs: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertPeer(ctx, peer); err != nil {
+		t.Fatal(err)
+	}
+	if devices, err := st.ListDevices(ctx); err != nil || len(devices) != 0 {
+		t.Fatalf("pending local group leaked into ListDevices: %+v, %v", devices, err)
+	}
+	if err := st.SetGroupState(ctx, group, GroupActive); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := st.ListDevices(ctx)
+	if err != nil || len(devices) != 1 || !bytes.Equal(devices[0].DeviceID, peer.DeviceID) {
+		t.Fatalf("active local peer missing from ListDevices: %+v, %v", devices, err)
+	}
+}

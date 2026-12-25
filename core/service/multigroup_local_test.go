@@ -146,6 +146,17 @@ func TestPendingLocalGroupIsInactiveUntilPairingAndExpires(t *testing.T) {
 	if _, err := svc.CreateLocalInvitation(ctx, g.GroupID, InvitationOptions{TTL: time.Minute}); err != nil {
 		t.Fatalf("invitation for pending group: %v", err)
 	}
+	// Even if a routing row already exists, an invitation-only group is not an
+	// effective recipient source for broadcast sends.
+	if err := st.UpsertMember(ctx, localstore.Peer{
+		DeviceID: bID.DeviceID, GroupID: g.GroupID, Name: "B", Platform: 2,
+		IDPub: bID.Ed25519Public, XPub: bID.X25519Public, JoinedAtMs: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, _, err := svc.contentRecipients(ctx, protocol.ContentTypeText, nil); err != nil || len(allowed) != 0 {
+		t.Fatalf("pending local group seeded broadcast recipients: %x, %v", allowed, err)
+	}
 	if err := svc.persistLocalPairPeer(ctx, &pairing.Result{
 		GroupID: g.GroupID, PeerDeviceID: bID.DeviceID,
 		PeerEd25519Public: bID.Ed25519Public, PeerX25519Public: bID.X25519Public,

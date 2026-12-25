@@ -152,16 +152,36 @@ func (s *Service) contentSendAllowed(ctx context.Context, peerID []byte, t proto
 // stable reasons so callers can surface why a recipient was skipped.
 func (s *Service) contentRecipients(ctx context.Context, t protocol.ContentType, requested [][]byte) ([][]byte, map[string][][]byte, error) {
 	if len(requested) == 0 {
-		peers, err := s.store.ListPeers(ctx, false)
+		// A pending local group is only an invitation target, not a live
+		// device network. Broadcast recipients therefore come exclusively from
+		// active groups; the group-unscoped peer table may still hold the
+		// invite-only self row and must not seed fan-out.
+		groups, err := s.store.ListGroups(ctx, false)
 		if err != nil {
 			return nil, nil, err
 		}
-		requested = make([][]byte, 0, len(peers))
-		for _, peer := range peers {
-			if !bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
-				requested = append(requested, peer.DeviceID)
+		seenGroups := make(map[string]struct{}, len(groups))
+		requested = make([][]byte, 0)
+		for _, g := range groups {
+			if g.State != localstore.GroupActive {
+				continue
+			}
+			key := string(g.GroupID)
+			if _, dup := seenGroups[key]; dup {
+				continue
+			}
+			seenGroups[key] = struct{}{}
+			members, err := s.store.ListGroupMembers(ctx, g.GroupID, false)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, peer := range members {
+				if peer.State == localstore.PeerActive && !bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
+					requested = append(requested, append([]byte(nil), peer.DeviceID...))
+				}
 			}
 		}
+		requested = uniqueDeviceIDs(requested)
 	}
 	allowed := make([][]byte, 0, len(requested))
 	blocked := make(map[string][][]byte)
@@ -183,6 +203,25 @@ func (s *Service) contentRecipients(ctx context.Context, t protocol.ContentType,
 		allowed = append(allowed, append([]byte(nil), recipient...))
 	}
 	return allowed, blocked, nil
+}
+
+// uniqueDeviceIDs keeps the first occurrence of each device id while
+// preserving order. Broadcast recipients can appear in multiple active groups.
+func uniqueDeviceIDs(ids [][]byte) [][]byte {
+	if len(ids) < 2 {
+		return ids
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := ids[:0]
+	for _, id := range ids {
+		key := string(id)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 func clipContentType(clip clipboard.ClipPut) protocol.ContentType {

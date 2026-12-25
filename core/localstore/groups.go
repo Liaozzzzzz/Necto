@@ -293,9 +293,23 @@ func (s *Store) ListDevices(ctx context.Context) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Invitation-only local groups are not device networks: their member rows
+	// (including the invite-only self row) must not appear in the device list.
+	// A missing group row is treated as a legacy active membership.
+	pendingGroups := map[string]struct{}{}
+	if groups, gerr := s.ListGroups(ctx, true); gerr == nil {
+		for _, g := range groups {
+			if g.State == GroupPending {
+				pendingGroups[string(g.GroupID)] = struct{}{}
+			}
+		}
+	}
 	order := make([]string, 0)
 	byID := make(map[string]*Device)
 	for _, m := range members {
+		if _, pending := pendingGroups[string(m.GroupID)]; pending {
+			continue
+		}
 		key := string(m.DeviceID)
 		d, ok := byID[key]
 		if !ok {

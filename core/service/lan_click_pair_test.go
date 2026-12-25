@@ -103,6 +103,9 @@ func TestServeLANPairingAnswersPairRequestWithInvitation(t *testing.T) {
 		if !bytes.Equal(parsed.InviterDeviceID, trustedID.DeviceID) {
 			t.Fatalf("offer inviter = %x, want %x", parsed.InviterDeviceID, trustedID.DeviceID)
 		}
+		if !parsed.IsLocalGroupInvite() {
+			t.Fatalf("LAN scan pairing must create a local-group invite, got %+v", parsed)
+		}
 		return
 	}
 }
