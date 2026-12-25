@@ -172,7 +172,9 @@ describe("Go ↔ TypeScript relay interop", () => {
     child = spawn("go", ["run", "./tests/interop/relaybridge"], {
       cwd: repoRoot, stdio: ["pipe", "pipe", "pipe"],
     });
-    const parsed = JSON.parse(await firstLine(child, 30_000)) as HelperInfo;
+    // `go run` may need to compile the bridge from a cold cache (CI runners
+    // start empty), which can take longer than the relay handshake itself.
+    const parsed = JSON.parse(await firstLine(child, 120_000)) as HelperInfo;
     const bridge = await GoRpcQuicBridge.connect(parsed.port);
     const identity = identityFromSecrets(
       fromHex(parsed.clientEdSeed), fromHex(parsed.clientXPriv),
