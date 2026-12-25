@@ -277,7 +277,7 @@
 |---|---|---|---|
 | Q1 | **已完成**：A.11 envelope 解除通知与裸 Revoke 不删数据；移除 `localOnlyGroup` roster 与旧 ClipPin/Delete 构造/回调，退役消息明确拒收；移动端只认配对时持久化的本地组成员 | 设计 A.2/A.11、计划 3.5/4.3 | **已完成（2026-12-25）** |
 | Q2 | **已完成**：`itemstate-01.json`、`fileoffer-01.json` 黄金向量与 Go/TS 双向 round-trip 测试；`core/itemstate` 单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **已完成（2026-12-25）** |
-| Q3 | **部分完成**：已补 `GetHubBinding` 从 groups 主源读取、忽略损坏 legacy meta 的回归测试；`b791157` 旧库破坏性升级到未配对启动的端到端测试仍缺 | 计划 1.1 测试项、1.4 | P2 |
+| Q3 | **部分完成**：已补 v13 旧 schema 经 v14/v15 破坏性重建后未配对启动、旧历史与旧 hub binding 不保留、v0014 清旧 meta 的升级测试；也补了 `GetHubBinding` 以 groups 为主源、忽略损坏 legacy meta 的回归测试；旧 keystore 升级仍未覆盖 | 计划 1.1 测试项、1.4 | P2 |
 | Q4 | §15 测试矩阵缺口：15-5 并发收敛 property 测试；15-3"先置顶→第二组补发"时序；15-6 本地 outbox 跨重启（Go 端）；15-8 撤销后本地组继续；15-9 三台拒入/重配对新组；15-10/13 不回填；假组基建扩到 1 共享 + 2 本地、3 设备（15-1） | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
 | Q5 | 删除 `SaveHubBinding/GetHubBinding` 兼容壳与 meta 双写（1.4 未收尾）；peers 从建表迁移中移除；存储层零值 group_id 占位收紧（outbox/deliveries/seen 拒绝全零组、`isSharedGroupID` 的零组兼容加退出计划）；`remote.go` "无 origin_id 以 event_id 顶替"回退移除、收敛进测试 helper | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
 | Q6 | **已完成**：移动端旧服务器绑定入口、互斥文案与死代码已移除；已配对设备通过配对码加入另一个设备网络；`applyItemState` 去除未用参数，v0014 补历史迁移改名边界说明 | 设计 §13、工程卫生 | **已完成（2026-12-25）** |
