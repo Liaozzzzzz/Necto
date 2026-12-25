@@ -7,7 +7,6 @@ import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
 import {
   SasDialog,
-  ServerBindDialog,
   Button,
   ErrorBanner,
   Panel,
@@ -122,9 +121,6 @@ export function DevicesPage({
   const {showToast} = useAppToast();
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [bindOpen, setBindOpen] = useState(false);
-  const [bindBusy, setBindBusy] = useState(false);
-  const [bindError, setBindError] = useState<string | null>(null);
   const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
   const [lanError, setLanError] = useState<string | null>(null);
@@ -193,28 +189,6 @@ export function DevicesPage({
     } finally {
       setReconnecting(false);
     }
-  };
-
-  const connectServer = async (serverURL: string, token: string) => {
-    if (bindBusy) return;
-    setBindBusy(true);
-    setBindError(null);
-    try {
-      const hadToken = Boolean(token.trim());
-      await runtime.connectLocalGroupToServer(serverURL.trim(), token.trim());
-      setBindOpen(false);
-      showToast(hadToken ? '已把局域网设备网络绑定到服务器。' : '已连接到服务器上的设备网络。');
-    } catch (caught) {
-      setBindError(errorText(caught));
-    } finally {
-      setBindBusy(false);
-    }
-  };
-
-  const closeBind = () => {
-    if (bindBusy) return;
-    setBindOpen(false);
-    setBindError(null);
   };
 
   const inviteLan = async (deviceId: string) => {
@@ -493,13 +467,6 @@ export function DevicesPage({
 
       <AddDevicePanel snapshot={snapshot} />
       <PairingCard onPaired={() => undefined} />
-      <ServerBindDialog
-        visible={bindOpen}
-        busy={bindBusy}
-        error={bindError}
-        onCancel={closeBind}
-        onConfirm={(serverURL, token) => void connectServer(serverURL, token)}
-      />
     </>
   );
 }

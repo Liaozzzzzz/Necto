@@ -15,6 +15,5 @@ export {PageHeading} from './page-heading';
 export {PageScroll} from './page-scroll';
 export {Panel} from './panel';
 export {Select, type SelectOption} from './select';
-export {ServerBindDialog} from './server-bind-dialog';
 export {StatusBadge} from './status-badge';
 export {TextField} from './text-field';

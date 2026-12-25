@@ -9,7 +9,6 @@ import {
   Panel,
   Select,
   StatusBadge,
-  TextField,
 } from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
@@ -26,10 +25,6 @@ const RECONNECT_PAUSE_OPTIONS = [
   {value: 1440, label: '24 小时'},
 ];
 
-// Decision #6/#10: local pairs are never adopted by a server. Keep the legacy
-// form unreachable while retaining its migration error path for old callers.
-const LEGACY_LOCAL_SERVER_BINDING = false;
-
 export function SyncSection({
   snapshot,
   onBack,
@@ -43,9 +38,6 @@ export function SyncSection({
   const [clockMs, setClockMs] = useState(() => Date.now());
   const [lanInterfaces, setLanInterfaces] = useState<LanInterfaceInfo[]>([]);
   const [lanBusy, setLanBusy] = useState(false);
-  const [bindServerURL, setBindServerURL] = useState('');
-  const [bindToken, setBindToken] = useState('');
-  const [bindBusy, setBindBusy] = useState(false);
 
   const togglePause = async () => {
     if (busy) return;
@@ -166,21 +158,6 @@ export function SyncSection({
     }
   };
 
-  const bindServer = async () => {
-    if (bindBusy || !bindServerURL.trim()) return;
-    setBindBusy(true);
-    try {
-      const hadToken = Boolean(bindToken.trim());
-      await runtime.connectLocalGroupToServer(bindServerURL.trim(), bindToken.trim());
-      setBindToken('');
-      showToast(hadToken ? '已把局域网设备网络绑定到服务器。' : '已连接到服务器上的设备网络。');
-    } catch (caught) {
-      showToast(errorText(caught), 'danger');
-    } finally {
-      setBindBusy(false);
-    }
-  };
-
   const reconnectPausedUntil = snapshot.reconnectPausedUntilMs ?? 0;
   const reconnectPaused = reconnectPausedUntil > clockMs;
 
@@ -292,41 +269,6 @@ export function SyncSection({
           </>
         ) : null}
       </Panel>
-      {LEGACY_LOCAL_SERVER_BINDING && snapshot.localOnly ? (
-        <Panel>
-          <Text style={ui.eyebrow}>SERVER · 服务器连接</Text>
-          <Text style={ui.sectionTitle}>把局域网设备网络绑定到服务器</Text>
-          <Text style={ui.body}>
-            服务器管理员先运行 “necto pair bind-token” 生成一次性令牌。第一台设备填写服务器地址和令牌；完成准入后，其他成员只填同一个服务器地址即可。
-          </Text>
-          <TextField
-            value={bindServerURL}
-            onChangeText={setBindServerURL}
-            placeholder="http://192.168.1.10:8080"
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!bindBusy}
-            style={styles.bindInput}
-          />
-          <TextField
-            value={bindToken}
-            onChangeText={setBindToken}
-            placeholder="一次性绑定令牌（其他成员可留空）"
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-            editable={!bindBusy}
-            style={styles.bindInput}
-          />
-          <Button
-            label={bindBusy ? '正在绑定…' : '绑定到服务器'}
-            variant="secondary"
-            disabled={bindBusy || !bindServerURL.trim()}
-            onPress={() => void bindServer()}
-            style={styles.fullButton}
-          />
-        </Panel>
-      ) : null}
       <Panel>
         <Text style={ui.eyebrow}>CATCH-UP · 重连补齐</Text>
         <Text style={ui.sectionTitle}>补齐错过的内容</Text>

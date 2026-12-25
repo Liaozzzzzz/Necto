@@ -3301,17 +3301,6 @@ export class MobileRuntime {
     this.emit();
   }
 
-  /**
-   * Bind this server-independent group to a server. With a token, claim an
-   * empty server and import every local member; without a token, attach this
-   * already-admitted member using the server's public group info. Other local
-   * members can repeat the token-less form with the same server URL.
-   */
-  async connectLocalGroupToServer(_serverURL: string, _token: string): Promise<void> {
-    // The multi-group model keeps local pairs entirely off the server.
-    throw new Error('多组同步不再支持把本地配对绑定到服务器；请先解除本地配对，再加入服务器设备网络。');
-  }
-
   private permissionState(deviceIdHex: string): PeerPermissionState {
     const id = deviceIdHex.toLowerCase();
     const base = this.settings.peerPermissions[id] ?? {

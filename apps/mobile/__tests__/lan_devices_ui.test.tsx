@@ -7,13 +7,10 @@ import {visibleText} from '../test-utils/visibility';
 jest.setTimeout(20_000);
 
 const mockScanLanDevices = jest.fn();
-const mockConnectLocalGroupToServer = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock('@/services/app-runtime', () => ({
   mobileRuntime: {
     scanLanDevices: (...args: unknown[]) => mockScanLanDevices(...args),
-    connectLocalGroupToServer: (...args: unknown[]) =>
-      mockConnectLocalGroupToServer(...args),
     createPairingInvitation: jest.fn(),
     cancelPairingInvitation: jest.fn(),
     reconnectNow: jest.fn(async () => undefined),
@@ -130,13 +127,11 @@ test('the devices page lists LAN nodes and marks paired peers', async () => {
 
 test('a local-only device joins through a pairing code instead of server adoption', async () => {
   mockScanLanDevices.mockResolvedValue([]);
-  mockConnectLocalGroupToServer.mockClear();
   const renderer = await render({localOnly: true, phase: 'offline'});
 
   expect(visibleText(renderer)).toContain('加入一个设备网络');
   expect(visibleText(renderer)).not.toContain('把局域网设备网络绑定到服务器');
   expect(visibleText(renderer)).not.toContain('连接服务器');
-  expect(mockConnectLocalGroupToServer).not.toHaveBeenCalled();
 
   await act(async () => {
     renderer.unmount();
