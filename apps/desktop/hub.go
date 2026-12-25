@@ -578,25 +578,9 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 		// this keeps the documented "server down, LAN still works" path alive.
 		return a.sendFilesViaLAN(rt, paths)
 	}
-	for _, path := range paths {
-		path = strings.TrimSpace(path)
-		if path == "" {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		id, err := rt.service.SendFileTo(ctx, path, nil)
-		cancel()
-		if err != nil {
-			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), err)
-		}
-		results = append(results, desktopTransferResult{
-			Path: path, Name: filepath.Base(path), TransferID: hexID(id),
-		})
-	}
-	if len(results) > 0 {
-		a.emit(eventTransferChanged, paths)
-	}
-	return results, nil
+	// Even with the hub online, use an available LAN route first and hand only
+	// the remaining recipients to the hub-backed fan-out.
+	return a.sendFilesLANFirst(rt, paths)
 }
 
 // CancelTransfer cancels one in-flight incoming or outgoing file transfer.
