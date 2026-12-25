@@ -276,6 +276,7 @@ func TestLANFallbackUsesPendingOutboxEnvelope(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	if err := env.app.store.EnqueueOutboxWithDeliveries(ctx, localstore.OutboxEntry{
 		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: 1000,
+		GroupID: bytes.Repeat([]byte{0x67}, 16),
 	}, eventUUID[:], [][]byte{peer.DeviceID}, nowMs, nowMs+int64(time.Hour/time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +344,7 @@ func TestLANFallbackRetriesUntilDiscoveryFindsAddress(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	if err := env.app.store.EnqueueOutboxWithDeliveries(ctx, localstore.OutboxEntry{
 		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: 1000,
+		GroupID: bytes.Repeat([]byte{0x68}, 16),
 	}, eventUUID[:], [][]byte{peer.DeviceID}, nowMs, nowMs+int64(time.Hour/time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
@@ -459,6 +461,7 @@ func TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	if err := env.app.store.EnqueueOutboxWithDeliveries(ctx, localstore.OutboxEntry{
 		MsgID: msgID, Kind: "clip", Payload: payload, CreatedAtMs: 1000,
+		GroupID: bytes.Repeat([]byte{0x69}, 16),
 	}, eventUUID[:], [][]byte{peer.DeviceID}, nowMs, nowMs+int64(time.Hour/time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}

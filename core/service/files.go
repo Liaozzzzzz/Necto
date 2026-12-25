@@ -615,6 +615,8 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 				Mime: offer.Mime, ManifestDigest: append([]byte(nil), offer.ManifestDigest...),
 				Sender: append([]byte(nil), env.Sender...), LocalPath: "",
 				CreatedAtMs: s.now().UnixMilli(), UpdatedAtMs: s.now().UnixMilli(),
+				GroupID: append([]byte(nil), env.GroupID...), OriginDevice: append([]byte(nil), env.Sender...),
+				OriginID: append([]byte(nil), offer.OriginID...),
 			},
 		}
 		if s.incomingFiles == nil {

@@ -335,6 +335,7 @@ func (s *Service) sendFolderFile(ctx context.Context, folder *folderRuntime, ent
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
 		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
 		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: "lazy",
+		GroupID: append([]byte(nil), s.hub.GroupID...),
 	}
 	s.filesMu.Lock()
 	if s.outgoingFiles == nil {

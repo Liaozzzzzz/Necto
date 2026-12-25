@@ -11,10 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	clipsync "github.com/liaozzzzzz/necto/core/sync"
@@ -301,13 +301,45 @@ func TestContentMismatchRejectedAndTombstoneNoResurrect(t *testing.T) {
 	}
 	// A conflicting content_id for the same origin_id is rejected without
 	// overwriting the item.
-	env, _ := envelope.Decode(out[0].Payload)
-	_ = env
-	if _, err := b.ls.GetItem(ctx, aID.DeviceID, eventOriginID(ev)); err != nil {
+	originID := eventOriginID(ev)
+	before, err := b.ls.GetItem(ctx, aID.DeviceID, originID)
+	if err != nil {
 		t.Fatalf("item gone after delete: %v", err)
 	}
-	_ = clipboard.AckRejected
-	_ = bytes.Equal
+	nowMs := a.svc.now().UnixMilli()
+	mismatch, err := clipsync.NewTextClipPut(aID.DeviceID, bytes.Repeat([]byte{0x91}, 16),
+		[]byte("different content"), nowMs, clipsync.TextClipOptions{OriginID: originID, Seq: 90})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := mismatch.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgID, err := ids.NewMsgID(nowMs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatchEnv, err := envelope.SealCBOR(envelope.Header{
+		Version: envelope.Version, GroupID: h.rt.GroupID(), Epoch: h.rt.Epoch(),
+		Sender: aID.DeviceID, MsgID: msgID, SentAtMs: nowMs, TTLMs: 0,
+		Recipients: [][]byte{bID.DeviceID}, BodyType: protocol.MsgClipPut,
+	}, key, aID.Ed25519Private, body, a.svc.random)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := mismatchEnv.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.handleEnvelope(ctx, client, payload); err != nil {
+		t.Fatal(err)
+	}
+	after, err := b.ls.GetItem(ctx, aID.DeviceID, originID)
+	if err != nil || !bytes.Equal(before.ContentID, after.ContentID) {
+		t.Fatalf("conflicting copy changed item: before=%x after=%x err=%v",
+			before.ContentID, after.ContentID, err)
+	}
 }
 
 func TestLocalPairCreateFanOutAndLeave(t *testing.T) {

@@ -148,18 +148,12 @@ func (s *Service) sharedGroupIDFor() []byte { return s.SharedGroupID() }
 // callers use it after group lifecycle operations.
 func (s *Service) RefreshGroups(ctx context.Context) error { return s.refreshGroups(ctx) }
 
-// isSharedGroupID reports whether groupID is the shared group. The legacy
-// all-zero id (pre-v0014 rows) is treated as shared for compatibility.
+// isSharedGroupID reports whether groupID is a registered shared group. Empty
+// and all-zero ids are not a group; treating them as shared would let a
+// malformed row inherit server-only capabilities such as chunk upload.
 func (s *Service) isSharedGroupID(groupID []byte) bool {
-	if len(groupID) == 0 || isZeroGroupID(groupID) {
-		return true
-	}
-	if gc, ok := s.groupContext(groupID); ok {
-		return gc.Kind == localstore.GroupShared
-	}
-	// Only the legacy all-zero placeholder can be treated as shared. Unknown
-	// real ids must not inherit server capabilities such as chunk upload.
-	return isZeroGroupID(groupID) || len(groupID) == 0
+	gc, ok := s.groupContext(groupID)
+	return ok && gc.Kind == localstore.GroupShared
 }
 
 func isZeroGroupID(id []byte) bool {

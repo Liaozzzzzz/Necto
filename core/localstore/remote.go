@@ -84,9 +84,10 @@ func (s *Store) InsertRemoteText(ctx context.Context, in RemoteText) (Event, err
 }
 
 // InsertRemoteContent stores a peer ClipPut without advancing the local
-// sequence. Duplicate event ids or (origin, seq) pairs return
-// ErrDuplicateEvent before any row changes. ApplyState is persisted as
-// supplied (0=new, 1=applied, 2=skipped, 3=failed).
+// sequence. Duplicate event ids, or a content copy whose (origin_device,
+// origin_id) item already exists, return ErrDuplicateEvent before any row
+// changes. (origin, seq) replay protection belongs to the per-group guard.
+// ApplyState is persisted as supplied (0=new, 1=applied, 2=skipped, 3=failed).
 func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Event, error) {
 	var out Event
 	if len(in.EventID) != ids.MsgIDSize {
@@ -176,13 +177,13 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, fmt.Errorf("localstore: check tombstone: %w", err)
 	}
-	// The same event_id or the same (origin, seq, content_id) tuple is a replay.
+	// The same event_id is a replay. (origin, seq) is scoped to one group and
+	// its replay window lives in the per-group guard; it must not be applied
+	// globally here because the same seq in another group may belong to a
+	// different item (and content_id is not an item identity).
 	var existing []byte
-	query := `SELECT event_id FROM clip_events WHERE event_id = ?`
-	args := []any{in.EventID}
-	query += ` OR (origin = ? AND seq = ? AND content_id = ?)`
-	args = append(args, in.Origin, in.Seq, in.ContentID)
-	err = tx.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&existing)
+	err = tx.QueryRowContext(ctx,
+		`SELECT event_id FROM clip_events WHERE event_id = ? LIMIT 1`, in.EventID).Scan(&existing)
 	if err == nil {
 		return out, ErrDuplicateEvent
 	}

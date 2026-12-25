@@ -47,6 +47,36 @@ func TestInsertRemoteTextAcceptsNewContentOnReusedSeq(t *testing.T) {
 	}
 }
 
+func TestInsertRemoteTextAllowsSameSeqContentForAnotherItem(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	origin := bytes.Repeat([]byte{0x61}, 16)
+	text := "same content from another item"
+	content := TextContentID(text)
+	ev1 := uuid.New()
+	in1 := RemoteText{
+		EventID: ev1[:], Origin: origin, OriginID: bytes.Repeat([]byte{0x62}, 16), Seq: 9,
+		ContentID: content, Text: text, CreatedAtMs: 1000,
+	}
+	if _, err := st.InsertRemoteText(ctx, in1); err != nil {
+		t.Fatal(err)
+	}
+	// The sequence counter that was skipped for another group can catch up
+	// and reuse the same (origin, seq, content_id) for a different item.
+	ev2 := uuid.New()
+	in2 := in1
+	in2.EventID = ev2[:]
+	in2.OriginID = bytes.Repeat([]byte{0x63}, 16)
+	in2.CreatedAtMs = 2000
+	if _, err := st.InsertRemoteText(ctx, in2); err != nil {
+		t.Fatalf("same seq/content for another item was rejected: %v", err)
+	}
+	list, err := st.List(ctx, HistoryQuery{})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("history after another item reused seq = %d, %v", len(list), err)
+	}
+}
+
 func TestPruneSettledLedgersKeepsPendingRows(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
