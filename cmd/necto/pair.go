@@ -109,7 +109,7 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	st, ks, id, binding, keys, epoch, err := openPairedDevice(ctx, cfg, keyfile)
+	st, ks, id, group, keys, epoch, err := openPairedDevice(ctx, cfg, keyfile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
@@ -124,8 +124,8 @@ func runPairInvite(configPath string, explicit bool, keyfile string, args []stri
 		UploadPolicy:          cfg.File.UploadPolicy,
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
-			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
+			URL: group.HubURL, QUICURL: group.HubQUICURL, DeviceID: group.HubDeviceID,
+			Ed25519Public: group.HubIDPub, GroupID: group.GroupID, Epoch: epoch,
 		},
 	})
 	if err != nil {
@@ -267,11 +267,11 @@ func runPairJoin(configPath string, explicit bool, keyfile string, args []string
 		return 1
 	}
 	defer st.Close()
-	if existing, ok, err := st.GetHubBinding(ctx); err != nil {
+	if existing, ok, err := st.SharedGroup(ctx, false); err != nil {
 		fmt.Fprintln(os.Stderr, "necto:", err)
 		return 1
 	} else if ok {
-		fmt.Fprintf(os.Stderr, "necto: this device is already paired (%s); remove the existing binding before joining another hub\n", existing.URL)
+		fmt.Fprintf(os.Stderr, "necto: this device is already paired (%s); remove the existing binding before joining another hub\n", existing.HubURL)
 		return 1
 	}
 	opts := service.JoinOptions{
@@ -305,7 +305,7 @@ func runPairJoin(configPath string, explicit bool, keyfile string, args []string
 
 func openPairedDevice(ctx context.Context, cfg config.Config, keyfile string) (
 	st *localstore.Store, ks *keystore.Store, id *identity.Identity,
-	binding localstore.HubBinding, keys service.MapKeyRing, maxEpoch uint32, err error,
+	group localstore.Group, keys service.MapKeyRing, maxEpoch uint32, err error,
 ) {
 	st, err = localstore.Open(ctx, filepath.Join(cfg.Storage.Root, "necto.db"))
 	if err != nil {
@@ -317,7 +317,7 @@ func openPairedDevice(ctx context.Context, cfg config.Config, keyfile string) (
 			_ = st.Close()
 		}
 	}()
-	binding, found, err := st.GetHubBinding(ctx)
+	group, found, err := st.SharedGroup(ctx, false)
 	if err != nil {
 		return
 	}
@@ -339,7 +339,7 @@ func openPairedDevice(ctx context.Context, cfg config.Config, keyfile string) (
 	if err != nil {
 		return
 	}
-	entries, err := ks.LoadGroupKeys(ctx, binding.GroupID)
+	entries, err := ks.LoadGroupKeys(ctx, group.GroupID)
 	if err != nil {
 		return
 	}

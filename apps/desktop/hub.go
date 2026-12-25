@@ -66,7 +66,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	// its first server group through this same entry point.
 	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
 		len(parsed.HubDeviceID) > 0 {
-		if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
+		if _, ok, err := a.store.SharedGroup(context.Background(), false); err != nil {
 			return out, err
 		} else if ok {
 			return out, errors.New("这台设备已经加入一个服务器设备网络，不能重复加入第二个。")

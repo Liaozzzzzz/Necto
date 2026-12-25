@@ -147,7 +147,7 @@ func TestDesktopReturnsToUnpairedStateAfterBeingRevoked(t *testing.T) {
 	if after.LastError == "" {
 		t.Fatalf("revoked desktop has no revocation message: %+v", after)
 	}
-	if _, ok, err := env.app.store.GetHubBinding(context.Background()); err != nil || ok {
+	if _, ok, err := env.app.store.SharedGroup(context.Background(), false); err != nil || ok {
 		t.Fatalf("revoked desktop kept hub binding = ok:%v err:%v", ok, err)
 	}
 	if rt := env.app.syncRT.Load(); rt != nil && rt.keyStore != nil {

@@ -1,12 +1,10 @@
 package localstore
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/liaozzzzzz/necto/core/ids"
 )
@@ -56,46 +54,20 @@ func (b HubBinding) Validate() error {
 	return nil
 }
 
-// SaveHubBinding stores or replaces the single active shared-group binding in
-// the groups registry. The old hub.binding meta row is not written anymore.
-func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
-	if err := b.Validate(); err != nil {
-		return err
+// AsGroup projects the binding fields onto a shared Group row. Callers that
+// persist a shared group use SaveSharedGroup instead of a binding-specific
+// store method: the groups registry is the source of truth.
+func (b HubBinding) AsGroup() Group {
+	return Group{
+		GroupID: append([]byte(nil), b.GroupID...), Kind: GroupShared, State: GroupActive,
+		HubURL: b.URL, HubQUICURL: b.QUICURL, HubDeviceID: append([]byte(nil), b.DeviceID...),
+		HubIDPub: append([]byte(nil), b.IDPub...),
 	}
-	old, _, _ := s.SharedGroup(ctx, false)
-	if err := s.UpsertGroup(ctx, Group{
-		GroupID: b.GroupID, Kind: GroupShared, State: GroupActive,
-		CreatedAtMs: time.Now().UnixMilli(), HubURL: b.URL, HubQUICURL: b.QUICURL,
-		HubDeviceID: b.DeviceID, HubIDPub: b.IDPub,
-	}); err != nil {
-		return err
-	}
-	// At most one shared group per device. Changing to a different shared group
-	// leaves the old one instead of silently merging memberships.
-	if old.GroupID != nil && !bytes.Equal(old.GroupID, b.GroupID) {
-		_ = s.DeleteGroup(ctx, old.GroupID)
-	}
-	return nil
 }
 
-// GetHubBinding returns the active shared-group binding from the groups
-// registry. Legacy hub.binding meta rows are never consulted.
-func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
-	var b HubBinding
-	g, ok, err := s.SharedGroup(ctx, false)
-	if err != nil {
-		return b, false, err
-	}
-	if !ok || len(g.HubDeviceID) != 16 {
-		return b, false, nil
-	}
-	return HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL, DeviceID: g.HubDeviceID,
-		IDPub: g.HubIDPub, GroupID: g.GroupID}, true, nil
-}
-
-// DeleteHubBinding removes the persisted shared-group binding (and its group
-// rows). Local-pair groups are unaffected.
-func (s *Store) DeleteHubBinding(ctx context.Context) error {
+// DeleteSharedGroups removes every shared-group row (and its group-scoped
+// ledgers). Local-pair groups are unaffected.
+func (s *Store) DeleteSharedGroups(ctx context.Context) error {
 	groups, err := s.ListGroups(ctx, true)
 	if err != nil {
 		return err

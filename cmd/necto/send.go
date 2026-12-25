@@ -72,8 +72,8 @@ func runSend(configPath string, explicit bool, keyfile string, args []string) in
 		UploadPolicy:          cfg.File.UploadPolicy,
 		DeviceName:            cfg.Device.Name, Platform: localPlatform(),
 		Hub: service.HubConfig{
-			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
+			URL: binding.HubURL, QUICURL: binding.HubQUICURL, DeviceID: binding.HubDeviceID,
+			Ed25519Public: binding.HubIDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 	})
 	if err != nil {

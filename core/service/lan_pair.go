@@ -193,7 +193,7 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 		// as its fallback value; it is never dialed as WSS when no URL is set.
 		binding.URL = binding.QUICURL
 	}
-	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
+	if err := opts.Store.SaveSharedGroup(ctx, binding.AsGroup()); err != nil {
 		return out, fmt.Errorf("service: persist hub binding: %w", err)
 	}
 	inviterName := pairResult.PeerName

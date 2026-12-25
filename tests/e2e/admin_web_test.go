@@ -384,11 +384,11 @@ func startTrustedDevice(t *testing.T, env *adminE2EEnv) (*service.Service, *loca
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, found, err := st.GetHubBinding(ctx)
+	group, found, err := st.SharedGroup(ctx, false)
 	if err != nil || !found {
 		t.Fatalf("device binding not found after join: %v", err)
 	}
-	entries, err := ks.LoadGroupKeys(ctx, binding.GroupID)
+	entries, err := ks.LoadGroupKeys(ctx, group.GroupID)
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("device group keys not found after join: %v", err)
 	}
@@ -412,8 +412,8 @@ func startTrustedDevice(t *testing.T, env *adminE2EEnv) (*service.Service, *loca
 		Store: st, Identity: id, Keys: keys, KeyStore: ks,
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: true,
 		Hub: service.HubConfig{
-			URL: binding.URL, QUICURL: binding.QUICURL, DeviceID: binding.DeviceID,
-			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
+			URL: group.HubURL, QUICURL: group.HubQUICURL, DeviceID: group.HubDeviceID,
+			Ed25519Public: group.HubIDPub, GroupID: group.GroupID, Epoch: epoch,
 		},
 		DeviceName: "E2E receiver", Platform: 1,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), RetryMin: 50 * time.Millisecond, RetryMax: time.Second,

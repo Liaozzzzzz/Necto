@@ -99,7 +99,7 @@ func TestLegacyV13UpgradeStartsUnpaired(t *testing.T) {
 	if groups, err := st.ListGroups(ctx, false); err != nil || len(groups) != 0 {
 		t.Fatalf("upgraded groups = %+v, %v; want none", groups, err)
 	}
-	if _, ok, err := st.GetHubBinding(ctx); err != nil || ok {
+	if _, ok, err := st.SharedGroup(ctx, false); err != nil || ok {
 		t.Fatalf("upgraded binding = ok:%v err:%v; want unpaired", ok, err)
 	}
 	if _, ok, err := st.GetMeta(ctx, metaHubBinding); err != nil || ok {

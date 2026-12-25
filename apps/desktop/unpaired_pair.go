@@ -56,7 +56,7 @@ func (a *DesktopApp) startUnpairedPairServer(parent context.Context) {
 	if !enabled || revoked || !a.hasSelectedLAN() || a.syncRT.Load() != nil {
 		return
 	}
-	if _, ok, _ := a.store.GetHubBinding(context.Background()); ok {
+	if _, ok, _ := a.store.SharedGroup(context.Background(), false); ok {
 		return
 	}
 	a.unpairedMu.Lock()
@@ -180,7 +180,7 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 		if err != nil || hex.EncodeToString(parsed.InviterDeviceID) != hex.EncodeToString(client.Result().PeerDeviceID) {
 			return
 		}
-		if _, ok, err := a.store.GetHubBinding(ctx); err != nil || ok {
+		if _, ok, err := a.store.SharedGroup(ctx, false); err != nil || ok {
 			return
 		}
 		go func() {
@@ -193,7 +193,7 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 	if control.Type != protocol.MsgPairRequest {
 		return
 	}
-	if _, ok, err := a.store.GetHubBinding(ctx); err != nil {
+	if _, ok, err := a.store.SharedGroup(ctx, false); err != nil {
 		return
 	} else if ok {
 		// The unpaired listener should already be stopped; never let a
@@ -228,7 +228,7 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 // adds members through the existing invitation page.
 func (a *DesktopApp) PairLANDiscovered(deviceID string) (desktopPairingView, error) {
 	var out desktopPairingView
-	if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
+	if _, ok, err := a.store.SharedGroup(context.Background(), false); err != nil {
 		return out, err
 	} else if ok {
 		return out, errors.New("这台设备已经加入一个设备网络；请使用“生成配对码”邀请新设备。")

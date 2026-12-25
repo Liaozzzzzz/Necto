@@ -177,11 +177,11 @@ func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hub
 	// Remember the binding the device had before this switch so a failure to
 	// start the new runtime can restore it instead of leaving a saved binding
 	// with no running sync loop.
-	previous, hadPrevious, prevErr := a.store.GetHubBinding(ctx)
+	previous, hadPrevious, prevErr := a.store.SharedGroup(ctx, false)
 	if prevErr != nil {
 		return prevErr
 	}
-	if err := a.store.SaveHubBinding(ctx, binding); err != nil {
+	if err := a.store.SaveSharedGroup(ctx, binding.AsGroup()); err != nil {
 		return err
 	}
 	a.stopWatcher()
@@ -192,7 +192,7 @@ func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hub
 	a.syncRT.Store(nil)
 	if err := a.initSync(ctx); err != nil {
 		if hadPrevious {
-			if restoreErr := a.store.SaveHubBinding(ctx, previous); restoreErr == nil {
+			if restoreErr := a.store.SaveSharedGroup(ctx, previous); restoreErr == nil {
 				if restartErr := a.initSync(ctx); restartErr == nil {
 					a.mu.RLock()
 					wailsCtx := a.wailsCtx
@@ -201,7 +201,7 @@ func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hub
 					a.notifyStatus()
 				}
 			}
-		} else if deleteErr := a.store.DeleteHubBinding(ctx); deleteErr != nil {
+		} else if deleteErr := a.store.DeleteSharedGroups(ctx); deleteErr != nil {
 			log.Printf("necto: could not remove failed server binding: %v", deleteErr)
 		}
 		return fmt.Errorf("服务器绑定已保存，但启动同步服务失败: %w", err)

@@ -54,7 +54,7 @@ func TestDesktopUsesBoundIdentityAndEnqueuesCapturedText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ls.SaveHubBinding(ctx, binding); err != nil {
+	if err := ls.SaveSharedGroup(ctx, binding.AsGroup()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ls.Close(); err != nil {

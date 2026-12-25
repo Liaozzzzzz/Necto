@@ -657,7 +657,7 @@ func Join(ctx context.Context, opts JoinOptions) (JoinResult, error) {
 		}
 		binding.QUICURL = "quic://" + net.JoinHostPort(hostOnly, strconv.Itoa(int(uri.QUICPort)))
 	}
-	if err := opts.Store.SaveHubBinding(ctx, binding); err != nil {
+	if err := opts.Store.SaveSharedGroup(ctx, binding.AsGroup()); err != nil {
 		return out, fmt.Errorf("service: persist hub binding: %w", err)
 	}
 	inviterName := pairResult.PeerName

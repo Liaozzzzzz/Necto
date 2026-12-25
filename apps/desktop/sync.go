@@ -140,7 +140,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		cancelDiscover()
 		if discoverErr == nil && entry.Address != "" {
 			binding.QUICURL = "quic://" + entry.Address
-			_ = a.store.SaveHubBinding(ctx, binding)
+			_ = a.store.SaveSharedGroup(ctx, binding.AsGroup())
 		}
 	}
 	root := a.cfg.Storage.Root
@@ -344,14 +344,20 @@ func (a *DesktopApp) handleRevokedSync(rt *desktopSync, cause error) {
 			log.Printf("necto: delete revoked shared group: %v", err)
 		}
 	}
-	if err := a.store.DeleteHubBinding(ctx); err != nil && !hadShared {
+	if err := a.store.DeleteSharedGroups(ctx); err != nil && !hadShared {
 		log.Printf("necto: clear revoked hub binding: %v", err)
 	}
 	if rt.service != nil {
 		_ = rt.service.RefreshGroups(ctx)
 	}
-	remaining, _ := a.store.ListGroups(ctx, false)
-	if len(remaining) > 0 {
+	remaining, _ := a.store.ListGroups(ctx, true)
+	remainingActive := 0
+	for _, g := range remaining {
+		if g.State == localstore.GroupActive || g.State == localstore.GroupPending {
+			remainingActive++
+		}
+	}
+	if remainingActive > 0 {
 		// The shared group is gone but local-pair groups remain usable. Rebuild
 		// the runtime in local-only mode instead of marking the device revoked.
 		rt.mu.Lock()

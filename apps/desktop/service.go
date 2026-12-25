@@ -315,7 +315,7 @@ func (a *DesktopApp) loadRevocationState(ctx context.Context) error {
 		// The normal revocation handler removes the binding before persisting
 		// this flag. Clear a leftover binding defensively so a restart cannot
 		// reconnect to the old group.
-		if err := a.store.DeleteHubBinding(ctx); err != nil {
+		if err := a.store.DeleteSharedGroups(ctx); err != nil {
 			log.Printf("necto: clear stale revoked hub binding: %v", err)
 		}
 	}
