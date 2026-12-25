@@ -4,6 +4,8 @@
 > 依据文档：[multi-group.md](./multi-group.md)（设计定稿 + 附录 A.1–A.14 + 决策 #1–11）、[multi-group-impl-plan.md](./multi-group-impl-plan.md)（v4）
 > 代码基线：`d1af2a0`（feat(files): add item-level pin and delete to file history）
 > 方法：按 Phase 1→5 逐层只读静态核查 + 定向测试实跑；全部"高/中"结论经二次复核。未跑真机双端互操作。
+> 复核修订（2026-12-25）：按二次复核修正了计数、测试覆盖判定与若干引用表述；结论不变。
+> 修复记录：[multi-group-impl-fix-2026-12-25.md](./multi-group-impl-fix-2026-12-25.md)（本文保留为基线 `d1af2a0` 的审查快照）
 
 ## 0. 结论速览
 
@@ -43,7 +45,7 @@
 
 - 移动侧本地邀请 URI 携带哨兵 hub 字段：`apps/mobile/src/services/runtime.ts:1744-1748`（`hubUrl: LOCAL_GROUP_URL`、`hubDeviceId`、`hubEd25519Public` = 手机自身身份）。
 - 哨兵串 `ws://local-group.invalid:9/ws/v1` 全仓**只出现在 TS**（`packages/core-ts/src/pairing_session.ts:304`、`apps/mobile/src/services/serialization.ts:320`、mobile runtime 与测试），Go 侧零识别；Go 判定本地邀请的唯一依据是 hub 字段全空：`core/service/lan_pair.go:75`、`apps/desktop/hub.go:103-106`。
-- 于是桌面走共享分支 `core/service/lan_pair.go:185-198` → `core/localstore/hubbinding.go:66-77` 以 `Kind=GroupShared` 落库，**并顺带 `DeleteGroup` 掉桌面原有的真共享组**（占死 0..1 名额，且 hubbinding.go:73-74 的注释说"保留旧组"，与代码相反）。
+- 于是桌面走共享分支 `core/service/lan_pair.go:185-198` → `core/localstore/hubbinding.go:66-77` 以 `Kind=GroupShared` 落库，**并顺带 `DeleteGroup` 掉桌面原有的真共享组**（占死 0..1 名额）。
 - 连带失效：`core/service/localgroup.go:209-212` 要求 `kind=local_pair`，否则 `settleUnusable` → 手机发出的解除通知被桌面丢弃；`LeaveLocalGroup`（:153-155）同样拒绝 → 桌面无法按 A.11 解除该组；设备页给它挂"通过服务器"徽标（违反 §13）；桌面日后加入真服务器组被阻塞（§11.1）。
 - 反向（桌面邀请 → 手机）正常：`apps/mobile/src/services/runtime.ts:1366-1367 / :1403` 兼容无 hub 字段的 URI。
 - **该缺陷已被测试固化为预期**：`apps/mobile/__tests__/runtime_local_group.test.ts:4` 名为 "without any hub identity"，却在 :38-40 断言 `hubUrl` 为哨兵、`hubDeviceId`/`hubEd25519Public` 存在。
@@ -64,6 +66,8 @@
 
 管理台用户可见文案零"组"（`apps/admin/src` grep 无命中）；`README.md:278` 的界面文案规范反而**要求使用「设备组」**，与 §13 规范级对立（见 §5.3）。
 
+注：§13 自身的示例文案 :415 也写了「服务器设备**组**」，与 :414 的字面禁令冲突（见 §5.1-2）。本节的判定依据是 §13 的「用户感知不到组」意图与 :418「状态按设备展示、不按组展示」，不是字面引用冲突。
+
 ## 2. P1：语义与健壮性偏差
 
 | # | 设计条款 | 代码现状 | 位置 |
@@ -82,7 +86,7 @@
 | 12 | §4.1 组 `kind` 为注册表真值 | 移动端 kind 由哨兵 URL 推导，**持久化的 `record.kind` 不作数**；binding.url 一旦漂移即把 local 组重解读为 shared（连带 hub 冲刷、解除路径失效） | `apps/mobile/src/services/serialization.ts:320`、`apps/mobile/src/services/runtime.ts:88, 272-274, 658` |
 | 13 | Q5 自认欠账（仍在） | `isSharedGroupID` 把空/全零 group_id 判为 shared；schema 三表 `group_id DEFAULT X'00…'` 可被裸 SQL 绕过（应用层 `validStoredGroupID` 已拦） | `core/service/groups.go:153-163`、`core/localstore/migrations/v0014_groups.sql:47,66,85` |
 | 14 | 计划 1.4 要求删除兼容壳 | `SaveHubBinding/GetHubBinding` 仍在且被 desktop 多处调用（底层已改为只读 groups） | `core/localstore/hubbinding.go:61-94`；调用点 `apps/desktop/sync.go:133`、`server_bind.go:180-195`、`hub.go:69`、`unpaired_pair.go:59-231` |
-| 15 | 计划 1.3「信封构造收敛唯一工厂 `sealForGroup`」（R1 缓解） | 无该工厂；`envelope.Header{}` 字面量构造点 8 处生产代码（逐点核查 groupID 来源均正确，但缓解措施未落地） | `files.go:395/435`、`itemstate.go:99`、`localgroup.go:170`、`file_lan.go:315`、`policies.go:273`、`notify.go:114`、`service.go:1021`、`deliveries.go:57` |
+| 15 | 计划 1.3「信封构造收敛唯一工厂 `sealForGroup`」（R1 缓解） | 无该工厂；`envelope.Header{}` 字面量构造点 9 处生产代码（`files.go` 两处；逐点核查 groupID 来源均正确，但缓解措施未落地） | `files.go:395/435`、`itemstate.go:99`、`localgroup.go:170`、`file_lan.go:315`、`policies.go:273`、`notify.go:114`、`service.go:1021`、`deliveries.go:57` |
 | 16 | 计划 5.3 混沌项「时钟偏移 ±10min」 | 实现拒过期余量为 **5 分钟**，且无任何时钟偏移测试 | `core/service/service.go:2043-2048` |
 
 ## 3. §15 验收清单覆盖矩阵
@@ -96,8 +100,8 @@
 | 5 | 并发 pin/unpin 收敛、delete 压 pin、迟到不复活 | 仅迟到不复活（`multigroup_test.go:289-301`）；**无 property/乱序测试** | 部分 |
 | 6 | 本地 outbox 跨重启、上线补发、过期不重发、拒过期 | 移动 `runtime_local_outbox.test.ts`（注入内存数组，未测 AsyncStorage 重读）；Go 无跨重启用例 | 部分 |
 | 7 | 服务器不可达本地照常、流量永不上服务器 | `lan_peer_test.go:19/123`、`localtransport_test.go:13-22` | 部分（无 hub 队列无 local 行的正向断言） |
-| 8 | 服务器移除设备后本地组继续可用 | 移动 `runtime_local_remove.test.ts:288`；Go/桌面**无** | 未覆盖（Go） |
-| 9 | 三台拒入、解除后旧钥拒收、重配对新组 | 逻辑存在（`pair.go:436-454`、`localgroup.go:91-104`），**零测试引用** | 未覆盖 |
+| 8 | 服务器移除设备后本地组继续可用 | 移动 `runtime_local_remove.test.ts:288` 只断言本地组记录保留、连接标记仍在（**未验收发**）；Go/桌面**无** | 部分（仅留存，未验可用；Go 未覆盖） |
+| 9 | 三台拒入、解除后旧钥拒收、重配对新组 | `TestLocalPairCreateFanOutAndLeave` 覆盖 `LeaveLocalGroup` 的组行/outbox 清理（`multigroup_test.go:362-376`）；旧钥拒收/重配对新组/三台拒入无测试 | 部分 |
 | 10 | 无共享组可用；后入共享组不回填 | `apps/desktop/local_group_test.go:19-61`；回填无测 | 部分 |
 | 11 | 同文本两次=两 item | `apps/desktop/service_test.go:195-210` | 已覆盖（直接反证 README:51） |
 | 12 | 跨组重放信封/chunk 失败；双层去重互不代替 | 钥/AAD 层 + `TestLargeClipboardBlobUsesGroupSpecificManifests` | 部分（无原样重放攻击正用例） |
@@ -113,7 +117,7 @@
 
 ## 4. CI 与发布纪律
 
-- **桌面 Go 测试在 CI 实际全部跳过**：`apps/desktop` 40 个 .go 文件全带 `//go:build windows || darwin`（仅 `desktop_unsupported.go` 为 stub），而 `.github/workflows/test.yml:18/28` 只在 `ubuntu-latest` 执行 `go test ./apps/desktop/...` → `no test files` 静默通过。计划 Q7 的"执行桌面测试"表述不成立。
+- **桌面 Go 测试在 CI 实际全部跳过**：`apps/desktop` 40 个 .go 文件中 39 个带 `//go:build windows || darwin`，仅 `desktop_unsupported.go` 是 `!windows && !darwin` 的 stub；而 `.github/workflows/test.yml:18/28` 只在 `ubuntu-latest` 执行 `go test ./apps/desktop/...` → `no test files` 静默通过。计划 Q7 的"执行桌面测试"表述不成立。
 - 其余 CI 门禁与 Q7 描述一致（core-ts typecheck+test、desktop frontend、admin、mobile typecheck+jest）；未门禁：`go build ./...`、`tests/e2e`（Playwright，无任何 workflow/脚本引用）、`-race`、Android gradle / iOS 构建、lint/vet。
 - 版本硬切（A.10/5.4）不彻底：`core/version/version.go:6` = `0.1.0-dev.1`，desktop frontend / admin / core-ts / web-shared 同值；**移动端三处未 bump**（`apps/mobile/package.json:3` = `0.0.1`、`android/app/build.gradle:85-86` = `1.0`、iOS `MARKETING_VERSION=1.0`），`apps/mobile/package-lock.json:51` 仍锁 `0.1.0-dev`，`deploy/ugreen/compose.yaml:2-7` 仍指 `0.1.0-dev` 镜像。
 - 无 CHANGELOG；`.github/RELEASE_NOTES.md` 为自动生成模板，不含 §5.4 要求必写的三条（旧版本无法同步 / 升级需重新配对 / 旧本地组两两重建）。注：计划"复核欠账"前言已把版本 bump 与发布说明列为"本期明确排除"，与 5.4 自相矛盾（见 §5.1）。
@@ -124,7 +128,7 @@
 ### 5.1 计划 vs 设计
 
 1. **墓碑保留**：`multi-group-impl-plan.md:158` 写 `max(14d, 剪贴板保留期)+余量`，设计 §10/:311 与 A.13/:559-563 定稿**固定 30 天且与保留期解耦**。代码按 A.13（`core/service/itemstate.go:21-23`）。计划正文未回改。
-2. **§13 文案自斥**：设计 :414 禁"共享组/本地组/组 id"，:415 的入口文案示例却写"加入服务器设备**组**"，计划 :253 照抄。实现统一改用"设备网络"——代码服从意图、偏离两文档字面，需回写定稿。
+2. **§13 文案自斥**：设计 :414 禁"共享组/本地组/组 id"，:415 的入口文案示例却写"加入服务器设备**组**"，计划 :253 也写成"加入服务器组"。实现统一改用"设备网络"——代码服从意图、偏离两文档字面，需回写定稿。
 3. **计划 5.1 数据源**表述为"devices 表 + 各组 membership"，实际 `devices` 表**只写不读**（写：`core/localstore/peers.go:147`；读路径全部走 `group_members`）。语义等价，文档失实。
 4. **5.4 vs 前言**：5.4 要求版本 bump + 发布说明三条，前言 :274 又列为本期排除项；现实是 Go/前端已 bump、移动未 bump、模板无三条——"发布完成"无定义。
 5. **Q6 措辞**：把"已配对设备通过配对码加入另一个设备网络"记为已完成，与 §11.1「换组需先退出旧组」立场冲突（实现是静默顶替）。
@@ -151,7 +155,7 @@
 ## 6. 建议收口顺序
 
 1. **P0-1 / P0-2 修复 + 定向回归**：文件发送收敛到 `fanOutItem` 语义（入口生成一次 origin_id、遍历 active 组）；Go 侧显式识别本地邀请（或让移动不发 hub 字段，或新增 URI 标记并同步 `pairing-uri-01.json` 向量）。同时改掉把缺陷固化的那条 mobile 测试。
-2. **P1 批量收口**：过期副本独立枚举 + 清理 + 重试不复活；`RecordItemAction`/`PutItemState` 同事务；状态 fan-out 过内容权限；换组加显式确认；去掉无组维度的 `(origin,seq,content_id)` 持久去重或补 group 列；移动端 item_state 入 outbox（或按 A.11/§10 明确豁免并回写文档）。
+2. **P1 批量收口**：过期副本独立枚举 + 清理 + 重试不复活；`RecordItemAction`/`PutItemState` 同事务；换组加显式确认；去掉无组维度的 `(origin,seq,content_id)` 持久去重或补 group 列；移动端 item_state 入 outbox（或按 A.11/§10 明确豁免并回写文档）。
 3. **§13 文案清理**：移除 6 处可上屏"组"词汇，改 README:278 文案规范；补移动端"已配对后仍可新建本地组"的入口。
 4. **补测与门禁**：§15-3/5/6/8/9/12/13/14 + 设备级会话多组夹带 + 时钟偏移；CI 增加 windows/macos runner（否则删掉 Q7 的桌面测试声明）或把桌面逻辑下沉到可跨平台构建的包。
 5. **文档回写**：修计划 §2.5 墓碑公式、§13/5.1 文案与数据源表述、A.14 豁免清单补 Kotlin/JNI 或改名；把本文 §1–§2 追加为 Q8–Q10；README 全面改写为多组口径；发布前统一版本号（含移动端）并补三条发布说明。

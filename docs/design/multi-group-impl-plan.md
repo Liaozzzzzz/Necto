@@ -155,7 +155,7 @@
 ### 2.5 TTL 与墓碑
 
 - copy `expires_at_ms` 一律从创建时间算；发送前校验，过期标记 `expired` 不再发；接收端拒收过期（时钟偏差余量 5 分钟）；
-- 墓碑保留 `max(14d, 剪贴板保留期) + 余量`；`prune.go`/`ledger_prune.go` 增加墓碑、`pending_item_states`、`item_state_actions` 的到期清理。
+- 墓碑保留固定 30 天（A.13 定稿，与剪贴板保留期解耦）；`prune.go`/`ledger_prune.go` 增加墓碑、`pending_item_states`、`item_state_actions` 的到期清理。
 
 ### 2.6 双组行为测试（不依赖 Phase 4）
 
@@ -247,7 +247,7 @@
 
 ### 5.1 设备页（设计 §13）
 
-- 同 `device_id` 跨组合并为一行（数据源 = `devices` 表 + 各组 membership）；
+- 同 `device_id` 跨组合并为一行（数据源 = `group_members`；`devices` 仅作显示缓存，读路径不使用）；
 - 徽标："通过服务器" / "局域网直连"（可并存）；全文案禁用"组"词汇；
 - 移除设备拆两个动作："移除服务器访问"（共享组 revoke 请求）与"解除局域网直连"（本地组解除）；两者都在时分别列出；
 - 添加设备双入口：配对码加入服务器组 / 查找附近设备（无服务器）；
@@ -271,17 +271,17 @@
 
 ## 2026-12-25 复核欠账（对照设计 A.11–A.14 与 §15 全量清单）
 
-本期明确排除项（已决策，不再追踪）：独立开发"请升级"提示（Go `withProtocolUpgradeHint` 与 core-ts 已覆盖主路径，见 A.10 注记）、版本 bump 与发布说明——发布时强制全端重发重配。
+本期明确排除项（已决策，不再追踪）：独立开发"请升级"提示（Go `withProtocolUpgradeHint` 与 core-ts 已覆盖主路径，见 A.10 注记）。版本 bump 与发布说明仍按 5.4 在发布时执行，不作为开发期验收项（发布时强制全端重发重配）。
 
 | # | 欠账 | 依据 | 优先级 |
 |---|---|---|---|
 | Q1 | **已完成**：A.11 envelope 解除通知与裸 Revoke 不删数据；移除 `localOnlyGroup` roster 与旧 ClipPin/Delete 构造/回调，退役消息明确拒收；移动端只认配对时持久化的本地组成员 | 设计 A.2/A.11、计划 3.5/4.3 | **已完成（2026-12-25）** |
 | Q2 | **已完成**：`itemstate-01.json`、`fileoffer-01.json` 黄金向量与 Go/TS 双向 round-trip 测试；`core/itemstate` 单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **已完成（2026-12-25）** |
-| Q3 | **已完成**：v13 旧库经 v14–v17 破坏性重建后未配对启动、旧历史与旧 hub binding 不保留；旧 keystore v1 升级丢弃旧组密钥且不保留配对身份；`GetHubBinding` 以 groups 为主源且忽略损坏 legacy meta | 计划 1.1 测试项、1.4 | **已完成（2026-12-25）** |
+| Q3 | **已完成**：v13 旧库经 v14–v17 破坏性重建后未配对启动、旧历史与旧 hub binding 不保留；旧 keystore v1 升级丢弃旧组密钥且不保留配对身份；`SharedGroup` 以 groups 为主源且忽略损坏 legacy meta | 计划 1.1 测试项、1.4 | **已完成（2026-12-25）** |
 | Q4 | **部分完成**：已补 1 共享组 + 2 本地组、3 设备的 fan-out/去重/组并集测试；仍缺 15-5 并发收敛 property 测试、15-3 Go 端补发时序、15-6 Go 端跨重启、15-8 撤销后本地组继续、15-9 三台拒入/重配对新组、15-10/13 不回填 | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
-| Q5 | **部分完成**：`GetHubBinding` 只读 groups、`SaveHubBinding` 不再双写 meta、设备重绑按 active shared group 判断；v0017 删除死 `peers` 表；`InsertRemoteContent` 不再用 `event_id` 冒充 `origin_id`；outbox/交付/拒绝交付/seen 均拒绝缺失或全零 group_id，旧无组 seen API 已移除，blob 路径删除未分组预检并收敛到按组 fan-out。仍剩兼容 API 命名与 `isSharedGroupID` 零组兼容收口 | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
-| Q6 | **已完成**：移动端旧服务器绑定入口、互斥文案与死代码已移除；已配对设备通过配对码加入另一个设备网络；`applyItemState` 去除未用参数，v0014 补历史迁移改名边界说明 | 设计 §13、工程卫生 | **已完成（2026-12-25）** |
-| Q7 | **已完成**：新增 `.github/workflows/test.yml`，在 Linux 上执行 Go core/desktop/vector 测试、core-ts 与桌面/管理台测试和构建、移动端 typecheck 与 Jest | 计划纪律 0.2 | **已完成（2026-12-25）** |
+| Q5 | **已完成**：`SaveSharedGroup`/`SharedGroup` 取代 `SaveHubBinding`/`GetHubBinding` 兼容壳，只读写 groups 表；v0017 删除死 `peers` 表；`InsertRemoteContent` 不再用 `event_id` 冒充 `origin_id`，去掉不带组维度的 `(origin, seq, content_id)` 持久去重；outbox/交付/拒绝交付/seen 均拒绝缺失或全零 group_id（v0018 去掉三表的全零 DEFAULT）；`isSharedGroupID` 只认真实注册的 shared 组，零组不再混合 | 计划 1.4、设计不变量 1/7、§12.1 | **已完成（2026-12-25）** |
+| Q6 | **已完成**：移动端旧服务器绑定入口、互斥文案与死代码已移除；已配对设备可另建局域网设备网络（共享组换组仍须先退出旧组）；`applyItemState` 去除未用参数，v0014 补历史迁移改名边界说明 | 设计 §13、工程卫生 | **已完成（2026-12-25）** |
+| Q7 | **已完成**：`.github/workflows/test.yml` 在 Linux 执行 `go build ./...`、Go core/vector 测试、core-ts 与桌面/管理台测试和构建、移动端 typecheck 与 Jest；新增 macOS runner 执行 `go test ./apps/desktop/...`（Linux 上 desktop 包 build-tag 空转已消除） | 计划纪律 0.2 | **已完成（2026-12-25）** |
 
 > **A.3 收尾（2026-12-25）**：PC 手动重试只重置 queued/sent/failed 组副本，保留 acked/stored/skipped/rejected 副本；ClipAck 优先按 `origin_id` 定位 item。移动端在 `deliveryPeers[peer].copies[group]` 持久化每组状态，设备状态等待所有组副本终态后再聚合，ClipAck 回调携带信封 `group_id`。
 
