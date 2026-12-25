@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -12,8 +12,8 @@ import {SasDialog, StatusBadge, TextField} from '@/components';
 import {C} from '@/constants/theme';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {errorText, hexOf} from '@/utils';
+import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
+import {errorText, hexOf, shortId} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import styles from './styles';
 
@@ -50,12 +50,61 @@ function pairingErrorText(caught: unknown): string {
     : '配对失败，请检查配对码和网络后重试。';
 }
 
-export function PairingCard({onPaired}: {onPaired: () => void}) {
+export function PairingCard({
+  onPaired,
+  showLanDevices = true,
+}: {
+  onPaired: () => void;
+  showLanDevices?: boolean;
+}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sasRequest, setSasRequest] = useState<SasRequest | null>(null);
+  const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
+  const [lanScanning, setLanScanning] = useState(false);
+  const [lanError, setLanError] = useState<string | null>(null);
+  const [pairingLanId, setPairingLanId] = useState<string | null>(null);
+  const lanSupported = showLanDevices &&
+    typeof nectoNative?.discoverLanDevices === 'function';
+
+  async function scanLan() {
+    if (!lanSupported || lanScanning) return;
+    setLanScanning(true);
+    setLanError(null);
+    try {
+      setLanDevices(await runtime.scanLanDevices(1800));
+    } catch (caught) {
+      setLanError(errorText(caught));
+      setLanDevices(current => current ?? []);
+    } finally {
+      setLanScanning(false);
+    }
+  }
+
+  useEffect(() => {
+    if (lanSupported) void scanLan();
+    // The native discovery capability does not change while the app runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lanSupported]);
+
+  const pairLan = async (deviceId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setPairingLanId(deviceId);
+    setError(null);
+    try {
+      await runtime.pairLanDiscovered(deviceId, confirmSAS);
+      setUri('');
+      onPaired();
+    } catch (caught) {
+      setError(pairingErrorText(caught));
+    } finally {
+      setBusy(false);
+      setPairingLanId(null);
+    }
+  };
 
   const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
     new Promise<boolean>(resolve => {
@@ -153,10 +202,67 @@ export function PairingCard({onPaired}: {onPaired: () => void}) {
       <Text style={ui.eyebrow}>PAIR · 配对</Text>
       <Text style={styles.cardTitle}>加入一个设备网络</Text>
       <Text style={styles.body}>
-        在已配对的手机或电脑上打开
-        Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。同一
-        Wi-Fi 内即使服务器暂时离线也能配对，配对时需要核对 6 位验证码。
+        直接选择同一 Wi-Fi 内已打开 Necto 的设备配对，或者在已配对的手机或电脑上生成配对码，
+        扫描屏幕二维码或粘贴到下方。配对时需要核对 6 位验证码；完成后会自动创建局域网连接。
       </Text>
+      {lanSupported ? (
+        <View style={styles.lanSection}>
+          <View style={styles.lanHead}>
+            <View style={styles.flex}>
+              <Text style={ui.eyebrow}>LAN · 本地网络</Text>
+              <Text style={styles.lanTitle}>局域网内可配对的设备</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="重新扫描局域网设备"
+              style={[styles.scanButton, lanScanning && styles.buttonDisabled]}
+              disabled={lanScanning}
+              onPress={() => void scanLan()}>
+              <Text style={styles.scanButtonText}>
+                {lanScanning ? '扫描中…' : '重新扫描'}
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={styles.lanHint}>
+            列表随当前 Wi-Fi 的局域网发现更新；点击配对并完成验证码核对，就会创建局域网连接。
+          </Text>
+          {lanError ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{lanError}</Text>
+            </View>
+          ) : null}
+          {lanDevices === null ? (
+            <Text style={styles.lanEmpty}>
+              {lanScanning ? '正在查找局域网内的 Necto 设备…' : '等待扫描局域网设备。'}
+            </Text>
+          ) : lanDevices.length === 0 ? (
+            <Text style={styles.lanEmpty}>
+              没有发现局域网设备。请确认另一台设备已打开 Necto，并与手机连接同一个 Wi-Fi。
+            </Text>
+          ) : (
+            lanDevices.map(lan => (
+              <View key={lan.deviceId} style={styles.lanRow}>
+                <View style={styles.lanMain}>
+                  <Text style={styles.lanName} numberOfLines={1}>
+                    {lan.name?.trim() || shortId(lan.deviceId)}
+                  </Text>
+                  <Text style={styles.lanAddress}>{lan.address}</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`与局域网设备 ${shortId(lan.deviceId)} 配对`}
+                  style={[styles.pairLanButton, busy && styles.buttonDisabled]}
+                  disabled={busy}
+                  onPress={() => void pairLan(lan.deviceId)}>
+                  <Text style={styles.pairLanText}>
+                    {pairingLanId === lan.deviceId ? '正在配对…' : '配对'}
+                  </Text>
+                </Pressable>
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
       <TextField
         accessibilityLabel="配对码"
         style={styles.mono}
@@ -221,50 +327,6 @@ export function PairingCard({onPaired}: {onPaired: () => void}) {
   );
 }
 
-function LocalGroupCard() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const create = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await runtime.createLocalGroup();
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <View style={styles.card}>
-      <Text style={ui.eyebrow}>仅局域网 · 无需服务器</Text>
-      <Text style={styles.cardTitle}>没有服务器？先创建局域网设备网络</Text>
-      <Text style={styles.body}>
-        创建后不连接服务器；同一 Wi-Fi 或局域网内的另一台设备仍可通过配对码加入。
-        这个设备网络的密钥、设备和内容都留在本机。
-      </Text>
-      {error ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="创建仅局域网设备网络"
-          style={[styles.button, styles.buttonQuiet, busy && styles.buttonDisabled]}
-          disabled={busy}
-          onPress={() => void create()}>
-          <Text style={styles.buttonQuietText}>
-            {busy ? '正在创建…' : '创建仅局域网设备网络'}
-          </Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 export default function OnboardingPage({
   snapshot,
 }: {
@@ -313,9 +375,6 @@ export default function OnboardingPage({
             </View>
           ) : null}
           <PairingCard onPaired={() => undefined} />
-          {snapshot.phase === 'unpaired' ? (
-            <LocalGroupCard />
-          ) : null}
         </>
       )}
 

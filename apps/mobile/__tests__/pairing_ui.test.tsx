@@ -4,15 +4,16 @@ import {encodePairingURI} from '@necto/core-ts';
 import Layout from '@/Layout';
 import {DevicesPage} from '@/pages/devices';
 import OnboardingPage from '@/pages/onboarding';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
   uri: 'necto://pair?group=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
   expiresAtMs: Date.now() + 300_000,
 }));
 const mockCancelPairingInvitation = jest.fn();
-const mockScanLanDevices = jest.fn(async (..._args: unknown[]) => []);
+const mockScanLanDevices = jest.fn(async (..._args: unknown[]): Promise<LanDeviceInfo[]> => []);
 const mockPair = jest.fn();
+const mockPairLanDiscovered = jest.fn(async (..._args: unknown[]) => undefined);
 const mockScanQrCode = jest.fn(async () => null as string | null);
 
 jest.mock('@/services/app-runtime', () => ({
@@ -21,6 +22,7 @@ jest.mock('@/services/app-runtime', () => ({
     cancelPairingInvitation: () => mockCancelPairingInvitation(),
     scanLanDevices: (...args: unknown[]) => mockScanLanDevices(...args),
     pair: (...args: unknown[]) => mockPair(...args),
+    pairLanDiscovered: (...args: unknown[]) => mockPairLanDiscovered(...args),
     reconnectNow: jest.fn(async () => undefined),
   },
 }));
@@ -28,6 +30,7 @@ jest.mock('@/services/native', () => ({
   nectoNative: {
     encodeQr: jest.fn(async () => ''),
     scanQrCode: () => mockScanQrCode(),
+    discoverLanDevices: jest.fn(async () => []),
   },
 }));
 
@@ -202,7 +205,17 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
   });
 });
 
-test('the unpaired pairing page does not list local network devices', async () => {
+test('the unpaired pairing page lists LAN devices and pairs without pre-creating a group', async () => {
+  const lanDeviceId = 'c'.repeat(32);
+  mockScanLanDevices.mockClear();
+  mockScanLanDevices.mockResolvedValue([{
+    deviceId: lanDeviceId,
+    host: '192.168.1.31',
+    port: 51000,
+    address: '192.168.1.31:51000',
+    name: 'Pixel 9',
+  }]);
+  mockPairLanDiscovered.mockClear();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
@@ -214,10 +227,28 @@ test('the unpaired pairing page does not list local network devices', async () =
 
   const page = JSON.stringify(renderer.toJSON());
   expect(page).toContain('PAIR · 配对');
-  expect(page).not.toContain('LAN · 本地网络');
-  expect(page).not.toContain('在本地网络发现的设备');
-  expect(page).not.toContain('重新扫描局域网设备');
-  expect(mockScanLanDevices).not.toHaveBeenCalled();
+  expect(page).toContain('LAN · 本地网络');
+  expect(page).toContain('局域网内可配对的设备');
+  expect(page).toContain('Pixel 9');
+  expect(page).toContain('192.168.1.31:51000');
+  expect(page).not.toContain('创建仅局域网设备网络');
+  expect(mockScanLanDevices).toHaveBeenCalledWith(1800);
+
+  const pairButton = renderer.root.findAll(
+    node =>
+      node.props.accessibilityRole === 'button' &&
+      typeof node.props.accessibilityLabel === 'string' &&
+      node.props.accessibilityLabel.startsWith('与局域网设备 ') &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(pairButton).toBeTruthy();
+  await act(async () => {
+    pairButton.props.onPress();
+    await flush();
+  });
+  expect(mockPairLanDiscovered).toHaveBeenCalledTimes(1);
+  expect(mockPairLanDiscovered.mock.calls[0][0]).toBe(lanDeviceId);
+  expect(typeof mockPairLanDiscovered.mock.calls[0][1]).toBe('function');
 
   await act(async () => {
     renderer?.unmount();

@@ -504,7 +504,7 @@ export function DevicesPage({
       </Panel>
 
       <AddDevicePanel snapshot={snapshot} />
-      <PairingCard onPaired={() => undefined} />
+      <PairingCard onPaired={() => undefined} showLanDevices={false} />
     </>
   );
 }
