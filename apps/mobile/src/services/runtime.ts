@@ -2533,6 +2533,7 @@ export class MobileRuntime {
     this.emit();
     this.announcePeerPolicyTo(session, transport.result.peerDeviceId);
     void this.flushPendingLocalText();
+    void this.flushPersistedItemStates();
     return session;
   }
 
@@ -2701,6 +2702,7 @@ export class MobileRuntime {
       this.emit();
       session.start();
       void this.flushPendingLocalText();
+      void this.flushPersistedItemStates();
       for (const peer of this.state.peers) {
         if (!sameBytes(peer.deviceId, this.identity.deviceId)) {
           this.announcePeerPolicyTo(session, peer.deviceId);
@@ -5124,6 +5126,27 @@ export class MobileRuntime {
       });
     }
     for (const message of messages) await this.sendItemStateToGroup(group, message);
+  }
+
+  /**
+   * State actions are persisted locally before their envelopes leave. When a
+   * session becomes reachable again, replay the current winning record to
+   * every recorded group; receiver action_id deduplication makes this safe
+   * even when the previous send actually succeeded but its ack was lost.
+   */
+  private async flushPersistedItemStates(): Promise<void> {
+    if (this.paused) return;
+    for (const state of Object.values(this.itemStates)) {
+      if (state.groups.length === 0) continue;
+      if (!state.deleted && state.pinLamport <= 0) continue;
+      for (const groupId of [...state.groups]) {
+        try {
+          await this.resendCurrentItemStateToGroup(state, groupId);
+        } catch {
+          // A later reconnect will retry the still-persisted local state.
+        }
+      }
+    }
   }
 
   private async broadcastItemState(entry: HistoryEntry, op: number): Promise<boolean> {
