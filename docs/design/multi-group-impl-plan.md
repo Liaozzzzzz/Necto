@@ -281,7 +281,7 @@
 | Q4 | §15 测试矩阵缺口：15-5 并发收敛 property 测试；15-3"先置顶→第二组补发"时序；15-6 本地 outbox 跨重启（Go 端）；15-8 撤销后本地组继续；15-9 三台拒入/重配对新组；15-10/13 不回填；假组基建扩到 1 共享 + 2 本地、3 设备（15-1） | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
 | Q5 | 删除 `SaveHubBinding/GetHubBinding` 兼容壳与 meta 双写（1.4 未收尾）；peers 从建表迁移中移除；存储层零值 group_id 占位收紧（outbox/deliveries/seen 拒绝全零组、`isSharedGroupID` 的零组兼容加退出计划）；`remote.go` "无 origin_id 以 event_id 顶替"回退移除、收敛进测试 helper | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
 | Q6 | 移动端"请先解除本地配对，再加入服务器设备网络"v1 互斥文案（注册表已支持共存，违背 §13 语义）；`applyItemState(fromRemote)` 未用参数；历史迁移就地改名的差异在 v0014 注释中补一句说明 | 设计 §13、工程卫生 | P3 |
-| Q7 | CI 仅有 release.yml，无 go test / core-ts test / mobile jest 门禁——"每阶段全绿"纪律缺机器保证（core 套件在 Windows 有两个文件锁相关的既有失败，需 Linux 门禁兜底） | 计划纪律 0.2 | P3 |
+| Q7 | **已完成**：新增 `.github/workflows/test.yml`，在 Linux 上执行 Go core/desktop/vector 测试、core-ts 与桌面/管理台测试和构建、移动端 typecheck 与 Jest | 计划纪律 0.2 | **已完成（2026-12-25）** |
 
 ---
 
