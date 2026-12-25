@@ -101,6 +101,7 @@ func TestPairedStartupStartsWatcherAndLANDiscovery(t *testing.T) {
 		return ctx.Err()
 	}
 
+	addPairedTestGroup(t, env.app)
 	env.app.syncRT.Store(&desktopSync{})
 	env.app.onStartup(nil)
 	t.Cleanup(func() { _ = env.app.close() })

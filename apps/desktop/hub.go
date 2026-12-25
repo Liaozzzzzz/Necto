@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -52,6 +51,13 @@ func hexID(id []byte) string { return hex.EncodeToString(id) }
 // successful join persists the binding and keys, then starts the normal sync
 // loop without restarting the desktop process.
 func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
+	return a.joinPairingURI(uri, false)
+}
+
+// joinPairingURI joins a pairing code. Local-group invitations are accepted
+// only when they arrived through an authenticated LAN scan; users must not
+// paste or scan a local invitation code as if it were a shared-group code.
+func (a *DesktopApp) joinPairingURI(uri string, allowLocalGroup bool) (desktopPairingView, error) {
 	a.joinMu.Lock()
 	defer a.joinMu.Unlock()
 
@@ -59,6 +65,10 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
 		return out, errors.New("请粘贴可信设备生成的配对码。")
+	}
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
+		parsed.IsLocalGroupInvite() && !allowLocalGroup {
+		return out, errors.New("本地组只能通过扫描局域网设备配对加入，请使用局域网设备列表。")
 	}
 	// A device may belong to one shared group plus multiple local pairs. Only
 	// a second shared group is forbidden; local invitations remain valid while
@@ -225,8 +235,8 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 
 // CreateLocalGroup adds a new two-device local-pair group. It never resets
 // shared-group state and never blocks on other local groups: a device may be in
-// one shared group and several local groups at the same time. The user then
-// generates a LAN pairing invitation for the new group.
+// one shared group and several local groups at the same time. The LAN scan
+// flow issues this group's one-time invitation; it is never user-facing text.
 func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	a.joinMu.Lock()
 	defer a.joinMu.Unlock()
@@ -378,63 +388,71 @@ func (a *DesktopApp) AnswerPairingConfirmation(accept bool) error {
 }
 
 // CreatePairingInvitation asks the connected sync service for a one-time QR
-// payload. The caller displays it locally; it is never written to disk/logs.
+// payload for the shared (server) group. Local groups are created only by
+// scanning a nearby LAN device and never expose a pairing-code entry.
 func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	var out desktopInvitation
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return out, errors.New("请先完成配对，再生成配对码。")
 	}
-	// Invitations work while the server is unreachable too: on the same LAN the
-	// new device pairs directly with this one and is admitted to the hub when
-	// the server returns.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var view service.InvitationView
-	var err error
-	// Prefer an unfilled local pair. This is the group just created by
-	// "添加局域网设备", including when a shared group is also active. A
-	// completed local pair yields no such group; the shared invitation path
-	// remains the default then.
-	var pendingLocal []byte
-	if groups, listErr := a.store.ListGroups(ctx, true); listErr == nil {
-		// Prefer the newest unfilled local group. "Add LAN device" creates a
-		// fresh pending group before asking for an invitation; picking the
-		// oldest would keep reusing a stale orphan after an invitation was
-		// abandoned.
-		for i := len(groups) - 1; i >= 0; i-- {
-			group := groups[i]
-			if group.Kind != localstore.GroupLocalPair ||
-				(group.State != localstore.GroupPending && group.State != localstore.GroupActive) {
-				continue
-			}
-			members, membersErr := a.store.ListGroupMembers(ctx, group.GroupID, false)
-			if membersErr != nil {
-				continue
-			}
-			remote := 0
-			for _, member := range members {
-				if member.State == localstore.PeerActive && !bytes.Equal(member.DeviceID, rt.identity.DeviceID) {
-					remote++
-				}
-			}
-			if remote == 0 {
-				pendingLocal = append([]byte(nil), group.GroupID...)
-				break
-			}
+	if _, ok, err := a.store.SharedGroup(ctx, false); err != nil {
+		return out, err
+	} else if !ok {
+		return out, errors.New("当前未连接服务器。请先连接服务器；本地组请通过扫描局域网设备建立。")
+	}
+	if !rt.service.Status().Connected {
+		return out, errors.New("当前未连接服务器，连接后才能生成邀请配对码。")
+	}
+	view, err := rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})
+	if err != nil {
+		return out, err
+	}
+	return encodeDesktopInvitation(view)
+}
+
+// latestPendingLocalGroup returns the newest invitation-only local group.
+func (a *DesktopApp) latestPendingLocalGroup(ctx context.Context) (localstore.Group, error) {
+	groups, err := a.store.ListGroups(ctx, true)
+	if err != nil {
+		return localstore.Group{}, err
+	}
+	for i := len(groups) - 1; i >= 0; i-- {
+		if groups[i].Kind == localstore.GroupLocalPair && groups[i].State == localstore.GroupPending {
+			return groups[i], nil
 		}
 	}
-	if rt.localOnly || len(pendingLocal) == 16 {
-		view, err = rt.service.CreateLocalInvitation(ctx, pendingLocal, service.InvitationOptions{TTL: 5 * time.Minute})
-	} else {
-		view, err = rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})
+	return localstore.Group{}, errors.New("没有等待配对的本机局域网组")
+}
+
+// createLocalPairingInvitation prepares a fresh local group for a LAN scan
+// and returns the one-time invitation that will be delivered over that LAN
+// session. It is never shown as a copyable pairing code.
+func (a *DesktopApp) createLocalPairingInvitation(ctx context.Context) (desktopInvitation, error) {
+	if _, err := a.CreateLocalGroup(); err != nil {
+		return desktopInvitation{}, err
 	}
+	group, err := a.latestPendingLocalGroup(ctx)
 	if err != nil {
-		return out, err
+		return desktopInvitation{}, err
 	}
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return desktopInvitation{}, errors.New("本机同步服务尚未就绪，请稍后重试。")
+	}
+	view, err := rt.service.CreateLocalInvitation(ctx, group.GroupID, service.InvitationOptions{TTL: 5 * time.Minute})
+	if err != nil {
+		return desktopInvitation{}, err
+	}
+	return encodeDesktopInvitation(view)
+}
+
+func encodeDesktopInvitation(view service.InvitationView) (desktopInvitation, error) {
 	png, err := qrcode.Encode(view.URI, qrcode.Medium, 320)
 	if err != nil {
-		return out, err
+		return desktopInvitation{}, err
 	}
 	return desktopInvitation{
 		URI: view.URI, QRDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),

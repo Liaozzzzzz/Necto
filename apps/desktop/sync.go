@@ -247,6 +247,12 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			a.notifyHistory()
 		},
 		OnPeersChanged: func() {
+			// PairConfirm promotes the invitation-only local group to active;
+			// start the work that was intentionally withheld while pending.
+			a.mu.RLock()
+			wailsCtx := a.wailsCtx
+			a.mu.RUnlock()
+			a.startActiveGroupRuntime(wailsCtx)
 			a.notifyStatus()
 			a.emit(eventDevicesChanged, nil)
 			a.kickLanFallback()
@@ -288,9 +294,24 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	return nil
 }
 
+// startActiveGroupRuntime starts the background work that is only valid once
+// at least one group has been activated. Pending local groups are excluded.
+// It is idempotent and runs again when the first local pair is confirmed.
+func (a *DesktopApp) startActiveGroupRuntime(ctx context.Context) {
+	if a.syncRT.Load() == nil || !a.hasActiveGroup() {
+		return
+	}
+	a.startWatcher()
+	a.startSync()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.startLanFallbackWorker(ctx)
+}
+
 func (a *DesktopApp) startSync() {
 	rt := a.syncRT.Load()
-	if rt == nil || rt.service == nil {
+	if rt == nil || rt.service == nil || !a.hasActiveGroup() {
 		return
 	}
 	rt.mu.Lock()
@@ -640,9 +661,20 @@ type syncStatus struct {
 	reconnectPausedUntilMs int64
 }
 
+// hasActiveGroup reports whether this device belongs to at least one joined,
+// effective group. A pending local group is only an invitation target: it
+// must not make the device look paired, start clipboard capture, or fan out.
+func (a *DesktopApp) hasActiveGroup() bool {
+	groups, err := a.store.ListGroups(context.Background(), false)
+	return err == nil && len(groups) > 0
+}
+
 func (a *DesktopApp) syncStatusSnapshot() syncStatus {
 	rt := a.syncRT.Load()
 	if rt == nil {
+		return syncStatus{}
+	}
+	if !a.hasActiveGroup() {
 		return syncStatus{}
 	}
 	if rt.service == nil {

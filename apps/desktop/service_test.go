@@ -133,6 +133,21 @@ type appTestEnv struct {
 	autostart  bool
 }
 
+// addPairedTestGroup gives stand-in sync runtimes a real active group row.
+// Paired state is derived from active groups, never from a pending invitation
+// target or from the mere presence of a test runtime.
+func addPairedTestGroup(t *testing.T, app *DesktopApp) {
+	t.Helper()
+	groupID := make([]byte, 16)
+	groupID[0] = 0x51
+	if err := app.store.UpsertGroup(context.Background(), localstore.Group{
+		GroupID: groupID, Kind: localstore.GroupLocalPair, State: localstore.GroupActive,
+		CreatedAtMs: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newAppTestEnv(t *testing.T) *appTestEnv {
 	t.Helper()
 	root := t.TempDir()
@@ -328,8 +343,9 @@ func TestManualCapturePinDeleteSearchAndClear(t *testing.T) {
 	env := newAppTestEnv(t)
 	a := env.app
 	// Manual capture is a paired-mode action; an unpaired client is only a
-	// connection entry. A stand-in sync runtime keeps the local-only assertions
-	// below focused on history behaviour.
+	// connection entry. A stand-in sync runtime plus an active group keeps the
+	// local-only assertions below focused on history behaviour.
+	addPairedTestGroup(t, a)
 	a.syncRT.Store(&desktopSync{})
 	_, _ = a.pollClipboard(false)
 	env.clip.copyText("  preserve spaces  ")

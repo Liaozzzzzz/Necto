@@ -390,13 +390,10 @@ func (a *DesktopApp) startPairedRuntime(ctx context.Context) {
 	}
 	if a.syncRT.Load() != nil {
 		a.stopUnpairedPairServer()
-		a.startWatcher()
-		a.startSync()
-		fallbackCtx := ctx
-		if fallbackCtx == nil {
-			fallbackCtx = context.Background()
-		}
-		a.startLanFallbackWorker(fallbackCtx)
+		// A pending local group still needs the LAN peer server below to
+		// receive PairHello/PairConfirm, but it must not start clipboard
+		// capture, sync or delivery work until the second device confirms.
+		a.startActiveGroupRuntime(ctx)
 	}
 	if ctx != nil {
 		if a.syncRT.Load() != nil {
@@ -602,8 +599,10 @@ func (a *DesktopApp) GetStatus() (DesktopStatus, error) {
 	lanCandidates := a.lanCandidateIDs()
 	lanDevices := a.lanCandidates()
 	localOnly := false
-	if rt := a.syncRT.Load(); rt != nil {
-		localOnly = rt.localOnly
+	if syncInfo.paired {
+		if rt := a.syncRT.Load(); rt != nil {
+			localOnly = rt.localOnly
+		}
 	}
 	return DesktopStatus{
 		Version:                version.Version,

@@ -184,7 +184,7 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 			return
 		}
 		go func() {
-			if _, joinErr := a.JoinHub(uri); joinErr != nil {
+			if _, joinErr := a.joinPairingURI(uri, true); joinErr != nil {
 				log.Printf("necto: click-pairing offer could not join: %v", joinErr)
 			}
 		}()
@@ -208,13 +208,9 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 		_ = client.SendControl(protocol.MsgPairReject, map[uint8]any{})
 		return
 	}
-	if _, err := a.CreateLocalGroup(); err != nil {
-		log.Printf("necto: click pairing could not create local group: %v", err)
-		return
-	}
-	inv, err := a.CreatePairingInvitation()
+	inv, err := a.createLocalPairingInvitation(context.Background())
 	if err != nil {
-		log.Printf("necto: click pairing could not create invitation: %v", err)
+		log.Printf("necto: click pairing could not create local invitation: %v", err)
 		return
 	}
 	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -223,16 +219,11 @@ func (a *DesktopApp) handleUnpairedPairRequest(ctx context.Context, client *quic
 }
 
 // PairLANDiscovered asks a LAN-reachable device for a one-time invitation over
-// a NeedsPairing QUIC session, then runs the normal SAS-confirmed JoinHub
-// path. It is only offered for an unpaired clicker; an already-grouped device
-// adds members through the existing invitation page.
+// a NeedsPairing QUIC session, then runs the normal SAS-confirmed join path.
+// Scanning a nearby device always creates a local group; it never adds the
+// peer to the shared group.
 func (a *DesktopApp) PairLANDiscovered(deviceID string) (desktopPairingView, error) {
 	var out desktopPairingView
-	if _, ok, err := a.store.SharedGroup(context.Background(), false); err != nil {
-		return out, err
-	} else if ok {
-		return out, errors.New("这台设备已经加入一个设备网络；请使用“生成配对码”邀请新设备。")
-	}
 	idBytes, err := hex.DecodeString(strings.TrimSpace(deviceID))
 	if err != nil || len(idBytes) != 16 {
 		return out, errors.New("无效的设备 ID")
@@ -295,15 +286,13 @@ func (a *DesktopApp) PairLANDiscovered(deviceID string) (desktopPairingView, err
 		a.lanMu.Lock()
 		delete(a.lanAddresses, idHex)
 		a.lanMu.Unlock()
-		return a.JoinHub(uri)
+		return a.joinPairingURI(uri, true)
 	}
 }
 
-// InviteLANDiscovered adds an unpaired LAN device to the current group. The
-// already-paired clicker creates the same one-time invitation as the QR flow,
-// sends it over a NeedsPairing QUIC session, and leaves the target to run the
-// normal SAS-confirmed JoinHub. The caller must show the returned invitation
-// (and its pending SAS) exactly like a manually generated code.
+// InviteLANDiscovered scans an unpaired LAN device and starts a new local
+// group with it. The one-time invitation is delivered over the NeedsPairing
+// QUIC session and never exposed as a copyable shared-group pairing code.
 func (a *DesktopApp) InviteLANDiscovered(deviceID string) (desktopInvitation, error) {
 	var out desktopInvitation
 	rt := a.syncRT.Load()
@@ -329,7 +318,7 @@ func (a *DesktopApp) InviteLANDiscovered(deviceID string) (desktopInvitation, er
 	if !client.Result().NeedsPairing {
 		return out, errors.New("对方已经加入设备网络，无需重复邀请。")
 	}
-	inv, err := a.CreatePairingInvitation()
+	inv, err := a.createLocalPairingInvitation(context.Background())
 	if err != nil {
 		return out, err
 	}

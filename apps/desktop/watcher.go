@@ -72,7 +72,7 @@ func (a *DesktopApp) startWatcher() {
 	enabled := a.cfg.Clipboard.Enabled
 	revoked := a.revoked
 	a.mu.RUnlock()
-	if !enabled || revoked || a.syncRT.Load() == nil {
+	if !enabled || revoked || a.syncRT.Load() == nil || !a.hasActiveGroup() {
 		return
 	}
 	stop := make(chan struct{})
@@ -311,7 +311,7 @@ func (a *DesktopApp) pollClipboard(manual bool) (CaptureResult, error) {
 // history, even while automatic capture is paused. It is explicit user action
 // and never sends anything over the network.
 func (a *DesktopApp) CaptureCurrentClipboard() (CaptureResult, error) {
-	if a.syncRT.Load() == nil {
+	if a.syncRT.Load() == nil || !a.hasActiveGroup() {
 		return CaptureResult{}, errors.New("尚未连接服务器，请先完成配对")
 	}
 	return a.pollClipboard(true)
