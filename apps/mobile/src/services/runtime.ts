@@ -425,13 +425,16 @@ function aggregateDelivery(peers: DeliveryPeerMap): {
   reason?: string;
 } {
   const states = Object.values(peers);
+  // A device is terminal only when every copy is terminal (appendix A.3).
+  // One rejected copy must not hide another group copy that is still in
+  // flight or waiting for its LAN grant.
+  if (states.some(item => item.state === undefined || item.state === 'pending')) {
+    return {state: 'pending'};
+  }
   const rejected = states.find(item => item.state === 'rejected');
   if (rejected) return {state: 'rejected', reason: rejected.reason};
   const failed = states.find(item => item.state === 'failed');
   if (failed) return {state: 'failed', reason: failed.reason};
-  if (states.some(item => item.state === undefined || item.state === 'pending')) {
-    return {state: 'pending'};
-  }
   if (states.every(item => item.state === 'skipped')) return {state: 'skipped'};
   if (states.some(item => item.state === 'delivered')) return {state: 'delivered'};
   return {state: 'skipped'};

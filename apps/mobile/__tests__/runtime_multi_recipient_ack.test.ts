@@ -49,3 +49,14 @@ test('per-recipient acks do not overwrite each other or accept unknown senders',
   entry = runtime.getSnapshot().history[0];
   expect((entry as any).deliveryPeers[peerB].state).toBe('rejected');
 });
+
+test('one rejected recipient keeps the device pending while another copy is outstanding', () => {
+  const {runtime, internal, peerA, peerB, primary} = setup();
+  const peerC = '33'.repeat(16);
+  internal.history[0].deliveryPeers[peerC] = {state: 'pending'};
+  internal.handleRemoteClipAck(ack(peerA, primary, 4, 'receive_disabled:text'));
+  const entry = runtime.getSnapshot().history[0];
+  expect((entry as any).deliveryPeers[peerA].state).toBe('rejected');
+  expect((entry as any).deliveryPeers[peerB].state).toBe('pending');
+  expect(entry.deliveryState).toBe('pending');
+});
