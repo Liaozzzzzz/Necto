@@ -128,26 +128,14 @@ test('the devices page lists LAN nodes and marks paired peers', async () => {
   });
 });
 
-function pressButton(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
-  const target = renderer.root.findAll(
-    node =>
-      node.props.accessibilityRole === 'button' &&
-      node.props.accessibilityLabel === label &&
-      typeof node.props.onPress === 'function',
-  )[0];
-  expect(target).toBeTruthy();
-  return target;
-}
-
-test('a local-only device no longer opens the removed server-adoption dialog', async () => {
+test('a local-only device joins through a pairing code instead of server adoption', async () => {
   mockScanLanDevices.mockResolvedValue([]);
   mockConnectLocalGroupToServer.mockClear();
   const renderer = await render({localOnly: true, phase: 'offline'});
 
-  await act(async () => {
-    pressButton(renderer, '连接服务器').props.onPress();
-  });
-  expect(visibleText(renderer)).not.toContain('连接到服务器');
+  expect(visibleText(renderer)).toContain('加入一个设备网络');
+  expect(visibleText(renderer)).not.toContain('把局域网设备网络绑定到服务器');
+  expect(visibleText(renderer)).not.toContain('连接服务器');
   expect(mockConnectLocalGroupToServer).not.toHaveBeenCalled();
 
   await act(async () => {
