@@ -24,8 +24,25 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Build all Go packages
+        run: go build ./...
+
       - name: Test Go core, desktop and vectors
         run: go test ./core/... ./apps/desktop/... ./tests/vectors/... -count=1
+
+  desktop-go:
+    name: Desktop Go (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Test desktop Go packages
+        run: go test ./apps/desktop/... -count=1
 
   web:
     name: Core TypeScript and web UIs
