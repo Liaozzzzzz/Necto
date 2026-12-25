@@ -133,6 +133,7 @@ type FileHistoryItem struct {
 	Sender      string `json:"sender"`
 	SenderName  string `json:"sender_name"`
 	Error       string `json:"error"`
+	Pinned      bool   `json:"pinned"`
 	CreatedAtMs int64  `json:"created_at_ms"`
 	UpdatedAtMs int64  `json:"updated_at_ms"`
 }

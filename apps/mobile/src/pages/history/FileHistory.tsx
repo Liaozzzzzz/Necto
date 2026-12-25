@@ -26,12 +26,20 @@ function FileRow({
   entry,
   source,
   busy,
+  pinning,
+  deleting,
   onCopyPath,
+  onTogglePin,
+  onDelete,
 }: {
   entry: HistoryEntry;
   source: string;
   busy: boolean;
+  pinning: boolean;
+  deleting: boolean;
   onCopyPath: () => void;
+  onTogglePin: () => void;
+  onDelete: () => void;
 }) {
   const outgoing = entry.direction === 'out';
   return (
@@ -46,6 +54,7 @@ function FileRow({
         {formatWhen(entry.atMs)}
         {entry.size ? ` · ${formatBytes(entry.size)}` : ''}
         {` · ${source}`}
+        {entry.pinned ? ' · 已置顶' : ''}
       </Text>
       {entry.path ? (
         <View style={styles.pathBox}>
@@ -55,8 +64,8 @@ function FileRow({
           </Text>
         </View>
       ) : null}
-      {entry.path ? (
-        <View style={styles.entryActions}>
+      <View style={styles.entryActions}>
+        {entry.path ? (
           <Button
             label={busy ? '复制中…' : '复制路径'}
             variant="secondary"
@@ -65,8 +74,24 @@ function FileRow({
             accessibilityLabel="复制这个文件的保存路径"
             onPress={onCopyPath}
           />
-        </View>
-      ) : null}
+        ) : null}
+        <Button
+          label={pinning ? '处理中…' : entry.pinned ? '取消置顶' : '置顶'}
+          variant="secondary"
+          compact
+          disabled={busy || pinning || deleting}
+          accessibilityLabel={`${entry.pinned ? '取消置顶' : '置顶'} ${entry.name || '文件'}`}
+          onPress={onTogglePin}
+        />
+        <Button
+          label={deleting ? '删除中…' : '删除记录'}
+          variant="secondary"
+          compact
+          disabled={busy || pinning || deleting}
+          accessibilityLabel={`删除记录 ${entry.name || '文件'}`}
+          onPress={onDelete}
+        />
+      </View>
     </View>
   );
 }
@@ -98,6 +123,8 @@ export function FileHistoryPage({
 }) {
   const [direction, setDirection] = useState<DirectionFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pinningId, setPinningId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,6 +148,37 @@ export function FileHistoryPage({
       setError(errorText(caught));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const togglePin = async (entry: HistoryEntry) => {
+    if (busyId !== null || pinningId !== null || deletingId !== null) return;
+    const wasPinned = entry.pinned === true;
+    setPinningId(entry.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await runtime.toggleHistoryPin(entry.id);
+      setNotice(wasPinned ? '已取消置顶文件记录。' : '已置顶文件记录。');
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setPinningId(null);
+    }
+  };
+
+  const deleteEntry = async (entry: HistoryEntry) => {
+    if (busyId !== null || pinningId !== null || deletingId !== null) return;
+    setDeletingId(entry.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await runtime.removeHistoryEntry(entry.id);
+      setNotice('已删除文件记录；本机保存的文件不会被删除。');
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -194,8 +252,12 @@ export function FileHistoryPage({
               <FileRow
                 entry={entry}
                 source={historySourceText(snapshot, entry)}
-                busy={busyId !== null}
+                busy={busyId !== null || pinningId !== null || deletingId !== null}
+                pinning={pinningId === entry.id}
+                deleting={deletingId === entry.id}
                 onCopyPath={() => void copyPath(entry)}
+                onTogglePin={() => void togglePin(entry)}
+                onDelete={() => void deleteEntry(entry)}
               />
             </View>
           ))

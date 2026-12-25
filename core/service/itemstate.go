@@ -251,6 +251,13 @@ func (s *Service) applyItemState(ctx context.Context, originDevice, originID, bo
 	if s.onClipControl != nil {
 		s.onClipControl()
 	}
+	if s.onTransferChanged != nil {
+		if item, itemErr := s.store.GetItem(ctx, originDevice, originID); itemErr == nil {
+			if _, transferErr := s.store.GetTransfer(ctx, item.EventID); transferErr == nil {
+				s.onTransferChanged()
+			}
+		}
+	}
 	return true, nil
 }
 
@@ -267,6 +274,16 @@ func (s *Service) itemEventID(ctx context.Context, originDevice, originID []byte
 }
 
 func (s *Service) deleteItemEventRow(ctx context.Context, originDevice, originID []byte) error {
+	item, err := s.store.GetItem(ctx, originDevice, originID)
+	if err != nil {
+		return err
+	}
+	// File items share the item table but have no clipboard-history row. Their
+	// transfer rows stay intact; GetFileHistory hides items whose deleted bit
+	// is set, so the file remains on disk while leaving the history view.
+	if _, transferErr := s.store.GetTransfer(ctx, item.EventID); transferErr == nil {
+		return nil
+	}
 	id, err := s.itemEventID(ctx, originDevice, originID)
 	if err != nil {
 		return err
@@ -395,7 +412,14 @@ func (s *Service) itemStateLocalAction(ctx context.Context, eventID string, op i
 	if err != nil {
 		return err
 	}
-	st, err := s.store.GetItemState(ctx, item.OriginDevice, item.OriginID)
+	return s.itemStateLocalActionForItem(ctx, item.OriginDevice, item.OriginID, op)
+}
+
+func (s *Service) itemStateLocalActionForItem(ctx context.Context, originDevice, originID []byte, op itemstate.Op) error {
+	if _, err := s.store.GetItem(ctx, originDevice, originID); err != nil {
+		return err
+	}
+	st, err := s.store.GetItemState(ctx, originDevice, originID)
 	if err != nil && !errors.Is(err, localstore.ErrNotFound) {
 		return err
 	}
@@ -406,17 +430,17 @@ func (s *Service) itemStateLocalAction(ctx context.Context, eventID string, op i
 	}
 	nowMs := s.now().UnixMilli()
 	m := itemstate.ItemState{
-		OriginID: append([]byte(nil), item.OriginID...), OriginDevice: append([]byte(nil), item.OriginDevice...),
+		OriginID: append([]byte(nil), originID...), OriginDevice: append([]byte(nil), originDevice...),
 		Op: op, Lamport: lamport, Actor: append([]byte(nil), s.identity.DeviceID...), ActionID: actionID,
 	}
 	body, err := m.Encode()
 	if err != nil {
 		return err
 	}
-	if _, err := s.applyItemState(ctx, item.OriginDevice, item.OriginID, body, nowMs); err != nil {
+	if _, err := s.applyItemState(ctx, originDevice, originID, body, nowMs); err != nil {
 		return err
 	}
-	item, err = s.store.GetItem(ctx, item.OriginDevice, item.OriginID)
+	item, err := s.store.GetItem(ctx, originDevice, originID)
 	if err != nil {
 		return err
 	}

@@ -34,6 +34,10 @@ export function DeleteEvent(arg1) {
   return window['go']['main']['DesktopApp']['DeleteEvent'](arg1);
 }
 
+export function DeleteFileItem(arg1) {
+  return window['go']['main']['DesktopApp']['DeleteFileItem'](arg1);
+}
+
 export function GetDevices() {
   return window['go']['main']['DesktopApp']['GetDevices']();
 }
@@ -140,6 +144,10 @@ export function SetPaused(arg1) {
 
 export function SetPinned(arg1, arg2) {
   return window['go']['main']['DesktopApp']['SetPinned'](arg1, arg2);
+}
+
+export function SetFilePinned(arg1, arg2) {
+  return window['go']['main']['DesktopApp']['SetFilePinned'](arg1, arg2);
 }
 
 export function ShareEvent(arg1) {

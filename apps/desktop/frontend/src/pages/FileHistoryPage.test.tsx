@@ -25,15 +25,17 @@ function installFileHistoryBridge(items: FileHistoryItem[]) {
     });
   });
   const CancelTransfer = vi.fn(async (_transferID: string) => true);
+  const SetFilePinned = vi.fn(async (_transferID: string, _pinned: boolean) => undefined);
+  const DeleteFileItem = vi.fn(async (_transferID: string) => undefined);
   Object.defineProperty(window, "go", {
     configurable: true,
-    value: { main: { DesktopApp: { GetFileHistory, CancelTransfer } } },
+    value: { main: { DesktopApp: { GetFileHistory, CancelTransfer, SetFilePinned, DeleteFileItem } } },
   });
   Object.defineProperty(window, "runtime", {
     configurable: true,
     value: { EventsOn: vi.fn(() => vi.fn()) },
   });
-  return { GetFileHistory, CancelTransfer };
+  return { GetFileHistory, CancelTransfer, SetFilePinned, DeleteFileItem };
 }
 
 afterEach(() => {
@@ -209,5 +211,34 @@ describe("FileHistoryPage", () => {
     expect(await screen.findByText("等待确认.bin")).toBeInTheDocument();
     expect(screen.getByText("等待确认")).toBeInTheDocument();
     expect(screen.getByText("文件已上传，正在等待对方确认接收。")).toBeInTheDocument();
+  });
+
+  it("pins and deletes a finished file item from the file history", async () => {
+    const bindings = installFileHistoryBridge([received]);
+    const onToast = vi.fn();
+    const user = userEvent.setup();
+    render(<FileHistoryPage refreshToken={0} onToast={onToast} />);
+
+    expect(await screen.findByText("设计稿.zip")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "置顶 设计稿.zip" }));
+    await waitFor(() => expect(bindings.SetFilePinned).toHaveBeenCalledWith(received.transfer_id, true));
+    expect(onToast).toHaveBeenCalledWith("已置顶 设计稿.zip。", "success");
+
+    await user.click(screen.getByRole("button", { name: "删除记录 设计稿.zip" }));
+    await waitFor(() => expect(bindings.DeleteFileItem).toHaveBeenCalledWith(received.transfer_id));
+    expect(onToast).toHaveBeenCalledWith("已删除 设计稿.zip 的记录。", "success");
+  });
+
+  it("does not offer delete for an in-flight file but still allows pinning", async () => {
+    const active = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-000000000105",
+      state: "active",
+      name: "进行中.bin",
+    });
+    installFileHistoryBridge([active]);
+    render(<FileHistoryPage refreshToken={0} onToast={vi.fn()} />);
+    expect(await screen.findByText("进行中.bin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "置顶 进行中.bin" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "删除记录 进行中.bin" })).not.toBeInTheDocument();
   });
 });

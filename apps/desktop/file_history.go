@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 // both outgoing and incoming rows, so callers can answer both "what did I
 // send?" and "what did I receive, and where did it go?".
 func (a *DesktopApp) GetFileHistory(q FileHistoryQuery) (FileHistoryResult, error) {
+	ctx := context.Background()
 	filter, err := a.fileHistoryFilter(q)
 	if err != nil {
 		return FileHistoryResult{}, err
@@ -50,6 +52,12 @@ func (a *DesktopApp) GetFileHistory(q FileHistoryQuery) (FileHistoryResult, erro
 		},
 	}
 	for _, row := range page.Transfers {
+		pinned := false
+		if len(row.OriginDevice) == 16 && len(row.OriginID) == 16 {
+			if state, stateErr := a.store.GetItemState(ctx, row.OriginDevice, row.OriginID); stateErr == nil {
+				pinned = state.Pinned
+			}
+		}
 		sender := hex.EncodeToString(row.Sender)
 		senderName := localName
 		if row.Direction == localstore.TransferIn {
@@ -74,6 +82,7 @@ func (a *DesktopApp) GetFileHistory(q FileHistoryQuery) (FileHistoryResult, erro
 			Sender:      sender,
 			SenderName:  senderName,
 			Error:       row.Error,
+			Pinned:      pinned,
 			CreatedAtMs: row.CreatedAtMs,
 			UpdatedAtMs: row.UpdatedAtMs,
 		})
@@ -137,6 +146,35 @@ func (a *DesktopApp) fileHistoryFilter(q FileHistoryQuery) (localstore.TransferQ
 		return f, fmt.Errorf("未知的时间范围 %q", q.TimeRange)
 	}
 	return f, nil
+}
+
+// SetFilePinned updates the shared item-level pin flag for one file history
+// row. The active sync service broadcasts the ItemState to every item group.
+func (a *DesktopApp) SetFilePinned(transferID string, pinned bool) error {
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return errors.New("尚未配对，无法修改文件状态。")
+	}
+	if err := rt.service.SetFilePinned(context.Background(), transferID, pinned); err != nil {
+		return err
+	}
+	a.notifyTransferChanged()
+	return nil
+}
+
+// DeleteFileItem removes one logical file item from the file-history view and
+// tombstones it for every group. The saved file and active wire transfer stay
+// untouched.
+func (a *DesktopApp) DeleteFileItem(transferID string) error {
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return errors.New("尚未配对，无法删除文件记录。")
+	}
+	if err := rt.service.DeleteFileItem(context.Background(), transferID); err != nil {
+		return err
+	}
+	a.notifyTransferChanged()
+	return nil
 }
 
 func transferDirectionName(direction localstore.TransferDirection) string {

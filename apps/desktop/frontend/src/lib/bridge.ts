@@ -39,6 +39,8 @@ export interface WailsDesktopBindings {
   ClearHistory(): Promise<ClearResult>;
   ApplyEvent(id: string): Promise<HistoryEvent>;
   GetFileHistory(query: FileHistoryQuery): Promise<FileHistoryResult>;
+  SetFilePinned(transferID: string, pinned: boolean): Promise<void>;
+  DeleteFileItem(transferID: string): Promise<void>;
   CaptureCurrentClipboard(): Promise<CaptureResult>;
   SetPaused(paused: boolean): Promise<DesktopStatus>;
   PauseFor(minutes: number): Promise<DesktopStatus>;
@@ -192,6 +194,12 @@ export const desktop = {
       limit: query.limit ?? 50,
       offset: query.offset ?? 0,
     });
+  },
+  setFilePinned(transferID: string, pinned: boolean): Promise<void> {
+    return bindings().SetFilePinned(transferID, pinned);
+  },
+  deleteFileItem(transferID: string): Promise<void> {
+    return bindings().DeleteFileItem(transferID);
   },
   captureCurrent(): Promise<CaptureResult> {
     return bindings().CaptureCurrentClipboard();

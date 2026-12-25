@@ -86,6 +86,42 @@ func TestFileHistoryFiltersSearchAndSummary(t *testing.T) {
 	}
 }
 
+func TestFileHistoryReflectsItemPinAndDeleteState(t *testing.T) {
+	env := newAppTestEnv(t)
+	app := env.app
+	now := time.Now()
+	transferID := bytes.Repeat([]byte{0x71}, 16)
+	originID := bytes.Repeat([]byte{0x72}, 16)
+	if err := app.store.SaveTransfer(context.Background(), localstore.Transfer{
+		TransferID: transferID, Direction: localstore.TransferOut, State: localstore.TransferDone,
+		Name: "pinned.pdf", Size: 32, Offer: []byte{0xa0}, CreatedAtMs: now.UnixMilli(),
+		UpdatedAtMs: now.UnixMilli(), BytesDone: 32,
+		OriginDevice: bytes.Repeat([]byte{0x73}, 16), OriginID: originID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	originDevice := bytes.Repeat([]byte{0x73}, 16)
+	if err := app.store.PutItemState(context.Background(), localstore.ItemState{
+		OriginDevice: originDevice, OriginID: originID, Pinned: true, UpdatedAtMs: now.UnixMilli(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	history, err := app.GetFileHistory(FileHistoryQuery{})
+	if err != nil || len(history.Items) != 1 || !history.Items[0].Pinned {
+		t.Fatalf("pinned file history = %+v, %v", history, err)
+	}
+	if err := app.store.PutItemState(context.Background(), localstore.ItemState{
+		OriginDevice: originDevice, OriginID: originID, Pinned: true, Deleted: true,
+		UpdatedAtMs: now.UnixMilli(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	history, err = app.GetFileHistory(FileHistoryQuery{})
+	if err != nil || history.Total != 0 || len(history.Items) != 0 || history.Summary.Sent != 0 {
+		t.Fatalf("deleted file history = %+v, %v", history, err)
+	}
+}
+
 func TestSettingsUpdateChangesDownloadDirectory(t *testing.T) {
 	env := newAppTestEnv(t)
 	app := env.app

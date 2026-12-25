@@ -106,6 +106,7 @@ export function makeFileItem(overrides: Partial<FileHistoryItem> = {}): FileHist
     sender: "0123456789abcdef0123456789abcdef",
     sender_name: "书房电脑",
     error: "",
+    pinned: false,
     created_at_ms: 1_766_000_000_000,
     updated_at_ms: 1_766_000_005_000,
     ...overrides,

@@ -309,6 +309,45 @@ test('deleting a clipboard history row asks for confirmation first', async () =>
   });
 });
 
+test('file history rows can be pinned and deleted', async () => {
+  const history = snapshot().history;
+  const toggleHistoryPin = jest
+    .spyOn(runtime, 'toggleHistoryPin')
+    .mockImplementation(async id => {
+      const target = history.find(entry => entry.id === id);
+      if (target) target.pinned = !target.pinned;
+    });
+  const removeHistoryEntry = jest
+    .spyOn(runtime, 'removeHistoryEntry')
+    .mockResolvedValue(undefined);
+  const renderer = await renderShell({history});
+  await pressTab(renderer, 'history');
+  const fileTab = renderer.root.findAll(
+    node => node.props.testID === 'history-section-files' && typeof node.props.onPress === 'function',
+  )[0];
+  expect(fileTab).toBeTruthy();
+  await act(async () => {
+    fileTab.props.onPress();
+  });
+  expect(textOf(renderer)).toContain('报告.pdf');
+
+  await act(async () => {
+    findButton(renderer, '置顶 报告.pdf').props.onPress();
+  });
+  expect(toggleHistoryPin).toHaveBeenCalledWith('file-1');
+  expect(textOf(renderer)).toContain('已置顶文件记录。');
+
+  await act(async () => {
+    findButton(renderer, '删除记录 报告.pdf').props.onPress();
+  });
+  expect(removeHistoryEntry).toHaveBeenCalledWith('file-1');
+  expect(textOf(renderer)).toContain('已删除文件记录；本机保存的文件不会被删除。');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
 test('clipboard row copy uses the detail accent while every row action keeps a border', async () => {
   const renderer = await renderShell();
   await pressTab(renderer, 'history');

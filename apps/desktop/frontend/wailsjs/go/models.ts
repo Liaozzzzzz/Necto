@@ -210,6 +210,7 @@ export namespace main {
 	    sender: string;
 	    sender_name: string;
 	    error: string;
+	    pinned: boolean;
 	    created_at_ms: number;
 	    updated_at_ms: number;
 	
@@ -230,6 +231,7 @@ export namespace main {
 	        this.sender = source["sender"];
 	        this.sender_name = source["sender_name"];
 	        this.error = source["error"];
+	        this.pinned = source["pinned"];
 	        this.created_at_ms = source["created_at_ms"];
 	        this.updated_at_ms = source["updated_at_ms"];
 	    }

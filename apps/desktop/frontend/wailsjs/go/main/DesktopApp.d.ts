@@ -18,6 +18,8 @@ export function CreatePairingInvitation():Promise<main.desktopInvitation>;
 
 export function DeleteEvent(arg1:string):Promise<boolean>;
 
+export function DeleteFileItem(arg1:string):Promise<void>;
+
 export function GetDevices():Promise<Array<main.desktopDevice>>;
 
 export function GetEvent(arg1:string):Promise<main.HistoryDetail>;
@@ -71,6 +73,8 @@ export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransfer
 export function SetPaused(arg1:boolean):Promise<main.DesktopStatus>;
 
 export function SetPinned(arg1:string,arg2:boolean):Promise<main.HistoryEvent>;
+
+export function SetFilePinned(arg1:string,arg2:boolean):Promise<void>;
 
 export function ShareEvent(arg1:string):Promise<main.HistoryEvent>;
 

@@ -132,11 +132,19 @@ function SummaryItem({
 function FileRow({
   item,
   cancelling,
+  pinning,
+  deleting,
   onCancel,
+  onTogglePin,
+  onDelete,
 }: {
   item: FileHistoryItem;
   cancelling: boolean;
+  pinning: boolean;
+  deleting: boolean;
   onCancel: (item: FileHistoryItem) => void;
+  onTogglePin: (item: FileHistoryItem) => void;
+  onDelete: (item: FileHistoryItem) => void;
 }) {
   const meta = stateMeta(item.state);
   const incoming = item.direction === "in";
@@ -189,6 +197,11 @@ function FileRow({
               <span className={cn("size-1.5 rounded-full bg-current", item.state === "active" && "animate-pulse-dot")} />
               {awaitingConfirmation ? "等待确认" : meta.label}
             </span>
+            {item.pinned && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gold-soft px-2.5 py-1 text-[10px] font-semibold text-gold">
+                <Icon name="pinFilled" size={10} /> 已置顶
+              </span>
+            )}
           </div>
 
           {(item.state === "active" || item.state === "waiting") && (
@@ -271,6 +284,30 @@ function FileRow({
           <p className="mt-2.5 font-mono text-[9.5px] text-faint/80" title={item.transfer_id}>
             记录编号 {item.transfer_id.slice(0, 16)}… · 创建于 {formatDateTime(item.created_at_ms)}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={buttonGhost}
+              disabled={pinning || deleting}
+              aria-label={`${item.pinned ? "取消置顶" : "置顶"} ${item.name || "未命名文件"}`}
+              onClick={() => onTogglePin(item)}
+            >
+              <Icon name={item.pinned ? "pinFilled" : "pin"} size={12} />
+              {pinning ? "处理中…" : item.pinned ? "取消置顶" : "置顶"}
+            </button>
+            {item.state !== "active" && item.state !== "waiting" && (
+              <button
+                type="button"
+                className={cn(buttonGhost, "text-danger")}
+                disabled={pinning || deleting}
+                aria-label={`删除记录 ${item.name || "未命名文件"}`}
+                onClick={() => onDelete(item)}
+              >
+                <Icon name="trash" size={12} />
+                {deleting ? "删除中…" : "删除记录"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </li>
@@ -290,6 +327,8 @@ export function FileHistoryPage({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [pinningId, setPinningId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [resolvedQuery, setResolvedQuery] = useState("");
@@ -380,6 +419,34 @@ export function FileHistoryPage({
       onToast(errorText(caught), "danger");
     } finally {
       setCancellingId(null);
+    }
+  }
+
+  async function togglePinned(item: FileHistoryItem) {
+    if (pinningId || deletingId) return;
+    setPinningId(item.transfer_id);
+    try {
+      await desktop.setFilePinned(item.transfer_id, !item.pinned);
+      onToast(item.pinned ? `已取消置顶 ${item.name || "文件"}。` : `已置顶 ${item.name || "文件"}。`, "success");
+      setVersion((value) => value + 1);
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setPinningId(null);
+    }
+  }
+
+  async function deleteFileItem(item: FileHistoryItem) {
+    if (pinningId || deletingId) return;
+    setDeletingId(item.transfer_id);
+    try {
+      await desktop.deleteFileItem(item.transfer_id);
+      onToast(`已删除 ${item.name || "文件"} 的记录。`, "success");
+      setVersion((value) => value + 1);
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -531,7 +598,11 @@ export function FileHistoryPage({
                   key={item.transfer_id}
                   item={item}
                   cancelling={cancellingId === item.transfer_id}
+                  pinning={pinningId === item.transfer_id}
+                  deleting={deletingId === item.transfer_id}
                   onCancel={(row) => void cancelTransfer(row)}
+                  onTogglePin={(row) => void togglePinned(row)}
+                  onDelete={(row) => void deleteFileItem(row)}
                 />
               ))}
             </ul>

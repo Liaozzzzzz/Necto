@@ -117,6 +117,7 @@ export interface FileHistoryItem {
   sender: string;
   sender_name: string;
   error: string;
+  pinned: boolean;
   created_at_ms: number;
   updated_at_ms: number;
 }

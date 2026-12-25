@@ -352,7 +352,14 @@ func (s *Store) QueryTransfers(ctx context.Context, q TransferQuery) (TransferPa
 	if q.Offset < 0 {
 		q.Offset = 0
 	}
-	where := []string{"1=1"}
+	where := []string{
+		"1=1",
+		`NOT EXISTS (
+		  SELECT 1 FROM item_state s
+		   WHERE s.origin_device = transfers.origin_device
+		     AND s.origin_id = transfers.origin_id AND s.deleted = 1
+		)`,
+	}
 	args := make([]any, 0, len(q.States)+4)
 	if needle := strings.TrimSpace(q.Query); needle != "" {
 		where = append(where,
@@ -423,7 +430,12 @@ func (s *Store) SummarizeTransfers(ctx context.Context) (TransferSummary, error)
 		  COALESCE(SUM(CASE WHEN direction = 0 THEN 1 ELSE 0 END), 0),
 		  COALESCE(SUM(CASE WHEN state IN (0, 1) THEN 1 ELSE 0 END), 0),
 		  COALESCE(SUM(CASE WHEN state = 3 THEN 1 ELSE 0 END), 0)
-		FROM transfers`).Scan(&out.Sent, &out.Received, &out.Active, &out.Failed)
+		FROM transfers
+		WHERE NOT EXISTS (
+		  SELECT 1 FROM item_state s
+		   WHERE s.origin_device = transfers.origin_device
+		     AND s.origin_id = transfers.origin_id AND s.deleted = 1
+		)`).Scan(&out.Sent, &out.Received, &out.Active, &out.Failed)
 	if err != nil {
 		return TransferSummary{}, fmt.Errorf("localstore: summarize transfers: %w", err)
 	}

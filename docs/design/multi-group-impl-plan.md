@@ -285,6 +285,8 @@
 
 > **A.3 收尾（2026-12-25）**：PC 手动重试只重置 queued/sent/failed 组副本，保留 acked/stored/skipped/rejected 副本；ClipAck 优先按 `origin_id` 定位 item。移动端在 `deliveryPeers[peer].copies[group]` 持久化每组状态，设备状态等待所有组副本终态后再聚合，ClipAck 回调携带信封 `group_id`。
 
+> **功能缺口收尾（2026-12-25）**：移动端本地 outbox TTL 到期会标记对应组副本 `expired`，并按 A.3 归并为 `partial_expired`/`expired`；桌面端共享组文件在 hub 在线时恢复 LAN-first；文件 item 的置顶/删除接入 ItemState，桌面端与移动端文件历史均提供操作，桌面端删除后按 item 状态从历史视图隐藏（磁盘文件与 wire transfer 保留）。
+
 ---
 
 ## 风险登记册
