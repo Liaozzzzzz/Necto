@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
@@ -211,7 +212,12 @@ func TestSharedPlusTwoLocalGroupsThreeDevices(t *testing.T) {
 	for _, row := range out {
 		byGroup[string(row.GroupID)] = row.Payload
 	}
-	client := &countingHubClient{}
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	deliver := func(d *device, payload []byte) {
+		defer wg.Done()
+		errs <- d.svc.handleEnvelope(ctx, &countingHubClient{}, payload)
+	}
 	for _, groupID := range [][]byte{abGroup, acGroup, h.rt.GroupID()} {
 		payload := byGroup[string(groupID)]
 		if payload == nil {
@@ -219,19 +225,23 @@ func TestSharedPlusTwoLocalGroupsThreeDevices(t *testing.T) {
 		}
 		switch {
 		case bytes.Equal(groupID, abGroup):
-			if err := b.svc.handleEnvelope(ctx, client, payload); err != nil {
-				t.Fatal(err)
-			}
+			wg.Add(1)
+			go deliver(b, payload)
 		case bytes.Equal(groupID, acGroup):
-			if err := c.svc.handleEnvelope(ctx, client, payload); err != nil {
-				t.Fatal(err)
-			}
+			wg.Add(1)
+			go deliver(c, payload)
 		default:
 			for _, d := range []*device{b, c} {
-				if err := d.svc.handleEnvelope(ctx, client, payload); err != nil {
-					t.Fatal(err)
-				}
+				wg.Add(1)
+				go deliver(d, payload)
 			}
+		}
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	for name, d := range map[string]*device{"B": b, "C": c} {
