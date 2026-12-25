@@ -17,6 +17,14 @@ import (
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
+// A pending local group is only a prepared invitation target: it is not
+// loaded into the active GroupContext registry and disappears when the invite
+// expires. Creating a group and consuming its invite extend the deadline.
+const (
+	pendingLocalGroupTTLMs    = int64(30 * 60 * 1000)
+	pendingLocalInviteGraceMs = int64(60 * 1000)
+)
+
 // CreateLocalGroup creates a new two-device local-pair group (epoch 1, fresh
 // group_id and group key). It never resets shared-group state or any other
 // local group.
@@ -42,7 +50,8 @@ func (s *Service) CreateLocalGroup(ctx context.Context) (localstore.Group, error
 	nowMs := s.now().UnixMilli()
 	g := localstore.Group{
 		GroupID: append([]byte(nil), groupID...), Kind: localstore.GroupLocalPair,
-		State: localstore.GroupActive, CreatedAtMs: nowMs,
+		State: localstore.GroupPending, CreatedAtMs: nowMs,
+		PendingExpiresAtMs: nowMs + pendingLocalGroupTTLMs,
 	}
 	if err := s.store.UpsertGroup(ctx, g); err != nil {
 		return localstore.Group{}, err
@@ -63,16 +72,18 @@ func (s *Service) CreateLocalGroup(ctx context.Context) (localstore.Group, error
 }
 
 // CreateLocalInvitation creates a one-time necto://pair invitation for a
-// local-pair group. groupID nil selects the most recently created active local
-// group. The invitation carries no hub coordinates and requires no server.
+// local-pair group. groupID nil selects the most recently created local group
+// (pending or active). The invitation carries no hub coordinates and requires
+// no server.
 func (s *Service) CreateLocalInvitation(ctx context.Context, groupID []byte, opts InvitationOptions) (InvitationView, error) {
 	if len(groupID) == 0 {
-		groups, err := s.store.ListGroups(ctx, false)
+		groups, err := s.store.ListGroups(ctx, true)
 		if err != nil {
 			return InvitationView{}, err
 		}
 		for i := len(groups) - 1; i >= 0; i-- {
-			if groups[i].Kind == localstore.GroupLocalPair {
+			if groups[i].Kind == localstore.GroupLocalPair &&
+				(groups[i].State == localstore.GroupPending || groups[i].State == localstore.GroupActive) {
 				groupID = groups[i].GroupID
 				break
 			}
@@ -138,6 +149,11 @@ func (s *Service) CreateLocalInvitation(ctx context.Context, groupID []byte, opt
 	s.pair.invitations = []*pairing.Invitation{inv}
 	s.pair.servers = make(map[string]*pairing.Server)
 	s.pair.mu.Unlock()
+	if g.State == localstore.GroupPending {
+		if err := s.store.SetPendingExpiresAt(ctx, groupID, inv.ExpiresAtMs()+pendingLocalInviteGraceMs); err != nil {
+			return InvitationView{}, err
+		}
+	}
 	return InvitationView{URI: uri, ExpiresAtMs: inv.ExpiresAtMs()}, nil
 }
 

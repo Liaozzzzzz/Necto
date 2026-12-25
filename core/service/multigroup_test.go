@@ -364,7 +364,7 @@ func TestLocalPairCreateFanOutAndLeave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupActive {
+	if g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupPending {
 		t.Fatalf("local group = %+v", g)
 	}
 	if _, err := keys.GroupKey(g.GroupID, 1); err != nil {
@@ -374,6 +374,9 @@ func TestLocalPairCreateFanOutAndLeave(t *testing.T) {
 		DeviceID: bID.DeviceID, GroupID: g.GroupID, Name: "B", Platform: 2,
 		IDPub: bID.Ed25519Public, XPub: bID.X25519Public, JoinedAtMs: 2,
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetGroupState(ctx, g.GroupID, localstore.GroupActive); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.refreshGroups(ctx); err != nil {

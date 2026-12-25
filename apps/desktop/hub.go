@@ -260,8 +260,8 @@ func (a *DesktopApp) CreateLocalGroup() (DesktopStatus, error) {
 	}
 	nowMs := a.now().UnixMilli()
 	if err := a.store.UpsertGroup(ctx, localstore.Group{
-		GroupID: groupID, Kind: localstore.GroupLocalPair, State: localstore.GroupActive,
-		CreatedAtMs: nowMs,
+		GroupID: groupID, Kind: localstore.GroupLocalPair, State: localstore.GroupPending,
+		CreatedAtMs: nowMs, PendingExpiresAtMs: nowMs + 30*60*1000,
 	}); err != nil {
 		return DesktopStatus{}, fmt.Errorf("保存本地设备网络失败: %w", err)
 	}
@@ -398,13 +398,15 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	// completed local pair yields no such group; the shared invitation path
 	// remains the default then.
 	var pendingLocal []byte
-	if groups, listErr := a.store.ListGroups(ctx, false); listErr == nil {
+	if groups, listErr := a.store.ListGroups(ctx, true); listErr == nil {
 		// Prefer the newest unfilled local group. "Add LAN device" creates a
-		// fresh group before asking for an invitation; picking the oldest would
-		// keep reusing a stale orphan after an earlier invitation was abandoned.
+		// fresh pending group before asking for an invitation; picking the
+		// oldest would keep reusing a stale orphan after an invitation was
+		// abandoned.
 		for i := len(groups) - 1; i >= 0; i-- {
 			group := groups[i]
-			if group.Kind != localstore.GroupLocalPair {
+			if group.Kind != localstore.GroupLocalPair ||
+				(group.State != localstore.GroupPending && group.State != localstore.GroupActive) {
 				continue
 			}
 			members, membersErr := a.store.ListGroupMembers(ctx, group.GroupID, false)

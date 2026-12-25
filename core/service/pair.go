@@ -479,6 +479,11 @@ func (s *Service) persistLocalPairPeer(ctx context.Context, result *pairing.Resu
 	} else if !bytesEqual(existing.IDPub, result.PeerEd25519Public) || !bytesEqual(existing.XPub, result.PeerX25519Public) {
 		return localstore.ErrPeerConflict
 	}
+	// This is the moment the two-device local group becomes real: the peer is
+	// persisted, so promote the invitation-only pending row to active.
+	if err := s.store.SetGroupState(ctx, result.GroupID, localstore.GroupActive); err != nil {
+		return err
+	}
 	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}

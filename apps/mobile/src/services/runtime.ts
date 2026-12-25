@@ -606,6 +606,9 @@ interface MobileRuntimeGroup {
   kind: 'shared' | 'local';
   binding: StoredBinding;
   state: DeviceSessionState;
+  /** Invitation-only local group: not a live pair until the peer confirms. */
+  pending?: boolean;
+  pendingExpiresAtMs?: number;
 }
 
 export class MobileRuntime {
@@ -705,7 +708,8 @@ export class MobileRuntime {
 
   private selectPrimaryGroup(): void {
     const shared = this.groups.find(group => group.kind === 'shared');
-    this.primaryGroupId = (shared ?? this.groups[0])?.id ?? null;
+    const liveLocal = this.groups.find(group => group.kind === 'local' && !group.pending);
+    this.primaryGroupId = (shared ?? liveLocal ?? this.groups[0])?.id ?? null;
   }
 
   private installGroup(group: MobileRuntimeGroup): void {
@@ -717,6 +721,32 @@ export class MobileRuntime {
       if (group.kind === 'shared') this.primaryGroupId = group.id;
       else if (!this.primaryGroupId) this.primaryGroupId = group.id;
     }
+  }
+
+  /** Remove one invitation-only local group if the peer never completed pairing. */
+  private dropPendingLocalGroup(groupId?: string | null): boolean {
+    if (!groupId) return false;
+    const group = this.groupByAnyId(groupId);
+    if (!group || group.kind !== 'local' || !group.pending || this.groupPeers(group).length > 0) {
+      return false;
+    }
+    this.groups = this.groups.filter(candidate => candidate !== group);
+    if (this.primaryGroupId === group.id) this.primaryGroupId = null;
+    if (this.preferredInviteGroupId === group.id) this.preferredInviteGroupId = null;
+    this.selectPrimaryGroup();
+    void this.persistGroups();
+    return true;
+  }
+
+  /** Drop expired pending invitation targets that were never paired. */
+  private prunePendingLocalGroups(nowMs = Date.now()): void {
+    let changed = false;
+    for (const group of [...this.groups]) {
+      if (!group.pending) continue;
+      if ((group.pendingExpiresAtMs ?? 0) > nowMs) continue;
+      if (this.dropPendingLocalGroup(group.id)) changed = true;
+    }
+    if (changed) this.emit();
   }
 
   /** Every group's keys, passed to one device-level session so any共同 group
@@ -786,7 +816,11 @@ export class MobileRuntime {
   }
 
   private async persistGroups(): Promise<void> {
-    const groups: StoredMobileGroup[] = this.groups.map(group => ({
+    // A pending local group is only a prepared invitation target. It is not a
+    // paired group, so it must not survive an app restart; keeping it out of
+    // storage also means a killed app never resurrects abandoned invitations.
+    const live = this.groups.filter(group => !group.pending);
+    const groups: StoredMobileGroup[] = live.map(group => ({
       kind: group.kind, binding: group.binding, state: group.state,
     }));
     if (groups.length === 0) {
@@ -1502,6 +1536,11 @@ export class MobileRuntime {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
     await this.stopUnpairedPairServer();
+    // A pending group only exists to carry one invitation. Abandoning the old
+    // invitation must not leave another local group behind; sharing the same
+    // cleanup with cancelPairingInvitation also invalidates the old QR.
+    this.cancelPairingInvitation();
+    const nowMs = Date.now();
     const binding: StoredBinding = {
       url: LOCAL_GROUP_URL,
       deviceId: encodeBase64(this.identity.deviceId),
@@ -1513,6 +1552,7 @@ export class MobileRuntime {
     this.installGroup({
       id: binding.groupId, kind: 'local', binding,
       state: {nextSeq: 1, keys: [{epoch: 1, key}], seenMessageIds: [], seenEventIds: [], peers: []},
+      pending: true, pendingExpiresAtMs: nowMs + 30 * 60 * 1000,
     });
     this.selectPrimaryGroup();
     this.paused = false;
@@ -1704,6 +1744,7 @@ export class MobileRuntime {
   async createPairingInvitation(groupId?: string): Promise<{uri: string; expiresAtMs: number}> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('请先完成配对，再生成配对码。');
+    this.prunePendingLocalGroups();
     const inviteGroup = (groupId && this.groupById(groupId)) ||
       (this.preferredInviteGroupId && this.groupById(this.preferredInviteGroupId)) ||
       this.primaryGroup();
@@ -1757,6 +1798,7 @@ export class MobileRuntime {
     this.preferredInviteGroupId = null;
     this.invitations = [invitation];
     this.pairingInviteExpiresAtMs = invitation.expiresAtMs;
+    if (inviteGroup.pending) inviteGroup.pendingExpiresAtMs = invitation.expiresAtMs + 60_000;
     this.pairingSas = null;
     this.pairingCandidateId = null;
     this.pairingCandidateName = null;
@@ -1781,6 +1823,7 @@ export class MobileRuntime {
 
   cancelPairingInvitation(): void {
     for (const pending of this.pairingServers.values()) pending.close();
+    const pendingLocalId = this.invitationGroupId;
     this.invitations = [];
     this.pairingServers.clear();
     this.pairingSas = null;
@@ -1788,6 +1831,8 @@ export class MobileRuntime {
     this.pairingCandidateName = null;
     this.pairingInviteExpiresAtMs = null;
     this.pairingOutcome = null;
+    this.invitationGroupId = null;
+    this.dropPendingLocalGroup(pendingLocalId);
     this.emit();
   }
 
@@ -2390,6 +2435,10 @@ export class MobileRuntime {
         this.groupPeers(targetGroup).some(peer => !sameBytes(peer.deviceId, result.peerDeviceId))) {
       throw new Error('局域网配对最多只能有两台设备');
     }
+    // The second device is now persisted: an invitation-only group becomes a
+    // real, durable local group.
+    targetGroup.pending = false;
+    targetGroup.pendingExpiresAtMs = undefined;
     this.removedPeerIds.delete(deviceIdHex);
     const peerName = result.peerName || 'Paired device';
     const peerPlatform = result.peerPlatform ?? 0;
@@ -5837,6 +5886,7 @@ export class MobileRuntime {
     void this.refreshBatteryStatus();
     void this.refreshNotificationSetting();
     this.expirePendingLocalOutbox(Date.now());
+    this.prunePendingLocalGroups();
     if (this.binding && !this.paused) {
       void this.drainPendingShares();
       void this.flushPendingLocalText();

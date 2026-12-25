@@ -33,8 +33,43 @@ func (g *GroupContext) member(deviceID []byte) (localstore.Peer, bool) {
 	return localstore.Peer{}, false
 }
 
+// pruneExpiredPendingLocalGroups removes invitation-only local groups whose
+// deadline passed. An unpaired pending group is not an active group, so it
+// never fans out; removing its row and key prevents abandoned invitations
+// from accumulating.
+func (s *Service) pruneExpiredPendingLocalGroups(ctx context.Context, nowMs int64) {
+	groups, err := s.store.ListGroups(ctx, true)
+	if err != nil {
+		return
+	}
+	for _, g := range groups {
+		if g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupPending {
+			continue
+		}
+		expires := g.PendingExpiresAtMs
+		if expires == 0 {
+			expires = g.CreatedAtMs + pendingLocalGroupTTLMs
+		}
+		if expires > nowMs {
+			continue
+		}
+		if s.keyStore != nil {
+			if _, err := s.keyStore.DeleteGroupKeys(ctx, g.GroupID); err != nil {
+				s.logger.Debug("delete pending local group key failed", "error", err)
+			}
+		}
+		if remover, ok := s.keys.(interface{ DeleteGroup([]byte) }); ok {
+			remover.DeleteGroup(g.GroupID)
+		}
+		if err := s.store.DeleteGroup(ctx, g.GroupID); err != nil {
+			s.logger.Debug("delete expired pending local group failed", "error", err)
+		}
+	}
+}
+
 // refreshGroups reloads the group registry and memberships from the store.
 func (s *Service) refreshGroups(ctx context.Context) error {
+	s.pruneExpiredPendingLocalGroups(ctx, s.now().UnixMilli())
 	groups, err := s.store.ListGroups(ctx, false)
 	if err != nil {
 		return err

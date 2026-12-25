@@ -1,6 +1,7 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -25,6 +26,10 @@ const (
 	GroupActive  GroupState = 0
 	GroupLeft    GroupState = 1
 	GroupRevoked GroupState = 2
+	// GroupPending is a local-pair group created for an invitation but not yet
+	// paired. It is not an active group: it must not fan out content, appear in
+	// device lists, or be loaded into the active GroupContext registry.
+	GroupPending GroupState = 3
 )
 
 // Group is one encryption/authorization scope. A device has at most one
@@ -38,6 +43,9 @@ type Group struct {
 	HubQUICURL  string
 	HubDeviceID []byte
 	HubIDPub    []byte
+	// PendingExpiresAtMs is when an unpaired local group must be removed.
+	// Zero means no expiry (active groups / legacy rows).
+	PendingExpiresAtMs int64
 }
 
 // Validate checks field lengths and enum values.
@@ -48,7 +56,7 @@ func (g Group) Validate() error {
 	if g.Kind != GroupShared && g.Kind != GroupLocalPair {
 		return fmt.Errorf("localstore: unknown group kind %d", g.Kind)
 	}
-	if g.State != GroupActive && g.State != GroupLeft && g.State != GroupRevoked {
+	if g.State != GroupActive && g.State != GroupLeft && g.State != GroupRevoked && g.State != GroupPending {
 		return fmt.Errorf("localstore: unknown group state %d", g.State)
 	}
 	if len(g.HubDeviceID) != 0 && len(g.HubDeviceID) != ids.DeviceIDSize {
@@ -73,18 +81,47 @@ func (s *Store) UpsertGroup(ctx context.Context, g Group) error {
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO groups(group_id, kind, state, created_at_ms, hub_url, hub_quic_url,
-		                  hub_device_id, hub_id_pub)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		                  hub_device_id, hub_id_pub, pending_expires_at_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(group_id) DO UPDATE SET
 		  kind = excluded.kind, created_at_ms = MIN(groups.created_at_ms, excluded.created_at_ms),
 		  hub_url = CASE WHEN excluded.hub_url <> '' THEN excluded.hub_url ELSE groups.hub_url END,
 		  hub_quic_url = CASE WHEN excluded.hub_quic_url <> '' THEN excluded.hub_quic_url ELSE groups.hub_quic_url END,
 		  hub_device_id = COALESCE(excluded.hub_device_id, groups.hub_device_id),
-		  hub_id_pub = COALESCE(excluded.hub_id_pub, groups.hub_id_pub)`,
+		  hub_id_pub = COALESCE(excluded.hub_id_pub, groups.hub_id_pub),
+		  pending_expires_at_ms = excluded.pending_expires_at_ms`,
 		g.GroupID, int(g.Kind), int(g.State), g.CreatedAtMs, g.HubURL, g.HubQUICURL,
-		nullableBytes(g.HubDeviceID), nullableBytes(g.HubIDPub))
+		nullableBytes(g.HubDeviceID), nullableBytes(g.HubIDPub), g.PendingExpiresAtMs)
 	if err != nil {
 		return fmt.Errorf("localstore: upsert group: %w", err)
+	}
+	return nil
+}
+
+// SaveSharedGroup stores the single active shared group. It replaces a
+// different shared group instead of merging memberships, preserving the
+// "at most one shared group per device" rule. Group identity and hub
+// coordinates are validated through HubBinding.Validate.
+func (s *Store) SaveSharedGroup(ctx context.Context, g Group) error {
+	if g.Kind != GroupShared {
+		return errors.New("localstore: SaveSharedGroup requires a shared group")
+	}
+	b := HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL,
+		DeviceID: g.HubDeviceID, IDPub: g.HubIDPub, GroupID: g.GroupID}
+	if err := b.Validate(); err != nil {
+		return err
+	}
+	old, hadOld, err := s.SharedGroup(ctx, false)
+	if err != nil {
+		return err
+	}
+	if err := s.UpsertGroup(ctx, g); err != nil {
+		return err
+	}
+	if hadOld && !bytes.Equal(old.GroupID, g.GroupID) {
+		if err := s.DeleteGroup(ctx, old.GroupID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -105,9 +142,10 @@ func (s *Store) getGroupLocked(ctx context.Context, groupID []byte) (Group, erro
 	var kind, state int
 	var hubDevice, hubPub []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT group_id, kind, state, created_at_ms, hub_url, hub_quic_url, hub_device_id, hub_id_pub
+		SELECT group_id, kind, state, created_at_ms, hub_url, hub_quic_url, hub_device_id, hub_id_pub, pending_expires_at_ms
 		FROM groups WHERE group_id = ?`, groupID).
-		Scan(&g.GroupID, &kind, &state, &g.CreatedAtMs, &g.HubURL, &g.HubQUICURL, &hubDevice, &hubPub)
+		Scan(&g.GroupID, &kind, &state, &g.CreatedAtMs, &g.HubURL, &g.HubQUICURL, &hubDevice, &hubPub,
+			&g.PendingExpiresAtMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, ErrNotFound
 	}
@@ -124,7 +162,7 @@ func (s *Store) getGroupLocked(ctx context.Context, groupID []byte) (Group, erro
 func (s *Store) ListGroups(ctx context.Context, includeInactive bool) ([]Group, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	query := `SELECT group_id, kind, state, created_at_ms, hub_url, hub_quic_url, hub_device_id, hub_id_pub FROM groups`
+	query := `SELECT group_id, kind, state, created_at_ms, hub_url, hub_quic_url, hub_device_id, hub_id_pub, pending_expires_at_ms FROM groups`
 	if !includeInactive {
 		query += ` WHERE state = 0`
 	}
@@ -139,7 +177,7 @@ func (s *Store) ListGroups(ctx context.Context, includeInactive bool) ([]Group, 
 		var g Group
 		var kind, state int
 		if err := rows.Scan(&g.GroupID, &kind, &state, &g.CreatedAtMs, &g.HubURL, &g.HubQUICURL,
-			&g.HubDeviceID, &g.HubIDPub); err != nil {
+			&g.HubDeviceID, &g.HubIDPub, &g.PendingExpiresAtMs); err != nil {
 			return nil, fmt.Errorf("localstore: scan group: %w", err)
 		}
 		g.Kind, g.State = GroupKind(kind), GroupState(state)
@@ -156,7 +194,7 @@ func (s *Store) SetGroupState(ctx context.Context, groupID []byte, state GroupSt
 	if len(groupID) != ids.GroupIDSize {
 		return fmt.Errorf("localstore: group_id is %d bytes", len(groupID))
 	}
-	if state != GroupActive && state != GroupLeft && state != GroupRevoked {
+	if state != GroupActive && state != GroupLeft && state != GroupRevoked && state != GroupPending {
 		return fmt.Errorf("localstore: unknown group state %d", state)
 	}
 	s.mu.Lock()
@@ -164,6 +202,24 @@ func (s *Store) SetGroupState(ctx context.Context, groupID []byte, state GroupSt
 	res, err := s.db.ExecContext(ctx, `UPDATE groups SET state = ? WHERE group_id = ?`, int(state), groupID)
 	if err != nil {
 		return fmt.Errorf("localstore: set group state: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetPendingExpiresAt sets the deadline for an unpaired pending local group.
+func (s *Store) SetPendingExpiresAt(ctx context.Context, groupID []byte, expiresAtMs int64) error {
+	if len(groupID) != ids.GroupIDSize {
+		return fmt.Errorf("localstore: group_id is %d bytes", len(groupID))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE groups SET pending_expires_at_ms = ? WHERE group_id = ?`, expiresAtMs, groupID)
+	if err != nil {
+		return fmt.Errorf("localstore: set pending expiry: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound

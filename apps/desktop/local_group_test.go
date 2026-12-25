@@ -55,7 +55,7 @@ func TestCreateLocalGroupCreatesUsableLANInvitation(t *testing.T) {
 		t.Fatalf("local invitation must not carry server coordinates: %+v", parsed)
 	}
 	g, err := app.store.GetGroup(context.Background(), parsed.GroupID)
-	if err != nil || g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupActive {
+	if err != nil || g.Kind != localstore.GroupLocalPair || g.State != localstore.GroupPending {
 		t.Fatalf("local group = %+v, err=%v", g, err)
 	}
 }
@@ -69,7 +69,7 @@ func TestRevokeFromLocalGroupRemovesDeviceFromLocalStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := env.app.store.ListGroups(context.Background(), false)
+	groups, err := env.app.store.ListGroups(context.Background(), true)
 	if err != nil || len(groups) != 1 {
 		t.Fatalf("local groups = %+v, err=%v", groups, err)
 	}
@@ -78,6 +78,14 @@ func TestRevokeFromLocalGroupRemovesDeviceFromLocalStore(t *testing.T) {
 		IDPub: peer.Ed25519Public, XPub: peer.X25519Public, Capabilities: 1, JoinedAtMs: 1,
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if err := env.app.store.SetGroupState(context.Background(), groups[0].GroupID, localstore.GroupActive); err != nil {
+		t.Fatal(err)
+	}
+	if rt := env.app.syncRT.Load(); rt != nil && rt.service != nil {
+		if err := rt.service.RefreshGroups(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := env.app.RevokeDevice(hex.EncodeToString(peer.DeviceID)); err != nil {
 		t.Fatalf("RevokeDevice: %v", err)

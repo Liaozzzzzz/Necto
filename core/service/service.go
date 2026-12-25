@@ -169,6 +169,18 @@ func (m GroupKeyRing) PruneGroupKeysBelow(groupID []byte, epoch uint32) {
 	}
 }
 
+// DeleteGroup forgets every epoch key for one group in this in-memory ring.
+func (m GroupKeyRing) DeleteGroup(groupID []byte) {
+	mapKeyRingMu.Lock()
+	defer mapKeyRingMu.Unlock()
+	k := hex.EncodeToString(groupID)
+	for epoch, key := range m[k] {
+		clear(key)
+		delete(m[k], epoch)
+	}
+	delete(m, k)
+}
+
 // PruneGroupKeysExcept keeps only the listed epochs for one group.
 func (m GroupKeyRing) PruneGroupKeysExcept(groupID []byte, keep map[uint32]struct{}) {
 	mapKeyRingMu.Lock()

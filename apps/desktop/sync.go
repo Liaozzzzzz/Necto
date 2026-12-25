@@ -88,14 +88,24 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 	if revoked {
 		return nil
 	}
-	allGroups, err := a.store.ListGroups(ctx, false)
+	allGroups, err := a.store.ListGroups(ctx, true)
 	if err != nil {
 		return err
 	}
 	var activeGroups []localstore.Group
 	var binding localstore.HubBinding
 	foundShared, localOnly := false, false
+	nowMs := a.now().UnixMilli()
 	for _, g := range allGroups {
+		// Pending local groups are invitation targets until the second device
+		// is admitted. They still need a runtime (to issue that invitation) but
+		// do not fan out or appear as active GroupContexts.
+		if g.State != localstore.GroupActive && g.State != localstore.GroupPending {
+			continue
+		}
+		if g.State == localstore.GroupPending && g.PendingExpiresAtMs > 0 && g.PendingExpiresAtMs <= nowMs {
+			continue
+		}
 		if g.Kind == localstore.GroupShared && !hubEnabled {
 			continue
 		}
