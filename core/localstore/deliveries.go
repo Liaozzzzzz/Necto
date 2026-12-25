@@ -25,12 +25,16 @@ const (
 	// (permission or catch-up policy). It is terminal and distinct from a
 	// transport failure.
 	DeliveryRejected DeliveryState = 6
+	// DeliveryExpired means the copy's TTL elapsed before any receiver
+	// acknowledgement. It is terminal and distinct from a transport failure
+	// so a manual retry cannot revive an expired copy.
+	DeliveryExpired DeliveryState = 7
 )
 
 // Terminal reports whether no further retry should be scheduled.
 func (s DeliveryState) Terminal() bool {
 	return s == DeliveryAcked || s == DeliverySkipped || s == DeliveryFailed ||
-		s == DeliveryStored || s == DeliveryRejected
+		s == DeliveryStored || s == DeliveryRejected || s == DeliveryExpired
 }
 
 // Delivery is one per-recipient state for a local event. MsgID links it back
@@ -64,7 +68,7 @@ func (d Delivery) Validate() error {
 	}
 	switch d.State {
 	case DeliveryQueued, DeliverySent, DeliveryAcked, DeliverySkipped, DeliveryFailed,
-		DeliveryStored, DeliveryRejected:
+		DeliveryStored, DeliveryRejected, DeliveryExpired:
 	default:
 		return fmt.Errorf("localstore: unknown delivery state %d", d.State)
 	}
@@ -540,13 +544,13 @@ func (s *Store) FailDeliveriesForPeerInGroup(ctx context.Context, groupID, peerI
 	return n, nil
 }
 
-// ExpireDeliveries marks pending deliveries past their retry window failed.
+// ExpireDeliveries marks pending deliveries past their retry window expired.
 func (s *Store) ExpireDeliveries(ctx context.Context, nowMs int64) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE deliveries
-		   SET state = 4, next_try_ms = 0, updated_at_ms = ?,
+		   SET state = 7, next_try_ms = 0, updated_at_ms = ?,
 		       last_error = 'delivery retry window expired'
 		 WHERE state IN (0,1) AND expires_at_ms <= ?`, nowMs, nowMs)
 	if err != nil {
@@ -661,7 +665,7 @@ func (s *Store) retryDelivery(ctx context.Context, eventID, groupID, peerID []by
 		 WHERE event_id = ? AND peer_id = ?`
 	args := []any{nextTryMs, nowMs, expiresAtMs, eventID, peerID}
 	if retryableOnly {
-		query += ` AND state NOT IN (2, 3, 5, 6)`
+		query += ` AND state NOT IN (2, 3, 5, 6, 7)`
 	}
 	if len(groupID) == ids.GroupIDSize {
 		query += ` AND group_id = ?`

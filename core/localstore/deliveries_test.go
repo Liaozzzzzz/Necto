@@ -3,6 +3,7 @@ package localstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -84,7 +85,7 @@ func TestDeliveryExpiryAndHubRejection(t *testing.T) {
 		t.Fatalf("expire deliveries = %d, %v", n, err)
 	}
 	rows, _ := st.DeliveriesForEvent(ctx, eventID)
-	if rows[0].State != DeliveryFailed || rows[0].LastError == "" {
+	if rows[0].State != DeliveryExpired || rows[0].LastError == "" {
 		t.Fatalf("expired delivery = %+v", rows[0])
 	}
 	if due, err := st.PendingDeliveryMessages(ctx, 2000, 10); err != nil || len(due) != 0 {
@@ -262,5 +263,33 @@ func TestRetryRetryableDeliveryLeavesAckedGroupCopiesTerminal(t *testing.T) {
 	}
 	if states[string(groupB)] != DeliveryQueued {
 		t.Fatalf("failed group copy was not reset: %+v", states)
+	}
+}
+
+func TestRetryRetryableDeliveryDoesNotReviveAnExpiredCopy(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	eventID := bytes.Repeat([]byte{0x81}, 16)
+	msgID := bytes.Repeat([]byte{0x82}, 16)
+	peer := bytes.Repeat([]byte{0x83}, 16)
+	if err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
+		MsgID: msgID, GroupID: bytes.Repeat([]byte{0x84}, 16), Kind: "clip",
+		Payload: []byte{0xa0}, CreatedAtMs: 1000,
+	}, eventID, [][]byte{peer}, 1100, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ExpireDeliveries(ctx, 2000); err != nil || n != 1 {
+		t.Fatalf("expire deliveries = %d, %v", n, err)
+	}
+	changed, err := st.RetryRetryableDelivery(ctx, eventID, peer, 3000, 3000, 9000)
+	if changed || !errors.Is(err, ErrNotFound) {
+		t.Fatalf("manual retry revived an expired copy: changed=%v err=%v", changed, err)
+	}
+	rows, err := st.DeliveriesForEvent(ctx, eventID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expired rows = %+v, %v", rows, err)
+	}
+	if rows[0].State != DeliveryExpired || rows[0].ExpiresAtMs != 2000 {
+		t.Fatalf("expired copy was rewritten: %+v", rows[0])
 	}
 }

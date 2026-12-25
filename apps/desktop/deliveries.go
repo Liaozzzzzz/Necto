@@ -39,6 +39,8 @@ func deliveryStateName(state localstore.DeliveryState) string {
 		return "skipped"
 	case localstore.DeliveryFailed:
 		return "failed"
+	case localstore.DeliveryExpired:
+		return "expired"
 	case localstore.DeliveryStored:
 		return "stored"
 	case localstore.DeliveryRejected:
@@ -104,6 +106,9 @@ func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery
 			skipped = true
 		case localstore.DeliveryRejected:
 			rejected = true
+		case localstore.DeliveryExpired:
+			expired = true
+			expiredRows++
 		case localstore.DeliveryFailed:
 			if strings.Contains(strings.ToLower(row.LastError), "expired") {
 				expired = true

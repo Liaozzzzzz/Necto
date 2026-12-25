@@ -23,7 +23,7 @@ func (s *Store) PruneSettledLedgers(ctx context.Context, cutoffMs int64) (int64,
 	}
 	var total int64
 	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM outbox WHERE state IN (2, 3) AND created_at_ms < ?`, cutoffMs)
+		`DELETE FROM outbox WHERE state IN (2, 3, 4) AND created_at_ms < ?`, cutoffMs)
 	if err != nil {
 		return total, fmt.Errorf("localstore: prune outbox: %w", err)
 	}
@@ -32,7 +32,7 @@ func (s *Store) PruneSettledLedgers(ctx context.Context, cutoffMs int64) (int64,
 
 	res, err = s.db.ExecContext(ctx, `
 		DELETE FROM deliveries
-		 WHERE state IN (2, 3, 4, 5, 6) AND updated_at_ms < ?`, cutoffMs)
+		 WHERE state IN (2, 3, 4, 5, 6, 7) AND updated_at_ms < ?`, cutoffMs)
 	if err != nil {
 		return total, fmt.Errorf("localstore: prune deliveries: %w", err)
 	}

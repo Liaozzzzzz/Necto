@@ -128,3 +128,26 @@ func TestPruneSettledLedgersKeepsPendingRows(t *testing.T) {
 		t.Fatalf("recent acked row pruned: %v", err)
 	}
 }
+
+func TestPruneSettledLedgersDropsExpiredOutboxPayloads(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	old := now - 40*24*int64(time.Hour/time.Millisecond)
+	msgExpired := []byte("bbbbbbbbbbbbbbbb")
+	if err := st.EnqueueOutbox(ctx, OutboxEntry{
+		MsgID: msgExpired, GroupID: bytes.Repeat([]byte{0x74}, 16), Kind: "clip",
+		Payload: []byte("expired-copy"), CreatedAtMs: old, ExpiresAtMs: old + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ExpireOutbox(ctx, now); err != nil || n != 1 {
+		t.Fatalf("expire outbox = %d, %v", n, err)
+	}
+	if n, err := st.PruneSettledLedgers(ctx, LedgerCutoff(now, DefaultLedgerRetentionDays)); err != nil || n != 1 {
+		t.Fatalf("prune expired outbox = %d, %v", n, err)
+	}
+	if _, err := st.GetOutbox(ctx, msgExpired); !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("expired outbox payload survived prune: %v", err)
+	}
+}
