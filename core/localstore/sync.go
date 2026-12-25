@@ -47,45 +47,6 @@ func (s *Store) HasGroupSeen(ctx context.Context, groupID, msgID []byte, nowMs i
 	return true, nil
 }
 
-// RecordSeen records an inbound message id until expiresAtMs. It uses the
-// legacy zero group for callers that do not yet carry a group context. Re-recording the
-// same id extends its expiry (upsert).
-func (s *Store) RecordSeen(ctx context.Context, msgID []byte, seenAtMs, expiresAtMs int64) error {
-	if len(msgID) != 16 {
-		return fmt.Errorf("localstore: msg_id is %d bytes, want 16", len(msgID))
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO seen_messages(group_id, msg_id, seen_at_ms, expires_at_ms)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(group_id, msg_id) DO UPDATE SET
-		  seen_at_ms = excluded.seen_at_ms,
-		  expires_at_ms = excluded.expires_at_ms`,
-		zeroGroupID, msgID, seenAtMs, expiresAtMs)
-	if err != nil {
-		return fmt.Errorf("localstore: record seen message: %w", err)
-	}
-	return nil
-}
-
-// HasSeen reports whether msgID is recorded and not expired at nowMs.
-func (s *Store) HasSeen(ctx context.Context, msgID []byte, nowMs int64) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var one int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT 1 FROM seen_messages WHERE group_id = ? AND msg_id = ? AND expires_at_ms > ?`,
-		zeroGroupID, msgID, nowMs).Scan(&one)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return false, fmt.Errorf("localstore: query seen message: %w", err)
-	}
-	return true, nil
-}
-
 // PruneSeen deletes seen rows whose expiry is at/before nowMs.
 func (s *Store) PruneSeen(ctx context.Context, nowMs int64) (int64, error) {
 	s.mu.Lock()

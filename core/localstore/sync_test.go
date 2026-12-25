@@ -1,6 +1,7 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"testing"
 )
@@ -8,41 +9,42 @@ import (
 func TestSeenMessagesPersistence(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	group := bytes.Repeat([]byte{0x40}, 16)
 	msgID := make([]byte, 16)
 	msgID[0] = 7
-	ok, err := st.HasSeen(ctx, msgID, 100)
+	ok, err := st.HasGroupSeen(ctx, group, msgID, 100)
 	if err != nil || ok {
 		t.Fatalf("HasSeen before insert = %v, %v", ok, err)
 	}
-	if err := st.RecordSeen(ctx, msgID, 100, 1000); err != nil {
+	if err := st.RecordGroupSeen(ctx, group, msgID, 100, 1000); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := st.HasSeen(ctx, msgID, 999); err != nil || !ok {
+	if ok, err := st.HasGroupSeen(ctx, group, msgID, 999); err != nil || !ok {
 		t.Fatalf("HasSeen before expiry = %v, %v", ok, err)
 	}
 	// Expiry is exclusive: at expires_at exactly the row no longer matches.
-	if ok, err := st.HasSeen(ctx, msgID, 1000); err != nil || ok {
+	if ok, err := st.HasGroupSeen(ctx, group, msgID, 1000); err != nil || ok {
 		t.Fatalf("HasSeen at expiry = %v, %v", ok, err)
 	}
-	if err := st.RecordSeen(ctx, msgID, 500, 5000); err != nil {
+	if err := st.RecordGroupSeen(ctx, group, msgID, 500, 5000); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := st.HasSeen(ctx, msgID, 4000); !ok {
+	if ok, _ := st.HasGroupSeen(ctx, group, msgID, 4000); !ok {
 		t.Fatal("upsert did not extend expiry")
 	}
 	if n, err := st.PruneSeen(ctx, 6000); err != nil || n != 1 {
 		t.Fatalf("PruneSeen = %d, %v", n, err)
 	}
-	if ok, _ := st.HasSeen(ctx, msgID, 4000); ok {
+	if ok, _ := st.HasGroupSeen(ctx, group, msgID, 4000); ok {
 		t.Fatal("pruned seen message still visible")
 	}
-	if err := st.RecordSeen(ctx, make([]byte, 15), 1, 2); err == nil {
+	if err := st.RecordGroupSeen(ctx, group, make([]byte, 15), 1, 2); err == nil {
 		t.Error("short msg_id accepted")
 	}
 	// Seen rows survive reopening the database.
 	msg2 := make([]byte, 16)
 	msg2[0] = 9
-	if err := st.RecordSeen(ctx, msg2, 1, 1_000_000); err != nil {
+	if err := st.RecordGroupSeen(ctx, group, msg2, 1, 1_000_000); err != nil {
 		t.Fatal(err)
 	}
 	path := st.Path()
@@ -52,7 +54,7 @@ func TestSeenMessagesPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st2.Close()
-	if ok, err := st2.HasSeen(ctx, msg2, 2); err != nil || !ok {
+	if ok, err := st2.HasGroupSeen(ctx, group, msg2, 2); err != nil || !ok {
 		t.Fatalf("seen row lost after reopen: %v, %v", ok, err)
 	}
 }
