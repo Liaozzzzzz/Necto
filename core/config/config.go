@@ -220,7 +220,7 @@ func Default() Config {
 		Hub:    HubConfig{Enabled: true},
 		Network: NetworkConfig{
 			MDNS: true, ListenPort: 4433, MaxBlockStreams: 16,
-			ConnectTimeoutMs: 2000, IdleTimeoutS: 60, HeartbeatS: 20,
+			ConnectTimeoutMs: 2000, IdleTimeoutS: 15, HeartbeatS: 5,
 		},
 		Clipboard: ClipboardConfig{
 			Enabled: true, PollIntervalMs: 750, MaxCaptureBytes: 64 << 20,

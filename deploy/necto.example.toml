@@ -15,8 +15,9 @@ mdns = true
 listen_port = 4433
 max_block_streams = 16
 connect_timeout_ms = 2000
-idle_timeout_s = 60
-heartbeat_s = 20
+# 在线状态由连接和心跳决定：静默超过 idle_timeout_s 即视为离线并广播。
+idle_timeout_s = 15
+heartbeat_s = 5
 
 [clipboard]
 enabled = true

@@ -205,6 +205,9 @@ func run(args []string) error {
 		QueueBatch:            cfg.Queue.EnvelopeBatch,
 		DefaultTTLMs:          uint64(cfg.Queue.EnvelopeTTLHours) * uint64(time.Hour/time.Millisecond),
 		MaxEnvelopesPerDevice: cfg.Queue.MaxEnvelopesPerDevice,
+		// The same network timeout the QUIC hub uses also bounds how long a
+		// silent WSS member keeps its slot in the online map.
+		IdleTimeout: time.Duration(cfg.Network.IdleTimeoutS) * time.Second,
 	})
 	if err != nil {
 		return err

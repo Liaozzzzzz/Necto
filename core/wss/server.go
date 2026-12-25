@@ -54,11 +54,12 @@ const (
 	// DevList broadcasts (protocol.md §7.7: at most one per 5 s in P0).
 	DefaultDevListThrottle = 5 * time.Second
 	// DefaultIdleTimeout bounds how long an authenticated session may stay
-	// silent before the hub closes it. Clients send a transport PING every
-	// 20 s, so 120 s is six missed heartbeats: a device that lost its network
-	// without a FIN (NAT rebinding, laptop lid, phone radio off) is removed
-	// from the online list instead of staying "online" forever. The QUIC
-	// transport enforces the same bound through MaxIdleTimeout.
+	// silent before the hub closes it. It is the conservative library default;
+	// nectod overrides it with network.idle_timeout_s (15 s by default) so a
+	// device that lost its network without a FIN (NAT rebinding, laptop lid,
+	// phone radio off) leaves the online list after a few missed heartbeats.
+	// The QUIC transport enforces the same configured bound through
+	// MaxIdleTimeout.
 	DefaultIdleTimeout = 120 * time.Second
 	// DefaultPendingIdleTimeout is the same bound for needs_pairing sessions,
 	// which may legitimately pause while the user compares a six-digit code.
