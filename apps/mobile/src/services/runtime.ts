@@ -3285,6 +3285,10 @@ export class MobileRuntime {
     for (const group of localGroups) {
       for (const session of this.directSessions) {
         if (!sameBytes(session.hub.deviceId, target)) continue;
+        // Local-pair traffic never goes through the server relay. Even though
+        // the leave notice is sealed with the group key, it must not use a
+        // relay-origin session: A.11 only allows already connected LAN sessions.
+        if (this.directSessionOrigins.get(session) === 'relay') continue;
         try { session.sendLocalGroupLeave(target, decodeBase64(group.id)); } catch { /* offline */ }
       }
     }

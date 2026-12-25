@@ -340,3 +340,48 @@ test('removing server access keeps a simultaneous local pair with the same peer'
   expect(internal.groups.map(group => group.kind)).toEqual(['shared']);
   expect(runtime.getSnapshot().deviceConnections?.[toHex(target.deviceId)]).toBeUndefined();
 });
+
+test('local leave notices are only sent over connected LAN sessions', async () => {
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  const target = generateIdentity();
+  const internal = runtime as unknown as any;
+  internal.identity = identity;
+  internal.groups = [{
+    id: encodeBase64(new Uint8Array(16).fill(9)),
+    kind: 'local',
+    binding: {
+      url: 'ws://local-group.invalid:9/ws/v1',
+      deviceId: encodeBase64(identity.deviceId),
+      ed25519Public: encodeBase64(identity.ed25519Public),
+      groupId: encodeBase64(new Uint8Array(16).fill(9)),
+    },
+    state: {
+      nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+      seenMessageIds: [], seenEventIds: [],
+      peers: [{
+        deviceId: target.deviceId, name: 'PC', online: true, platform: 1, capabilities: 1,
+        idPub: target.ed25519Public, xPub: target.x25519Public,
+      }],
+    },
+  }];
+  internal.primaryGroupId = internal.groups[0].id;
+  const session = (origin: string) => {
+    const value = {
+      hub: {deviceId: target.deviceId},
+      sendLocalGroupLeave: jest.fn(),
+      stop: jest.fn(async () => undefined),
+    };
+    internal.directSessionOrigins.set(value, origin);
+    return value;
+  };
+  const relay = session('relay');
+  const lan = session('lan');
+  internal.directSessions = new Set([relay, lan]);
+  internal.directOnlineIds = new Set([toHex(target.deviceId)]);
+
+  await runtime.unpairLocalDevice(toHex(target.deviceId));
+
+  expect(lan.sendLocalGroupLeave).toHaveBeenCalled();
+  expect(relay.sendLocalGroupLeave).not.toHaveBeenCalled();
+});
