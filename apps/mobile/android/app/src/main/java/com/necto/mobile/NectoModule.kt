@@ -281,10 +281,10 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
      * ChunkFrame JSON crosses the bridge one chunk at a time.
      */
     @ReactMethod
-    fun prepareSharedFile(id: String, knotKeyBase64: String, transferIDBase64: String, promise: Promise) = onIo(promise) {
+    fun prepareSharedFile(id: String, groupKeyBase64: String, transferIDBase64: String, promise: Promise) = onIo(promise) {
         val file = ShareInbox.fileFor(reactApplicationContext, id)
         if (!file.exists()) throw IllegalStateException("shared file no longer exists")
-        val result = QuicBridgeNative.nativeFileOpen(file.absolutePath, knotKeyBase64, transferIDBase64)
+        val result = QuicBridgeNative.nativeFileOpen(file.absolutePath, groupKeyBase64, transferIDBase64)
         val parts = result.split("\n", limit = 2)
         Arguments.createMap().apply {
             putDouble("handle", parts[0].toDouble())

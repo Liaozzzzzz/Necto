@@ -19,7 +19,7 @@ object QuicBridgeNative {
     @JvmStatic external fun nativeWrite(stream: Long, data: ByteArray)
     @JvmStatic external fun nativeExportKeyingMaterial(conn: Long, label: String, length: Int): ByteArray
     @JvmStatic external fun nativeClose(handle: Long)
-    @JvmStatic external fun nativeFileOpen(path: String, knotKeyBase64: String, transferIDBase64: String): String
+    @JvmStatic external fun nativeFileOpen(path: String, groupKeyBase64: String, transferIDBase64: String): String
     @JvmStatic external fun nativeFileNext(handle: Long): String?
     @JvmStatic external fun nativeFileFinish(handle: Long, name: String, mime: String, epoch: Int, createdAtMs: Long): String
     @JvmStatic external fun nativeFileClose(handle: Long)

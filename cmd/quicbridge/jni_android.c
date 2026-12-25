@@ -22,7 +22,7 @@ extern int nectoQuicWrite(uint64_t stream, uint8_t *buf, int length, char **errO
 extern int nectoQuicExportKeyingMaterial(uint64_t conn, char *label, int length, uint8_t *outBuf, char **errOut);
 extern int nectoQuicClose(uint64_t handle);
 extern void nectoQuicFreeString(char *value);
-extern int nectoFileOpen(char *path, char *knotKeyB64, char *transferIDB64,
+extern int nectoFileOpen(char *path, char *groupKeyB64, char *transferIDB64,
                          uint64_t *outHandle, uint64_t *outSize, char **errOut);
 extern int nectoFileNext(uint64_t handle, char **outJSON, char **errOut);
 extern int nectoFileFinish(uint64_t handle, char *name, char *mime, uint32_t epoch,
@@ -257,22 +257,22 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeClose(
 
 JNIEXPORT jstring JNICALL
 Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileOpen(
-    JNIEnv *env, jclass clazz, jstring pathValue, jstring knotKeyValue, jstring transferIDValue) {
+    JNIEnv *env, jclass clazz, jstring pathValue, jstring groupKeyValue, jstring transferIDValue) {
   (void)clazz;
   char *path = bridgeCopyJString(env, pathValue);
-  char *knotKey = bridgeCopyJString(env, knotKeyValue);
+  char *groupKey = bridgeCopyJString(env, groupKeyValue);
   char *transferID = bridgeCopyJString(env, transferIDValue);
   uint64_t handle = 0;
   uint64_t size = 0;
   char *err = NULL;
   int rc = -1;
-  if (path != NULL && knotKey != NULL && transferID != NULL) {
-    rc = nectoFileOpen(path, knotKey, transferID, &handle, &size, &err);
+  if (path != NULL && groupKey != NULL && transferID != NULL) {
+    rc = nectoFileOpen(path, groupKey, transferID, &handle, &size, &err);
   } else {
     bridgeThrow(env, "quicbridge: file open requires path and keys", NULL);
   }
   free(path);
-  free(knotKey);
+  free(groupKey);
   free(transferID);
   if (rc != 0) {
     bridgeThrow(env, "quicbridge: file open failed", err);
