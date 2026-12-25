@@ -71,7 +71,7 @@
 | 1 | §10「TTL 到即本地标记 expired **并删除待发 copy**」 | 只标 `state=4`，清理 SQL 为 `state IN (2,3)` → 过期密文永久驻留 | `core/localstore/prune.go:26`、`core/localstore/outbox.go:169-179` |
 | 2 | §10「过期后…不重发」 | `retryableOnly` 排除集 `(2,3,5,6)` 不含 4，且重写 `expires_at_ms` → 手动重试复活过期副本并重开 7d 窗口；§4.2 的 `expired` 无独立枚举，靠 `last_error` 字符串嗅探 | `core/localstore/deliveries.go:657-665`、`apps/desktop/deliveries.go:107-113` |
 | 3 | §5.3「幂等必须跨重启保留」的收敛含义 | `RecordItemAction` 与 `PutItemState` 是两次独立提交：崩溃落在两者之间时，重投副本命中 dedupe 直接 ack（`if !recorded { return false, nil }`），该状态动作在本机**永久丢失** | `core/service/itemstate.go:214-231`、`core/localstore/items.go:343-350` |
-| 4 | §8.2/§16 逐设备内容权限 | 状态 fan-out 收件人 = 组内 active 成员 − self，**未过** `contentSendAllowed`（内容路径有） | `core/service/itemstate.go:75-84` |
+| 4 | §16 逐设备内容权限（**已确认不约束 ItemState**） | 状态 fan-out 收件人 = 组内 active 成员 − self，**未过** `contentSendAllowed`（内容路径有）——2026-12-25 决策：内容权限只控制内容同步，不约束 ItemState 控制元数据，保持现状 | `core/service/itemstate.go:75-84` |
 | 5 | §5.1/A.4 两层去重互不代替 | `clip_events` 上另有**不带组维度**的 `(origin, seq, content_id)` 持久去重：某组被跳过导致计数器漂移时，同内容不同 item 的两条 copy 可能被误判 duplicate | `core/localstore/remote.go:179-191` |
 | 6 | §10 状态事件与内容 copy 走同一队列/TTL | 移动端无 `item_state` outbox：直发 + 重连时重放，无"过期即弃" | `apps/mobile/src/services/runtime.ts:5196-5218, 5248-5261` |
 | 7 | A.11「向**已连接的直连会话**发送」+ §6.3 本地流量不经服务器 | 移动端向 target 的全部 directSessions 发解除通知，含 relay 源（`directSessionOrigins` 已有记录却未用于过滤） | `apps/mobile/src/services/runtime.ts:3227-3231` |

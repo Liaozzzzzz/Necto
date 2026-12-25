@@ -65,7 +65,9 @@ func mergeItemState(st localstore.ItemState, m itemstate.ItemState) localstore.I
 }
 
 // sendItemStateToGroup seals one ItemState body under groupID and queues one
-// copy addressed to every other active member of that group.
+// copy addressed to every other active member of that group. ItemState is
+// group control metadata, not content: per-device content permissions gate
+// content copies only and deliberately do not filter these state events.
 func (s *Service) sendItemStateToGroup(ctx context.Context, groupID []byte, m itemstate.ItemState) error {
 	gc, ok := s.groupContext(groupID)
 	if !ok || gc.State != localstore.GroupActive {
