@@ -107,7 +107,18 @@ func (s *Service) handleClipAckEnvelope(ctx context.Context, client hubClient, e
 	if ack.Reason != nil {
 		reason = *ack.Reason
 	}
-	changed, err := s.store.AckDeliveryForGroup(ctx, ack.EventID, env.GroupID, env.Sender, uint8(ack.Result), reason, s.now().UnixMilli())
+	ackEventID := ack.EventID
+	if len(ack.OriginID) == ids.GroupIDSize {
+		// origin_id is the authoritative item identity. Prefer it over the
+		// legacy local event-id wire field so a sender can still settle the
+		// delivery even when a group copy used a different event id.
+		if item, itemErr := s.store.GetItem(ctx, s.identity.DeviceID, ack.OriginID); itemErr == nil {
+			ackEventID = item.EventID
+		} else if !errors.Is(itemErr, localstore.ErrNotFound) {
+			return itemErr
+		}
+	}
+	changed, err := s.store.AckDeliveryForGroup(ctx, ackEventID, env.GroupID, env.Sender, uint8(ack.Result), reason, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -246,6 +257,26 @@ func (s *Service) RetryDelivery(ctx context.Context, eventID string, peerID []by
 	}
 	nowMs := s.now().UnixMilli()
 	if _, err := s.store.RetryDelivery(ctx, u[:], peerID, nowMs, nowMs,
+		nowMs+clipDeliveryRetryTTLMs); err != nil {
+		return err
+	}
+	if s.onDeliveryChanged != nil {
+		s.onDeliveryChanged()
+	}
+	s.retryPendingDeliveries(ctx, true)
+	return nil
+}
+
+// RetryRetryableDelivery is the user-facing retry: it resets only group copies
+// that are still queued/sent/failed and leaves already successful, skipped or
+// deliberately rejected copies untouched.
+func (s *Service) RetryRetryableDelivery(ctx context.Context, eventID string, peerID []byte) error {
+	u, err := uuid.Parse(eventID)
+	if err != nil {
+		return fmt.Errorf("service: parse event id: %w", err)
+	}
+	nowMs := s.now().UnixMilli()
+	if _, err := s.store.RetryRetryableDelivery(ctx, u[:], peerID, nowMs, nowMs,
 		nowMs+clipDeliveryRetryTTLMs); err != nil {
 		return err
 	}

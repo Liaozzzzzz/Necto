@@ -219,3 +219,48 @@ func TestListEventsSentToPeer(t *testing.T) {
 		t.Fatal("short peer id accepted")
 	}
 }
+
+func TestRetryRetryableDeliveryLeavesAckedGroupCopiesTerminal(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	eventID := bytes.Repeat([]byte{0x71}, 16)
+	peer := bytes.Repeat([]byte{0x72}, 16)
+	groupA := bytes.Repeat([]byte{0x73}, 16)
+	groupB := bytes.Repeat([]byte{0x74}, 16)
+	msgA := bytes.Repeat([]byte{0x75}, 16)
+	msgB := bytes.Repeat([]byte{0x76}, 16)
+	for _, m := range []struct {
+		msgID   []byte
+		groupID []byte
+	}{{msgA, groupA}, {msgB, groupB}} {
+		if err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
+			MsgID: m.msgID, GroupID: m.groupID, Kind: "clip", Payload: []byte{0xa0},
+			CreatedAtMs: 1000,
+		}, eventID, [][]byte{peer}, 1100, 5000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changed, err := st.AckDeliveryForGroup(ctx, eventID, groupA, peer, 0, "", 1500); err != nil || !changed {
+		t.Fatalf("ack group A = %v, %v", changed, err)
+	}
+	if n, err := st.FailDeliveriesByMessage(ctx, msgB, "delivery retry window expired", 2000); err != nil || n != 1 {
+		t.Fatalf("fail group B = %d, %v", n, err)
+	}
+	if changed, err := st.RetryRetryableDelivery(ctx, eventID, peer, 3000, 3000, 9000); err != nil || !changed {
+		t.Fatalf("retry delivery = %v, %v", changed, err)
+	}
+	rows, err := st.DeliveriesForEvent(ctx, eventID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := make(map[string]DeliveryState, len(rows))
+	for _, row := range rows {
+		states[string(row.GroupID)] = row.State
+	}
+	if states[string(groupA)] != DeliveryAcked {
+		t.Fatalf("acked group copy was reset: %+v", states)
+	}
+	if states[string(groupB)] != DeliveryQueued {
+		t.Fatalf("failed group copy was not reset: %+v", states)
+	}
+}

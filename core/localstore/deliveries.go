@@ -618,19 +618,31 @@ func (s *Store) ackDelivery(ctx context.Context, eventID, groupID, peerID []byte
 	return n > 0, nil
 }
 
-// RetryDelivery resets one recipient's delivery for an immediate manual
-// resend, clearing its terminal state and giving it a fresh retry window. The
-// caller is responsible for sending the original outbox payload.
+// RetryDelivery force-resets every group copy for one recipient for a manual
+// resend. UI/device-level retry should use RetryRetryableDelivery so already
+// successful or deliberately rejected copies keep their terminal state.
 func (s *Store) RetryDelivery(ctx context.Context, eventID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
-	return s.retryDelivery(ctx, eventID, nil, peerID, nowMs, nextTryMs, expiresAtMs)
+	return s.retryDelivery(ctx, eventID, nil, peerID, nowMs, nextTryMs, expiresAtMs, false)
 }
 
-// RetryDeliveryForGroup resets one recipient's copy in one group.
+// RetryRetryableDelivery resets only queued/sent/failed copies for one
+// recipient, leaving acked, stored, skipped and rejected copies untouched.
+func (s *Store) RetryRetryableDelivery(ctx context.Context, eventID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
+	return s.retryDelivery(ctx, eventID, nil, peerID, nowMs, nextTryMs, expiresAtMs, true)
+}
+
+// RetryDeliveryForGroup force-resets one recipient's copies in one group.
 func (s *Store) RetryDeliveryForGroup(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
-	return s.retryDelivery(ctx, eventID, groupID, peerID, nowMs, nextTryMs, expiresAtMs)
+	return s.retryDelivery(ctx, eventID, groupID, peerID, nowMs, nextTryMs, expiresAtMs, false)
 }
 
-func (s *Store) retryDelivery(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
+// RetryRetryableDeliveryForGroup is the group-scoped form of
+// RetryRetryableDelivery.
+func (s *Store) RetryRetryableDeliveryForGroup(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64) (bool, error) {
+	return s.retryDelivery(ctx, eventID, groupID, peerID, nowMs, nextTryMs, expiresAtMs, true)
+}
+
+func (s *Store) retryDelivery(ctx context.Context, eventID, groupID, peerID []byte, nowMs, nextTryMs, expiresAtMs int64, retryableOnly bool) (bool, error) {
 	if len(eventID) != ids.MsgIDSize {
 		return false, fmt.Errorf("localstore: delivery event_id is %d bytes", len(eventID))
 	}
@@ -648,6 +660,9 @@ func (s *Store) retryDelivery(ctx context.Context, eventID, groupID, peerID []by
 		       expires_at_ms = ?, acked_at_ms = NULL, reason = NULL, last_error = NULL
 		 WHERE event_id = ? AND peer_id = ?`
 	args := []any{nextTryMs, nowMs, expiresAtMs, eventID, peerID}
+	if retryableOnly {
+		query += ` AND state NOT IN (2, 3, 5, 6)`
+	}
 	if len(groupID) == ids.GroupIDSize {
 		query += ` AND group_id = ?`
 		args = append(args, groupID)

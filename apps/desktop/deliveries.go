@@ -157,8 +157,8 @@ func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery
 	return out
 }
 
-// RetryEventDelivery resets one recipient's application-level delivery state
-// and immediately enqueues the original signed envelope to the hub again.
+// RetryEventDelivery resets only retryable group copies for one recipient and
+// immediately offers the original signed envelope(s) to the hub again.
 func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
@@ -168,7 +168,7 @@ func (a *DesktopApp) RetryEventDelivery(eventID, peerID string) error {
 	if err != nil || len(peer) != 16 {
 		return errors.New("无效的收件设备 ID")
 	}
-	if err := rt.service.RetryDelivery(context.Background(), eventID, peer); err != nil {
+	if err := rt.service.RetryRetryableDelivery(context.Background(), eventID, peer); err != nil {
 		return err
 	}
 	// RetryDelivery only re-offers the envelope to the hub. Wake the LAN

@@ -665,7 +665,8 @@ export function HistoryPage({
                           {(delivery.state === "acked" || delivery.state === "stored") && delivery.acked_at_ms > 0 && (
                             <p className="mt-0.5 text-[10px] text-faint">{formatDateTime(delivery.acked_at_ms)}</p>
                           )}
-                          {delivery.state !== "acked" && delivery.state !== "stored" && delivery.state !== "rejected" && (
+                          {delivery.state !== "acked" && delivery.state !== "stored" &&
+                            delivery.state !== "skipped" && delivery.state !== "rejected" && (
                             <button
                               type="button"
                               className="mt-1 block text-[10px] font-medium text-moss underline decoration-dotted underline-offset-2 disabled:opacity-50"

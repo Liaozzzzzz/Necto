@@ -3,13 +3,20 @@ package service
 import (
 	"bytes"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/liaozzzzzz/necto/core/clipboard"
+	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/identity"
+	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	clipsync "github.com/liaozzzzzz/necto/core/sync"
 )
 
 func deliveryStates(rows []localstore.Delivery) map[string]localstore.DeliveryState {
@@ -98,6 +105,57 @@ func TestClipAckPerRecipientDeliveryLedger(t *testing.T) {
 		if err != nil || len(list) != 1 || list[0].Preview != "fanout text" {
 			t.Fatalf("recipient history = %+v, %v", list, err)
 		}
+	}
+}
+
+func TestClipAckUsesOriginIDForDeliveryLookup(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	key := bytes.Repeat([]byte{0x68}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, key)
+	ev, err := a.svc.PublishText(ctx, "ack by item identity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.svc.EventDeliveries(ctx, ev.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("initial deliveries = %+v, %v", rows, err)
+	}
+	nowMs := time.Now().UnixMilli()
+	ack := clipboard.ClipAck{
+		// Deliberately not the local event id: origin_id must identify the item.
+		EventID:     bytes.Repeat([]byte{0xfe}, 16),
+		Origin:      aID.DeviceID,
+		OriginID:    eventOriginID(ev),
+		Seq:         ev.Seq,
+		Result:      clipboard.AckApplied,
+		AppliedAtMs: nowMs,
+	}
+	msgID, err := ids.NewMsgID(nowMs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := clipsync.SealClipAck(envelope.Header{
+		Version: envelope.Version, GroupID: h.rt.GroupID(), Epoch: h.rt.Epoch(),
+		Sender: bID.DeviceID, MsgID: msgID, SentAtMs: nowMs, TTLMs: 0,
+		Recipients: [][]byte{aID.DeviceID}, BodyType: protocol.MsgClipAck,
+	}, key, bID.Ed25519Private, ack, cryptorand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := a.ls.GetMember(ctx, h.rt.GroupID(), bID.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.handleClipAckEnvelope(ctx, &countingHubClient{}, env, key, peer); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = a.svc.EventDeliveries(ctx, ev.ID)
+	if err != nil || len(rows) != 1 || rows[0].State != localstore.DeliveryAcked {
+		t.Fatalf("origin-id ack did not settle the delivery: %+v, %v", rows, err)
 	}
 }
 
