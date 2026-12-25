@@ -1,6 +1,7 @@
 package com.necto.mobile
 
 import android.app.Application
+import android.preference.PreferenceManager
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -35,8 +36,22 @@ class MainApplication : Application(), ReactApplication {
   override val reactHost: ReactHost
     get() = getDefaultReactHost(applicationContext, reactNativeHost)
 
+  /**
+   * A wireless debug build carries a default Metro address. Do not overwrite a
+   * host the developer already picked in React Native's dev settings, so the
+   * in-app "Debug server host & port for device" setting can still override it.
+   */
+  private fun applyDefaultMetroHost() {
+    if (!BuildConfig.DEBUG || BuildConfig.NECTO_METRO_HOST.isEmpty()) return
+    val preferences = PreferenceManager.getDefaultSharedPreferences(this)
+    if (!preferences.contains("debug_http_host")) {
+      preferences.edit().putString("debug_http_host", BuildConfig.NECTO_METRO_HOST).apply()
+    }
+  }
+
   override fun onCreate() {
     super.onCreate()
+    applyDefaultMetroHost()
     SoLoader.init(this, OpenSourceMergedSoMapping)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted-in for the New Architecture, we load the native entry point for this app.

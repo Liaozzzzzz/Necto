@@ -35,6 +35,14 @@ extern int nectoFileUploadProgress(uint64_t handle, uint32_t *outChunks,
                                    uint64_t *outBytes, char **errOut);
 
 static void bridgeThrow(JNIEnv *env, const char *fallback, char *err) {
+  // ThrowNew leaves a pending Java exception. With CheckJNI, making another
+  // JNI call (such as NewByteArray) before returning aborts the process.
+  if ((*env)->ExceptionCheck(env)) {
+    if (err != NULL) {
+      nectoQuicFreeString(err);
+    }
+    return;
+  }
   const char *message = err != NULL ? err : fallback;
   jclass cls = (*env)->FindClass(env, "java/lang/IllegalStateException");
   if (cls != NULL) {
@@ -63,6 +71,9 @@ static char *bridgeCopyJString(JNIEnv *env, jstring value) {
 }
 
 static jbyteArray bridgeByteArray(JNIEnv *env, const uint8_t *data, int length) {
+  if (length < 0 || (*env)->ExceptionCheck(env)) {
+    return NULL;
+  }
   jbyteArray out = (*env)->NewByteArray(env, (jsize)length);
   if (out != NULL && length > 0) {
     (*env)->SetByteArrayRegion(env, out, 0, (jsize)length, (const jbyte *)data);
@@ -171,19 +182,19 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeRead(
   (void)clazz;
   if (maxLen <= 0 || maxLen > (16 << 20)) {
     bridgeThrow(env, "quicbridge: invalid read size", NULL);
-    return bridgeByteArray(env, NULL, 0);
+    return NULL;
   }
   uint8_t *buffer = (uint8_t *)malloc((size_t)maxLen);
   if (buffer == NULL) {
     bridgeThrow(env, "quicbridge: out of memory", NULL);
-    return bridgeByteArray(env, NULL, 0);
+    return NULL;
   }
   char *err = NULL;
   int n = nectoQuicRead((uint64_t)stream, buffer, (int)maxLen, &err);
   if (n < 0) {
-    bridgeThrow(env, "quicbridge: read failed", err);
     free(buffer);
-    return bridgeByteArray(env, NULL, 0);
+    bridgeThrow(env, "quicbridge: read failed", err);
+    return NULL;
   }
   jbyteArray out = bridgeByteArray(env, buffer, n);
   free(buffer);
@@ -221,26 +232,26 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeExportKeyingMaterial(
   (void)clazz;
   if (length <= 0 || length > 1024) {
     bridgeThrow(env, "quicbridge: invalid exporter length", NULL);
-    return bridgeByteArray(env, NULL, 0);
+    return NULL;
   }
   char *label = bridgeCopyJString(env, labelValue);
   if (label == NULL) {
     bridgeThrow(env, "quicbridge: missing exporter label", NULL);
-    return bridgeByteArray(env, NULL, 0);
+    return NULL;
   }
   uint8_t *out = (uint8_t *)malloc((size_t)length);
   if (out == NULL) {
     free(label);
     bridgeThrow(env, "quicbridge: out of memory", NULL);
-    return bridgeByteArray(env, NULL, 0);
+    return NULL;
   }
   char *err = NULL;
   int n = nectoQuicExportKeyingMaterial((uint64_t)conn, label, (int)length, out, &err);
   free(label);
   if (n < 0) {
-    bridgeThrow(env, "quicbridge: exporter failed", err);
     free(out);
-    return bridgeByteArray(env, NULL, 0);
+    bridgeThrow(env, "quicbridge: exporter failed", err);
+    return NULL;
   }
   jbyteArray result = bridgeByteArray(env, out, n);
   free(out);

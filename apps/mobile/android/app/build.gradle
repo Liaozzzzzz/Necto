@@ -2,6 +2,12 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+// Optional LAN Metro default for wireless debugging:
+//   ./gradlew assembleDebug -PnectoMetroHost=192.168.1.20:8081
+// The value is compiled into debug builds only and is used only when the
+// developer has not chosen a debug server host in React Native's dev settings.
+def nectoMetroHost = (project.findProperty("nectoMetroHost") ?: "").toString().trim()
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -96,6 +102,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            buildConfigField "String", "NECTO_METRO_HOST", groovy.json.JsonOutput.toJson(nectoMetroHost)
         }
         release {
             // Caution! In production, you need to generate your own keystore file.
@@ -103,6 +110,7 @@ android {
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            buildConfigField "String", "NECTO_METRO_HOST", '""'
         }
     }
 }

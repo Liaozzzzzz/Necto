@@ -251,6 +251,16 @@ scripts/build-release.sh --targets windows,macos,android,nas,docker --out dist/n
 
 macOS 桌面只能在 macOS 上构建；Linux 桌面不是当前目标。Android 的 QUIC 原生库由 `apps/mobile/scripts/build-quicbridge.sh` 构建到 `jniLibs`（产物不入库）。
 
+Android 无线调试包使用独立入口，产物位于 `dist/necto-wireless-debug/`：
+
+```sh
+make android-debug
+# 或
+npm run build:mobile
+```
+
+脚本会重建 QUIC 原生库，并把本机默认路由对应的局域网 IPv4 加上 `:8081` 写入 debug APK；可以用 `NECTO_METRO_HOST=192.168.1.20:8081` 覆盖默认 Metro 地址，用 `DEBUG_OUT=目录` 修改产物目录。调试包不内置 JS bundle，使用前在仓库根目录执行 `npm run dev:mobile` 启动监听 `0.0.0.0:8081` 的 Metro，并让手机和电脑连接到同一个 Wi-Fi。完整选项见 `scripts/build-android-debug.sh --help`。
+
 ### 测试
 
 ```sh
