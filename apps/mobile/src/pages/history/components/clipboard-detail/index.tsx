@@ -97,9 +97,17 @@ export function ClipboardDetail({
       ? '已跳过'
       : entry.deliveryState === 'failed'
         ? '发送失败'
-        : entry.direction === 'out' && entry.deliveryState === 'pending' ? '待发送' : '';
+        : entry.deliveryState === 'expired'
+          ? '已过期'
+          : entry.deliveryState === 'partial_expired'
+            ? '部分过期'
+            : entry.direction === 'out' && entry.deliveryState === 'pending' ? '待发送' : '';
   const deliveryReason = entry.deliveryReason?.startsWith('catch_up_disabled')
     ? '接收方关闭了重连补齐。'
+    : entry.deliveryReason?.startsWith('partial_expired')
+      ? '部分组副本已过期。'
+      : entry.deliveryReason?.startsWith('delivery_expired')
+        ? '投递已过期。'
     : entry.deliveryReason?.startsWith('receive_disabled')
       ? '接收方关闭了这类内容的接收。'
       : entry.deliveryReason?.startsWith('send_disabled')

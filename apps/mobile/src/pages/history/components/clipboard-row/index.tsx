@@ -59,6 +59,8 @@ export function ClipboardHistoryRow({
           {entry.direction === 'out' && entry.deliveryState === 'rejected' ? ' · 已拒绝' : ''}
           {entry.direction === 'out' && entry.deliveryState === 'delivered' ? ' · 已送达' : ''}
           {entry.direction === 'out' && entry.deliveryState === 'pending' ? ' · 待发送' : ''}
+          {entry.direction === 'out' && entry.deliveryState === 'expired' ? ' · 已过期' : ''}
+          {entry.direction === 'out' && entry.deliveryState === 'partial_expired' ? ' · 部分过期' : ''}
         </Text>
       </Pressable>
       <View style={styles.entryActions}>

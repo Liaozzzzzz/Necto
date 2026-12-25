@@ -122,3 +122,73 @@ test('outgoing registration creates one pending copy per group for a device', ()
   expect(entry.deliveryPeers[peer].copies[groupB].state).toBe('pending');
   expect(entry.deliveryState).toBe('pending');
 });
+
+test('an expired group copy becomes partial_expired when another group delivered', () => {
+  const {runtime, internal, peerA, primary, second} = setup();
+  const groupA = 'e1'.repeat(16);
+  const groupB = 'e2'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'two groups', atMs: Date.now(),
+    originId: primary, deliveryState: 'pending',
+    deliveryPeers: {
+      [peerA]: {state: 'pending', copies: {
+        [groupA]: {state: 'pending'},
+        [groupB]: {state: 'pending'},
+      }},
+    },
+    deliveryEventPeers: {[second]: peerA},
+  }];
+  const privateRuntime = runtime as unknown as {
+    pendingLocalText: any[];
+    expirePendingLocalOutbox(now: number): void;
+  };
+  privateRuntime.pendingLocalText = [
+    {id: 'a', groupId: groupA, eventId: primary, originId: primary, seq: 1,
+      text: 'two groups', createdAtMs: 1, expiresAtMs: 0},
+    {id: 'b', groupId: groupB, eventId: primary, originId: primary, seq: 1,
+      text: 'two groups', createdAtMs: 1, expiresAtMs: Date.now() + 60_000},
+  ];
+
+  internal.handleRemoteClipAck({...ack(peerA, second, 0), groupId: hexBytes(groupB)});
+  let entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peerA].copies[groupB].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('pending');
+
+  privateRuntime.expirePendingLocalOutbox(Date.now());
+  entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peerA].copies[groupA].state).toBe('expired');
+  expect(entry.deliveryPeers[peerA].copies[groupB].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('partial_expired');
+  expect(privateRuntime.pendingLocalText).toHaveLength(1);
+});
+
+test('all expired group copies aggregate to expired', () => {
+  const {runtime, internal, peerA, primary} = setup();
+  const groupA = 'f1'.repeat(16);
+  const groupB = 'f2'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'all expired', atMs: Date.now(),
+    originId: primary, deliveryState: 'pending',
+    deliveryPeers: {
+      [peerA]: {state: 'pending', copies: {
+        [groupA]: {state: 'pending'},
+        [groupB]: {state: 'pending'},
+      }},
+    },
+  }];
+  const privateRuntime = runtime as unknown as {
+    pendingLocalText: any[];
+    expirePendingLocalOutbox(now: number): void;
+  };
+  privateRuntime.pendingLocalText = [groupA, groupB].map((groupId, i) => ({
+    id: String(i), groupId, eventId: primary, originId: primary, seq: 1,
+    text: 'all expired', createdAtMs: 1, expiresAtMs: 0,
+  }));
+
+  privateRuntime.expirePendingLocalOutbox(Date.now());
+  const entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peerA].copies[groupA].state).toBe('expired');
+  expect(entry.deliveryPeers[peerA].copies[groupB].state).toBe('expired');
+  expect(entry.deliveryState).toBe('expired');
+  expect(privateRuntime.pendingLocalText).toHaveLength(0);
+});

@@ -433,10 +433,17 @@ function aggregateDeliveryStates(states: DeliveryCopyState[]): {
   if (states.some(item => item.state === undefined || item.state === 'pending')) {
     return {state: 'pending'};
   }
-  const rejected = states.find(item => item.state === 'rejected');
-  if (rejected) return {state: 'rejected', reason: rejected.reason};
+  const expired = states.filter(item => item.state === 'expired');
+  if (expired.length > 0 && expired.length < states.length) {
+    return {state: 'partial_expired', reason: 'partial_expired'};
+  }
+  if (expired.length > 0 && expired.length === states.length) {
+    return {state: 'expired', reason: 'delivery_expired'};
+  }
   const failed = states.find(item => item.state === 'failed');
   if (failed) return {state: 'failed', reason: failed.reason};
+  const rejected = states.find(item => item.state === 'rejected');
+  if (rejected) return {state: 'rejected', reason: rejected.reason};
   if (states.every(item => item.state === 'skipped')) return {state: 'skipped'};
   if (states.some(item => item.state === 'delivered')) return {state: 'delivered'};
   return {state: 'skipped'};
@@ -1264,6 +1271,7 @@ export class MobileRuntime {
           ...pending, groupId: canonicalGroupKey(pending.groupId),
         }));
       }
+      this.expirePendingLocalOutbox(Date.now());
       try {
         const rawRoutes = JSON.parse(await AsyncStorage.getItem(ROUTE_MEMORY_KEY) ?? '{}') as Record<string, unknown>;
         this.routeMemory = {};
@@ -3993,6 +4001,7 @@ export class MobileRuntime {
 
   private async queueLocalText(
     group: MobileRuntimeGroup, text: string, eventId: string, originId: string, seq: number,
+    peers?: DevicePeerRecord[],
   ): Promise<void> {
     if (this.pendingLocalText.some(entry => entry.groupId === group.id &&
         entry.eventId === eventId && entry.seq === seq)) return;
@@ -4001,12 +4010,14 @@ export class MobileRuntime {
       id: toHex(secureRandomBytes(16)), groupId: group.id, eventId, originId, seq, text,
       createdAtMs: now, expiresAtMs: now + 7 * 24 * 60 * 60 * 1000,
     });
+    this.ensurePendingLocalGroupDelivery(group, eventId, peers);
     await this.persistLocalOutbox();
   }
 
   private async queueLocalClip(
     group: MobileRuntimeGroup, kind: number, payload: Uint8Array, mime: string | undefined,
     preview: string | undefined, eventId: string, originId: string, seq: number,
+    peers?: DevicePeerRecord[],
   ): Promise<void> {
     if (this.pendingLocalText.some(entry => entry.groupId === group.id &&
         entry.eventId === eventId && entry.seq === seq)) return;
@@ -4016,6 +4027,7 @@ export class MobileRuntime {
       text: preview ?? '', kind, payloadBase64: encodeBase64(payload), mime, preview,
       createdAtMs: now, expiresAtMs: now + 7 * 24 * 60 * 60 * 1000,
     });
+    this.ensurePendingLocalGroupDelivery(group, eventId, peers);
     await this.persistLocalOutbox();
   }
 
@@ -4026,8 +4038,12 @@ export class MobileRuntime {
     let changed = false;
     try {
       const now = Date.now();
+      const before = this.pendingLocalText.length;
+      this.expirePendingLocalOutbox(now);
+      if (this.pendingLocalText.length !== before) changed = true;
       for (const entry of [...this.pendingLocalText]) {
         if (entry.expiresAtMs <= now) {
+          this.markLocalDeliveryExpired(entry);
           this.pendingLocalText = this.pendingLocalText.filter(candidate => candidate !== entry);
           changed = true;
           continue;
@@ -4139,7 +4155,9 @@ export class MobileRuntime {
         if (entry) {
           const seq = chosen.state.nextSeq;
           chosen.state.nextSeq = Math.max(chosen.state.nextSeq, seq + 1);
-          await this.queueLocalText(chosen, text, entry.id, entry.originId ?? entry.id, seq);
+          const allowedPeers = this.groupPeers(chosen).filter(peer =>
+            this.peerAllowsSend(toHex(peer.deviceId), ContentType.Text));
+          await this.queueLocalText(chosen, text, entry.id, entry.originId ?? entry.id, seq, allowedPeers);
           entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen)])];
           this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, this.groupHex(chosen));
           this.primaryGroupId = originalPrimary;
@@ -4184,7 +4202,7 @@ export class MobileRuntime {
           console.warn('[necto] extra group text fan-out failed', error);
         }
         if (!deliveredAll) {
-          await this.queueLocalText(group, text, eventIdHex, toHex(originId), seq);
+          await this.queueLocalText(group, text, eventIdHex, toHex(originId), seq, allowed);
         }
         const row = this.history.find(item => item.id === eventIdHex);
         if (row) {
@@ -4284,9 +4302,15 @@ export class MobileRuntime {
             this.appendHistory({
               id: toHex(result.msgId), direction: 'out', kind: 'file',
               originId: originHex, originDevice: this.identity ? toHex(this.identity.deviceId) : undefined,
+              contentId: toHex(contentId), groupIds: [this.groupHex(group)],
               name, size: data.length, atMs: Date.now(),
             });
             recorded = true;
+          }
+          const row = this.history.find(entry => entry.originId === originHex);
+          if (row) {
+            row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+            row.contentId = toHex(contentId);
           }
           firstOrigin ??= 'hub';
           continue;
@@ -4296,6 +4320,11 @@ export class MobileRuntime {
             peers, groupId, originId, contentId, recordHistory: !recorded,
           },
         );
+        const row = this.history.find(entry => entry.originId === originHex);
+        if (row) {
+          row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+          row.contentId = toHex(contentId);
+        }
         firstOrigin ??= sent.origin;
         recorded = true;
       } catch (error) {
@@ -4408,6 +4437,71 @@ export class MobileRuntime {
       void this.persistHistory();
       this.emit();
     }
+  }
+
+  /** Register the peers of a locally queued copy before its ACK can arrive. */
+  private ensurePendingLocalGroupDelivery(
+    group: MobileRuntimeGroup, eventId: string, peers?: DevicePeerRecord[],
+  ): void {
+    const deliveries = (peers ?? this.groupPeers(group)).map(peer => ({
+      eventId, peerId: toHex(peer.deviceId), groupId: this.groupHex(group),
+    }));
+    if (deliveries.length > 0) this.initOutgoingDelivery(eventId, deliveries);
+  }
+
+  /** Mark the group copy of one expired local-outbox entry as expired. */
+  private markLocalDeliveryExpired(pending: PendingLocalText): boolean {
+    const groupKey = canonicalGroupKey(pending.groupId);
+    const now = Date.now();
+    let changed = false;
+    this.history = this.history.map(entry => {
+      if (entry.direction !== 'out') return entry;
+      if (entry.id !== pending.eventId && (!pending.originId || entry.originId !== pending.originId)) {
+        return entry;
+      }
+      if (!entry.deliveryPeers) {
+        if (entry.deliveryState !== 'pending') return entry;
+        changed = true;
+        return {
+          ...entry, deliveryState: 'expired' as const, deliveryReason: 'delivery_expired',
+          deliveryUpdatedAtMs: now,
+        };
+      }
+      let entryChanged = false;
+      const peers: DeliveryPeerMap = {...entry.deliveryPeers};
+      for (const [peerId, peer] of Object.entries(peers)) {
+        if (!peer.copies) continue;
+        const copy = peer.copies[groupKey];
+        if (!copy || (copy.state !== undefined && copy.state !== 'pending')) continue;
+        const copies = {
+          ...peer.copies,
+          [groupKey]: {state: 'expired' as const, reason: 'delivery_expired', updatedAtMs: now},
+        };
+        peers[peerId] = {...peer, ...aggregateDeliveryStates(Object.values(copies)), copies};
+        entryChanged = true;
+      }
+      if (!entryChanged) return entry;
+      changed = true;
+      const aggregate = aggregateDelivery(peers);
+      return {
+        ...entry, deliveryPeers: peers, deliveryState: aggregate.state,
+        deliveryReason: aggregate.reason, deliveryUpdatedAtMs: now,
+      };
+    });
+    if (changed) {
+      void this.persistHistory();
+      this.emit();
+    }
+    return changed;
+  }
+
+  /** Drop expired local copies and expose their per-group delivery expiry. */
+  private expirePendingLocalOutbox(now: number): void {
+    const expired = this.pendingLocalText.filter(entry => entry.expiresAtMs <= now);
+    if (expired.length === 0) return;
+    this.pendingLocalText = this.pendingLocalText.filter(entry => entry.expiresAtMs > now);
+    for (const entry of expired) this.markLocalDeliveryExpired(entry);
+    void this.persistLocalOutbox();
   }
 
   /**
@@ -4846,10 +4940,13 @@ export class MobileRuntime {
     if (delivered) {
       if (options?.recordHistory !== false) {
         const originHex = options?.originId ? toHex(options.originId) : undefined;
+        const groupKey = options?.groupId ? toHex(options.groupId) : undefined;
         if (!originHex || !this.history.some(entry => entry.originId === originHex)) {
           this.appendHistory({
             id: deliveredId ?? '', direction: 'out', kind: 'file', name, size: data.length,
             originId: originHex, originDevice: this.identity ? toHex(this.identity.deviceId) : undefined,
+            ...(options?.contentId ? {contentId: toHex(options.contentId)} : {}),
+            ...(groupKey ? {groupIds: [groupKey]} : {}),
             atMs: Date.now(),
           });
         }
@@ -4929,8 +5026,10 @@ export class MobileRuntime {
           const seq = chosen.state.nextSeq;
           chosen.state.nextSeq = Math.max(chosen.state.nextSeq, seq + 1);
           const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
+          const allowedPeers = this.groupPeers(chosen).filter(peer =>
+            this.peerAllowsSend(toHex(peer.deviceId), contentTypeForClip(choice.kind, choice.payload)));
           await this.queueLocalClip(chosen, choice.kind, choice.payload, choice.mime, preview,
-            entry.id, entry.originId ?? entry.id, seq);
+            entry.id, entry.originId ?? entry.id, seq, allowedPeers);
           entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen)])];
           entry.originDevice = this.identity ? toHex(this.identity.deviceId) : undefined;
           entry.deliveryState = 'pending';
@@ -4980,7 +5079,7 @@ export class MobileRuntime {
         }
         if (!deliveredAll) {
           await this.queueLocalClip(group, choice.kind, choice.payload, choice.mime, preview,
-            eventIdHex, toHex(originId), seq);
+            eventIdHex, toHex(originId), seq, allowed);
         }
         const row = this.history.find(item => item.id === eventIdHex);
         if (row) {
@@ -5556,6 +5655,7 @@ export class MobileRuntime {
                   const group = this.groupByAnyId(primaryGroupId);
                   if (row && group) {
                     row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+                    if (primaryContentId) row.contentId = toHex(primaryContentId);
                   }
                 }
                 // Shared delivery succeeded; every other active group gets
@@ -5736,6 +5836,7 @@ export class MobileRuntime {
   onAppBecameActive(): void {
     void this.refreshBatteryStatus();
     void this.refreshNotificationSetting();
+    this.expirePendingLocalOutbox(Date.now());
     if (this.binding && !this.paused) {
       void this.drainPendingShares();
       void this.flushPendingLocalText();

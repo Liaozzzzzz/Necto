@@ -62,7 +62,8 @@ export interface HistoryEntry {
   deliveryEventPeers?: Record<string, string>;
 }
 
-export type DeliveryOutcome = 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
+export type DeliveryOutcome =
+  | 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending' | 'expired' | 'partial_expired';
 
 export interface DeliveryCopyState {
   state?: DeliveryOutcome;
