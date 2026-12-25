@@ -989,7 +989,7 @@ func (s *Service) publishClipVariants(ctx context.Context, ev localstore.Event, 
 				return fmt.Errorf("service: generate rejected-delivery id: %w", idErr)
 			}
 			for reason, blockedPeers := range blocked {
-				if _, err := s.store.InsertRejectedDeliveries(ctx, eventID, rejectMsgID, blockedPeers,
+				if _, err := s.store.InsertRejectedDeliveries(ctx, gc.ID, eventID, rejectMsgID, blockedPeers,
 					reason, nowMs, expiresAt); err != nil {
 					return err
 				}

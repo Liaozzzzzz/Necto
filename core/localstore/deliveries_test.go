@@ -93,6 +93,12 @@ func TestDeliveryExpiryAndHubRejection(t *testing.T) {
 
 	event2 := bytes.Repeat([]byte{0x33}, 16)
 	msg2 := bytes.Repeat([]byte{0x43}, 16)
+	if err := st.EnqueueOutbox(ctx, OutboxEntry{
+		MsgID: msg2, GroupID: bytes.Repeat([]byte{0x64}, 16), Kind: "clip",
+		Payload: []byte{0xa0}, CreatedAtMs: 3000,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.InsertDeliveries(ctx, event2, msg2, [][]byte{peer}, 3000, 3100, 9000); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +125,12 @@ func TestDeliveryUnknownResultIsFailed(t *testing.T) {
 	eventID := bytes.Repeat([]byte{0x34}, 16)
 	msgID := bytes.Repeat([]byte{0x44}, 16)
 	peer := bytes.Repeat([]byte{0x55}, 16)
+	if err := st.EnqueueOutbox(ctx, OutboxEntry{
+		MsgID: msgID, GroupID: bytes.Repeat([]byte{0x65}, 16), Kind: "clip",
+		Payload: []byte{0xa0}, CreatedAtMs: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.InsertDeliveries(ctx, eventID, msgID, [][]byte{peer}, 1000, 1100, 5000); err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +192,12 @@ func TestListEventsSentToPeer(t *testing.T) {
 			t.Fatal(err)
 		}
 		msgID := bytes.Repeat([]byte{byte(0x70 + i)}, 16)
+		if err := st.EnqueueOutbox(ctx, OutboxEntry{
+			MsgID: msgID, GroupID: bytes.Repeat([]byte{byte(0x80 + i)}, 16), Kind: "clip",
+			Payload: []byte{0xa0}, CreatedAtMs: 3000,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := st.InsertDeliveries(ctx, u[:], msgID, [][]byte{peerA}, 3000, 3100, 9000); err != nil {
 			t.Fatal(err)
 		}

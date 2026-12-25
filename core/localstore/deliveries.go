@@ -96,7 +96,10 @@ func (s *Store) InsertDeliveries(ctx context.Context, eventID, msgID []byte, pee
 // content because of a local permission decision. The rows are already
 // terminal and share the event's message id so the normal delivery view can
 // show the reason without an outbox row existing for them.
-func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []byte, peers [][]byte, reason string, nowMs, expiresAtMs int64) (int, error) {
+func (s *Store) InsertRejectedDeliveries(ctx context.Context, groupID, eventID, msgID []byte, peers [][]byte, reason string, nowMs, expiresAtMs int64) (int, error) {
+	if !validStoredGroupID(groupID) {
+		return 0, errors.New("localstore: rejected delivery group_id is missing or all zero")
+	}
 	if len(eventID) != ids.MsgIDSize {
 		return 0, fmt.Errorf("localstore: delivery event_id is %d bytes", len(eventID))
 	}
@@ -128,7 +131,7 @@ func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []b
 			                       created_at_ms, updated_at_ms, expires_at_ms, acked_at_ms, reason)
 			VALUES (?,?,?,?,?,0,0,?,?,?,?,?)
 			ON CONFLICT(msg_id, peer_id) DO NOTHING`,
-			msgID, peer, eventID, s.groupForMessageLocked(ctx, tx, msgID), int(DeliveryRejected), nowMs, nowMs, expiresAtMs, nowMs, reason)
+			msgID, peer, eventID, groupID, int(DeliveryRejected), nowMs, nowMs, expiresAtMs, nowMs, reason)
 		if err != nil {
 			return 0, fmt.Errorf("localstore: insert rejected delivery: %w", err)
 		}
@@ -141,13 +144,19 @@ func (s *Store) InsertRejectedDeliveries(ctx context.Context, eventID, msgID []b
 	return total, nil
 }
 
-func (s *Store) groupForMessageLocked(ctx context.Context, tx *sql.Tx, msgID []byte) []byte {
+func (s *Store) groupForMessageLocked(ctx context.Context, tx *sql.Tx, msgID []byte) ([]byte, error) {
 	var groupID []byte
 	err := tx.QueryRowContext(ctx, `SELECT group_id FROM outbox WHERE msg_id = ?`, msgID).Scan(&groupID)
-	if err != nil || len(groupID) != ids.GroupIDSize {
-		return zeroGroupID
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("localstore: delivery message %x has no outbox row", msgID)
+		}
+		return nil, fmt.Errorf("localstore: read delivery group: %w", err)
 	}
-	return groupID
+	if !validStoredGroupID(groupID) {
+		return nil, fmt.Errorf("localstore: delivery group_id is missing or all zero")
+	}
+	return groupID, nil
 }
 
 func (s *Store) insertDeliveriesLocked(ctx context.Context, eventID, msgID []byte, peers [][]byte, nowMs, nextTryMs, expiresAtMs int64) (int, error) {
@@ -156,7 +165,10 @@ func (s *Store) insertDeliveriesLocked(ctx context.Context, eventID, msgID []byt
 		return 0, fmt.Errorf("localstore: begin deliveries: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	groupID := s.groupForMessageLocked(ctx, tx, msgID)
+	groupID, err := s.groupForMessageLocked(ctx, tx, msgID)
+	if err != nil {
+		return 0, err
+	}
 	seen := make(map[string]struct{}, len(peers))
 	total := 0
 	for _, peer := range peers {

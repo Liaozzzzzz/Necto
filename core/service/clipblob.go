@@ -67,51 +67,6 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 	if s.maxBlobBytes > 0 && int64(len(in.Payload)) > s.maxBlobBytes {
 		return fmt.Errorf("service: clipboard blob is %d bytes, limit is %d", len(in.Payload), s.maxBlobBytes)
 	}
-	// Resolve the permission gate BEFORE preparing/uploading chunks. The old
-	// path only checked recipients inside publishClip, after all ciphertext
-	// blocks had already been sent to the hub.
-	contentType := protocol.ContentTypeForClip(protocol.ClipKind(in.Kind), in.Payload)
-	peers, err := s.store.ListPeers(ctx, false)
-	if err != nil {
-		return err
-	}
-	allowed := 0
-	blocked := make(map[string][][]byte)
-	nowMs := s.now().UnixMilli()
-	for _, peer := range peers {
-		if bytes.Equal(peer.DeviceID, s.identity.DeviceID) {
-			continue
-		}
-		ok, reason, permErr := s.contentSendAllowed(ctx, peer.DeviceID, contentType)
-		if permErr != nil {
-			return permErr
-		}
-		if ok {
-			allowed++
-			continue
-		}
-		blocked[reason] = append(blocked[reason], append([]byte(nil), peer.DeviceID...))
-	}
-	if allowed == 0 && len(blocked) > 0 {
-		eventUUID, parseErr := uuid.Parse(ev.ID)
-		if parseErr != nil {
-			return fmt.Errorf("service: parse rejected-blob event id: %w", parseErr)
-		}
-		rejectMsgID, idErr := ids.NewMsgID(nowMs)
-		if idErr != nil {
-			return fmt.Errorf("service: generate rejected-blob delivery id: %w", idErr)
-		}
-		for reason, blockedPeers := range blocked {
-			if _, insertErr := s.store.InsertRejectedDeliveries(ctx, eventUUID[:], rejectMsgID, blockedPeers, reason,
-				nowMs, nowMs+clipDeliveryRetryTTLMs); insertErr != nil {
-				return insertErr
-			}
-		}
-		if s.onDeliveryChanged != nil {
-			s.onDeliveryChanged()
-		}
-		return nil
-	}
 	mime := blobClipMime(in.Kind)
 	if in.Mime != nil && *in.Mime != "" {
 		mime = *in.Mime
