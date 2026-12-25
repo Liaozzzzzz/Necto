@@ -564,24 +564,33 @@ func (a *DesktopApp) SetPeerPermissions(deviceID string, sendMask, receiveMask i
 
 // SendFiles sends local files through the active sync service. The service
 // creates one group-scoped copy per active group (shared origin_id, distinct
-// transfer/manifest ids); the LAN worker delivers local-pair copies without
-// suppressing their shared-group siblings.
+// transfer/manifest ids); the LAN worker delivers pending copies over direct
+// LAN sessions when available without suppressing their hub siblings.
 func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) {
 	results := make([]desktopTransferResult, 0, len(paths))
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return results, errors.New("请先完成配对，再发送文件。")
 	}
-	if !rt.service.Status().Connected {
-		// Without a live hub, prepare a direct LAN transfer instead of failing
-		// in SendFileTo's shared-group branch. sendFilesViaLAN picks the
-		// peer's local pair when available and otherwise the shared group;
-		// this keeps the documented "server down, LAN still works" path alive.
-		return a.sendFilesViaLAN(rt, paths)
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		id, err := rt.service.SendFileTo(ctx, path, nil)
+		cancel()
+		if err != nil {
+			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), err)
+		}
+		results = append(results, desktopTransferResult{
+			Path: path, Name: filepath.Base(path), TransferID: hexID(id),
+		})
 	}
-	// Even with the hub online, use an available LAN route first and hand only
-	// the remaining recipients to the hub-backed fan-out.
-	return a.sendFilesLANFirst(rt, paths)
+	if len(results) > 0 {
+		a.emit(eventTransferChanged, paths)
+	}
+	return results, nil
 }
 
 // CancelTransfer cancels one in-flight incoming or outgoing file transfer.

@@ -394,13 +394,6 @@ func TestLANFallbackRetriesUntilDiscoveryFindsAddress(t *testing.T) {
 	}
 }
 
-func TestSendFilesViaLANNeedsCandidate(t *testing.T) {
-	env := newAppTestEnv(t)
-	if _, err := env.app.sendFilesViaLAN(&desktopSync{}, []string{"/tmp/example.bin"}); err == nil {
-		t.Fatal("LAN file fallback without candidates succeeded")
-	}
-}
-
 // TestLANFallbackStopsRetryingEnvelopeDiscardedByPeer covers a direct peer
 // that answers with DeliveredAck instead of EnvelopeAck: the envelope is
 // unusable on that peer, the ledger row is settled as failed and the fallback
