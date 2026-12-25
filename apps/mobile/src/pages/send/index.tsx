@@ -43,6 +43,8 @@ export function SendPage({
           ? '已通过局域网发送。'
           : via === 'relay'
           ? '已通过备用线路发送。'
+          : via === 'queued'
+          ? '设备暂时离线，内容已保存；它上线后会自动发送。'
           : '已通过直连发送。',
       );
     } catch (caught) {

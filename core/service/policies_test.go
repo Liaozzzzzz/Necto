@@ -143,7 +143,7 @@ func TestCatchUpDisabledRejectsOfflineBacklog(t *testing.T) {
 	}
 }
 
-func TestClipboardCreatesOneEnvelopePerRecipientForLanFirstRouting(t *testing.T) {
+func TestClipboardCreatesOneGroupCopyForAllRecipients(t *testing.T) {
 	h := newTestHub(t)
 	aID, bID, cID := newIdentity(t), newIdentity(t), newIdentity(t)
 	addHubMember(t, h, aID, "Laptop")
@@ -161,19 +161,19 @@ func TestClipboardCreatesOneEnvelopePerRecipientForLanFirstRouting(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("pending outbox rows = %d, want one per recipient (2)", len(items))
+	if len(items) != 1 {
+		t.Fatalf("pending outbox rows = %d, want one group copy", len(items))
+	}
+	env, err := envelope.Decode(items[0].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Recipients) != 2 {
+		t.Fatalf("group envelope has %d recipients, want 2", len(env.Recipients))
 	}
 	seen := map[string]bool{}
-	for _, item := range items {
-		env, err := envelope.Decode(item.Payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(env.Recipients) != 1 {
-			t.Fatalf("per-recipient envelope has %d recipients", len(env.Recipients))
-		}
-		seen[string(env.Recipients[0])] = true
+	for _, recipient := range env.Recipients {
+		seen[string(recipient)] = true
 	}
 	if !seen[string(bID.DeviceID)] || !seen[string(cID.DeviceID)] {
 		t.Fatalf("per-recipient envelopes did not cover both peers: %v", seen)

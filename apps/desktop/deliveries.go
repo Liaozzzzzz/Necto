@@ -62,20 +62,97 @@ func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, erro
 		return nil, err
 	}
 	out := make([]desktopDelivery, 0, len(rows))
+	byPeer := make(map[string][]localstore.Delivery)
+	order := make([]string, 0)
 	for _, row := range rows {
+		key := string(row.PeerID)
+		if _, ok := byPeer[key]; !ok {
+			order = append(order, key)
+		}
+		byPeer[key] = append(byPeer[key], row)
+	}
+	for _, key := range order {
+		group := byPeer[key]
 		name := ""
-		if peer, peerErr := a.store.GetPeer(ctx, row.PeerID); peerErr == nil {
+		if peer, peerErr := a.store.GetPeer(ctx, group[0].PeerID); peerErr == nil {
 			name = peer.Name
 		}
-		out = append(out, desktopDelivery{
-			PeerID: hexID(row.PeerID), PeerName: name,
-			State: deliveryStateName(row.State), StateCode: int(row.State),
-			Attempts: row.Attempts, NextTryMs: row.NextTryMs,
-			AckedAtMs: row.AckedAtMs, Reason: row.Reason, LastError: row.LastError,
-			ExpiresAtMs: row.ExpiresAtMs,
-		})
+		out = append(out, aggregateDeliveryCopies(hexID(group[0].PeerID), name, group))
 	}
 	return out, nil
+}
+
+// aggregateDeliveryCopies folds the independent group copies for one device
+// into the device-level delivery state required by appendix A.3: the device is
+// terminal only when every copy is terminal, and a mix of expired and
+// successful copies is reported as partially expired.
+func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery) desktopDelivery {
+	out := desktopDelivery{PeerID: peerID, PeerName: peerName}
+	var queued, sent, expired, failed, rejected, acked, stored, skipped bool
+	for _, row := range rows {
+		switch row.State {
+		case localstore.DeliveryQueued:
+			queued = true
+		case localstore.DeliverySent:
+			sent = true
+		case localstore.DeliveryAcked:
+			acked = true
+		case localstore.DeliveryStored:
+			stored = true
+		case localstore.DeliverySkipped:
+			skipped = true
+		case localstore.DeliveryRejected:
+			rejected = true
+		case localstore.DeliveryFailed:
+			if strings.Contains(strings.ToLower(row.LastError), "expired") {
+				expired = true
+			} else {
+				failed = true
+			}
+		}
+		if row.Attempts > out.Attempts {
+			out.Attempts = row.Attempts
+		}
+		if row.NextTryMs > 0 && (out.NextTryMs == 0 || row.NextTryMs < out.NextTryMs) {
+			out.NextTryMs = row.NextTryMs
+		}
+		if row.AckedAtMs > out.AckedAtMs {
+			out.AckedAtMs = row.AckedAtMs
+		}
+		if row.ExpiresAtMs > out.ExpiresAtMs {
+			out.ExpiresAtMs = row.ExpiresAtMs
+		}
+		if out.Reason == "" && row.Reason != "" {
+			out.Reason = row.Reason
+		}
+		if out.LastError == "" && row.LastError != "" {
+			out.LastError = row.LastError
+		}
+	}
+	switch {
+	case queued:
+		out.State = "queued"
+	case sent:
+		out.State = "sent"
+	case expired && (acked || stored || skipped || rejected):
+		out.State = "partial_expired"
+		out.Reason = "部分副本已过期"
+	case expired:
+		out.State = "expired"
+	case failed:
+		out.State = "failed"
+	case rejected:
+		out.State = "rejected"
+	case acked:
+		out.State = "acked"
+	case stored:
+		out.State = "stored"
+	case skipped:
+		out.State = "skipped"
+	default:
+		out.State = "unknown"
+	}
+	return out
 }
 
 // RetryEventDelivery resets one recipient's application-level delivery state

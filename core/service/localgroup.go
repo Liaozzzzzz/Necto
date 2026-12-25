@@ -3,13 +3,18 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 
+	"github.com/liaozzzzzz/necto/core/codec"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
+	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/pairing"
+	"github.com/liaozzzzzz/necto/core/protocol"
 )
 
 // CreateLocalGroup creates a new two-device local-pair group (epoch 1, fresh
@@ -148,16 +153,35 @@ func (s *Service) LeaveLocalGroup(ctx context.Context, groupID []byte) error {
 	if g.Kind != localstore.GroupLocalPair {
 		return errors.New("service: not a local group")
 	}
-	// Inform connected peers before the keys and group rows disappear.
+	// Inform connected peers before the keys and group rows disappear. The
+	// notice is a normal group envelope sealed with the old group key, so a
+	// device from another group cannot forge a dissolution notice.
 	if gc, ok := s.groupContext(groupID); ok {
 		for _, m := range gc.Members {
 			if bytesEqual(m.DeviceID, s.identity.DeviceID) || m.State != localstore.PeerActive {
 				continue
 			}
-			for _, client := range s.directClientsFor(m.DeviceID) {
-				_ = client.SendControl(revokeNoticeType, map[uint8]any{
+			if key, keyErr := s.keys.GroupKey(groupID, 1); keyErr == nil {
+				if body, bodyErr := codec.Encode(map[uint8]any{
 					1: append([]byte(nil), groupID...), 2: append([]byte(nil), m.DeviceID...),
-				})
+				}); bodyErr == nil {
+					nowMs := s.now().UnixMilli()
+					if msgID, idErr := ids.NewMsgID(nowMs); idErr == nil {
+						if env, sealErr := envelope.SealCBOR(envelope.Header{
+							Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: 1,
+							Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
+							TTLMs: 5 * 60 * 1000, Recipients: [][]byte{append([]byte(nil), m.DeviceID...)},
+							BodyType: protocol.MsgRevoke,
+						}, key, s.identity.Ed25519Private, body, s.random); sealErr == nil {
+							if payload, encErr := env.Encode(); encErr == nil {
+								for _, client := range s.directClientsFor(m.DeviceID) {
+									_ = client.SendEnvelope(payload)
+								}
+							}
+						}
+					}
+				}
+				corecrypto.Wipe(key)
 			}
 		}
 	}
@@ -178,7 +202,50 @@ func (s *Service) LeaveLocalGroup(ctx context.Context, groupID []byte) error {
 	return nil
 }
 
-const revokeNoticeType = 0x0052 // protocol.MsgRevoke
+// handleLocalLeaveEnvelope consumes a group-encrypted dissolution notice. The
+// regular envelope checks already proved the sender is an active member of
+// this local group. It only deletes the named pair, never another group.
+func (s *Service) handleLocalLeaveEnvelope(ctx context.Context, client hubClient, env envelope.Envelope, key []byte, peer localstore.Peer) error {
+	gc, ok := s.groupContext(env.GroupID)
+	if !ok || gc.Kind != localstore.GroupLocalPair {
+		return s.settleUnusable(ctx, client, env.MsgID, "local leave notice for non-local group")
+	}
+	opened, err := env.Open(key, ed25519.PublicKey(peer.IDPub))
+	if err != nil {
+		return s.settleUnusable(ctx, client, env.MsgID, "local leave notice verification failed")
+	}
+	value, err := codec.Decode(opened.MsgBytes)
+	body, ok := value.(map[uint8]any)
+	if err != nil || !ok {
+		return s.settleUnusable(ctx, client, env.MsgID, "malformed local leave notice")
+	}
+	groupID, err := codec.GetBytes(body, 1)
+	if err != nil || !bytes.Equal(groupID, env.GroupID) {
+		return s.settleUnusable(ctx, client, env.MsgID, "local leave group mismatch")
+	}
+	target, err := codec.GetBytes(body, 2)
+	if err != nil || !bytes.Equal(target, s.identity.DeviceID) {
+		return nil
+	}
+	if s.keyStore != nil {
+		if _, err := s.keyStore.DeleteGroupKeys(ctx, groupID); err != nil {
+			return err
+		}
+	}
+	if err := s.store.DeleteGroup(ctx, groupID); err != nil {
+		return err
+	}
+	if err := s.refreshGroups(ctx); err != nil {
+		return err
+	}
+	if s.onPeersChanged != nil {
+		s.onPeersChanged()
+	}
+	if s.onSelfRevoked != nil {
+		go s.onSelfRevoked()
+	}
+	return nil
+}
 
 // localPairWithPeer reports whether an active local pair already exists
 // between this device and peerID, other than exceptGroupID.

@@ -593,18 +593,18 @@ test('removing a device uses the custom in-app confirmation dialog', async () =>
     findButton(renderer, '查看设备详情 MacBookPro').props.onPress();
   });
   await act(async () => {
-    findButton(renderer, '移除此设备').props.onPress();
+    findButton(renderer, '移除服务器访问').props.onPress();
   });
 
-  expect(textOf(renderer)).toContain('移除 MacBookPro？');
+  expect(textOf(renderer)).toContain('移除 MacBookPro 的服务器访问？');
   await act(async () => {
     findButton(renderer, '取消').props.onPress();
   });
-  expect(textOf(renderer)).not.toContain('移除 MacBookPro？');
+  expect(textOf(renderer)).not.toContain('移除 MacBookPro 的服务器访问？');
   expect(revoke).not.toHaveBeenCalled();
 
   await act(async () => {
-    findButton(renderer, '移除此设备').props.onPress();
+    findButton(renderer, '移除服务器访问').props.onPress();
   });
   await act(async () => {
     findButton(renderer, '确认移除').props.onPress();

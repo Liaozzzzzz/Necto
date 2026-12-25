@@ -562,7 +562,8 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 			return true, nil
 		}
 		if !env.BodyType.Known() {
-			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrUnsupportedType, "unsupported body type"); err != nil {
+			if err := wc.sendEnvelopeReject(ctx, env.MsgID, protocol.ErrUnsupportedType,
+				"unsupported body type: 当前 Necto 版本过旧，请升级 Necto 后重试"); err != nil {
 				return false, err
 			}
 			return true, nil
@@ -864,7 +865,8 @@ func (wc *wsConn) handleSealed(ctx context.Context, sess *session.Session, res *
 				}
 			}
 		default:
-			if err := wc.sendError(ctx, protocol.ErrUnsupportedType, "unsupported control type"); err != nil {
+			if err := wc.sendError(ctx, protocol.ErrUnsupportedType,
+				"unsupported control type: 当前 Necto 版本过旧，请升级 Necto 后重试"); err != nil {
 				return false, err
 			}
 		}

@@ -26,6 +26,10 @@ const RECONNECT_PAUSE_OPTIONS = [
   {value: 1440, label: '24 小时'},
 ];
 
+// Decision #6/#10: local pairs are never adopted by a server. Keep the legacy
+// form unreachable while retaining its migration error path for old callers.
+const LEGACY_LOCAL_SERVER_BINDING = false;
+
 export function SyncSection({
   snapshot,
   onBack,
@@ -288,7 +292,7 @@ export function SyncSection({
           </>
         ) : null}
       </Panel>
-      {snapshot.localOnly ? (
+      {LEGACY_LOCAL_SERVER_BINDING && snapshot.localOnly ? (
         <Panel>
           <Text style={ui.eyebrow}>SERVER · 服务器连接</Text>
           <Text style={ui.sectionTitle}>把局域网设备网络绑定到服务器</Text>

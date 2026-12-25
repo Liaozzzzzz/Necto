@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
@@ -116,10 +117,14 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 		return out, errors.New("localstore: empty remote clipboard payload")
 	}
 	expectedID := ids.ContentID(uint8(in.Kind), in.Payload)
+	logicalFileList := false
 	if protocol.ClipKind(in.Kind) == protocol.KindFileList {
 		expectedID = ids.BlobID(in.Payload)
+		if list, err := filelist.Decode(in.Payload); err == nil {
+			logicalFileList = bytes.Equal(in.ContentID, list.ContentID())
+		}
 	}
-	if !bytes.Equal(in.ContentID, expectedID) {
+	if !logicalFileList && !bytes.Equal(in.ContentID, expectedID) {
 		return out, errors.New("localstore: remote content_id does not match payload")
 	}
 	if in.ApplyState < 0 || in.ApplyState > 3 {

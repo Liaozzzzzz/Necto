@@ -111,6 +111,24 @@ func (l List) Encode() ([]byte, error) {
 	return data, nil
 }
 
+// ContentID is the group-independent identity of the logical file list. The
+// per-group transfer ids and manifests are deliberately excluded because they
+// differ when the same files are fanned out through different encryption
+// scopes; names, sizes, MIME types and plaintext blob ids stay identical.
+func (l List) ContentID() []byte {
+	entries := make([]any, 0, len(l.Entries))
+	for _, entry := range l.Entries {
+		entries = append(entries, map[uint8]any{
+			1: entry.Name, 2: entry.Size, 3: optionalText(entry.Mime), 4: entry.BlobID,
+		})
+	}
+	canonical, err := codec.Encode(map[uint8]any{1: l.Version, 2: entries})
+	if err != nil {
+		return nil
+	}
+	return ids.ContentID(uint8(protocol.KindFileList), canonical)
+}
+
 func Decode(data []byte) (List, error) {
 	var out List
 	if len(data) == 0 || len(data) > MaxBytes {

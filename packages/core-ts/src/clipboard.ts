@@ -1,4 +1,4 @@
-import { asBytes, asMap, decodeCbor, encodeCbor, getBool, getBytes, getInt, getUint, type CborMap, type CborValue } from "./cbor";
+import { asBytes, asMap, decodeCbor, encodeCbor, getBool, getBytes, getInt, getText, getUint, type CborMap, type CborValue } from "./cbor";
 import { blobId, contentId } from "./ids";
 import { openEnvelope, type Envelope } from "./envelope";
 
@@ -118,8 +118,28 @@ export function validateClipPut(c: ClipPut): void {
     if (c.payload.inline !== undefined) {
       throw new ClipboardError("clipboard: file-list payload must use blob_id, not inline");
     }
-    if (!equalBytes(c.contentId, blobId(c.blob.inline))) {
-      throw new ClipboardError("clipboard: file-list content_id is not the manifest BLAKE3");
+    let logicalMatch = false;
+    try {
+      const root = asMap(decodeCbor(c.blob.inline));
+      const version = getUint(root, 1);
+      const rawEntries = root.get(2);
+      if (!Array.isArray(rawEntries)) throw new Error("entries");
+      const entries = rawEntries.map((raw): CborValue => {
+        const entry = asMap(raw as CborValue);
+        return new Map<number, CborValue>([
+          [1, getText(entry, 1)], [2, getUint(entry, 2)],
+          [3, entry.get(3) ?? null], [4, getBytes(entry, 4)],
+        ]);
+      });
+      const logical = contentId(ClipKind.FileList, encodeCbor(
+        new Map<number, CborValue>([[1, version], [2, entries]]),
+      ));
+      logicalMatch = equalBytes(c.contentId, logical);
+    } catch {
+      // The legacy single-group manifest hash is still accepted below.
+    }
+    if (!logicalMatch && !equalBytes(c.contentId, blobId(c.blob.inline))) {
+      throw new ClipboardError("clipboard: file-list content_id is not the logical list id or manifest BLAKE3");
     }
     if (!c.payload.blobId || !equalBytes(c.payload.blobId, c.contentId) ||
         BigInt(c.payload.len) !== BigInt(c.blob.inline.length)) {

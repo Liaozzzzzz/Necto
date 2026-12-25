@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {ClipKind, type DeviceClipRecord} from '@necto/core-ts';
+import {ClipKind, type DeviceClipRecord, type DeviceFileRecord, type ItemState} from '@necto/core-ts';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
     writeClipboard: jest.fn(async () => true),
     writeClipboardRich: jest.fn(async () => true),
+    saveReceivedFile: jest.fn(async (name: string) => `/tmp/${name}`),
     historyReplaceAll: jest.fn(async () => 0),
     updateStatus: jest.fn(async () => undefined),
   },
@@ -17,6 +18,7 @@ import {MobileRuntime} from '@/services/runtime';
 const native = nectoNative as unknown as {
   writeClipboard: jest.Mock;
   writeClipboardRich: jest.Mock;
+  saveReceivedFile: jest.Mock;
 };
 
 function incoming(overrides: Partial<DeviceClipRecord> = {}): DeviceClipRecord {
@@ -127,6 +129,69 @@ test('a received rich clip stays in history when Android rejects the clipboard w
   expect(runtime.getSnapshot().error).toBe('写入系统剪贴板失败，请稍后重试。');
 });
 
+test('the same origin through two groups keeps one visible item and unions groups', async () => {
+  const runtime = new MobileRuntime();
+  const originId = new Uint8Array(16).fill(4);
+  const contentId = new Uint8Array(32).fill(9);
+  await handle(runtime, incoming({
+    eventId: new Uint8Array(16).fill(1), originId, groupId: new Uint8Array(16).fill(5),
+    contentId, text: 'one logical item', sensitive: false, createdAtMs: Date.now(),
+  }));
+  await handle(runtime, incoming({
+    eventId: new Uint8Array(16).fill(8), originId, groupId: new Uint8Array(16).fill(6),
+    contentId, text: 'one logical item', sensitive: false, createdAtMs: Date.now(),
+  }));
+
+  expect(runtime.getSnapshot().history).toHaveLength(1);
+  expect(native.writeClipboard).toHaveBeenCalledTimes(1);
+  expect(runtime.getSnapshot().history[0].groupIds).toEqual(['05'.repeat(16), '06'.repeat(16)]);
+});
+
+test('ItemState is pending until its group arrives, then uses LWW and records action ids', async () => {
+  const runtime = new MobileRuntime();
+  const origin = new Uint8Array(16).fill(2);
+  const originId = new Uint8Array(16).fill(4);
+  const contentId = new Uint8Array(32).fill(9);
+  await handle(runtime, incoming({
+    eventId: new Uint8Array(16).fill(1), origin, originId, groupId: new Uint8Array(16).fill(5),
+    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
+  }));
+  const remote = async (state: ItemState, groupId: Uint8Array): Promise<void> => {
+    await (runtime as unknown as {
+      handleRemoteItemState(state: ItemState, context: {groupId: Uint8Array; sender: Uint8Array}): Promise<void>;
+    }).handleRemoteItemState(state, {groupId, sender: origin});
+  };
+  const g6 = new Uint8Array(16).fill(6);
+  const pin: ItemState = {
+    originId, originDevice: origin, op: 0, lamport: 2, actor: origin,
+    actionId: new Uint8Array(16).fill(0xaa),
+  };
+  await remote(pin, g6);
+  expect(runtime.getSnapshot().history[0].pinned).toBeFalsy();
+  await handle(runtime, incoming({
+    eventId: new Uint8Array(16).fill(8), origin, originId, groupId: g6,
+    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
+  }));
+  expect(runtime.getSnapshot().history[0].pinned).toBe(true);
+  expect(runtime.getSnapshot().history[0].groupIds).toEqual(['05'.repeat(16), '06'.repeat(16)]);
+
+  await remote({...pin, op: 1, lamport: 1, actionId: new Uint8Array(16).fill(0xbb)}, g6);
+  expect(runtime.getSnapshot().history[0].pinned).toBe(true);
+  await remote({...pin, lamport: 2}, g6);
+  expect(runtime.getSnapshot().history).toHaveLength(1);
+
+  const resend = jest.spyOn(
+    runtime as unknown as {resendCurrentItemStateToGroup: (...args: unknown[]) => Promise<void>},
+    'resendCurrentItemStateToGroup',
+  );
+  const g7 = new Uint8Array(16).fill(7);
+  await handle(runtime, incoming({
+    eventId: new Uint8Array(16).fill(9), origin, originId, groupId: g7,
+    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
+  }));
+  expect(resend).toHaveBeenCalledWith(expect.objectContaining({pinned: true}), '07'.repeat(16));
+});
+
 test('a repeated sensitive event does not add a duplicate history row', async () => {
   const runtime = new MobileRuntime();
   const record = incoming();
@@ -135,4 +200,25 @@ test('a repeated sensitive event does not add a duplicate history row', async ()
 
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(native.writeClipboard).not.toHaveBeenCalled();
+});
+
+test('the same file item through two groups is saved once and unions groups', async () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    handleIncomingFile(record: DeviceFileRecord): Promise<void>;
+  };
+  const sender = new Uint8Array(16).fill(2);
+  const originId = new Uint8Array(16).fill(4);
+  const contentId = new Uint8Array(32).fill(9);
+  const data = new TextEncoder().encode('file bytes');
+  const record = (transfer: number, group: number): DeviceFileRecord => ({
+    transferId: new Uint8Array(16).fill(transfer), sender, name: 'a.bin', mime: 'application/octet-stream',
+    size: data.length, blobId: contentId, data, originId, contentId, groupId: new Uint8Array(16).fill(group),
+  });
+  await internal.handleIncomingFile(record(1, 5));
+  await internal.handleIncomingFile(record(2, 6));
+
+  expect(native.saveReceivedFile).toHaveBeenCalledTimes(1);
+  expect(runtime.getSnapshot().history).toHaveLength(1);
+  expect(runtime.getSnapshot().history[0].groupIds).toEqual(['05'.repeat(16), '06'.repeat(16)]);
 });

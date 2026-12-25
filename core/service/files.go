@@ -151,12 +151,10 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 		if err := s.recordFileItem(ctx, tg.gc.ID, originID, record.BlobID, tid); err != nil {
 			return nil, err
 		}
-		for _, recipient := range tg.recipients {
-			if err := s.sendFileEnvelopeToGroup(ctx, tg.gc.ID, [][]byte{recipient},
-				protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
-				s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
-				return nil, err
-			}
+		if err := s.sendFileEnvelopeToGroup(ctx, tg.gc.ID, tg.recipients,
+			protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
+			s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
+			return nil, err
 		}
 	}
 	if firstTID == nil {
@@ -512,6 +510,9 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		if s.isBacklog(env.Backlog) {
 			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, protocol.RejectReasonCatchUpDisabled)
 		}
+		if len(offer.OriginID) != ids.GroupIDSize {
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "missing origin_id for item FileOffer")
+		}
 	}
 	if s.isStaleFileListTransfer(offer.TransferID) {
 		// The descriptor was a stale file-list clipboard item that was stored
@@ -547,6 +548,9 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 				return addErr
 			}
 			if added {
+				if perr := s.applyPendingItemStates(ctx, env.Sender, offer.OriginID, s.now().UnixMilli()); perr != nil {
+					return perr
+				}
 				if rerr := s.resendItemStateOnGroupJoin(ctx, env.Sender, offer.OriginID, env.GroupID); rerr != nil {
 					s.logger.Debug("resend state to duplicate file group failed", "error", rerr)
 				}
@@ -920,6 +924,13 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		}
 	}
 	if !accept.Accept {
+		if accept.Reason != nil && *accept.Reason == "duplicate item; group recorded" {
+			// The same logical file already arrived through another group. The
+			// receiving device has it; this extra copy needs no bytes, so do
+			// not show the second group as a failed transfer.
+			s.finishOutgoingTransfer(ctx, keyID, localstore.TransferDone, nil, nil, nil)
+			return nil
+		}
 		reason := "receiver rejected file offer"
 		if accept.Reason != nil && *accept.Reason != "" {
 			reason += ": " + *accept.Reason

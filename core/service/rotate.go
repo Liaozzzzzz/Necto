@@ -55,7 +55,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 	if !synced {
 		return previous, ErrMembersNotSynced
 	}
-	peers, err := s.store.ListPeers(ctx, false)
+	peers, err := s.store.ListGroupMembers(ctx, s.hub.GroupID, false)
 	if err != nil {
 		return previous, err
 	}
@@ -75,7 +75,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		})
 	}
 	if len(opts.RevokedDeviceID) != 0 && !bytesEqual(opts.RevokedDeviceID, s.identity.DeviceID) {
-		peer, err := s.store.GetPeer(ctx, opts.RevokedDeviceID)
+		peer, err := s.store.GetMember(ctx, s.hub.GroupID, opts.RevokedDeviceID)
 		if err != nil || peer.State != localstore.PeerActive {
 			return previous, ErrUnknownMember
 		}
@@ -161,7 +161,7 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		}); err != nil {
 			return plan.Epoch, fmt.Errorf("service: announce Revoke: %w", err)
 		}
-		if err := s.store.RevokePeer(ctx, plan.Revoke.DeviceID, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
+		if err := s.store.SetMemberState(ctx, s.hub.GroupID, plan.Revoke.DeviceID, localstore.PeerRevoked, nowMs); err != nil && !errors.Is(err, localstore.ErrNotFound) {
 			return plan.Epoch, fmt.Errorf("service: revoke local peer: %w", err)
 		}
 		// The server broadcasts a DevList with the new epoch after applying

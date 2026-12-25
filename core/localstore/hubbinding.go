@@ -93,7 +93,7 @@ func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
 	if err != nil {
 		return b, false, err
 	}
-	if ok && len(g.HubDeviceID) == 32 {
+	if ok && len(g.HubDeviceID) == 16 {
 		return HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL, DeviceID: g.HubDeviceID,
 			IDPub: g.HubIDPub, GroupID: g.GroupID}, true, nil
 	}

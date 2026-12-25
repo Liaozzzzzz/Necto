@@ -1,6 +1,6 @@
 # Necto 多组同步方案
 
-> 状态：设计定稿（2026-12-24）；附录 A 规格补遗与决策 7–10 已合入（Phase 0 完成），待实现
+> 状态：设计定稿（2026-12-24）；附录 A 规格补遗与决策 7–10 已合入（Phase 0 完成）；2026-12-25 复核追加 A.11–A.14 与决策 #11；主要实现已落地，验收进行中
 > 范围：设备与组模型、密钥、协议、收发流程、去重、状态同步、存储、迁移、测试
 > 说明：本文只描述方案，不涉及代码改动。
 
@@ -305,7 +305,7 @@ if G 是本次调用新增的组 and item 有状态:
 - 本地组 outbox 持久化：设备重启后继续；发现对端、对端上线、局域网重连时触发重试。对端永远不在就重试到过期。过期后 UI 可显示“已过期”，不重发。
 - 状态事件与内容 copy 走相同的队列/TTL/重试机制。多个状态事件按 lamport 合并，即使乱序也不会回退。
 - ack 要清的是对应组对应 `msg_id` 的投递记录。由于幂等，重复 ack/重复 copy 都无害。
-- **墓碑保留**：至少 `最大消息 TTL + 时钟偏差余量`（建议至少 14 天，且不小于剪贴板保留期）。否则删除后迟到的 copy 会把条目“复活”。已删除条目收到 content copy 只补组 id 与补发删除状态。
+- **墓碑保留（边界由 A.13 定稿）**：墓碑行保留 30 天，已覆盖 `最大消息 TTL + 时钟偏差余量`；**与剪贴板保留期解耦**（该配置可无界，不应把墓碑寿命做成配置的函数）。防"复活"的第一道保障是 `items`/`item_state` 行永久保留（`deleted` 位单调）与接收端 TTL 拒收，墓碑只是"无 items 行"场景的快速通道。已删除条目收到 content copy 只补组 id 与补发删除状态。
 - 本地组离线重试不占用服务器队列；服务器不可达不影响已经加入的本地组。
 
 ## 11. 组的创建、加入、移除
@@ -323,7 +323,7 @@ if G 是本次调用新增的组 and item 有状态:
 - 创建：A 在“添加设备”里选择局域网直连；A 在本机生成新 `group_id` 和新组密钥（epoch 1）。配对走现有 LAN 发现 + 6 位 SAS；配对成功后，双方各自持久化 group 记录、成员（仅 A、B 两个 `device_id`）与密钥。
 - 接受方必须与邀请方在同一局域网；控制流不经服务器。配对邀请一次有效，成功后**该组永久关闭加入**——本地组成员数恰好 2。第三个设备不能加入，只能与其中一台另建一个新本地组（新的 `group_id`/新密钥）。
 - 同一对设备已有本地组时，不再为同一对创建第二个本地组（避免无意义的重复）；若它们已有共享组，允许另外建立本地组。
-- 解除：任一端本机可以解除。发起端立即删除该组及该组的待发队列，并向对端发一条 best-effort 的解除通知（仍用旧组密钥封）。对端收到后删除相同 group。对端不可达时，对端会在下次本机操作或收到拒绝 ack 时发现，最终仍需本机解除；没有服务器能替它完成。解除后的组不重建同 `group_id`；重新配对用全新的组。
+- 解除：任一端本机可以解除。发起端立即删除该组及该组的待发队列，并向对端发一条 best-effort 的解除通知（仍用旧组密钥封；wire 规格见附录 A.11）。对端收到后删除相同 group。对端不可达时，对端会在下次本机操作或收到拒绝 ack 时发现，最终仍需本机解除；没有服务器能替它完成。解除后的组不重建同 `group_id`；重新配对用全新的组。
 - 解除本地组不影响共享组成员关系；共享组移除也不影响本地组。
 - 创建本地组不再重置共享组的数据，也不再要求“本机没有任何绑定”。当前实现里 `CreateLocalGroup` 会清理旧组数据的行为必须删除。
 
@@ -390,8 +390,8 @@ CREATE TABLE tombstones (
 );
 ```
 
-- 现有 `peers` 只有 `device_id` 一个主键，必须改成按 `(group_id, device_id)`（设备显示信息可以抽到独立的 `devices` 表）；否则同一台设备无法同时在多个组里。`knot_id` 列改名为 `group_id`。
-- 现有 `seen_messages` 需要 group 维度；`outbox` 每条 copy 需要 `group_id`、过期时间、每组重试状态；`deliveries` 需要按 `(group_id, msg_id, recipient)`（或等价键）记录；现有 `event_id` 维度的投递/置顶字段要迁到 item 维度。
+- 设备成员关系必须按 `(group_id, device_id)` 作用域存储、设备显示信息抽到独立 `devices` 表，否则同一台设备无法同时在多个组里。实现定稿为 `group_members` + `devices` **平行表替代**旧 `peers`（peers 退役为不再读写的死表，择机 DROP），与"peers 改主键"语义等价；`knot_id` 列改名为 `group_id`。
+- 现有 `seen_messages` 需要 group 维度；`outbox` 每条 copy 需要 `group_id`、过期时间、每组重试状态；`deliveries` 需要按 `(group_id, msg_id, recipient)`（或等价键）记录；置顶/删除状态字段迁到 item 维度（`item_state`），`deliveries.event_id` 降级为本地 join 列（附录 A.12），不再是跨设备标识。
 - `clip_events` 现在是一设备一条事件；多组后它是 item 的本地视图，复制到不同组的 copy 不再各自建行（不再以 `event_id` 作为跨设备标识）。`event_id` 可用于本地展示/索引，但状态事件用 `origin_id`。
 - 新增 `item_copy_seen (group_id,msg_id)`（或扩展现有 seen 表）。`item_groups`、`item_state`、墓碑必须持久化且跨重启生效。
 - 密钥放在 keystore，键为 `group_id`（现有 `StoreKnotKeys(knotID, ...)` 的索引换成语义上的 group）。不要放入 meta 明文。
@@ -478,8 +478,9 @@ CREATE TABLE tombstones (
 | 8 | `read` 已读状态本期只在 ItemState 协议预留 op 枚举，不做 UI 与同步实现 |
 | 9 | 标识符命名 knot→group 一次性全量改名（Go/TS/JSON API/表列名），wire 字段号与类型不变（附录 A.9） |
 | 10 | 不做历史数据迁移：schema 升级一律破坏性重建，设备升级后重新配对（§12.1） |
+| 11 | 2026-12-25 复核补遗：解除通知 wire 规格（A.11）、`deliveries.event_id` 降级为本地 join 列（A.12）、墓碑保留 30 天与保留期解耦（A.13）、knot 改名 wire 豁免清单（A.14） |
 
-## 18. 附录 A：规格补遗（Phase 0 定稿，2026-12-24）
+## 18. 附录 A：规格补遗（Phase 0 定稿 2026-12-24；A.11–A.14 为 2026-12-25 复核补遗）
 
 审查发现设计正文遗留的未定义细节，在此定稿；与正文冲突时以本附录为准。
 
@@ -493,7 +494,7 @@ CREATE TABLE tombstones (
 
 | 归类 | 消息 | 说明 |
 |---|---|---|
-| 组级（envelope 内，`group_id` 作用域） | KeyGrant / KeyRotate / Revoke / KeyAck / MemberAdmit / MemberProfile / PeerPolicy / DevList（仅共享组）/ ItemState / 全部内容消息 | 本地组不发 DevList：成员恒为 2，来自 `group_members`；`localOnlyGroup` 的 roster union 机制删除 |
+| 组级（envelope 内，`group_id` 作用域） | KeyGrant / KeyRotate / Revoke / KeyAck / MemberAdmit / MemberProfile / PeerPolicy / DevList（仅共享组）/ ItemState / 本地组解除通知（A.11：envelope body 复用 Revoke 类型）/ 全部内容消息 | 本地组不发 DevList：成员恒为 2，来自 `group_members`；`localOnlyGroup` 的 roster union 机制删除；**裸控制帧 Revoke 一律不得删数据**，解除只认加密 envelope（A.11） |
 | 设备级（会话控制帧，与组无关） | Hello / HelloAck / Ping / Pong / Presence / Bye / DeliveredAck / EnvelopeAck / EnvelopeReject / Error / Pair 系列 / 文件 chunk 帧 | DeliveredAck 继续按 `msg_id` 携带：`msg_id` 为 16B 全局唯一随机值，接收端按 `(group_id, msg_id)` 落 seen，发送端按 `msg_id` 索引自己的 outbox/deliveries，无歧义 |
 
 ### A.3 MsgClipAck 与投递状态归并
@@ -511,7 +512,7 @@ CREATE TABLE tombstones (
 - 新表 `pending_item_states(group_id, origin_device, origin_id, action_id, body, expires_at_ms)`，主键 `(group_id, origin_device, origin_id, action_id)`：状态事件先到、内容后到时的持久 pending（正文 §9.1），TTL 到期清理。
 - `item_state` 增加 `max_lamport` 列：该 item 已见的最大 lamport（区别于获胜记录的 `pin_lamport`）。
 - 新表 `item_state_actions(origin_device, origin_id, action_id, applied_at_ms)`：`action_id` 去重的持久化，随 item 生命周期清理。
-- `outbox` 保留 `msg_id` 主键，新增 `group_id NOT NULL`、`expires_at_ms`；`deliveries` 主键改 `(msg_id, peer_id)`（每 copy 每收件人一行，`event_id` 列退役）。
+- `outbox` 保留 `msg_id` 主键，新增 `group_id NOT NULL`、`expires_at_ms`；`deliveries` 主键改 `(msg_id, peer_id)`（每 copy 每收件人一行）；`event_id` 列保留为本地 join 列，语义与限制见 A.12（原"退役"表述废止）。
 - `seen_messages` 主键改 `(group_id, msg_id)`（正文 §6.2）。
 
 ### A.6 懒加载 / chunk fetch 的组路由
@@ -536,4 +537,31 @@ CREATE TABLE tombstones (
 
 ### A.10 发布顺序（决策 #7）
 
-- 三端同批次硬切：server → desktop → mobile；旧版本设备在新协议下无法同步，握手/入队被拒时给出“请升级”的明确提示。
+- 三端同批次硬切：server → desktop → mobile；旧版本设备在新协议下无法同步，握手/入队被拒时给出"请升级"的明确提示。
+- "请升级"提示已由实现覆盖：Go 端 `withProtocolUpgradeHint`（拒收退役/不兼容错误码时改写 reason）、core-ts 端 EnvelopeReject/Error 帧映射同款文案；本条无需专项开发（2026-12-25 复核注记）。
+
+### A.11 本地组解除通知（wire 规格，2026-12-25 补遗）
+
+- 发送方为执行解除的一端。完成本地删除后，向**已连接**的直连会话直接发送一条 best-effort 通知：普通组 envelope，`body_type = MsgRevoke (0x0052)`，`group_id = 被解除的组`，`epoch = 1`，`sender = 发起设备`，`recipients = [目标设备]`，TTL 5 分钟。不入 outbox、不重试。body（签名覆盖）字段：`1: group_id (16 B)`、`2: target_device (16 B)`。
+- 接收校验（缺一不可）：`env.group_id` 对应组存在且 `kind = local_pair` 且 active；`body.group_id == env.group_id`；`body.target_device == 本机`；信封验签/重放/TTL 按 §6.2。通过后执行与本机解除相同的删除（组行、成员、该组 outbox/deliveries/seen、`item_groups`、`pending_item_states`、keystore 组密钥）；**不转发、不回发通知、不重发任何内容**。target 不是本机时静默丢弃。
+- 共享组内收到 envelope-body Revoke：一律按不可用消息丢弃。共享组的成员撤销由服务器握手拒绝（`ErrRevoked`）与控制帧路径表达，与本节无关。
+- 安全边界：解除通知**只承认加密 envelope 形式**；裸控制帧 Revoke 不得删数据（防止任意已认证会话对端伪造清库）。对端不可达时通知丢失，残留场景按 §11.2/§16 的既定边界处理（本机解除永远有效）。
+
+### A.12 `deliveries.event_id` 语义（修正 A.5 的"退役"表述）
+
+- 台账主键、状态机与跨设备对账以 `(msg_id, peer_id)` 为权威（A.5 不变）；设备级投递状态 = 同一 item 发往该设备各组 copy 的 delivery 行按 A.3 归并。
+- `event_id` 保留为**本地 join 列**：item 的本地历史视图行 id 仍是 `event_id`（§12 clip_events 条、计划 2.2"UI 读路径零改动"决策），发送端历史/投递 UI 以它为 item→delivery 行的查询键；设计不提供其它替代路径，故撤回"退役"表述。
+- `event_id` 不得出现在任何 wire 字段、不得用于跨设备去重或状态判定。item 的跨设备身份永远只有 `(origin_device, origin_id)`。
+
+### A.13 墓碑保留边界（定稿 §10 公式）
+
+- 墓碑行保留时长取固定 30 天，覆盖最大消息 TTL（7 天）+ 时钟偏差余量，满足 §10 原句"保留到超过最大消息 TTL"。
+- 与剪贴板保留期解耦：`clip_max_age_days` 用户可配且无上界校验，"不小于保留期"会使墓碑寿命无终止语义，故删去该半句。
+- 防复活不依赖墓碑行：(1) `items`/`item_state` 行永不被任何清理删除、`deleted` 单调；(2) 超 TTL 的迟到 copy 在信封层直接拒收（§5.1/§10）；(3) TTL 内到达的命中 `item_state.deleted`，只补组 id 并补发删除。墓碑只是"无 items 行"（开发库重置等）场景的辅助快速通道。
+
+### A.14 knot 改名的 wire 豁免清单（细化决策 #9）
+
+- A.9 定稿"wire 不变"，以下两处属 wire/兼容面，**豁免**不改名：
+  1. 配对 QR / `necto://pair` URI 的参数名 `knot=`（Go/TS 解析对称、由黄金向量冻结；代码内字段与变量一律 `GroupID`）。
+  2. 已执行过的历史迁移文件就地改名（v0003、keystore v0001）不回改：旧库差异由后续破坏性迁移兜底，不承诺残留列名对齐。
+- 阶段验收相应放宽为：`grep -rni knot` 仅剩 A.14 豁免项与产品文案（"结绳"品牌词）、历史注释。

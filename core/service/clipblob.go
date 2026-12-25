@@ -112,59 +112,37 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 		}
 		return nil
 	}
-	client := s.currentHubClient()
-	epoch, key, err := s.keyForSend(s.hub.GroupID)
-	if err != nil {
-		return err
-	}
-	defer corecrypto.Wipe(key)
 	mime := blobClipMime(in.Kind)
 	if in.Mime != nil && *in.Mime != "" {
 		mime = *in.Mime
 	}
-	prepared, err := transfer.PrepareDrop(ctx, bytes.NewReader(in.Payload), transfer.DropOptions{
-		GroupKey: key, Name: blobClipName(in.Kind), Mime: &mime,
-		Epoch: epoch, CreatedAtMs: ev.CreatedAtMs, KeepSeed: true,
-	}, s.chunks)
-	if err != nil {
+	if err := s.refreshGroups(ctx); err != nil {
 		return err
 	}
-	total := len(in.Payload)
-	var done int64
-	if client != nil {
-		for i, ref := range prepared.Manifest.Chunks {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			chunk, err := s.chunks.Get(ref.ChunkID)
-			if err != nil {
-				return fmt.Errorf("service: read blob chunk %d: %w", i, err)
-			}
-			cf := transfer.ChunkFrame{
-				TransferID: append([]byte(nil), prepared.Offer.TransferID...), Index: uint32(i),
-				Offset: ref.Offset, ChunkLen: uint32(len(chunk)), Chunk: chunk,
-			}
-			body, err := cf.Encode()
-			if err != nil {
-				return err
-			}
-			if err := client.SendChunkFrame(body); err != nil {
-				return fmt.Errorf("service: upload blob chunk %d: %w", i, err)
-			}
-			done += int64(ref.PlainLen)
-			if s.onBlobProgress != nil {
-				s.onBlobProgress(done, int64(total))
-			}
+	// Each group has an independent key, manifest and chunk-address space.
+	// Prepare one drop per active group; never upload a local-pair drop to the hub.
+	type groupBlob struct {
+		gc       *GroupContext
+		prepared transfer.PreparedDrop
+	}
+	preparedGroups := make([]groupBlob, 0, len(s.activeGroupContexts()))
+	for _, gc := range s.activeGroupContexts() {
+		epoch, key, err := s.keyForGroupSend(gc)
+		if err != nil {
+			continue
 		}
-	} else if s.onBlobProgress != nil {
-		// Server-less groups serve the already-prepared chunks from local CAS
-		// to the receiver's direct ChunkFetch; report completion for the UI.
-		s.onBlobProgress(int64(total), int64(total))
+		prepared, prepErr := transfer.PrepareDrop(ctx, bytes.NewReader(in.Payload), transfer.DropOptions{
+			GroupKey: key, Name: blobClipName(in.Kind), Mime: &mime,
+			Epoch: epoch, CreatedAtMs: ev.CreatedAtMs, KeepSeed: true,
+		}, s.chunks)
+		corecrypto.Wipe(key)
+		if prepErr != nil {
+			return prepErr
+		}
+		preparedGroups = append(preparedGroups, groupBlob{gc: gc, prepared: prepared})
 	}
-	list := filelist.List{Version: filelist.Version, Entries: []filelist.Entry{filelist.FromPrepared(prepared)}}
-	listBytes, err := list.Encode()
-	if err != nil {
-		return err
+	if len(preparedGroups) == 0 {
+		return errors.New("service: no active group has a usable key for clipboard blob")
 	}
 	u, err := uuid.Parse(ev.ID)
 	if err != nil {
@@ -181,14 +159,67 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 		OriginID: eventOriginID(ev),
 		Seq:      ev.Seq, CreatedAtMs: ev.CreatedAtMs, ContentID: contentID, Kind: in.Kind,
 		Payload: clipboard.PayloadRef{BlobID: ids.BlobID(in.Payload), Len: uint64(len(in.Payload)), Mime: &mime},
-		Blob:    &clipboard.PayloadRef{Inline: append([]byte(nil), listBytes...), Len: uint64(len(listBytes))},
 		Preview: preview, Mime: &mime, Ts: ev.CreatedAtMs, Schema: clipboard.ClipPutSchema,
 		Sensitive: in.Sensitive, DegradedFrom: in.DegradedFrom,
+	}
+	variants := make(map[string]clipboard.ClipPut, len(preparedGroups))
+	total := int64(len(in.Payload))
+	uploaded := false
+	client := s.currentHubClient()
+	for _, item := range preparedGroups {
+		list := filelist.List{Version: filelist.Version, Entries: []filelist.Entry{filelist.FromPrepared(item.prepared)}}
+		listBytes, err := list.Encode()
+		if err != nil {
+			return err
+		}
+		variant := clip
+		variant.Blob = &clipboard.PayloadRef{Inline: listBytes, Len: uint64(len(listBytes))}
+		variants[string(item.gc.ID)] = variant
+		if item.gc.Kind != localstore.GroupShared || client == nil {
+			continue
+		}
+		uploaded = true
+		var done int64
+		for i, ref := range item.prepared.Manifest.Chunks {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			chunk, err := s.chunks.Get(ref.ChunkID)
+			if err != nil {
+				return fmt.Errorf("service: read blob chunk %d: %v", i, err)
+			}
+			cf := transfer.ChunkFrame{
+				TransferID: append([]byte(nil), item.prepared.Offer.TransferID...), Index: uint32(i),
+				Offset: ref.Offset, ChunkLen: uint32(len(chunk)), Chunk: chunk,
+			}
+			body, err := cf.Encode()
+			if err != nil {
+				return err
+			}
+			if err := client.SendChunkFrame(body); err != nil {
+				return fmt.Errorf("service: upload blob chunk %d: %w", i, err)
+			}
+			done += int64(ref.PlainLen)
+			if s.onBlobProgress != nil {
+				s.onBlobProgress(done, total)
+			}
+		}
+	}
+	if !uploaded && s.onBlobProgress != nil {
+		s.onBlobProgress(total, total)
+	}
+	if len(preparedGroups) > 0 {
+		list := filelist.List{Version: filelist.Version, Entries: []filelist.Entry{filelist.FromPrepared(preparedGroups[0].prepared)}}
+		listBytes, err := list.Encode()
+		if err != nil {
+			return err
+		}
+		clip.Blob = &clipboard.PayloadRef{Inline: listBytes, Len: uint64(len(listBytes))}
 	}
 	if err := clip.Validate(); err != nil {
 		return err
 	}
-	return s.publishClip(ctx, ev, u[:], clip)
+	return s.publishClipVariants(ctx, ev, u[:], clip, variants)
 }
 
 func clipboardPreview(payload []byte, kind protocol.ClipKind) string {
@@ -344,7 +375,7 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 	}
 	if p.clip.Kind == protocol.KindText {
 		ev, err := s.store.InsertRemoteText(ctx, localstore.RemoteText{
-			EventID: p.clip.EventID, Origin: p.clip.Origin, Seq: p.clip.Seq,
+			EventID: p.clip.EventID, Origin: p.clip.Origin, OriginID: p.clip.OriginID, GroupID: p.env.GroupID, Seq: p.clip.Seq,
 			ContentID: p.clip.ContentID, Text: string(data),
 			CreatedAtMs: p.clip.CreatedAtMs, ReceivedAtMs: s.now().UnixMilli(), ApplyState: 0,
 			Sensitive: p.clip.Sensitive, DegradedFrom: degradedKind(p.clip.DegradedFrom),
@@ -355,6 +386,17 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 		}
 		if err != nil {
 			return err
+		}
+		if err := s.applyPendingItemStates(ctx, p.clip.Origin, p.clip.OriginID, s.now().UnixMilli()); err != nil {
+			return err
+		}
+		if st, stErr := s.store.GetItemState(ctx, p.clip.Origin, p.clip.OriginID); stErr == nil && st.Deleted {
+			_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+			_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, "item was deleted", 0)
+			s.fileListMu.Lock()
+			delete(s.pendingBlobClips, eventKey)
+			s.fileListMu.Unlock()
+			return nil
 		}
 		p.eventID = ev.ID
 		if p.stale {
@@ -410,6 +452,17 @@ func (s *Service) tryApplyBlobClip(ctx context.Context, eventKey string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if err := s.applyPendingItemStates(ctx, p.clip.Origin, p.clip.OriginID, s.now().UnixMilli()); err != nil {
+		return err
+	}
+	if st, stErr := s.store.GetItemState(ctx, p.clip.Origin, p.clip.OriginID); stErr == nil && st.Deleted {
+		_ = s.guard.MarkSeen(ctx, p.env.GroupID, p.env.MsgID, p.clip.Origin, p.clip.Seq)
+		_ = s.completeClipEnvelope(ctx, p.client, p.env, p.clip, p.key, clipboard.AckSkipped, "item was deleted", 0)
+		s.fileListMu.Lock()
+		delete(s.pendingBlobClips, eventKey)
+		s.fileListMu.Unlock()
+		return nil
 	}
 	p.eventID = ev.ID
 	if p.stale {

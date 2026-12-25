@@ -148,7 +148,8 @@ func NewFileListClipPut(origin, eventID []byte, listBytes []byte, nowMs int64, o
 	if len(origin) != ids.DeviceIDSize || len(eventID) != ids.MsgIDSize {
 		return c, fmt.Errorf("%w: invalid origin or event id", ErrBadClipSync)
 	}
-	if _, err := filelist.Decode(listBytes); err != nil {
+	decodedList, err := filelist.Decode(listBytes)
+	if err != nil {
 		return c, fmt.Errorf("%w: %v", ErrBadClipSync, err)
 	}
 	mime := defaultClipMime(protocol.KindFileList)
@@ -161,7 +162,7 @@ func NewFileListClipPut(origin, eventID []byte, listBytes []byte, nowMs int64, o
 		preview = &p
 	}
 	manifestRef := append([]byte(nil), listBytes...)
-	contentID := ids.BlobID(manifestRef)
+	contentID := decodedList.ContentID()
 	originID := opts.OriginID
 	if len(originID) == 0 {
 		originID = eventID

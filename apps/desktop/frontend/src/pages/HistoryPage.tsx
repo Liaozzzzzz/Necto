@@ -41,6 +41,8 @@ function deliveryStateLabel(state: DesktopDelivery["state"]): string {
     case "skipped": return "已跳过";
     case "failed": return "失败";
     case "rejected": return "已拒绝";
+    case "expired": return "已过期";
+    case "partial_expired": return "部分过期";
     default: return "未知";
   }
 }
@@ -50,7 +52,9 @@ function deliveryStateTone(state: DesktopDelivery["state"]): string {
     case "acked":
     case "stored": return "bg-moss-soft text-moss";
     case "skipped":
-    case "failed": return "bg-danger-soft text-danger";
+    case "failed":
+    case "expired":
+    case "partial_expired": return "bg-danger-soft text-danger";
     case "rejected": return "bg-danger-soft text-danger";
     case "queued":
     case "sent": return "bg-gold-soft text-gold";

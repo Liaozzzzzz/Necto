@@ -107,6 +107,10 @@ test('offline share sends text and files through the LAN path', async () => {
     'text/plain',
     expect.any(Function),
     expect.anything(),
+    expect.objectContaining({
+      groupId: expect.any(Uint8Array), originId: expect.any(Uint8Array),
+      contentId: expect.any(Uint8Array),
+    }),
   );
   expect(native.deleteSharedFile).toHaveBeenCalledTimes(2);
   expect(native.requeuePendingShare).not.toHaveBeenCalled();

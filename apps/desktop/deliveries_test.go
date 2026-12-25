@@ -38,3 +38,29 @@ func TestDeliveryStateNames(t *testing.T) {
 		t.Fatalf("no-service recipient history = %+v, %v", historyRows, err)
 	}
 }
+
+func TestDeliveryCopiesAggregatePerDevice(t *testing.T) {
+	peer := []byte("0123456789abcdef")
+	rows := []localstore.Delivery{
+		{PeerID: peer, State: localstore.DeliveryFailed, LastError: "delivery retry window expired", Attempts: 3, ExpiresAtMs: 100},
+		{PeerID: peer, State: localstore.DeliveryAcked, Attempts: 1, AckedAtMs: 90},
+	}
+	got := aggregateDeliveryCopies(hexID(peer), "Phone", rows)
+	if got.State != "partial_expired" || got.Attempts != 3 || got.AckedAtMs != 90 {
+		t.Fatalf("aggregated delivery = %+v", got)
+	}
+	rows = []localstore.Delivery{
+		{PeerID: peer, State: localstore.DeliveryAcked, Attempts: 2},
+		{PeerID: peer, State: localstore.DeliverySkipped, Attempts: 1},
+	}
+	if got := aggregateDeliveryCopies(hexID(peer), "Phone", rows); got.State != "acked" {
+		t.Fatalf("all-terminal device state = %q, want acked", got.State)
+	}
+	rows = []localstore.Delivery{
+		{PeerID: peer, State: localstore.DeliverySent},
+		{PeerID: peer, State: localstore.DeliveryAcked},
+	}
+	if got := aggregateDeliveryCopies(hexID(peer), "Phone", rows); got.State != "sent" {
+		t.Fatalf("one pending copy must keep the device pending, got %q", got.State)
+	}
+}

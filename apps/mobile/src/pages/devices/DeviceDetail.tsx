@@ -147,6 +147,9 @@ export function DeviceDetail({
     (latest, entry) => Math.max(latest, entry.atMs),
     0,
   );
+  const connections = snapshot.deviceConnections?.[id];
+  const canRemoveServer = connections ? connections.shared : snapshot.localOnly !== true;
+  const canRemoveLocal = connections ? connections.local : snapshot.localOnly === true;
   const lanHint = lanAddress?.trim() || null;
   const statusText = device.online ? '在线' : lanHint ? '局域网可连接' : '离线';
   const statusColor = device.online ? C.accent : lanHint ? C.gold : C.muted;
@@ -202,9 +205,11 @@ export function DeviceDetail({
     if (removing) return;
     setRemoving(true);
     try {
-      const epoch = await runtime.revokeDevice(id);
+      await runtime.revokeDevice(id);
       setConfirmRemove(false);
-      showToast(`已移除 ${name}，密钥已更新到第 ${epoch} 版。`);
+      showToast(canRemoveServer
+        ? `已移除 ${name} 的服务器访问${canRemoveLocal ? '；局域网直连仍保留。' : '。'}`
+        : `已解除与 ${name} 的局域网直连。`);
       onBack();
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -366,7 +371,7 @@ export function DeviceDetail({
       </Text>
 
       <Button
-        label="移除此设备"
+        label={canRemoveServer ? '移除服务器访问' : '解除局域网直连'}
         variant="danger"
         onPress={() => setConfirmRemove(true)}
         style={styles.removeButton}
@@ -374,8 +379,10 @@ export function DeviceDetail({
 
       <ConfirmDialog
         visible={confirmRemove}
-        title={`移除 ${name}？`}
-        description="该设备会立即被移出设备网络，尚未发送的内容会被清除；设备网络密钥会更新，它无法解密之后的内容。已经收到的内容不会被远程擦除。此操作无法撤销。"
+         title={canRemoveServer ? `移除 ${name} 的服务器访问？` : `解除与 ${name} 的局域网直连？`}
+         description={canRemoveServer
+           ? '该设备将无法再通过服务器访问本机内容，服务器设备网络密钥会更新。同一设备的局域网直连不受影响，仍需单独解除。已经收到的内容不会被远程擦除。此操作无法撤销。'
+           : '只会解除这台手机与该设备之间的局域网直连，并删除该本地配对；服务器设备网络及其他配对不受影响。已经收到的内容不会被远程擦除。此操作无法撤销。'}
         confirmLabel={removing ? '正在移除…' : '确认移除'}
         busy={removing}
         onConfirm={() => void remove()}

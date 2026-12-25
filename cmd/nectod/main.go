@@ -360,22 +360,6 @@ func serveWeb(ctx context.Context, logger *slog.Logger, cfg config.Config, st *s
 				Ed25519Public: append([]byte(nil), rt.Identity().Ed25519Public...),
 			}, nil
 		},
-		BindGroup: func(ctx context.Context, req httpapi.BindGroupRequest) (httpapi.BindGroupResult, error) {
-			members := make([]hub.LocalGroupMember, 0, len(req.Members))
-			for _, member := range req.Members {
-				members = append(members, hub.LocalGroupMember{
-					DeviceID: member.DeviceID, Name: member.Name, Platform: member.Platform,
-					IDPub: member.IDPub, XPub: member.XPub,
-					Capabilities: member.Capabilities, JoinedAtMs: member.JoinedAtMs,
-				})
-			}
-			if err := rt.AdoptLocalGroup(ctx, req.GroupID, req.Epoch, members); err != nil {
-				return httpapi.BindGroupResult{}, err
-			}
-			return httpapi.BindGroupResult{
-				DeviceID: rt.DeviceID(), Ed25519Public: append([]byte(nil), rt.Identity().Ed25519Public...),
-			}, nil
-		},
 	}, adminFS)
 	if err != nil {
 		return err

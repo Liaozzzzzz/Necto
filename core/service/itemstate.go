@@ -450,6 +450,16 @@ func (s *Service) handleExistingItemContent(ctx context.Context, client hubClien
 		return false, err
 	}
 	if added {
+		// A state event for this group may have arrived before the content
+		// copy that makes the group actionable. Apply it before replaying the
+		// merged state back to the group.
+		if perr := s.applyPendingItemStates(ctx, clip.Origin, clip.OriginID, nowMs); perr != nil {
+			return false, perr
+		}
+		item, err = s.store.GetItem(ctx, clip.Origin, clip.OriginID)
+		if err != nil {
+			return false, err
+		}
 		if rerr := s.resendItemStateOnGroupJoin(ctx, clip.Origin, clip.OriginID, env.GroupID); rerr != nil {
 			s.logger.Debug("resend state on group join failed", "error", rerr)
 		}

@@ -174,11 +174,7 @@ export function DevicesPage({
   const reconnect = async () => {
     if (reconnecting || snapshot.phase === 'paused') return;
     if (snapshot.localOnly) {
-      // A LAN-only group has no server details to reconnect to. Ask for the
-      // same address and bind-token fields as the settings page first.
-      setError(null);
-      setBindError(null);
-      setBindOpen(true);
+      showToast('本地配对不再支持绑定服务器；请先解除本地配对，再加入服务器设备网络。', 'danger');
       return;
     }
     setReconnecting(true);

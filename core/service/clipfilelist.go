@@ -50,7 +50,6 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 	if len(paths) == 0 {
 		return zero, fmt.Errorf("%w: empty file list", ErrInvalidConfig)
 	}
-	entries := make([]filelist.Entry, 0, len(paths))
 	policy := s.uploadPolicy
 	if s.lazyFileClipboard {
 		policy = "lazy"
@@ -58,6 +57,12 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 	type preparedOffer struct {
 		transferID []byte
 		body       []byte
+		recipients [][]byte
+	}
+	type groupFileList struct {
+		gc      *GroupContext
+		entries []filelist.Entry
+		offers  []preparedOffer
 	}
 	allowed, _, err := s.contentRecipients(ctx, protocol.ContentTypeFile, nil)
 	if err != nil {
@@ -66,33 +71,71 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 	if len(allowed) == 0 {
 		return zero, errors.New("service: no active recipient allows this file list")
 	}
-	offers := make([]preparedOffer, 0, len(paths))
+	if err := s.refreshGroups(ctx); err != nil {
+		return zero, err
+	}
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, id := range allowed {
+		allowedSet[string(id)] = struct{}{}
+	}
+	originIDs := make([][]byte, len(paths))
+	for i := range paths {
+		originIDs[i], err = ids.RandomID(ids.GroupIDSize)
+		if err != nil {
+			return zero, err
+		}
+	}
+	groupLists := make([]groupFileList, 0, len(s.activeGroupContexts()))
+	allOffers := make([]preparedOffer, 0, len(paths))
 	failAll := func() {
-		for _, p := range offers {
+		for _, p := range allOffers {
 			s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, errors.New("file-list clipboard publish failed"))
 		}
 	}
-	for _, path := range paths {
-		id, body, err := s.prepareFileTransfer(ctx, path, allowed, policy)
-		if err != nil {
-			failAll()
-			return zero, err
+	// Prepare one file-list copy per active group. Transfer ids, chunk keys
+	// and manifests are group-scoped; the event id, item origin id and stable
+	// logical list content id are shared.
+	for _, gc := range s.activeGroupContexts() {
+		if gc.Kind == localstore.GroupShared && s.currentHubClient() == nil {
+			continue
 		}
-		offers = append(offers, preparedOffer{transferID: id, body: body})
-		rec, err := s.store.GetTransfer(ctx, id)
-		if err != nil {
-			failAll()
-			return zero, err
+		recipients := make([][]byte, 0, len(gc.Members))
+		for _, member := range gc.Members {
+			if member.State != localstore.PeerActive || bytes.Equal(member.DeviceID, s.identity.DeviceID) {
+				continue
+			}
+			if _, ok := allowedSet[string(member.DeviceID)]; ok {
+				recipients = append(recipients, append([]byte(nil), member.DeviceID...))
+			}
 		}
-		if len(rec.Manifest) == 0 || len(rec.BlobID) != ids.BlobIDSize {
-			failAll()
-			return zero, fmt.Errorf("service: transfer %x has no manifest metadata", rec.TransferID)
+		if len(recipients) == 0 {
+			continue
 		}
-		entries = append(entries, filelist.Entry{
-			Name: rec.Name, Size: rec.Size, Mime: rec.Mime, BlobID: rec.BlobID,
-			TransferID: rec.TransferID, ManifestBytes: rec.Manifest,
-		})
+		gp := groupFileList{gc: gc}
+		for i, path := range paths {
+			id, body, rec, prepErr := s.prepareFileTransferInGroup(ctx, path, gc, recipients, policy, originIDs[i])
+			if prepErr != nil {
+				failAll()
+				return zero, prepErr
+			}
+			if len(rec.Manifest) == 0 || len(rec.BlobID) != ids.BlobIDSize {
+				failAll()
+				return zero, fmt.Errorf("service: transfer %x has no manifest metadata", rec.TransferID)
+			}
+			offer := preparedOffer{transferID: id, body: body, recipients: recipients}
+			gp.offers = append(gp.offers, offer)
+			allOffers = append(allOffers, offer)
+			gp.entries = append(gp.entries, filelist.Entry{
+				Name: rec.Name, Size: rec.Size, Mime: rec.Mime, BlobID: rec.BlobID,
+				TransferID: rec.TransferID, ManifestBytes: rec.Manifest,
+			})
+		}
+		groupLists = append(groupLists, gp)
 	}
+	if len(groupLists) == 0 {
+		return zero, errors.New("service: no active recipient allows this file list")
+	}
+	entries := groupLists[0].entries
 	list := filelist.List{Version: filelist.Version, Entries: entries}
 	encoded, err := list.Encode()
 	if err != nil {
@@ -110,23 +153,40 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 		failAll()
 		return zero, err
 	}
-	clip, err := clipsync.NewFileListClipPut(s.identity.DeviceID, u[:], encoded, ev.CreatedAtMs,
-		clipsync.TextClipOptions{Seq: ev.Seq, OriginID: eventOriginID(ev), Preview: &preview})
-	if err != nil {
-		failAll()
-		return zero, err
+	variants := make(map[string]clipboard.ClipPut, len(groupLists))
+	var baseClip clipboard.ClipPut
+	for i, gp := range groupLists {
+		groupList := filelist.List{Version: filelist.Version, Entries: gp.entries}
+		groupEncoded, encErr := groupList.Encode()
+		if encErr != nil {
+			failAll()
+			return zero, encErr
+		}
+		clip, clipErr := clipsync.NewFileListClipPut(s.identity.DeviceID, u[:], groupEncoded, ev.CreatedAtMs,
+			clipsync.TextClipOptions{Seq: ev.Seq, OriginID: eventOriginID(ev), Preview: &preview})
+		if clipErr != nil {
+			failAll()
+			return zero, clipErr
+		}
+		variants[string(gp.gc.ID)] = clip
+		if i == 0 {
+			baseClip = clip
+		}
 	}
-	if err := s.publishClip(ctx, ev, u[:], clip); err != nil {
+	if err := s.publishClipVariants(ctx, ev, u[:], baseClip, variants); err != nil {
 		failAll()
 		return zero, err
 	}
 	// Publish the descriptor first. Lazy receivers must see the file-list
 	// ClipPut before the companion FileOffer so they can defer acceptance
 	// until the user pastes instead of triggering an eager download.
-	for _, p := range offers {
-		if err := s.sendFileEnvelopeTo(ctx, allowed, protocol.MsgFileOffer, p.body, "file", p.transferID); err != nil {
-			s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
-			return zero, err
+	for _, gp := range groupLists {
+		for _, p := range gp.offers {
+			if err := s.sendFileEnvelopeToGroup(ctx, gp.gc.ID, p.recipients, protocol.MsgFileOffer,
+				p.body, "file", p.transferID); err != nil {
+				s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
+				return zero, err
+			}
 		}
 	}
 	return ev, nil
@@ -136,12 +196,15 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 	if s.chunks == nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "file transfer is not configured", 0)
 	}
-	if clip.Blob == nil || clip.Blob.Inline == nil || !bytes.Equal(ids.BlobID(clip.Blob.Inline), clip.ContentID) {
+	if clip.Blob == nil || clip.Blob.Inline == nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "invalid file-list manifest", 0)
 	}
 	list, err := filelist.Decode(clip.Blob.Inline)
 	if err != nil {
 		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "invalid file-list manifest", 0)
+	}
+	if !bytes.Equal(ids.BlobID(clip.Blob.Inline), clip.ContentID) && !bytes.Equal(list.ContentID(), clip.ContentID) {
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "file-list content_id mismatch", 0)
 	}
 	if !s.clipAutoApplyAllowed(clip.CreatedAtMs) {
 		return s.completeStaleFileListClip(ctx, client, env, clip, key, nowMs, list)
@@ -175,6 +238,12 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 	}
 	if err != nil {
 		return err
+	}
+	if err := s.applyPendingItemStates(ctx, clip.Origin, clip.OriginID, nowMs); err != nil {
+		return err
+	}
+	if st, stErr := s.store.GetItemState(ctx, clip.Origin, clip.OriginID); stErr == nil && st.Deleted {
+		return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckSkipped, "item was deleted", 0)
 	}
 	p := &pendingFileList{
 		eventKey: eventKey, eventID: ev.ID, clip: clip, env: env,

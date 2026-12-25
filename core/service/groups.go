@@ -157,7 +157,9 @@ func (s *Service) isSharedGroupID(groupID []byte) bool {
 	if gc, ok := s.groupContext(groupID); ok {
 		return gc.Kind == localstore.GroupShared
 	}
-	return true
+	// Only the legacy all-zero placeholder can be treated as shared. Unknown
+	// real ids must not inherit server capabilities such as chunk upload.
+	return isZeroGroupID(groupID) || len(groupID) == 0
 }
 
 func isZeroGroupID(id []byte) bool {

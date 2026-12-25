@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/liaozzzzzz/necto/core/codec"
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/protocol"
 )
@@ -185,8 +186,15 @@ func (c ClipPut) Validate() error {
 		if c.Payload.Inline != nil {
 			return fmt.Errorf("%w: file-list payload must use blob_id, not inline", ErrBadMessage)
 		}
-		if !bytes.Equal(c.ContentID, ids.BlobID(c.Blob.Inline)) {
-			return fmt.Errorf("%w: file-list content_id is not the manifest BLAKE3", ErrContentMismatch)
+		// Older single-group clips used the manifest ciphertext hash as the
+		// content id. Multi-group fan-out needs an identity that survives
+		// different per-group manifests, so accept the logical-list id too.
+		logicalMatch := false
+		if list, err := filelist.Decode(c.Blob.Inline); err == nil {
+			logicalMatch = bytes.Equal(c.ContentID, list.ContentID())
+		}
+		if !logicalMatch && !bytes.Equal(c.ContentID, ids.BlobID(c.Blob.Inline)) {
+			return fmt.Errorf("%w: file-list content_id is not the logical list id or manifest BLAKE3", ErrContentMismatch)
 		}
 		if !bytes.Equal(c.Payload.BlobID, c.ContentID) || c.Payload.Len != uint64(len(c.Blob.Inline)) {
 			return fmt.Errorf("%w: file-list payload reference does not match blob manifest", ErrBadMessage)

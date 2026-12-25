@@ -24,6 +24,24 @@ func (s *Service) serveDirectChunkFetch(ctx context.Context, client hubClient, c
 	if err != nil {
 		return err
 	}
+	// A control-frame fetch has no envelope-level group id. Authorize it from
+	// the group that owns the requested transfer instead of serving the local
+	// CAS to every authenticated direct peer.
+	res := client.Result()
+	if res == nil {
+		return nil
+	}
+	rec, err := s.store.GetTransfer(ctx, fetch.TransferID)
+	if err != nil || len(rec.GroupID) != 16 {
+		return nil
+	}
+	gc, ok := s.groupContext(rec.GroupID)
+	if !ok {
+		return nil
+	}
+	if _, ok := gc.member(res.PeerDeviceID); !ok {
+		return nil
+	}
 	for _, want := range fetch.Want {
 		chunk, err := s.chunks.Get(want.ChunkID)
 		if err != nil || uint32(len(chunk)) != want.ChunkLen {

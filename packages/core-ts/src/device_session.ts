@@ -3,7 +3,7 @@ import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./m
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
-import { decodeClipDelete, decodeClipPin, encodeClipDelete, encodeClipPin } from "./clipcontrol";
+import { encodeClipDelete, encodeClipPin } from "./clipcontrol";
 import { decodeItemState, encodeItemState, type ItemState } from "./itemstate";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
@@ -135,6 +135,10 @@ export interface DeviceNotificationReply extends NotifyReply {
 export interface DeviceFileRecord {
   transferId: Uint8Array;
   sender: Uint8Array;
+  /** Stable item identity shared by every group's copy of this file. */
+  originId?: Uint8Array;
+  contentId?: Uint8Array;
+  groupId?: Uint8Array;
   name: string;
   mime?: string;
   size: number;
@@ -282,6 +286,10 @@ export interface DeviceSessionConfig {
   keys: KeyEntry[];
   /** Additional groups this device-level session can verify and send to. */
   groupKeySets?: DeviceGroupKeySet[];
+  /** Active member ids per group (hex), used for envelope authorization. */
+  groupMembers?: Record<string, string[]>;
+  /** Live group-membership check; takes precedence over the static map. */
+  isGroupMember?: (groupId: Uint8Array, sender: Uint8Array) => boolean;
   nextSeq?: number;
   seenMessageIds?: string[];
   seenEventIds?: string[];
@@ -309,6 +317,8 @@ export interface DeviceSessionConfig {
   directPeer?: boolean;
   /** Server-less group: direct sessions exchange the local member roster. */
   localOnlyGroup?: boolean;
+  /** Local-pair group ids accepted for a best-effort dissolution notice. */
+  localGroupIds?: string[];
   /** Clipboard kinds this caller can apply. Defaults to plain text only. */
   acceptedClipKinds?: number[];
   /**
@@ -320,7 +330,10 @@ export interface DeviceSessionConfig {
   onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
   onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
   /** Multi-group item-level state (pin/unpin/delete) addressed by origin_id. */
-  onItemState?: (state: ItemState) => void | Promise<void>;
+  onItemState?: (
+    state: ItemState,
+    context: { groupId: Uint8Array; sender: Uint8Array },
+  ) => void | Promise<void>;
   onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -338,7 +351,7 @@ export interface DeviceSessionConfig {
   /** Called after the hub's authoritative DevList replaces the peer table. */
   onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
   /** A local-only peer directly told this device that it was removed. */
-  onSelfRevoked?: () => void;
+  onSelfRevoked?: (groupId?: string) => void;
   /** Per-peer consent snapshot received from a verified envelope. */
   onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
   /** Receiver-side content consent check. Absent means all categories allowed. */
@@ -511,9 +524,10 @@ export class DeviceSession {
   private readonly platform: number;
   private readonly acceptedClipKinds: Set<number>;
   private readonly onClip?: (record: DeviceClipRecord) => void | Promise<void>;
-  private readonly onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
-  private readonly onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
-  private readonly onItemState?: (state: ItemState) => void | Promise<void>;
+  private readonly onItemState?: (
+    state: ItemState,
+    context: { groupId: Uint8Array; sender: Uint8Array },
+  ) => void | Promise<void>;
   private readonly onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   private readonly onNotification?: (record: DeviceNotification) => void | Promise<void>;
   private readonly onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -528,7 +542,8 @@ export class DeviceSession {
   private readonly localDeviceName: string;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
-  private readonly onSelfRevoked?: () => void;
+  private readonly onSelfRevoked?: (groupId?: string) => void;
+  private readonly localGroupIds = new Set<string>();
   private readonly onError?: (error: Error) => void;
   private readonly onStopped?: () => void;
   private readonly onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
@@ -537,6 +552,8 @@ export class DeviceSession {
 
   private readonly keys = new Map<number, Uint8Array>();
   private readonly extraGroupKeys = new Map<string, Map<number, Uint8Array>>();
+  private readonly groupMemberSets = new Map<string, Set<string>>();
+  private readonly isGroupMember?: (groupId: Uint8Array, sender: Uint8Array) => boolean;
   private readonly keyReceivedAt = new Map<number, number>();
   private hubEpoch = 0;
   private epochWaiters: { epoch: number; resolve: () => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
@@ -578,8 +595,6 @@ export class DeviceSession {
     this.platform = config.platform ?? 3;
     this.acceptedClipKinds = new Set(config.acceptedClipKinds ?? [ClipKind.Text]);
     this.onClip = config.onClip;
-    this.onClipPin = config.onClipPin;
-    this.onClipDelete = config.onClipDelete;
     this.onItemState = config.onItemState;
     this.onClipAck = config.onClipAck;
     this.onNotification = config.onNotification;
@@ -593,6 +608,7 @@ export class DeviceSession {
     this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
     this.localOnlyGroup = config.localOnlyGroup ?? false;
+    for (const id of config.localGroupIds ?? []) this.localGroupIds.add(id.toLowerCase());
     this.localDeviceName = config.deviceName ?? "";
     this.onStateChange = config.onStateChange;
     this.onDevicesChanged = config.onDevicesChanged;
@@ -619,6 +635,10 @@ export class DeviceSession {
       for (const entry of group.keys) map.set(entry.epoch, entry.key.slice());
       this.extraGroupKeys.set(hexBytes(group.groupId), map);
     }
+    for (const [groupIdHex, members] of Object.entries(config.groupMembers ?? {})) {
+      this.groupMemberSets.set(groupIdHex.toLowerCase(), new Set(members.map(id => id.toLowerCase())));
+    }
+    this.isGroupMember = config.isGroupMember;
     if (this.keys.size === 0) throw new DeviceSessionError("device: at least one epoch key is required");
     for (const [origin, seq] of Object.entries(config.originSeqs ?? {})) {
       if (Number.isSafeInteger(seq) && seq >= 0) this.lastSeqByOrigin.set(origin, seq);
@@ -1755,6 +1775,16 @@ export class DeviceSession {
 
   private async handleEnvelope(payload: Uint8Array): Promise<void> {
     const env = decodeEnvelope(payload);
+    const now = this.now();
+    if (Number(env.ttlMs) > 0 && now > env.sentAtMs + Number(env.ttlMs) + 5 * 60_000) {
+      this.noteError(new DeviceSessionError("device: expired envelope"));
+      return;
+    }
+    if (env.recipients.length > 0 &&
+        !env.recipients.some(recipient => equalBytes(recipient, this.identity.deviceId))) {
+      this.noteError(new DeviceSessionError("device: envelope is not addressed to this device"));
+      return;
+    }
     let routed = true;
     try {
       await this.routeEnvelope(env);
@@ -1785,6 +1815,9 @@ export class DeviceSession {
     if (equalBytes(env.sender, this.identity.deviceId)) return;
     const peer = this.peers.get(hexBytes(env.sender));
     if (!peer || !peer.idPub || peer.idPub.length !== 32) return;
+    const groupMembers = this.groupMemberSets.get(hexBytes(env.groupId));
+    if (groupMembers && !groupMembers.has(hexBytes(env.sender))) return;
+    if (this.isGroupMember && !this.isGroupMember(env.groupId, env.sender)) return;
     const opened = openEnvelope(env, key, peer.idPub);
     switch (env.bodyType) {
       case MessageTypes.ClipPut:
@@ -1815,22 +1848,11 @@ export class DeviceSession {
       case MessageTypes.ItemState: {
         const state = decodeItemState(opened.msgBytes);
         if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+        if (!equalBytes(state.actor, env.sender)) return;
         this.rememberMessage(env.msgId);
-        if (this.onItemState) await this.onItemState(state);
-        return;
-      }
-      case MessageTypes.ClipPin: {
-        const pin = decodeClipPin(opened.msgBytes);
-        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
-        this.rememberMessage(env.msgId);
-        if (this.onClipPin) await this.onClipPin({eventId: pin.eventId.slice(), pinned: pin.pinned});
-        return;
-      }
-      case MessageTypes.ClipDelete: {
-        const del = decodeClipDelete(opened.msgBytes);
-        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
-        this.rememberMessage(env.msgId);
-        if (this.onClipDelete) await this.onClipDelete(del.eventId.slice());
+        if (this.onItemState) await this.onItemState(state, {
+          groupId: env.groupId.slice(), sender: env.sender.slice(),
+        });
         return;
       }
       case MessageTypes.NotifyPut:
@@ -1877,20 +1899,18 @@ export class DeviceSession {
       this.sendClipAck(env, clip, result, reason, appliedAtMs);
     };
     const messageSeen = this.seenMessageSet.has(hexBytes(env.msgId));
-    const eventSeen = this.seenEventSet.has(hexBytes(clip.eventId));
-    if (messageSeen || eventSeen) {
+    if (messageSeen) {
       const prior = this.clipOutcomes.get(outcomeKey);
       if (prior) {
         this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
         return;
       }
       if (!clip.sensitive) {
-        this.sendClipAck(env, clip, ClipAckResult.Skipped,
-          messageSeen ? "duplicate or already handled" : "duplicate event");
+        this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate or already handled");
         return;
       }
-      // Older app builds marked sensitive clips as seen while dropping them.
-      // Let the handler see them again; it ignores events already in history.
+      // Older builds marked sensitive clips as seen while dropping them.
+      // Let the caller store them again instead of acknowledging a loss.
     }
     // Dedupe on exact message/event ids above. A monotonic (origin, seq)
     // high-water mark is NOT a duplicate key: a sender can restart its local
@@ -2342,6 +2362,8 @@ export class DeviceSession {
       const record: DeviceFileRecord = {
         transferId: state.transferId.slice(), sender: state.sender.slice(), name: manifest.name,
         mime: manifest.mime ?? state.offer.mime, size: manifest.size, blobId: digest, data,
+        originId: state.offer.originId?.slice(), contentId: state.offer.contentId?.slice(),
+        ...(state.groupId ? {groupId: state.groupId.slice()} : {}),
       };
       try {
         await this.onFileReceived?.(record);
@@ -2444,19 +2466,24 @@ export class DeviceSession {
         if (!RETRYABLE_ENVELOPE_REJECT_CODES.has(code) && this.removeOutbox(key)) this.emitState();
         const pending = this.pendingAcks.get(key);
         if (!pending) return;
-        pending.reject(new DeviceSessionError(`device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        pending.reject(new DeviceSessionError(code === 0x000b || code === 0x0002
+          ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ""}`
+          : `device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
         return;
       }
       case MessageTypes.DevList:
         this.applyDevList(c.msg);
         return;
       case MessageTypes.Revoke: {
-        if (!this.localOnlyGroup) return;
         const target = c.msg.get(2);
         if (!(target instanceof Uint8Array) || !equalBytes(target, this.identity.deviceId)) return;
         const groupID = c.msg.get(1);
-        if (groupID instanceof Uint8Array && groupID.length === 16 && !equalBytes(groupID, this.hub.groupId)) return;
-        this.onSelfRevoked?.();
+        const groupHex = groupID instanceof Uint8Array && groupID.length === 16 ? hexBytes(groupID) : '';
+        const knownLocal = this.localOnlyGroup || this.localGroupIds.has(groupHex);
+        if (!knownLocal) return;
+        if (groupHex && !equalBytes(groupID as Uint8Array, this.hub.groupId) && !this.localGroupIds.has(groupHex)) return;
+        this.onSelfRevoked?.(groupID instanceof Uint8Array && groupID.length === 16
+          ? hexBytes(groupID) : hexBytes(this.hub.groupId));
         return;
       }
       case MessageTypes.Error: {
@@ -2464,7 +2491,9 @@ export class DeviceSession {
         let reason = "";
         try { code = getUint(c.msg, 1); } catch { /* optional */ }
         try { reason = getText(c.msg, 2); } catch { /* optional */ }
-        this.noteError(new DeviceSessionError(`device: hub error (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        this.noteError(new DeviceSessionError(code === 0x000b || code === 0x0002
+          ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ""}`
+          : `device: hub error (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
         return;
       }
       default:
@@ -2528,10 +2557,10 @@ export class DeviceSession {
   }
 
   /** Tell a peer over this direct session that this group removed it. */
-  sendRevokeNotice(target: Uint8Array, epoch: number, previousEpoch: number): void {
+  sendRevokeNotice(target: Uint8Array, epoch: number, previousEpoch: number, groupId?: Uint8Array): void {
     this.ensureRunning();
     this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, this.hub.groupId.slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
+      [1, (groupId ?? this.hub.groupId).slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
       [5, this.now()], [6, 4],
     ]));
   }

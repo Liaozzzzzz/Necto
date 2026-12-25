@@ -1063,7 +1063,7 @@ describe("DeviceSession rich send", () => {
 
 
 describe("DeviceSession clipboard controls", () => {
-  it("dispatches verified ClipPin and ClipDelete callbacks", async () => {
+  it("ignores retired ClipPin and ClipDelete envelopes", async () => {
     const receiver = generateIdentity();
     const sender = generateIdentity();
     const transport = new FakeTransport();
@@ -1085,14 +1085,12 @@ describe("DeviceSession clipboard controls", () => {
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(
       header(21, MessageTypes.ClipPin), k1, sender.ed25519Seed, encodeClipPin({ eventId, pinned: true }),
     )) });
-    await waitFor(() => pins.length === 1, "ClipPin callback");
-    expect(pins[0].pinned).toBe(true);
-    expect(pins[0].eventId).toEqual(eventId);
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(
       header(22, MessageTypes.ClipDelete), k1, sender.ed25519Seed, encodeClipDelete({ eventId }),
     )) });
-    await waitFor(() => deletes.length === 1, "ClipDelete callback");
-    expect(deletes[0]).toEqual(eventId);
+    await waitFor(() => transport.delivered.length === 2, "DeliveredAck for retired controls");
+    expect(pins).toHaveLength(0);
+    expect(deletes).toHaveLength(0);
     await session.stop();
   });
 

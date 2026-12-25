@@ -521,6 +521,21 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     }
   }
 
+  async function handleCreateLocalInvite() {
+    if (creatingLocal) return;
+    setCreatingLocal(true);
+    try {
+      await desktop.createLocalGroup();
+      await onRefreshStatus();
+      await handleInvite();
+      onToast("已创建新的局域网配对，请让同一局域网内的另一台设备扫描或粘贴配对码。", "success");
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setCreatingLocal(false);
+    }
+  }
+
   async function handlePairLAN(lan: DesktopStatus["lan_devices"][number]) {
     if (pairingLAN) return;
     setPairingLAN(lan.device_id);
@@ -662,6 +677,8 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const remainingSeconds = Math.floor((remaining % 60000) / 1000);
   const local = devices.find((device) => device.local);
   const onlinePeers = devices.filter((device) => !device.local && device.online).length;
+  const localOnly = Boolean(status.local_only);
+  const localOnline = localOnly && onlinePeers > 0;
   const lanDevices = status.lan_devices ?? [];
   const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
   const visibleDevices = hideOffline
@@ -743,11 +760,11 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">在线设备</dt>
-              <dd className="mt-1 font-medium text-ink-soft">{status.online ? `${onlinePeers + 1} 台` : "仅本机"}</dd>
+              <dd className="mt-1 font-medium text-ink-soft">{status.online || localOnline ? `${onlinePeers + 1} 台` : "仅本机"}</dd>
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">密钥版本</dt>
-              <dd className="mt-1 font-medium text-ink-soft">{status.paired ? `第 ${status.epoch} 版` : "—"}</dd>
+              <dd className="mt-1 font-medium text-ink-soft">{status.paired ? localOnly ? "本地配对" : `第 ${status.epoch} 版` : "—"}</dd>
             </div>
             <div>
               <dt className="text-[10.5px] text-faint">本机历史</dt>
@@ -765,20 +782,22 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         <section className={cn(panel, "p-6")}>
           <p className={eyebrow}>LINK · 连接</p>
           <h2 className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-            {status.paired ? status.online ? "已连接到服务器" : "正在连接服务器…" : "从其他设备加入"}
+            {status.paired ? localOnly ? localOnline ? "局域网已连接" : "仅局域网配对" : status.online ? "已连接到服务器" : "正在连接服务器…" : "从其他设备加入"}
           </h2>
           <dl className="mt-5 space-y-3">
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
               <dt className="text-muted">服务器地址</dt>
               <dd className="max-w-[240px] truncate font-mono text-[11px] text-ink-soft" title={status.hub_url || undefined}>
-                {status.hub_url || (status.hub_enabled ? "未配置" : "已禁用")}
+                {localOnly ? "未使用服务器" : status.hub_url || (status.hub_enabled ? "未配置" : "已禁用")}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-[12px]">
               <dt className="text-muted">连接方式</dt>
-              <dd className={cn("inline-flex items-center gap-1.5 font-medium", status.online ? "text-moss" : "text-faint")}>
-                <span className={cn("size-1.5 rounded-full", status.online ? "bg-moss" : "bg-faint")} />
-                {status.online
+              <dd className={cn("inline-flex items-center gap-1.5 font-medium", status.online || localOnline ? "text-moss" : "text-faint")}>
+                <span className={cn("size-1.5 rounded-full", status.online || localOnline ? "bg-moss" : "bg-faint")} />
+                {localOnly
+                  ? localOnline ? "局域网同步中" : "等待局域网设备"
+                  : status.online
                   ? "已加密同步"
                   : status.paired
                     ? "正在重连…"
@@ -880,10 +899,21 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                 生成后将配对码交给新设备。同一局域网内的设备即使服务器离线也能直接配对；新成员会在服务器恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
               </p>
             </div>
-            <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={inviteBusy}>
-              <Icon name={inviteBusy ? "spinner" : "spark"} size={15} className={inviteBusy ? "animate-spin" : ""} />
-              {invite ? "重新生成" : "生成配对码"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => void handleCreateLocalInvite()}
+                disabled={creatingLocal || inviteBusy}
+              >
+                <Icon name={creatingLocal ? "spinner" : "devices"} size={15} className={creatingLocal ? "animate-spin" : ""} />
+                添加局域网设备
+              </button>
+              <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={inviteBusy}>
+                <Icon name={inviteBusy ? "spinner" : "spark"} size={15} className={inviteBusy ? "animate-spin" : ""} />
+                {invite ? "重新生成" : "生成配对码"}
+              </button>
+            </div>
           </div>
 
           {invite && (

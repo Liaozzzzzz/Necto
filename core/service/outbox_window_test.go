@@ -16,8 +16,9 @@ import (
 // countingHubClient records every Envelope handed to the transport. The test
 // drives handleControl directly so the order of acks is deterministic.
 type countingHubClient struct {
-	sent   int
-	msgIDs [][]byte
+	sent     int
+	msgIDs   [][]byte
+	payloads [][]byte
 }
 
 func (c *countingHubClient) Result() *handshake.Result                             { return nil }
@@ -32,6 +33,7 @@ func (c *countingHubClient) SetReadDeadline(time.Time) error                    
 
 func (c *countingHubClient) SendEnvelope(p []byte) error {
 	c.sent++
+	c.payloads = append(c.payloads, append([]byte(nil), p...))
 	if env, err := envelope.Decode(p); err == nil {
 		c.msgIDs = append(c.msgIDs, append([]byte(nil), env.MsgID...))
 	}

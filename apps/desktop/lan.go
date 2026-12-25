@@ -123,7 +123,6 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 		return
 	}
 	capabilities := rt.service.Capabilities()
-	epoch := rt.service.Status().Epoch
 
 	a.lanMu.Lock()
 	if a.lanPeerCancel != nil {
@@ -134,8 +133,10 @@ func (a *DesktopApp) startLanPeerServer(parent context.Context) {
 	servers, listenPort, err := a.listenOnSelectedLAN(ctx, quictransport.PeerServerConfig{
 		Identity:     rt.identity,
 		Capabilities: capabilities,
-		GroupID:      append([]byte(nil), rt.binding.GroupID...),
-		KeyEpoch:     epoch,
+		// Direct sessions are device-level. Group authorization is carried
+		// per envelope, so the handshake must not advertise a group id.
+		GroupID:  nil,
+		KeyEpoch: 0,
 		// A not-yet-paired device may complete the handshake with
 		// NeedsPairing set and try a live one-time invitation. The session
 		// layer then only permits Pair* controls until confirmation.
@@ -901,6 +902,12 @@ func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]
 			a.markLanSuccess(idHex, time.Now().UnixMilli())
 		}
 		if rt.service == nil || !connected {
+			continue
+		}
+		// Relay is a server path. local_pair copies must only use the LAN
+		// branches above, even while a shared hub happens to be connected.
+		outboxGroup, getGroupErr := a.store.GetGroup(ctx, outbox.GroupID)
+		if getGroupErr != nil || outboxGroup.Kind != localstore.GroupShared {
 			continue
 		}
 		// Relay is the last resort when no LAN address answered. It needs the

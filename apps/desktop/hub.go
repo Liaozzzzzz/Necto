@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -388,8 +389,34 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	defer cancel()
 	var view service.InvitationView
 	var err error
-	if rt.localOnly {
-		view, err = rt.service.CreateLocalInvitation(ctx, nil, service.InvitationOptions{TTL: 5 * time.Minute})
+	// Prefer an unfilled local pair. This is the group just created by
+	// "添加局域网设备", including when a shared group is also active. A
+	// completed local pair yields no such group; the shared invitation path
+	// remains the default then.
+	var pendingLocal []byte
+	if groups, listErr := a.store.ListGroups(ctx, false); listErr == nil {
+		for _, group := range groups {
+			if group.Kind != localstore.GroupLocalPair {
+				continue
+			}
+			members, membersErr := a.store.ListGroupMembers(ctx, group.GroupID, false)
+			if membersErr != nil {
+				continue
+			}
+			remote := 0
+			for _, member := range members {
+				if member.State == localstore.PeerActive && !bytes.Equal(member.DeviceID, rt.identity.DeviceID) {
+					remote++
+				}
+			}
+			if remote == 0 {
+				pendingLocal = append([]byte(nil), group.GroupID...)
+				break
+			}
+		}
+	}
+	if rt.localOnly || len(pendingLocal) == 16 {
+		view, err = rt.service.CreateLocalInvitation(ctx, pendingLocal, service.InvitationOptions{TTL: 5 * time.Minute})
 	} else {
 		view, err = rt.service.CreateInvitation(ctx, service.InvitationOptions{TTL: 5 * time.Minute})
 	}
@@ -461,6 +488,9 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		Online: onlineSelf, Local: true,
 	})
 	for _, d := range devices {
+		if hexID(d.DeviceID) == localID {
+			continue
+		}
 		perms, permErr := a.store.GetPeerPermissions(ctx, d.DeviceID)
 		if permErr != nil {
 			perms = localstore.DefaultPeerPermissions(d.DeviceID)
@@ -479,7 +509,9 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		}
 		out = append(out, desktopDevice{
 			DeviceID: hexID(d.DeviceID), Name: d.Name, Platform: d.Platform,
-			Online:       serverOnline || directOnlineNow || (viaLAN && lanDiscoveredNow),
+			// mDNS discovery is only a reachability hint. A device is online
+			// only when an authenticated hub/direct session is actually live.
+			Online:       serverOnline || directOnlineNow,
 			ServerOnline: serverOnline, DirectOnline: directOnlineNow,
 			LanDiscovered: lanDiscoveredNow,
 			JoinedAtMs:    d.JoinedAtMs, LastSeenMs: d.LastSeenMs,
@@ -521,19 +553,35 @@ func (a *DesktopApp) SetPeerPermissions(deviceID string, sendMask, receiveMask i
 	}, nil
 }
 
-// SendFiles sends local files through the active sync service. All active
-// peers receive the resulting FileOffer (the P0 drop semantics). Results are
-// returned per path so the UI can show one row per file.
+// SendFiles sends local files through the active sync service. The service
+// creates one group-scoped copy per active group (shared origin_id, distinct
+// transfer/manifest ids); the LAN worker delivers local-pair copies without
+// suppressing their shared-group siblings.
 func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) {
 	results := make([]desktopTransferResult, 0, len(paths))
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return results, errors.New("请先完成配对，再发送文件。")
 	}
-	if !rt.service.Status().Connected {
-		return a.sendFilesViaLAN(rt, paths)
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		id, err := rt.service.SendFileTo(ctx, path, nil)
+		cancel()
+		if err != nil {
+			return results, fmt.Errorf("发送 %s 失败: %w", filepath.Base(path), err)
+		}
+		results = append(results, desktopTransferResult{
+			Path: path, Name: filepath.Base(path), TransferID: hexID(id),
+		})
 	}
-	return a.sendFilesLANFirst(rt, paths)
+	if len(results) > 0 {
+		a.emit(eventTransferChanged, paths)
+	}
+	return results, nil
 }
 
 // CancelTransfer cancels one in-flight incoming or outgoing file transfer.

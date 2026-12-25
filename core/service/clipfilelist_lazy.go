@@ -205,7 +205,8 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 				State: localstore.TransferActive, Name: entry.Name, Size: entry.Size,
 				Mime: entry.Mime, ManifestDigest: ids.ManifestID(entry.ManifestBytes),
 				Manifest: append([]byte(nil), entry.ManifestBytes...), Offer: offerBytes,
-				Sender: append([]byte(nil), sender...), CreatedAtMs: nowMs, UpdatedAtMs: nowMs,
+				Sender: append([]byte(nil), sender...), GroupID: append([]byte(nil), groupID...),
+				CreatedAtMs: nowMs, UpdatedAtMs: nowMs,
 			},
 		}
 		s.filesMu.Lock()
@@ -219,7 +220,7 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 			if err != nil {
 				return err
 			}
-			if err := s.sendFileEnvelope(ctx, sender, protocol.MsgFileAccept, body, "file", entry.TransferID); err != nil {
+			if err := s.sendFileEnvelopeInGroup(ctx, groupID, sender, protocol.MsgFileAccept, body, "file", entry.TransferID); err != nil {
 				return err
 			}
 		}

@@ -12,8 +12,11 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
+	"github.com/liaozzzzzz/necto/core/filelist"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/protocol"
+	clipsync "github.com/liaozzzzzz/necto/core/sync"
 	"github.com/liaozzzzzz/necto/core/transfer"
 )
 
@@ -401,5 +404,72 @@ func TestFileFanOutAcrossGroups(t *testing.T) {
 	}
 	if len(itemB.Groups) != 2 {
 		t.Fatalf("receiver file item groups = %d, want 2", len(itemB.Groups))
+	}
+}
+
+func TestLargeClipboardBlobUsesGroupSpecificManifests(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	sharedKey := bytes.Repeat([]byte{0x4a}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID}, sharedKey)
+	b := newDevice(t, h, bID, []*identity.Identity{aID}, sharedKey)
+	localGroup := bytes.Repeat([]byte{0x73}, 16)
+	localKey := bytes.Repeat([]byte{0x6d}, 32)
+	addPairGroup(t, a.ls, localGroup, localKey, aID, bID)
+	addPairGroup(t, b.ls, localGroup, localKey, aID, bID)
+	for _, d := range []*device{a, b} {
+		d.svc.keys = GroupKeyRing{
+			hex.EncodeToString(h.rt.GroupID()): {h.rt.Epoch(): sharedKey},
+			hex.EncodeToString(localGroup):     {1: localKey},
+		}
+		if err := d.svc.refreshGroups(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	payload := bytes.Repeat([]byte("group-specific large clipboard"), 20_000)
+	ev, err := a.ls.InsertContent(ctx, int(protocol.KindText), payload, "large text", 1_700_000_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.PublishCapturedClip(ctx, ev, CapturedClip{Kind: protocol.KindText, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.ls.ListOutbox(ctx, "clip", 10)
+	if err != nil || len(out) != 2 {
+		t.Fatalf("large clip outbox copies = %d, %v", len(out), err)
+	}
+	contentIDs := map[string]bool{}
+	transferIDs := map[string]bool{}
+	for _, row := range out {
+		key := sharedKey
+		if bytes.Equal(row.GroupID, localGroup) {
+			key = localKey
+		}
+		env, err := envelope.Decode(row.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clip, err := clipsync.OpenClipPut(env, key, aID.Ed25519Public)
+		if err != nil {
+			t.Fatalf("large clip does not open under its own group key: %v", err)
+		}
+		if clip.Blob == nil {
+			t.Fatal("large clip has no group manifest")
+		}
+		list, err := filelist.Decode(clip.Blob.Inline)
+		if err != nil || len(list.Entries) != 1 {
+			t.Fatalf("group manifest = %+v, %v", list, err)
+		}
+		contentIDs[string(clip.ContentID)] = true
+		transferIDs[string(list.Entries[0].TransferID)] = true
+	}
+	if len(contentIDs) != 1 {
+		t.Fatalf("group copies have different content ids: %v", contentIDs)
+	}
+	if len(transferIDs) != 2 {
+		t.Fatalf("group copies reused chunk/transfer ids: %v", transferIDs)
 	}
 }

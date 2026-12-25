@@ -28,6 +28,14 @@ export interface HistoryEntry {
   originDevice?: string;
   /** Highest ItemState lamport seen or sent for this item. */
   lamport?: number;
+  /** Stable content hash carried by every group copy of this item. */
+  contentId?: string;
+  /** Winning pin/unpin tuple, used for ItemState LWW comparisons. */
+  pinLamport?: number;
+  pinActor?: string;
+  pinAction?: string;
+  /** Reserved ItemState read bit (no UI in this release). */
+  read?: boolean;
   /** Group ids (hex) through which this item has been delivered or received. */
   groupIds?: string[];
   /** Clipboard representation for kind="text" rows: text/html/rtf/png. */

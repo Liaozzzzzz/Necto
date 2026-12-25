@@ -908,6 +908,14 @@ func eventOriginID(ev localstore.Event) []byte {
 }
 
 func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID []byte, clip clipboard.ClipPut) error {
+	return s.publishClipVariants(ctx, ev, eventID, clip, nil)
+}
+
+// publishClipVariants fans one logical item out to every active group. A
+// variant lets a content type (currently blob/file-list clips) supply a
+// group-key-specific manifest while keeping the same item identity and
+// content_id in every copy.
+func (s *Service) publishClipVariants(ctx context.Context, ev localstore.Event, eventID []byte, clip clipboard.ClipPut, variants map[string]clipboard.ClipPut) error {
 	nowMs := s.now().UnixMilli()
 	if len(clip.OriginID) != ids.GroupIDSize {
 		clip.OriginID = append([]byte(nil), eventID...)
@@ -933,13 +941,21 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 			return err
 		}
 	}
-	contentType := clipContentType(clip)
 	rejectedChanged := false
 	expiresAt := nowMs + clipDeliveryTTLMs
 	for _, gc := range groups {
 		if gc.Kind == localstore.GroupLocalPair && gc.State != localstore.GroupActive {
 			continue
 		}
+		baseClip := clip
+		if variants != nil {
+			variant, ok := variants[string(gc.ID)]
+			if !ok {
+				continue
+			}
+			baseClip = variant
+		}
+		contentType := clipContentType(baseClip)
 		epoch, key, err := s.keyForGroupSend(gc)
 		if err != nil {
 			// A shared group without a usable key must not stop other groups.
@@ -984,39 +1000,45 @@ func (s *Service) publishClip(ctx context.Context, ev localstore.Event, eventID 
 		if seqErr != nil {
 			return seqErr
 		}
+		// One logical copy per group, addressed to all permitted recipients.
+		// Per-recipient delivery rows still drive acks and LAN-first routing.
+		msgID, idErr := ids.NewMsgID(nowMs)
+		if idErr != nil {
+			return fmt.Errorf("service: generate message id: %w", idErr)
+		}
+		groupClip := baseClip
+		groupClip.Seq = seq
+		backlog := false
 		for _, recipient := range recipients {
-			msgID, idErr := ids.NewMsgID(nowMs)
-			if idErr != nil {
-				return fmt.Errorf("service: generate message id: %w", idErr)
+			if s.shouldMarkBacklog(recipient) {
+				backlog = true
+				break
 			}
-			one := [][]byte{recipient}
-			groupClip := clip
-			groupClip.Seq = seq
-			env, sealErr := clipsync.SealClipPut(envelope.Header{
-				Version: envelope.Version, GroupID: append([]byte(nil), gc.ID...),
-				Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
-				SentAtMs: nowMs, TTLMs: uint64(clipDeliveryTTLMs), Recipients: one,
-				BodyType: protocol.MsgClipPut, Backlog: s.shouldMarkBacklog(recipient),
-			}, key, s.identity.Ed25519Private, groupClip, s.random)
-			if sealErr != nil {
-				return sealErr
-			}
-			payload, encodeErr := env.Encode()
-			if encodeErr != nil {
-				return encodeErr
-			}
-			outbox := localstore.OutboxEntry{
-				MsgID: msgID, GroupID: append([]byte(nil), gc.ID...), Kind: "clip",
-				Recipients: 1, Payload: payload, CreatedAtMs: nowMs, ExpiresAtMs: expiresAt,
-			}
-			if gc.Kind == localstore.GroupShared && s.lanAvailable != nil && s.lanAvailable(one) {
-				holdUntil := nowMs + lanRelayFallbackDelay.Milliseconds()
-				outbox.NextTryMs = &holdUntil
-			}
-			if err := s.store.EnqueueOutboxWithDeliveries(ctx, outbox, eventID, one,
-				nowMs+s.deliveryRetry.Milliseconds(), expiresAt); err != nil {
-				return err
-			}
+		}
+		env, sealErr := clipsync.SealClipPut(envelope.Header{
+			Version: envelope.Version, GroupID: append([]byte(nil), gc.ID...),
+			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
+			SentAtMs: nowMs, TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients,
+			BodyType: protocol.MsgClipPut, Backlog: backlog,
+		}, key, s.identity.Ed25519Private, groupClip, s.random)
+		if sealErr != nil {
+			return sealErr
+		}
+		payload, encodeErr := env.Encode()
+		if encodeErr != nil {
+			return encodeErr
+		}
+		outbox := localstore.OutboxEntry{
+			MsgID: msgID, GroupID: append([]byte(nil), gc.ID...), Kind: "clip",
+			Recipients: len(recipients), Payload: payload, CreatedAtMs: nowMs, ExpiresAtMs: expiresAt,
+		}
+		if gc.Kind == localstore.GroupShared && s.lanAvailable != nil && s.lanAvailable(recipients) {
+			holdUntil := nowMs + lanRelayFallbackDelay.Milliseconds()
+			outbox.NextTryMs = &holdUntil
+		}
+		if err := s.store.EnqueueOutboxWithDeliveries(ctx, outbox, eventID, recipients,
+			nowMs+s.deliveryRetry.Milliseconds(), expiresAt); err != nil {
+			return err
 		}
 		// The initiating device records the fan-out group at enqueue time,
 		// without waiting for any acknowledgement.
@@ -1164,6 +1186,9 @@ func (s *Service) Run(ctx context.Context) error {
 			case <-ticker.C:
 				if _, err := s.store.ExpireOutbox(ctx, s.now().UnixMilli()); err != nil {
 					s.logger.Debug("expire local outbox failed", "error", err)
+				}
+				if _, err := s.store.ExpireDeliveries(ctx, s.now().UnixMilli()); err != nil {
+					s.logger.Debug("expire local deliveries failed", "error", err)
 				}
 				s.flushLocalOutbox(ctx)
 				s.retryFileTransfers(ctx)
@@ -1445,6 +1470,7 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 				if err := s.flushOutbox(ctx); err != nil {
 					s.logger.Debug("outbox retry sweep failed", "error", err)
 				}
+				s.flushLocalOutbox(ctx)
 				s.retryPendingDeliveries(ctx, false)
 				s.pruneSettledLedgers(ctx)
 			}
@@ -1786,6 +1812,7 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		}
 		reason, _ := codec.GetText(c.Msg, 3)
 		code, _ := codec.GetUint16(c.Msg, 2)
+		reason = withProtocolUpgradeHint(protocol.ErrorCode(code), reason)
 		if protocol.ErrorRetryable(protocol.ErrorCode(code)) {
 			// The hub could not persist the envelope right now (storage
 			// busy, quota, rate limit). Keep the row pending with backoff
@@ -1818,28 +1845,9 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 	case protocol.MsgDevList:
 		return s.handleDevList(ctx, c)
 	case protocol.MsgRevoke:
-		target, err := codec.GetBytes(c.Msg, 2)
-		if err != nil || !bytes.Equal(target, s.identity.DeviceID) {
-			return nil
-		}
-		groupID, gerr := codec.GetBytes(c.Msg, 1)
-		if gerr == nil {
-			if g, getErr := s.store.GetGroup(ctx, groupID); getErr == nil && g.Kind == localstore.GroupLocalPair {
-				// The peer dissolved this local pair. Drop the same group and
-				// its keys; shared groups are unaffected.
-				if s.keyStore != nil {
-					_, _ = s.keyStore.DeleteGroupKeys(ctx, groupID)
-				}
-				if delErr := s.store.DeleteGroup(ctx, groupID); delErr != nil {
-					return delErr
-				}
-				_ = s.refreshGroups(ctx)
-				if s.onSelfRevoked != nil {
-					go s.onSelfRevoked()
-				}
-				return nil
-			}
-		}
+		// A local-group dissolution notice must be an authenticated,
+		// encrypted envelope (handleLocalLeaveEnvelope). A bare control frame
+		// cannot carry group/recipient authorization and must not delete data.
 		return nil
 	case protocol.MsgPing:
 		nonce, err := codec.GetBytes(c.Msg, 1)
@@ -1850,6 +1858,15 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		return client.SendControl(protocol.MsgPong, map[uint8]any{1: nonce, 2: sentAt})
 	case protocol.MsgPong:
 		return nil
+	case protocol.MsgError:
+		code, _ := codec.GetUint16(c.Msg, 1)
+		reason, _ := codec.GetText(c.Msg, 2)
+		message := withProtocolUpgradeHint(protocol.ErrorCode(code), reason)
+		s.mu.Lock()
+		s.lastErr = message
+		s.mu.Unlock()
+		s.logger.Warn("hub protocol error", "code", code, "reason", message)
+		return nil
 	case protocol.MsgChunkFetch:
 		return s.serveDirectChunkFetch(ctx, client, c)
 	case protocol.MsgKeyAck:
@@ -1858,6 +1875,18 @@ func (s *Service) handleControl(ctx context.Context, client hubClient, c frame.C
 		s.logger.Debug("ignoring control message", "type", c.Type.String())
 		return nil
 	}
+}
+
+// withProtocolUpgradeHint turns the generic hard-cut rejection for retired
+// message types or an old protocol version into an actionable message.
+func withProtocolUpgradeHint(code protocol.ErrorCode, reason string) string {
+	if code == protocol.ErrUnsupportedType || code == protocol.ErrBadVersion {
+		if reason == "" {
+			return "当前 Necto 版本与对端不兼容，请升级 Necto 后重试"
+		}
+		return "当前 Necto 版本与对端不兼容，请升级 Necto 后重试：" + reason
+	}
+	return reason
 }
 
 // handleDevList keeps the local peer table aligned with the hub's active member
@@ -2035,6 +2064,9 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if env.Sender == nil || bytes.Equal(env.Sender, s.identity.DeviceID) {
 		return s.settleUnusable(ctx, client, env.MsgID, "envelope origin is self")
 	}
+	if !groupEnvelopeRecipientAllowed(groupCtx, env.Recipients, s.identity.DeviceID) {
+		return s.settleUnusable(ctx, client, env.MsgID, "envelope is not addressed to this device")
+	}
 	if env.BodyType == protocol.MsgNotifyPut || env.BodyType == protocol.MsgNotifyReply {
 		opened, err := env.Open(key, ed25519.PublicKey(peer.IDPub))
 		if err != nil {
@@ -2053,6 +2085,9 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if env.BodyType == protocol.MsgItemState {
 		return s.handleItemStateEnvelope(ctx, client, env, key, peer)
+	}
+	if env.BodyType == protocol.MsgRevoke {
+		return s.handleLocalLeaveEnvelope(ctx, client, env, key, peer)
 	}
 	if env.BodyType == protocol.MsgClipPin || env.BodyType == protocol.MsgClipDelete {
 		// Retired single-group controls are rejected outright (appendix A.8).
@@ -2219,6 +2254,27 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 		s.onEvent(ev)
 	}
 	return s.completeClipEnvelope(ctx, client, env, clip, key, clipboard.AckApplied, "", appliedAtMs)
+}
+
+// groupEnvelopeRecipientAllowed enforces the recipient part of group
+// authorization before decryption. An empty recipient list is the protocol's
+// broadcast form (every active member except the sender); an explicit list
+// must contain this device and may only name active members of the same group.
+func groupEnvelopeRecipientAllowed(gc *GroupContext, recipients [][]byte, self []byte) bool {
+	if len(recipients) == 0 {
+		return true
+	}
+	hasSelf := false
+	for _, recipient := range recipients {
+		if bytes.Equal(recipient, self) {
+			hasSelf = true
+			continue
+		}
+		if _, ok := gc.member(recipient); !ok {
+			return false
+		}
+	}
+	return hasSelf
 }
 
 func (s *Service) settleUnusable(ctx context.Context, client hubClient, msgID []byte, reason string) error {

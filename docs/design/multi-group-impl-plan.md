@@ -1,7 +1,7 @@
 # Necto 多组同步实施计划
 
-> 状态：v2（2026-12-24）——Phase 0 已完成，四项开工决策已并入（见文末"已决策记录"）
-> 配套设计：[multi-group.md](./multi-group.md)（设计定稿 + 附录 A 规格补遗 + 决策记录 #1–10）
+> 状态：v4（2026-12-25）——Phase 0 已完成；Phase 1–5 代码实现已大部分落地；设计侧复核补遗 A.11–A.14 已合入（决策 #11），执行欠账收敛为文末"复核欠账"清单；仍需补真实双端/多组验收
+> 配套设计：[multi-group.md](./multi-group.md)（设计定稿 + 附录 A 规格补遗 A.1–A.14 + 决策记录 #1–11）
 > 基线提交：`b791157`（本地组 v1、逐设备权限、LAN 配对、保留清理）
 > 说明：本文把设计方案落成可执行的阶段计划：每阶段的任务、涉及文件、验收标准与风险。设计语义以 multi-group.md（含附录 A）为准，本文只补充"怎么做、按什么顺序做"。
 
@@ -21,11 +21,11 @@
 | 阶段 | 内容 | 相对规模 | 状态 | 结束时仓库状态 |
 |---|---|---|---|---|
 | Phase 0 | 协议规格补遗（写回设计文档） | S | ✅ 完成 | 规格冻结（multi-group.md 附录 A） |
-| Phase 1 | 全量改名 + 组注册表 + keyring + 运行时去单组化 | XL | 待开工 | 行为不变，单组回归全绿 |
-| Phase 2 | item 模型与多组 fan-out | L | | 单组下 item 语义生效 |
-| Phase 3 | 状态同步迁移（ItemState） | M | | pin/delete 按 item 广播 |
-| Phase 4 | 本地组（2 人）+ 移动端全量 | XL | | 多组全功能可用 |
-| Phase 5 | UI / 验收发布 | M | | 0.1.0-dev 硬切发布 |
+| Phase 1 | 全量改名 + 组注册表 + keyring + 运行时去单组化 | XL | 主体完成 | 行为不变，单组回归全绿 |
+| Phase 2 | item 模型与多组 fan-out | L | 主体完成 | 单组下 item 语义生效 |
+| Phase 3 | 状态同步迁移（ItemState） | M | 主体完成 | pin/delete 按 item 广播 |
+| Phase 4 | 本地组（2 人）+ 移动端全量 | XL | 主体完成 | 多组全功能可用 |
+| Phase 5 | UI / 验收发布 | M | 进行中 | 0.1.0-dev.1 硬切发布 |
 
 纪律：
 - 每阶段结束必须 `go build ./... && go test ./...`、core-ts `pnpm test`、桌面/移动 build 全绿，单独提交；
@@ -66,9 +66,9 @@
 
 - 新迁移 `core/localstore/migrations/v0014_groups.sql`（**drop/rebuild，无回填**）：
   - 建 `groups`、`group_members`（设计 §12 schema）；
-  - `peers` 重建：主键 `(group_id, device_id)`，设备显示列（name/platform/capabilities/last_seen）抽到新 `devices` 表（`device_id` 主键）；
+  - 成员关系由新 `group_members` 表承载，设备显示列（name/platform/capabilities/last_seen）抽到新 `devices` 表（`device_id` 主键）；旧 `peers` 表退役为平行替代后的死表（禁止读写，择机从建表迁移中移除——设计 §12 已按"平行表替代"定稿）；
   - `outbox` 重建：保留 `msg_id` 主键 + 新增 `group_id NOT NULL`、`expires_at_ms`（附录 A.5）；
-  - `deliveries` 重建：主键 `(msg_id, peer_id)`，`event_id` 列退役；
+  - `deliveries` 重建：主键 `(msg_id, peer_id)`；`event_id` 保留为本地 join 列（设计 A.12，原"退役"表述废止）；
   - `seen_messages` 重建：主键 `(group_id, msg_id)`；
   - `hub.binding` meta 删除，不映射（升级 = 未配对，重新配对写入 groups 表）。
 - 新文件 `core/localstore/groups.go`：`ListGroups / GetGroup / UpsertGroup / SetGroupState / ListGroupMembers / UpsertMember / SetMemberState`；`SaveHubBinding/GetHubBinding` 改为 groups 表之上的兼容壳（桌面接线在 1.4 切换后删除）。
@@ -116,7 +116,7 @@
 1. 全部现有测试绿（Go、core-ts、desktop frontend、mobile jest）；
 2. 破坏性升级测试：`b791157` 状态的 necto.db/keys.db 升级后应用以未配对状态正常启动；全新安装路径正常；
 3. 黄金向量字节级不变（wire 兼容证据）；
-4. 代码中 `grep -rni "knot" core/ apps/ packages/` 只剩产品文案（"结绳"品牌词）与历史注释说明；`GroupKey(groupID, epoch)` 之外无组密钥访问路径；
+4. 代码中 `grep -rni "knot" core/ apps/ packages/` 只剩设计 A.14 豁免清单（配对 URI 参数名 `knot=` 及其测试夹具）与产品文案（"结绳"品牌词）、历史注释说明；`GroupKey(groupID, epoch)` 之外无组密钥访问路径；
 5. 手工回归（重新配对后）：共享组配对/剪贴板/文件/文件夹/权限/撤销，本地组（3+ 旧模型代码路径）新建与同步——行为与基线一致。
 
 **风险**：改造面广（service 层 2100+ 行文件为主战场），单点漏改会以编译错误暴露（好）或以"拿错组密钥"沉默失败（坏）。缓解：1.0 改名先行让后续 diff 只剩结构变化；信封构造收敛唯一工厂；跨组重放测试（§15-12 雏形）提前到本阶段末。
@@ -221,6 +221,7 @@
 ### 4.3 解除流程（设计 §11.2）
 
 - 本机解除：删组行、组成员、该组 outbox/deliveries、keystore 组密钥；`item_groups` 剔除该组；best-effort 通知（旧组密钥封装，对端收到即同样清理）；
+- 解除通知的 wire 规格见设计 A.11（envelope-body Revoke，target 校验，裸控制帧不得删数据）。**对端未完成**：core-ts 目前仍按旧本地组 v1 语义处置控制帧 Revoke（`device_session.ts` 的 `localOnlyGroup`/`localGroupIds`/roster 交换均为 v1 残留），不处理 envelope-body 解除通知——见文末复核欠账 Q1；
 - 对端残留时：其后续消息在本机因"组不存在"被拒（`settleUnusable`），对端 UI 提示需本机解除（§16 边界，文案见 Phase 5）。
 
 ### 4.4 旧本地组处置（决策 #10，无迁移代码）
@@ -268,6 +269,22 @@
 
 ---
 
+## 2026-12-25 复核欠账（对照设计 A.11–A.14 与 §15 全量清单）
+
+本期明确排除项（已决策，不再追踪）：独立开发"请升级"提示（Go `withProtocolUpgradeHint` 与 core-ts 已覆盖主路径，见 A.10 注记）、版本 bump 与发布说明——发布时强制全端重发重配。
+
+| # | 欠账 | 依据 | 优先级 |
+|---|---|---|---|
+| Q1 | 移动端/core-ts 处理 A.11 envelope 解除通知；控制帧 Revoke 改为不删数据；删 v1 残留（`localOnlyGroup` roster 交换、`sendClipPin`/`onClipPin` 等 3.5 死代码）；TS 对退役消息按 Go 口径"拒收+原因"而非静默丢弃 | 设计 A.2/A.11、计划 3.5/4.3 | **P1（跨端协议缺口）** |
+| Q2 | `MsgItemState` body 与 `FileOffer.origin_id` 黄金向量 + Go↔TS 互解测试；`core/itemstate` 补单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **P1（协议冻结债）** |
+| Q3 | 破坏性升级验收测试（`b791157` 旧库 → 未配对启动）；`GetHubBinding` groups 主源回归测试（本轮刚修复 32/16 字节判定，此前恒读 meta） | 计划 1.1 测试项、1.4 | P2 |
+| Q4 | §15 测试矩阵缺口：15-5 并发收敛 property 测试；15-3"先置顶→第二组补发"时序；15-6 本地 outbox 跨重启（Go 端）；15-8 撤销后本地组继续；15-9 三台拒入/重配对新组；15-10/13 不回填；假组基建扩到 1 共享 + 2 本地、3 设备（15-1） | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
+| Q5 | 删除 `SaveHubBinding/GetHubBinding` 兼容壳与 meta 双写（1.4 未收尾）；peers 从建表迁移中移除；存储层零值 group_id 占位收紧（outbox/deliveries/seen 拒绝全零组、`isSharedGroupID` 的零组兼容加退出计划）；`remote.go` "无 origin_id 以 event_id 顶替"回退移除、收敛进测试 helper | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
+| Q6 | 移动端"请先解除本地配对，再加入服务器设备网络"v1 互斥文案（注册表已支持共存，违背 §13 语义）；`applyItemState(fromRemote)` 未用参数；历史迁移就地改名的差异在 v0014 注释中补一句说明 | 设计 §13、工程卫生 | P3 |
+| Q7 | CI 仅有 release.yml，无 go test / core-ts test / mobile jest 门禁——"每阶段全绿"纪律缺机器保证（core 套件在 Windows 有两个文件锁相关的既有失败，需 Linux 门禁兜底） | 计划纪律 0.2 | P3 |
+
+---
+
 ## 风险登记册
 
 | # | 风险 | 等级 | 缓解 |
@@ -287,12 +304,14 @@
 | 2 | `read` 已读状态 | **仅协议预留**（ItemState op 枚举含 read），不做 UI 与同步实现 |
 | 3 | `ThreadID`/`Backlog` 等随 knot→group 改名 | **一并改名**：一个提交完成全量 knot→group（Go/TS/JSON/schema），wire 字段号与类型不变 |
 | 4 | 历史数据迁移 | **不考虑**：schema 升级一律破坏性重建，升级后重新配对；不写备份/回填/冻结逻辑 |
+| 5 | "请升级"提示专项与发布动作（版本 bump/发布说明） | **本期不做**：不存在旧版本，发布时强制全端重发重配；不兼容拒绝的升级文案已由 `withProtocolUpgradeHint`（Go）与 core-ts 错误映射覆盖（设计 A.10 注记） |
 
 ## 与设计文档的映射
 
 | 设计章节 | 实施阶段 |
 |---|---|
 | 附录 A（规格补遗） | Phase 0（已完成），各阶段按 A.x 执行 |
+| A.11–A.14（2026-12-25 复核补遗，决策 #11） | Phase 4.3（解除通知）、"复核欠账"Q1/Q2/Q5 |
 | §4 数据模型 / §12 存储 | Phase 1（1.1）、Phase 2（2.2） |
 | §6 密钥/传输 | Phase 1（1.2/1.3）、Phase 4（4.2） |
 | §7 协议 | Phase 2（2.1）、Phase 3（3.1） |

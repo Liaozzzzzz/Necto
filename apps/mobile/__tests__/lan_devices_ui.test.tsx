@@ -139,62 +139,13 @@ function pressButton(renderer: ReactTestRenderer.ReactTestRenderer, label: strin
   return target;
 }
 
-test('a local-only device asks for server info before reconnecting', async () => {
+test('a local-only device no longer opens the removed server-adoption dialog', async () => {
   mockScanLanDevices.mockResolvedValue([]);
   mockConnectLocalGroupToServer.mockClear();
   const renderer = await render({localOnly: true, phase: 'offline'});
 
   await act(async () => {
     pressButton(renderer, '连接服务器').props.onPress();
-  });
-  expect(visibleText(renderer)).toContain('连接到服务器');
-  expect(visibleText(renderer)).toContain('服务器地址');
-  expect(visibleText(renderer)).toContain('一次性绑定令牌');
-
-  const address = renderer.root.findAll(
-    node =>
-      node.props.accessibilityLabel === '服务器地址' &&
-      typeof node.props.onChangeText === 'function',
-  )[0];
-  const token = renderer.root.findAll(
-    node =>
-      node.props.accessibilityLabel === '一次性绑定令牌' &&
-      typeof node.props.onChangeText === 'function',
-  )[0];
-  expect(address).toBeTruthy();
-  expect(token).toBeTruthy();
-  await act(async () => {
-    address.props.onChangeText(' http://192.168.1.10:8080 ');
-    token.props.onChangeText(' one-time-token ');
-  });
-  await act(async () => {
-    pressButton(renderer, '确认并连接').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
-  });
-
-  expect(mockConnectLocalGroupToServer).toHaveBeenCalledWith(
-    'http://192.168.1.10:8080',
-    'one-time-token',
-  );
-  expect(visibleText(renderer)).not.toContain('连接到服务器');
-
-  await act(async () => {
-    renderer.unmount();
-  });
-});
-
-test('cancelling the server-info dialog closes it without connecting', async () => {
-  mockScanLanDevices.mockResolvedValue([]);
-  mockConnectLocalGroupToServer.mockClear();
-  const renderer = await render({localOnly: true, phase: 'offline'});
-
-  await act(async () => {
-    pressButton(renderer, '连接服务器').props.onPress();
-  });
-  expect(visibleText(renderer)).toContain('连接到服务器');
-
-  await act(async () => {
-    pressButton(renderer, '取消').props.onPress();
   });
   expect(visibleText(renderer)).not.toContain('连接到服务器');
   expect(mockConnectLocalGroupToServer).not.toHaveBeenCalled();
