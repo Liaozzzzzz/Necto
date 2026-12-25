@@ -112,4 +112,12 @@ func TestLegacyV13UpgradeStartsUnpaired(t *testing.T) {
 	if events != 0 {
 		t.Fatalf("legacy clipboard history survived destructive upgrade: %d rows", events)
 	}
+	var legacyPeers int
+	if err := st.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'peers'`).Scan(&legacyPeers); err != nil {
+		t.Fatal(err)
+	}
+	if legacyPeers != 0 {
+		t.Fatal("dead pre-v0014 peers table survived the upgrade")
+	}
 }
