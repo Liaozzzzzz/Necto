@@ -3,10 +3,34 @@ package service
 import (
 	"bytes"
 	"context"
+	"time"
 
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/localstore"
 )
+
+// runLocalMaintenance owns local-pair outbox expiry and retries
+// independently of the hub connection. Server reachability must not stop
+// local-pair TTL cleanup or LAN delivery attempts.
+func (s *Service) runLocalMaintenance(ctx context.Context) {
+	ticker := time.NewTicker(s.fileRetry)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			nowMs := s.now().UnixMilli()
+			if _, err := s.store.ExpireOutbox(ctx, nowMs); err != nil {
+				s.logger.Debug("expire local outbox failed", "error", err)
+			}
+			if _, err := s.store.ExpireDeliveries(ctx, nowMs); err != nil {
+				s.logger.Debug("expire local deliveries failed", "error", err)
+			}
+			s.flushLocalOutbox(ctx)
+		}
+	}
+}
 
 // localTargets returns the copy's recipients. Copies that carry per-device
 // delivery rows use those rows; ItemState and file-control folders use one
@@ -71,7 +95,9 @@ func (s *Service) flushLocalOutbox(ctx context.Context) {
 				if !localTargetIsMember(gc, peerID) {
 					continue
 				}
-				clients := s.directClientsFor(peerID)
+				// Local-pair copies may only use a real LAN session. A
+				// server-relayed "direct" client must never carry them.
+				clients := s.directClientsForLAN(peerID)
 				if len(clients) == 0 {
 					continue
 				}
@@ -119,6 +145,9 @@ func (s *Service) flushOutboxToPeer(ctx context.Context, peerID []byte) {
 			continue
 		}
 		clients := s.directClientsFor(peerID)
+		if gc.Kind == localstore.GroupLocalPair {
+			clients = s.directClientsForLAN(peerID)
+		}
 		if len(clients) == 0 {
 			continue
 		}

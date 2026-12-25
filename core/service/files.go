@@ -163,6 +163,12 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 		}
 		return nil, errors.New("service: no active recipient for this file")
 	}
+	if firstErr != nil {
+		// Some groups were queued and at least one was not. Do not report a
+		// clean success for a partial fan-out: callers need to know that not
+		// every group in item.groups received its copy.
+		return firstTID, fmt.Errorf("service: file fan-out incomplete: %w", firstErr)
+	}
 	return firstTID, nil
 }
 
@@ -741,7 +747,7 @@ func (s *Service) requestMissingChunks(ctx context.Context, transferID []byte, s
 			client = peer
 		} else if state.groupID != nil && !bytes.Equal(state.groupID, s.hub.GroupID) {
 			// Local-pair transfers never use the hub session for ChunkFetch.
-			if clients := s.directClientsFor(state.sender); len(clients) > 0 {
+			if clients := s.directClientsForLAN(state.sender); len(clients) > 0 {
 				client = clients[0]
 			}
 		} else {

@@ -456,6 +456,7 @@ type Service struct {
 	onlinePeers            map[string]bool
 	directOnlinePeers      map[string]bool
 	directClients          map[string]map[hubClient]struct{}
+	relayClients           map[hubClient]struct{}
 	catchUpEnabled         bool
 	connectionStartedMs    int64
 	hubEpoch               uint32
@@ -473,6 +474,7 @@ type Service struct {
 	downloadDir     string
 	autoAcceptFiles bool
 	filesMu         sync.Mutex
+	itemStateMu     sync.Mutex
 	incomingFiles   map[string]*incomingFile
 	outgoingFiles   map[string]*outgoingFile
 	lanTransfers    map[string]*lanTransfer
@@ -1195,6 +1197,9 @@ func (s *Service) Run(ctx context.Context) error {
 			}
 		}
 	}
+	localMaintenanceCtx, stopLocalMaintenance := context.WithCancel(ctx)
+	defer stopLocalMaintenance()
+	go s.runLocalMaintenance(localMaintenanceCtx)
 	relayCtx, cancelRelay := context.WithCancel(ctx)
 	defer cancelRelay()
 	if s.relayListener {
@@ -1470,7 +1475,6 @@ func (s *Service) runOnce(ctx context.Context, onConnected func()) error {
 				if err := s.flushOutbox(ctx); err != nil {
 					s.logger.Debug("outbox retry sweep failed", "error", err)
 				}
-				s.flushLocalOutbox(ctx)
 				s.retryPendingDeliveries(ctx, false)
 				s.pruneSettledLedgers(ctx)
 			}
@@ -1994,7 +1998,8 @@ func (s *Service) handleDevList(ctx context.Context, c frame.Control) error {
 			}
 			// Nobody will ever acknowledge the envelopes still aimed at a
 			// device the hub has removed; stop retrying them.
-			if n, failErr := s.store.FailDeliveriesForPeer(ctx, peer.DeviceID, "peer was removed from the group", nowMs); failErr != nil {
+			if n, failErr := s.store.FailDeliveriesForPeerInGroup(ctx, s.hub.GroupID, peer.DeviceID,
+				"peer was removed from the shared group", nowMs); failErr != nil {
 				s.logger.Debug("fail deliveries for removed peer failed", "error", failErr)
 			} else if n > 0 && s.onDeliveryChanged != nil {
 				s.onDeliveryChanged()
@@ -2047,6 +2052,11 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	}
 	if !ok || groupCtx.State != localstore.GroupActive {
 		return s.settleUnusable(ctx, client, env.MsgID, "group does not exist or is not active")
+	}
+	if groupCtx.Kind == localstore.GroupLocalPair && (s.isRelayClient(client) || s.isHubClient(client)) {
+		// Appendix A.11 / §6.3: a local pair is LAN-only. Its envelopes must
+		// never be accepted from the server hub or a NAS relay circuit.
+		return s.settleUnusable(ctx, client, env.MsgID, "local-pair envelope arrived off the LAN")
 	}
 	if groupCtx.Kind == localstore.GroupLocalPair && env.Epoch != 1 {
 		return s.settleUnusable(ctx, client, env.MsgID, "local-pair epoch must be 1")

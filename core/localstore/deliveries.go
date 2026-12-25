@@ -505,6 +505,26 @@ func (s *Store) FailDeliveriesForPeer(ctx context.Context, peerID []byte, reason
 	return n, nil
 }
 
+// FailDeliveriesForPeerInGroup fails only the non-terminal copies belonging
+// to one group. Server membership loss must not affect the same device's
+// still-valid local-pair copies.
+func (s *Store) FailDeliveriesForPeerInGroup(ctx context.Context, groupID, peerID []byte, reason string, nowMs int64) (int64, error) {
+	if len(groupID) != ids.GroupIDSize || len(peerID) != ids.DeviceIDSize {
+		return 0, errors.New("localstore: invalid group or peer id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE deliveries
+		   SET state = 4, next_try_ms = 0, updated_at_ms = ?, last_error = ?
+		 WHERE group_id = ? AND peer_id = ? AND state IN (0, 1)`, nowMs, reason, groupID, peerID)
+	if err != nil {
+		return 0, fmt.Errorf("localstore: fail deliveries for peer in group: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // ExpireDeliveries marks pending deliveries past their retry window failed.
 func (s *Store) ExpireDeliveries(ctx context.Context, nowMs int64) (int64, error) {
 	s.mu.Lock()

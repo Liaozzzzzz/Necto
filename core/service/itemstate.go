@@ -201,6 +201,12 @@ func (s *Service) applyPendingItemStates(ctx context.Context, originDevice, orig
 // applyItemState merges one decoded state body into the item's persistent
 // state. It never forwards the state to any other group (invariant 6).
 func (s *Service) applyItemState(ctx context.Context, originDevice, originID, body []byte, nowMs int64, fromRemote bool) (bool, error) {
+	// RecordItemAction and the state read/merge/write are one logical
+	// transition. Serializing them prevents concurrent pin/delete deliveries
+	// from overwriting each other (and from resurrecting a deleted item) after
+	// their action ids have already been recorded.
+	s.itemStateMu.Lock()
+	defer s.itemStateMu.Unlock()
 	m, err := itemstate.Decode(body)
 	if err != nil {
 		return false, err
@@ -282,9 +288,10 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 	if err != nil {
 		return s.settleUnusable(ctx, client, env.MsgID, "malformed ItemState")
 	}
-	if len(m.Actor) != 0 && !bytes.Equal(m.Actor, env.Sender) {
-		return s.settleUnusable(ctx, client, env.MsgID, "ItemState actor does not match sender")
-	}
+	// A device may replay another device's winning record to a newly joined
+	// group (design §9.4). In that case the envelope sender is the replaying
+	// member while actor still names the device that performed the action;
+	// actor therefore cannot be required to equal the envelope sender.
 	if len(m.Actor) == 0 {
 		m.Actor = append([]byte(nil), env.Sender...)
 	}
@@ -297,12 +304,22 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 	if seen {
 		return s.sendDeliveredAck(ctx, client, env.MsgID)
 	}
-	if err := s.store.RecordGroupSeen(ctx, env.GroupID, env.MsgID, nowMs, nowMs+localstoreSeenTTLMs); err != nil {
-		return err
+	markSeen := func() error {
+		// Record seen only after the durable pending/apply write. If that write
+		// fails, a retry must be processed rather than swallowed by the replay
+		// window; action_id deduplication keeps a successful retry harmless.
+		return s.store.RecordGroupSeen(ctx, env.GroupID, env.MsgID, nowMs, nowMs+localstoreSeenTTLMs)
 	}
 	originDevice := m.OriginDevice
 	if len(originDevice) == 0 {
 		originDevice = env.Sender
+	}
+	pendingExpiresAtMs := nowMs + clipDeliveryTTLMs
+	if env.TTLMs > 0 {
+		envelopeExpiresAtMs := env.SentAtMs + int64(env.TTLMs)
+		if envelopeExpiresAtMs < pendingExpiresAtMs {
+			pendingExpiresAtMs = envelopeExpiresAtMs
+		}
 	}
 	item, err := s.store.GetItem(ctx, originDevice, m.OriginID)
 	if err != nil {
@@ -317,8 +334,11 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 		}
 		if err := s.store.PutPendingItemState(ctx, localstore.PendingItemState{
 			GroupID: append([]byte(nil), env.GroupID...), OriginDevice: originDevice, OriginID: m.OriginID,
-			ActionID: m.ActionID, Body: body, ExpiresAtMs: nowMs + clipDeliveryTTLMs,
+			ActionID: m.ActionID, Body: body, ExpiresAtMs: pendingExpiresAtMs,
 		}); err != nil {
+			return err
+		}
+		if err := markSeen(); err != nil {
 			return err
 		}
 		return s.sendDeliveredAck(ctx, client, env.MsgID)
@@ -339,8 +359,11 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 		}
 		if err := s.store.PutPendingItemState(ctx, localstore.PendingItemState{
 			GroupID: append([]byte(nil), env.GroupID...), OriginDevice: originDevice, OriginID: m.OriginID,
-			ActionID: m.ActionID, Body: body, ExpiresAtMs: nowMs + clipDeliveryTTLMs,
+			ActionID: m.ActionID, Body: body, ExpiresAtMs: pendingExpiresAtMs,
 		}); err != nil {
+			return err
+		}
+		if err := markSeen(); err != nil {
 			return err
 		}
 		return s.sendDeliveredAck(ctx, client, env.MsgID)
@@ -350,6 +373,9 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 		return err
 	}
 	if _, err := s.applyItemState(ctx, originDevice, m.OriginID, body, nowMs, true); err != nil {
+		return err
+	}
+	if err := markSeen(); err != nil {
 		return err
 	}
 	return s.sendDeliveredAck(ctx, client, env.MsgID)

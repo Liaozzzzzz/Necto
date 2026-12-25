@@ -60,20 +60,17 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	if uri == "" {
 		return out, errors.New("请粘贴可信设备生成的配对码。")
 	}
-	if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
-		return out, err
-	} else if ok {
-		return out, errors.New("这台设备已经加入一个设备网络，不能重复配对。")
-	}
-	if a.syncRT.Load() != nil {
-		a.mu.RLock()
-		revoked := a.revoked
-		a.mu.RUnlock()
-		if !revoked {
-			return out, errors.New("同步服务已启动，不能重复配对。")
+	// A device may belong to one shared group plus multiple local pairs. Only
+	// a second shared group is forbidden; local invitations remain valid while
+	// the shared runtime is already running, and a local-only runtime may join
+	// its first server group through this same entry point.
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
+		len(parsed.HubDeviceID) > 0 {
+		if _, ok, err := a.store.GetHubBinding(context.Background()); err != nil {
+			return out, err
+		} else if ok {
+			return out, errors.New("这台设备已经加入一个服务器设备网络，不能重复加入第二个。")
 		}
-		a.stopSync()
-		a.syncRT.Store(nil)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -204,6 +201,13 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	a.mu.Unlock()
 	if err := a.store.SetMeta(context.Background(), metaHubRevoked, "0"); err != nil {
 		return out, fmt.Errorf("配对已保存，但清除移除标记失败：%w", err)
+	}
+	if a.syncRT.Load() != nil {
+		// Pairing wrote a new group through a separate keystore handle. Rebuild
+		// the runtime so it loads the full registry and all group keys; an
+		// already-running shared/local runtime must not block this.
+		a.stopSync()
+		a.syncRT.Store(nil)
 	}
 	if err := a.initSync(context.Background()); err != nil {
 		return out, fmt.Errorf("配对已保存，但启动同步服务失败：%w", err)

@@ -58,7 +58,11 @@ func (s *Service) serveRelayPeers(ctx context.Context) {
 			}
 			continue
 		}
-		go s.serveDirectPeer(ctx, client)
+		s.markRelayClient(client)
+		go func() {
+			defer s.unmarkRelayClient(client)
+			s.serveDirectPeer(ctx, client)
+		}()
 	}
 }
 
@@ -235,6 +239,63 @@ func (s *Service) directClientsFor(peerID []byte) []hubClient {
 	set := s.directClients[string(peerID)]
 	out := make([]hubClient, 0, len(set))
 	for client := range set {
+		out = append(out, client)
+	}
+	return out
+}
+
+// markRelayClient records that a direct-looking session actually traversed
+// the server relay. Local-pair traffic is only allowed on LAN sessions, so
+// callers must not treat these clients as LAN paths.
+func (s *Service) markRelayClient(client hubClient) {
+	if client == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.relayClients == nil {
+		s.relayClients = make(map[hubClient]struct{})
+	}
+	s.relayClients[client] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Service) unmarkRelayClient(client hubClient) {
+	if client == nil {
+		return
+	}
+	s.mu.Lock()
+	delete(s.relayClients, client)
+	s.mu.Unlock()
+}
+
+func (s *Service) isRelayClient(client hubClient) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.relayClients[client]
+	return ok
+}
+
+func (s *Service) isHubClient(client hubClient) bool {
+	if client == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.client != nil && s.client == client
+}
+
+// directClientsForLAN returns only sessions that were authenticated over a
+// real LAN link. Relay sessions remain available to shared-group traffic via
+// directClientsFor, but never to local-pair copies.
+func (s *Service) directClientsForLAN(peerID []byte) []hubClient {
+	clients := s.directClientsFor(peerID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]hubClient, 0, len(clients))
+	for _, client := range clients {
+		if _, relayed := s.relayClients[client]; relayed {
+			continue
+		}
 		out = append(out, client)
 	}
 	return out

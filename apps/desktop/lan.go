@@ -957,6 +957,118 @@ func (a *DesktopApp) drainLanFallback(ctx context.Context, delivered map[string]
 			delete(failures, attemptKey)
 		}
 	}
+	a.drainLocalControlOutbox(ctx, delivered, failures)
+}
+
+// ItemState and file-control envelopes have no per-recipient delivery rows.
+// The ordinary LAN worker only scans delivery rows, so they need their own
+// pass; otherwise a local-pair state event is sent only when the peer happens
+// to hold an already-connected inbound session and is never retried.
+func (a *DesktopApp) drainLocalControlOutbox(
+	ctx context.Context,
+	delivered map[string]map[string]bool,
+	failures map[string]lanFallbackFailure,
+) {
+	rt := a.syncRT.Load()
+	if rt == nil || rt.identity == nil {
+		return
+	}
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	groups, err := a.store.ListGroups(ctx, false)
+	if err != nil {
+		return
+	}
+	for _, group := range groups {
+		if group.Kind != localstore.GroupLocalPair {
+			continue
+		}
+		members, err := a.store.ListGroupMembers(ctx, group.GroupID, false)
+		if err != nil {
+			continue
+		}
+		rows, err := a.store.PendingOutboxForGroup(ctx, group.GroupID, nowMs, lanFallbackDeliveryBatch)
+		if err != nil {
+			continue
+		}
+		for _, outbox := range rows {
+			if outbox.ExpiresAtMs <= nowMs {
+				continue
+			}
+			recipientRows, rowErr := a.store.DeliveriesForMessage(ctx, outbox.MsgID)
+			if rowErr != nil || len(recipientRows) > 0 {
+				continue
+			}
+			env, err := envelope.Decode(outbox.Payload)
+			if err != nil || !bytes.Equal(env.GroupID, group.GroupID) {
+				continue
+			}
+			recipients := append([][]byte(nil), env.Recipients...)
+			if len(recipients) == 0 {
+				for _, member := range members {
+					if member.State == localstore.PeerActive &&
+						!bytes.Equal(member.DeviceID, rt.identity.DeviceID) {
+						recipients = append(recipients, append([]byte(nil), member.DeviceID...))
+					}
+				}
+			}
+			msgKey := hex.EncodeToString(outbox.MsgID)
+			for _, peerID := range recipients {
+				if len(peerID) != 16 || bytes.Equal(peerID, rt.identity.DeviceID) {
+					continue
+				}
+				member, memberErr := a.store.GetMember(context.Background(), group.GroupID, peerID)
+				if memberErr != nil || member.State != localstore.PeerActive {
+					continue
+				}
+				idHex := hex.EncodeToString(peerID)
+				if delivered[msgKey][idHex] {
+					continue
+				}
+				address := a.lanAddress(idHex)
+				if address == "" {
+					continue
+				}
+				attemptKey := msgKey + "|" + idHex
+				if failure, ok := failures[attemptKey]; ok && failure.address == address && now.Before(failure.nextTry) {
+					continue
+				}
+				peer, peerErr := a.store.GetPeer(ctx, peerID)
+				if peerErr != nil || peer.State != localstore.PeerActive {
+					continue
+				}
+				sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				err := lanSendEnvelope(sendCtx, rt.identity, peer, address, outbox.MsgID, outbox.Payload, rt.service)
+				cancel()
+				if err != nil {
+					previous := failures[attemptKey]
+					attempts := 1
+					if previous.address == address {
+						attempts = previous.attempts + 1
+					}
+					delay := lanFallbackFailureBase
+					for i := 1; i < attempts && delay < lanFallbackFailureMax; i++ {
+						delay *= 2
+					}
+					if delay > lanFallbackFailureMax {
+						delay = lanFallbackFailureMax
+					}
+					failures[attemptKey] = lanFallbackFailure{address: address, nextTry: time.Now().Add(delay), attempts: attempts}
+					continue
+				}
+				if delivered[msgKey] == nil {
+					delivered[msgKey] = make(map[string]bool)
+				}
+				delivered[msgKey][idHex] = true
+				delete(failures, attemptKey)
+				a.markLanSuccess(idHex, now.UnixMilli())
+				if ackErr := a.store.AckOutbox(ctx, outbox.MsgID); ackErr != nil &&
+					!errors.Is(ackErr, localstore.ErrOutboxNotFound) {
+					log.Printf("necto: acknowledge local control outbox failed: %v", ackErr)
+				}
+			}
+		}
+	}
 }
 
 func sendEnvelopeViaRelay(ctx context.Context, svc *service.Service, peerID, msgID, payload []byte) error {

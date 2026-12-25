@@ -174,7 +174,7 @@ func (s *Service) LeaveLocalGroup(ctx context.Context, groupID []byte) error {
 							BodyType: protocol.MsgRevoke,
 						}, key, s.identity.Ed25519Private, body, s.random); sealErr == nil {
 							if payload, encErr := env.Encode(); encErr == nil {
-								for _, client := range s.directClientsFor(m.DeviceID) {
+								for _, client := range s.directClientsForLAN(m.DeviceID) {
 									_ = client.SendEnvelope(payload)
 								}
 							}

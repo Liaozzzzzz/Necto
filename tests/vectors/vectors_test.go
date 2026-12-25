@@ -21,10 +21,12 @@ import (
 	"github.com/liaozzzzzz/necto/core/handshake"
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/itemstate"
 	"github.com/liaozzzzzz/necto/core/keygrant"
 	"github.com/liaozzzzzz/necto/core/pairing"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	"github.com/liaozzzzzz/necto/core/rotation"
+	"github.com/liaozzzzzz/necto/core/transfer"
 )
 
 func mustHex(t *testing.T, s string) []byte {
@@ -1145,5 +1147,93 @@ func TestRelayFrameVectors(t *testing.T) {
 	}
 	if got := hex.EncodeToString(encoded); got != openedVector.BodyHex {
 		t.Fatalf("RelayOpened body = %s, want %s", got, openedVector.BodyHex)
+	}
+}
+
+func TestItemStateVector(t *testing.T) {
+	raw, err := os.ReadFile("itemstate-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		OriginIDHex     string `json:"origin_id_hex"`
+		OriginDeviceHex string `json:"origin_device_hex"`
+		Op              uint8  `json:"op"`
+		Lamport         uint64 `json:"lamport"`
+		ActorHex        string `json:"actor_hex"`
+		ActionIDHex     string `json:"action_id_hex"`
+		BodyHex         string `json:"body_hex"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	m := itemstate.ItemState{
+		OriginID: mustHex(t, v.OriginIDHex), OriginDevice: mustHex(t, v.OriginDeviceHex),
+		Op: itemstate.Op(v.Op), Lamport: v.Lamport, Actor: mustHex(t, v.ActorHex),
+		ActionID: mustHex(t, v.ActionIDHex),
+	}
+	body, err := m.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(body); got != v.BodyHex {
+		t.Fatalf("ItemState body = %s, want %s", got, v.BodyHex)
+	}
+	got, err := itemstate.Decode(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := got.Encode()
+	if err != nil || !bytes.Equal(again, body) {
+		t.Fatalf("ItemState round-trip differs: %x, %v", again, err)
+	}
+}
+
+func TestFileOfferOriginVector(t *testing.T) {
+	raw, err := os.ReadFile("fileoffer-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		TransferIDHex     string `json:"transfer_id_hex"`
+		Name              string `json:"name"`
+		Size              uint64 `json:"size"`
+		Mime              string `json:"mime"`
+		ManifestDigestHex string `json:"manifest_digest_hex"`
+		ChunkCount        uint32 `json:"chunk_count"`
+		Compress          uint8  `json:"compress"`
+		Mode              uint8  `json:"mode"`
+		KeepSeed          bool   `json:"keep_seed"`
+		TTLMs             uint64 `json:"ttl_ms"`
+		OriginIDHex       string `json:"origin_id_hex"`
+		ContentIDHex      string `json:"content_id_hex"`
+		BodyHex           string `json:"body_hex"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	o := transfer.FileOffer{
+		TransferID: mustHex(t, v.TransferIDHex), Name: v.Name, Size: v.Size, Mime: &v.Mime,
+		ManifestDigest: mustHex(t, v.ManifestDigestHex), ChunkCount: v.ChunkCount,
+		Compress: v.Compress, Mode: transfer.Mode(v.Mode), KeepSeed: v.KeepSeed, TTLMs: v.TTLMs,
+		OriginID: mustHex(t, v.OriginIDHex), ContentID: mustHex(t, v.ContentIDHex),
+	}
+	body, err := o.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hex.EncodeToString(body); got != v.BodyHex {
+		t.Fatalf("FileOffer body = %s, want %s", got, v.BodyHex)
+	}
+	got, err := transfer.DecodeFileOffer(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.OriginID, o.OriginID) || !bytes.Equal(got.ContentID, o.ContentID) {
+		t.Fatalf("FileOffer item ids did not survive decode: %+v", got)
+	}
+	again, err := got.Encode()
+	if err != nil || !bytes.Equal(again, body) {
+		t.Fatalf("FileOffer round-trip differs: %x, %v", again, err)
 	}
 }

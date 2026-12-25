@@ -813,8 +813,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         </section>
       </div>
 
-      {!status.paired && (
-        <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
+      <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
           <p className={eyebrow}>PAIR · 加入设备网络</p>
           <h2 id="pair-join-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
             粘贴可信设备给出的配对码
@@ -884,8 +883,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               </span>
             </div>
           </div>
-        </section>
-      )}
+      </section>
 
       {status.paired && (
         <section className={cn(panel, "mt-5 overflow-hidden p-6")} aria-labelledby="pair-invite-title">
