@@ -226,9 +226,10 @@ test('the unpaired pairing page lists LAN devices and pairs without pre-creating
   if (!renderer) throw new Error('renderer was not created');
 
   const page = JSON.stringify(renderer.toJSON());
-  expect(page).toContain('PAIR · 配对');
-  expect(page).toContain('LAN · 本地网络');
-  expect(page).toContain('局域网内可配对的设备');
+  expect(page).toContain('LAN · 局域网直连');
+  expect(page).toContain('与附近的设备直接配对');
+  expect(page).toContain('PAIR CODE · 配对码');
+  expect(page).toContain('使用配对码加入设备网络');
   expect(page).toContain('Pixel 9');
   expect(page).toContain('192.168.1.31:51000');
   expect(page).not.toContain('创建仅局域网设备网络');

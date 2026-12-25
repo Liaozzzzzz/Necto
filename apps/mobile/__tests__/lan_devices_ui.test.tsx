@@ -129,7 +129,7 @@ test('a local-only device joins through a pairing code instead of server adoptio
   mockScanLanDevices.mockResolvedValue([]);
   const renderer = await render({localOnly: true, phase: 'offline'});
 
-  expect(visibleText(renderer)).toContain('加入一个设备网络');
+  expect(visibleText(renderer)).toContain('使用配对码加入设备网络');
   expect(visibleText(renderer)).not.toContain('把局域网设备网络绑定到服务器');
   expect(visibleText(renderer)).not.toContain('连接服务器');
 
