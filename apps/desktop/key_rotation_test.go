@@ -172,3 +172,41 @@ func TestDesktopReturnsToUnpairedStateAfterBeingRevoked(t *testing.T) {
 		return err == nil && next.Paired && next.Online && !next.Revoked
 	})
 }
+
+func TestLeaveSharedGroupReturnsDesktopToUnpaired(t *testing.T) {
+	f := newDesktopPairFixture(t)
+	env := newAppTestEnv(t)
+	if _, err := env.app.JoinHub(f.inviteURI); err != nil {
+		t.Fatalf("JoinHub: %v", err)
+	}
+	waitDesktopCondition(t, "desktop paired+online", func() bool {
+		status, err := env.app.GetStatus()
+		return err == nil && status.Paired && status.Online
+	})
+	rt := env.app.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		t.Fatal("no sync service after joining hub")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := waitForMembersSynced(ctx, rt.service); err != nil {
+		t.Fatalf("members not synced: %v", err)
+	}
+	epoch, err := env.app.LeaveSharedGroup()
+	if err != nil {
+		t.Fatalf("LeaveSharedGroup: %v", err)
+	}
+	if epoch < 2 {
+		t.Fatalf("leave epoch = %d, want >= 2", epoch)
+	}
+	waitDesktopCondition(t, "desktop to become unpaired", func() bool {
+		status, err := env.app.GetStatus()
+		return err == nil && !status.Paired
+	})
+	if _, ok, err := env.app.store.SharedGroup(context.Background(), false); err != nil || ok {
+		t.Fatalf("shared group survived leave: ok=%v err=%v", ok, err)
+	}
+	if rt := env.app.syncRT.Load(); rt != nil {
+		t.Fatalf("sync runtime survived leave to unpaired: %+v", rt)
+	}
+}

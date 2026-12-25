@@ -1394,6 +1394,19 @@ export class MobileRuntime {
   ): Promise<void> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
+    let localOnlyInvite = false;
+    let parsedInvite = false;
+    try {
+      const parsed = parsePairingURI(uriText.trim());
+      parsedInvite = true;
+      localOnlyInvite = parsed.hubUrl === LOCAL_GROUP_URL ||
+        (!parsed.hubUrl && !parsed.hubDeviceId && !parsed.hubEd25519Public);
+    } catch {
+      // parsePairingURI throws its own clearer error below.
+    }
+    if (parsedInvite && this.groups.some(group => group.kind === 'shared') && !localOnlyInvite) {
+      throw new Error('这台设备已加入服务器设备网络；请先退出当前服务器设备网络，再加入其他设备网络。');
+    }
     this.connectGeneration += 1;
     this.connecting = false;
     if (this.session) await this.stopSession();
@@ -1404,16 +1417,6 @@ export class MobileRuntime {
     this.emit();
     try {
       let result;
-      const localOnlyInvite = (() => {
-        try {
-          const parsed = parsePairingURI(uriText.trim());
-          // New desktop local invitations carry no server identity at all.
-          return parsed.hubUrl === LOCAL_GROUP_URL ||
-            (!parsed.hubUrl && !parsed.hubDeviceId && !parsed.hubEd25519Public);
-        } catch {
-          return false;
-        }
-      })();
       try {
         // A local-only group's URI carries a reserved, non-dialable hub URL.
         // Do not spend the 60-second server handshake timeout on it: go
@@ -3229,6 +3232,64 @@ export class MobileRuntime {
     return this.unpairLocalDevice(id);
   }
 
+  /**
+   * Leave the shared server group from this device: rotate the group key for
+   * the remaining members, revoke our membership, and forget only the shared
+   * group locally. Local-pair groups stay usable, and a new server group can
+   * be joined after this completes.
+   */
+  async leaveSharedGroup(): Promise<number> {
+    const shared = this.groups.find(group => group.kind === 'shared');
+    if (!shared) throw new Error('当前不在服务器设备网络中。');
+    if (!this.session || this.phase !== 'online') {
+      throw new Error('需要连接服务器才能退出服务器设备网络，请检查连接后重试。');
+    }
+    const epoch = await this.session.leaveSharedGroup();
+    const removedKey = this.groupHex(shared);
+    const peerIds = this.groupPeers(shared).map(peer => toHex(peer.deviceId));
+    this.groups = this.groups.filter(group => group !== shared);
+    this.purgeGroupReferences(new Set([removedKey]));
+    this.pendingAdmits = [];
+    void AsyncStorage.removeItem(PENDING_ADMITS_KEY).catch(() => undefined);
+    this.selectPrimaryGroup();
+    await this.stopSession();
+    if (this.groups.length === 0) {
+      this.connectGeneration += 1;
+      this.clearReconnectTimer();
+      await this.stopDirectServer();
+      await this.persistGroups();
+      await AsyncStorage.multiRemove([BINDING_KEY, SYNC_KEY]).catch(() => undefined);
+      this.phase = 'unpaired';
+      this.transportKind = null;
+      this.revoked = false;
+      this.error = null;
+      this.emit();
+      return epoch;
+    }
+    // The hub session is gone; only local groups (if any) remain. Stop direct
+    // sessions for peers that were only present in the left shared group.
+    for (const peerId of peerIds) {
+      const stillAny = this.groups.some(group =>
+        this.groupPeers(group).some(peer => toHex(peer.deviceId) === peerId));
+      if (stillAny) continue;
+      this.removedPeerIds.add(peerId);
+      this.directOnlineIds.delete(peerId);
+      for (const session of [...this.directSessions]) {
+        if (toHex(session.hub.deviceId) !== peerId) continue;
+        this.directSessions.delete(session);
+        this.directSessionOrigins.delete(session);
+        void session.stop().catch(() => undefined);
+      }
+    }
+    this.phase = 'offline';
+    this.transportKind = null;
+    this.revoked = false;
+    this.error = null;
+    await this.persistGroups();
+    this.emit();
+    return epoch;
+  }
+
   /** Remove only this peer's shared-group access; local pairs stay usable. */
   async removeServerAccess(deviceIdHex: string): Promise<number> {
     const id = deviceIdHex.toLowerCase();
@@ -3336,8 +3397,17 @@ export class MobileRuntime {
     this.pendingLocalText = this.pendingLocalText.filter(
       entry => !removedKeys.has(canonicalGroupKey(entry.groupId)),
     );
+    let historyChanged = false;
+    this.history = this.history.map(entry => {
+      if (!entry.groupIds) return entry;
+      const groupIds = entry.groupIds.filter(id => !removedKeys.has(canonicalGroupKey(id)));
+      if (groupIds.length === entry.groupIds.length) return entry;
+      historyChanged = true;
+      return {...entry, groupIds: groupIds.length > 0 ? groupIds : undefined};
+    });
     this.persistItemStates();
     void this.persistLocalOutbox();
+    if (historyChanged) void this.persistHistory();
   }
 
   /** A peer sent an authenticated, encrypted A.11 dissolution notice. */

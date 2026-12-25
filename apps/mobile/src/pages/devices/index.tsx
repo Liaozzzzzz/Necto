@@ -8,6 +8,7 @@ import {nectoNative} from '@/services/native';
 import {
   SasDialog,
   Button,
+  ConfirmDialog,
   ErrorBanner,
   Panel,
   PageHeading,
@@ -126,6 +127,8 @@ export function DevicesPage({
   const [lanError, setLanError] = useState<string | null>(null);
   const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
   const [invitingLanId, setInvitingLanId] = useState<string | null>(null);
+  const [confirmLeaveShared, setConfirmLeaveShared] = useState(false);
+  const [leaveSharedBusy, setLeaveSharedBusy] = useState(false);
   const [hideOffline, setHideOffline] = useState(false);
   const [loadedHideOffline, setLoadedHideOffline] = useState(false);
   const lanScanningRef = useRef(false);
@@ -188,6 +191,20 @@ export function DevicesPage({
       setError(errorText(caught));
     } finally {
       setReconnecting(false);
+    }
+  };
+
+  const leaveSharedGroup = async () => {
+    if (leaveSharedBusy) return;
+    setLeaveSharedBusy(true);
+    try {
+      await runtime.leaveSharedGroup();
+      setConfirmLeaveShared(false);
+      showToast('已退出服务器设备网络。局域网直连不受影响。', 'success');
+    } catch (caught) {
+      showToast(errorText(caught), 'danger');
+    } finally {
+      setLeaveSharedBusy(false);
     }
   };
 
@@ -287,12 +304,33 @@ export function DevicesPage({
             style={styles.fullButton}
           />
         ) : null}
+        {snapshot.paired && !snapshot.localOnly ? (
+          <Button
+            label="退出服务器设备网络"
+            variant="secondary"
+            disabled={leaveSharedBusy}
+            onPress={() => setConfirmLeaveShared(true)}
+            style={styles.fullButton}
+          />
+        ) : null}
         {snapshot.phase === 'paused' ? (
           <Text style={ui.footnote}>
             同步已暂停。请到“总览”或“设置”恢复同步。
           </Text>
         ) : null}
       </Panel>
+
+      <ConfirmDialog
+        visible={confirmLeaveShared}
+        title="退出服务器设备网络？"
+        description="退出后本机不再同步当前服务器设备网络，已收到的历史仍保留在本机；局域网直连不受影响。之后可以加入另一个服务器设备网络。"
+        confirmLabel="退出"
+        busy={leaveSharedBusy}
+        onConfirm={() => void leaveSharedGroup()}
+        onCancel={() => {
+          if (!leaveSharedBusy) setConfirmLeaveShared(false);
+        }}
+      />
 
       {lanSupported ? (
         <Panel>

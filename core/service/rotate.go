@@ -167,14 +167,68 @@ func (s *Service) Rotate(ctx context.Context, opts RotateOptions) (uint32, error
 		// The server broadcasts a DevList with the new epoch after applying
 		// Revoke. Do not report the removal as complete before that
 		// confirmation: a lost control frame must not look like success.
-		if !s.waitForHubEpoch(ctx, plan.Epoch) {
-			if err := ctx.Err(); err != nil {
-				return plan.Epoch, fmt.Errorf("service: waiting for server confirmation of removal: %w", err)
+		//
+		// The exception is leaving the shared group ourselves: the server
+		// evicts this connection as part of applying the Revoke, so no
+		// post-revoke DevList can reach us. LeaveSharedGroup removes the local
+		// group right after this returns; a lost frame is then handled like any
+		// other failed leave (retry by the caller before switching groups).
+		if !bytesEqual(plan.Revoke.DeviceID, s.identity.DeviceID) {
+			if !s.waitForHubEpoch(ctx, plan.Epoch) {
+				if err := ctx.Err(); err != nil {
+					return plan.Epoch, fmt.Errorf("service: waiting for server confirmation of removal: %w", err)
+				}
+				return plan.Epoch, errors.New("service: waiting for server confirmation of removal timed out")
 			}
-			return plan.Epoch, errors.New("service: waiting for server confirmation of removal timed out")
 		}
 	}
 	return plan.Epoch, nil
+}
+
+// LeaveSharedGroup removes this device from its shared group: rotate to a new
+// epoch for the remaining members, announce KeyRotate + Revoke naming self,
+// and finally forget the shared group and its keys locally. Local-pair groups
+// are untouched. This is the only supported way to change shared groups.
+func (s *Service) LeaveSharedGroup(ctx context.Context) (uint32, error) {
+	g, ok, err := s.store.SharedGroup(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, errors.New("service: no shared group to leave")
+	}
+	s.mu.Lock()
+	connected := s.client != nil
+	synced := s.membersSynced
+	s.mu.Unlock()
+	if !connected {
+		return 0, ErrNotConnected
+	}
+	if !synced {
+		return 0, ErrMembersNotSynced
+	}
+	epoch, err := s.Rotate(ctx, RotateOptions{
+		RevokedDeviceID: append([]byte(nil), s.identity.DeviceID...),
+		Reason:          rotation.ReasonDeviceRemoved,
+	})
+	if err != nil {
+		return epoch, err
+	}
+	if s.keyStore != nil {
+		if _, err := s.keyStore.DeleteGroupKeys(ctx, g.GroupID); err != nil {
+			return epoch, fmt.Errorf("service: delete left shared group keys: %w", err)
+		}
+	}
+	if remover, ok := s.keys.(interface{ DeleteGroup([]byte) }); ok {
+		remover.DeleteGroup(g.GroupID)
+	}
+	if err := s.store.DeleteGroup(ctx, g.GroupID); err != nil {
+		return epoch, fmt.Errorf("service: delete left shared group: %w", err)
+	}
+	if err := s.refreshGroups(ctx); err != nil {
+		return epoch, err
+	}
+	return epoch, nil
 }
 
 // keyGrantRetryTTLMs bounds how long a sender keeps retrying a KeyGrant whose

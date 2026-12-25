@@ -76,6 +76,7 @@ export interface WailsDesktopBindings {
   RotateKey(): Promise<number>;
   RevokeDevice(deviceID: string): Promise<number>;
   RemoveServerAccess(deviceID: string): Promise<number>;
+  LeaveSharedGroup(): Promise<number>;
   UnpairLocalDevice(deviceID: string): Promise<void>;
   GetPendingNotifications(): Promise<DesktopNotification[]>;
   ReplyNotification(notificationID: string, origin: string, text: string): Promise<boolean>;
@@ -312,6 +313,9 @@ export const desktop = {
   },
   removeServerAccess(deviceID: string): Promise<number> {
     return bindings().RemoveServerAccess(deviceID);
+  },
+  leaveSharedGroup(): Promise<number> {
+    return bindings().LeaveSharedGroup();
   },
   unpairLocalDevice(deviceID: string): Promise<void> {
     return bindings().UnpairLocalDevice(deviceID);

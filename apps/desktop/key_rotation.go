@@ -138,6 +138,47 @@ func (a *DesktopApp) RemoveServerAccess(deviceID string) (uint32, error) {
 	return epoch, nil
 }
 
+// LeaveSharedGroup removes this device from its shared group: the server-side
+// membership is revoked and the local shared-group state is forgotten.
+// Local-pair groups are untouched. This is the only supported way to switch to
+// another server group: JoinHub refuses a new shared invitation while one is
+// still registered.
+func (a *DesktopApp) LeaveSharedGroup() (uint32, error) {
+	a.joinMu.Lock()
+	defer a.joinMu.Unlock()
+	rt := a.syncRT.Load()
+	if rt == nil || rt.service == nil {
+		return 0, errors.New("当前没有可退出的服务器设备网络。")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	epoch, err := rt.service.LeaveSharedGroup(ctx)
+	if err != nil {
+		if errors.Is(err, service.ErrNotConnected) || errors.Is(err, service.ErrMembersNotSynced) {
+			return 0, errors.New("需要连接服务器才能退出服务器设备网络，请检查连接后重试。")
+		}
+		return 0, fmt.Errorf("退出服务器设备网络失败：%w", err)
+	}
+	a.stopWatcher()
+	a.stopLanFallbackWorker()
+	a.stopLanPeerServer()
+	a.stopLanDiscovery()
+	a.stopSync()
+	a.syncRT.Store(nil)
+	a.mu.Lock()
+	a.revoked = false
+	a.lastError = ""
+	wailsCtx := a.wailsCtx
+	a.mu.Unlock()
+	if err := a.initSync(context.Background()); err != nil {
+		return epoch, fmt.Errorf("已退出服务器设备网络，但重新初始化同步失败：%w", err)
+	}
+	a.startPairedRuntime(wailsCtx)
+	a.notifyStatus()
+	a.emit(eventDevicesChanged, nil)
+	return epoch, nil
+}
+
 // UnpairLocalDevice dissolves every local-pair group this device shares with
 // the target device. Shared-group membership and other local groups stay.
 func (a *DesktopApp) UnpairLocalDevice(deviceID string) error {

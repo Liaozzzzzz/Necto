@@ -2070,6 +2070,51 @@ export class DeviceSession {
     return newEpoch;
   }
 
+  /**
+   * Leave the shared group as this device: rotate to a fresh epoch for every
+   * remaining peer and announce Revoke naming ourselves. The hub evicts this
+   * connection while applying the Revoke, so unlike revokePeer we cannot wait
+   * for a post-revoke DevList. The caller removes the local group right away.
+   */
+  async leaveSharedGroup(): Promise<number> {
+    this.ensureRunning();
+    if (!this.transport.sendMessage) {
+      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+    }
+    const previousEpoch = this.currentEpoch();
+    if (previousEpoch === 0xffffffff) throw new DeviceSessionError("device: epoch overflow");
+    const newEpoch = previousEpoch + 1;
+    const now = this.now();
+    const newKey = this.random(32);
+    if (newKey.length !== 32) throw new DeviceSessionError("device: random source returned too few bytes");
+    const remaining: DevicePeerRecord[] = [];
+    for (const peer of this.peers.values()) {
+      if (equalBytes(peer.deviceId, this.identity.deviceId)) continue;
+      if (!peer.xPub || peer.xPub.length !== 32) {
+        throw new DeviceSessionError("device: remaining peer has no X25519 public key for rotation");
+      }
+      remaining.push(peer);
+    }
+    // Install the new key locally before the network writes, matching Go.
+    this.keys.set(newEpoch, newKey.slice());
+    for (const peer of remaining) {
+      const grant = sealKeyGrant({
+        groupId: this.hub.groupId.slice(), recipientDeviceId: peer.deviceId.slice(),
+        recipientXPub: peer.xPub!, epoch: newEpoch,
+        entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: this.random,
+      });
+      this.transport.sendMessage({kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant)});
+    }
+    this.transport.sendControl(MessageTypes.KeyRotate, new Map<number, any>([
+      [1, this.hub.groupId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
+    ]));
+    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
+      [1, this.hub.groupId.slice()], [2, this.identity.deviceId.slice()], [3, newEpoch],
+      [4, previousEpoch], [5, now], [6, 4],
+    ]));
+    return newEpoch;
+  }
+
   /** Remove an incoming transfer from the map and wait queue (caller pumps slots). */
   private forgetIncoming(keyHex: string): void {
     const state = this.incomingFiles.get(keyHex);

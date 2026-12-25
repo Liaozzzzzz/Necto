@@ -27,7 +27,8 @@ interface DevicesPageProps {
 
 type PendingSecurityAction =
   | { kind: "rotate" }
-  | { kind: "revoke"; device: DesktopDevice };
+  | { kind: "revoke"; device: DesktopDevice }
+  | { kind: "leaveShared" };
 
 const platformNames: Record<number, string> = {
   0: "Windows",
@@ -631,6 +632,9 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       if (securityAction.kind === "rotate") {
         const epoch = await desktop.rotateKey();
         onToast(`安全密钥已更新为第 ${epoch} 版，并已发送给所有设备。`, "success");
+      } else if (securityAction.kind === "leaveShared") {
+        const epoch = await desktop.leaveSharedGroup();
+        onToast(`已退出服务器设备网络，安全密钥已更新为第 ${epoch} 版。`, "success");
       } else {
         const name = securityAction.device.name || "未命名设备";
         const legacyMock = securityAction.device.via_server === undefined &&
@@ -810,6 +814,20 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             </div>
           </dl>
           {status.sync_note && <p className="mt-4 text-[11px] leading-relaxed text-faint">{status.sync_note}</p>}
+          {status.paired && !localOnly && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => setSecurityAction({ kind: "leaveShared" })}
+              >
+                退出服务器设备网络
+              </button>
+              <span className="text-[11px] text-muted">
+                退出后才能加入另一个服务器设备网络；局域网直连不受影响。
+              </span>
+            </div>
+          )}
         </section>
       </div>
 
@@ -1190,15 +1208,19 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         title={
           securityAction?.kind === "rotate"
             ? "立即更新安全密钥？"
-            : `移除 ${securityAction?.device.name || "未命名设备"}？`
+            : securityAction?.kind === "leaveShared"
+              ? "退出服务器设备网络？"
+              : `移除 ${securityAction?.device.name || "未命名设备"}？`
         }
         description={
           securityAction?.kind === "rotate"
             ? `当前为第 ${status.epoch} 版密钥。确认后会生成第 ${status.epoch + 1} 版设备网络密钥，并发送给所有设备、通知服务器。旧版密钥将在保留期内继续保存。`
-            : `该设备将无法再通过服务器同步本机内容，尚未发送的内容会被清除；密钥会更新为第 ${status.epoch + 1} 版。局域网直连不受影响，需单独解除。此操作无法撤销。`
+            : securityAction?.kind === "leaveShared"
+              ? "退出后本机不再同步当前服务器设备网络，旧网络的历史仍保留在本机；局域网直连不受影响。之后可以通过配对码加入另一个服务器设备网络。此操作无法撤销。"
+              : `该设备将无法再通过服务器同步本机内容，尚未发送的内容会被清除；密钥会更新为第 ${status.epoch + 1} 版。局域网直连不受影响，需单独解除。此操作无法撤销。`
         }
-        confirmLabel={securityAction?.kind === "rotate" ? "确认更新" : "确认移除"}
-        danger={securityAction?.kind === "revoke"}
+        confirmLabel={securityAction?.kind === "rotate" ? "确认更新" : securityAction?.kind === "leaveShared" ? "退出" : "确认移除"}
+        danger={securityAction?.kind !== "rotate"}
         busy={securityBusy}
         onConfirm={() => void confirmSecurityAction()}
         onCancel={() => setSecurityAction(null)}

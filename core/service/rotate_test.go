@@ -115,3 +115,48 @@ func TestRotateEpochAndRevokeMember(t *testing.T) {
 	waitApplied(t, a.applied, "after revoking C")
 	_ = identity.PublicIdentity{}
 }
+
+func TestLeaveSharedGroupRevokesSelfAndClearsSharedState(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	oldKey := bytes.Repeat([]byte{0x7b}, 32)
+	a := newDevice(t, h, aID, nil, oldKey)
+	b := newDevice(t, h, bID, nil, oldKey)
+	stopA := startService(t, a.svc)
+	defer stopA()
+	stopB := startService(t, b.svc)
+	defer stopB()
+	waitConnected(t, a.svc)
+	waitConnected(t, b.svc)
+	waitFor(t, func() bool {
+		pa, _ := a.ls.ListPeers(ctx, false)
+		pb, _ := b.ls.ListPeers(ctx, false)
+		return len(pa) == 1 && len(pb) == 1
+	}, "initial DevList to populate peer tables")
+
+	epoch, err := a.svc.LeaveSharedGroup(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if epoch != 2 {
+		t.Fatalf("leave epoch = %d, want 2", epoch)
+	}
+	waitFor(t, func() bool {
+		m, err := h.st.GetMember(ctx, aID.DeviceID)
+		return err == nil && m.State == 1
+	}, "hub to revoke the leaving member")
+	waitFor(t, func() bool { return h.rt.Epoch() == 2 }, "hub to advance epoch on leave")
+	if _, ok, err := a.ls.SharedGroup(ctx, false); err != nil || ok {
+		t.Fatalf("shared group survived leave: ok=%v err=%v", ok, err)
+	}
+	if _, ok := a.svc.groupContext(h.rt.GroupID()); ok {
+		t.Fatal("left shared group still has an active context")
+	}
+	waitFor(t, func() bool {
+		p, err := b.ls.GetPeer(ctx, aID.DeviceID)
+		return err == nil && p.State == localstore.PeerRevoked
+	}, "remaining member to mark the leaving member revoked")
+}
