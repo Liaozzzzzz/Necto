@@ -46,7 +46,7 @@ func TestInsertRemoteTextIsIdempotentAndDoesNotAdvanceLocalSeq(t *testing.T) {
 	origin := bytes.Repeat([]byte{0x42}, 16)
 	appliedAt := int64(2500)
 	in := RemoteText{
-		EventID: evUUID[:], Origin: origin, Seq: 7,
+		EventID: evUUID[:], Origin: origin, OriginID: bytes.Repeat([]byte{0x44}, 16), Seq: 7,
 		ContentID: TextContentID(text), Text: text,
 		CreatedAtMs: 1000, ReceivedAtMs: 2000, ApplyState: 1, AppliedAtMs: &appliedAt,
 	}
@@ -98,7 +98,7 @@ func TestInsertRemoteTextValidatesContentID(t *testing.T) {
 	ctx := context.Background()
 	u := uuid.New()
 	base := RemoteText{
-		EventID: u[:], Origin: bytes.Repeat([]byte{1}, 16), Seq: 1,
+		EventID: u[:], Origin: bytes.Repeat([]byte{1}, 16), OriginID: bytes.Repeat([]byte{0x45}, 16), Seq: 1,
 		ContentID: TextContentID("expected"), Text: "different",
 		CreatedAtMs: 1, ReceivedAtMs: 1,
 	}

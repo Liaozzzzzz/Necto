@@ -129,7 +129,8 @@ func TestHistoryFTSIndexesRemoteText(t *testing.T) {
 	contentID := ids.ContentID(uint8(protocol.KindText), []byte(text))
 	ev, err := st.InsertRemoteText(ctx, RemoteText{
 		EventID: bytes.Repeat([]byte{1}, 16), Origin: bytes.Repeat([]byte{2}, 16),
-		Seq: 1, ContentID: contentID, Text: text, CreatedAtMs: 1, ReceivedAtMs: 2,
+		OriginID: bytes.Repeat([]byte{3}, 16),
+		Seq:      1, ContentID: contentID, Text: text, CreatedAtMs: 1, ReceivedAtMs: 2,
 	})
 	if err != nil {
 		t.Fatal(err)

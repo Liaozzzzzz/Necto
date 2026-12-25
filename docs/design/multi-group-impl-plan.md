@@ -279,7 +279,7 @@
 | Q2 | **已完成**：`itemstate-01.json`、`fileoffer-01.json` 黄金向量与 Go/TS 双向 round-trip 测试；`core/itemstate` 单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **已完成（2026-12-25）** |
 | Q3 | **部分完成**：已补 v13 旧 schema 经 v14/v15 破坏性重建后未配对启动、旧历史与旧 hub binding 不保留、v0014 清旧 meta 的升级测试；也补了 `GetHubBinding` 以 groups 为主源、忽略损坏 legacy meta 的回归测试；旧 keystore 升级仍未覆盖 | 计划 1.1 测试项、1.4 | P2 |
 | Q4 | **部分完成**：已补 1 共享组 + 2 本地组、3 设备的 fan-out/去重/组并集测试；仍缺 15-5 并发收敛 property 测试、15-3 Go 端补发时序、15-6 Go 端跨重启、15-8 撤销后本地组继续、15-9 三台拒入/重配对新组、15-10/13 不回填 | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
-| Q5 | **部分完成**：`GetHubBinding` 改为只读 groups 注册表，`SaveHubBinding` 不再双写 `hub.binding` meta，设备重绑也按 active shared group 判断；仍剩删除兼容 API/旧 meta 清理、peers 死表、存储层零 group_id 占位收紧与 `remote.go` 的 `origin_id` 回退 | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
+| Q5 | **部分完成**：`GetHubBinding` 只读 groups、`SaveHubBinding` 不再双写 meta、设备重绑按 active shared group 判断；v0017 删除死 `peers` 表；`InsertRemoteContent` 不再用 `event_id` 冒充 `origin_id`。仍剩兼容 API 改名/删除、存储层零 group_id 占位收紧 | 计划 1.4、设计不变量 1/7、§12.1 | P2 |
 | Q6 | **已完成**：移动端旧服务器绑定入口、互斥文案与死代码已移除；已配对设备通过配对码加入另一个设备网络；`applyItemState` 去除未用参数，v0014 补历史迁移改名边界说明 | 设计 §13、工程卫生 | **已完成（2026-12-25）** |
 | Q7 | **已完成**：新增 `.github/workflows/test.yml`，在 Linux 上执行 Go core/desktop/vector 测试、core-ts 与桌面/管理台测试和构建、移动端 typecheck 与 Jest | 计划纪律 0.2 | **已完成（2026-12-25）** |
 

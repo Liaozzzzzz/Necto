@@ -95,12 +95,6 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	if len(in.Origin) != ids.DeviceIDSize {
 		return out, fmt.Errorf("localstore: remote origin is %d bytes, want %d", len(in.Origin), ids.DeviceIDSize)
 	}
-	legacy := len(in.OriginID) == 0
-	if legacy {
-		// Compatibility for callers/tests that predate origin_id: use the
-		// local event id as the item identity.
-		in.OriginID = append([]byte(nil), in.EventID...)
-	}
 	if len(in.OriginID) != ids.GroupIDSize {
 		return out, fmt.Errorf("localstore: remote origin_id is %d bytes, want %d", len(in.OriginID), ids.GroupIDSize)
 	}
@@ -182,15 +176,12 @@ func (s *Store) InsertRemoteContent(ctx context.Context, in RemoteContent) (Even
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, fmt.Errorf("localstore: check tombstone: %w", err)
 	}
-	// The same event_id is always a replay, and legacy (origin, seq) rows keep
-	// their old replay semantics.
+	// The same event_id or the same (origin, seq, content_id) tuple is a replay.
 	var existing []byte
 	query := `SELECT event_id FROM clip_events WHERE event_id = ?`
 	args := []any{in.EventID}
-	if legacy {
-		query += ` OR (origin = ? AND seq = ? AND content_id = ?)`
-		args = append(args, in.Origin, in.Seq, in.ContentID)
-	}
+	query += ` OR (origin = ? AND seq = ? AND content_id = ?)`
+	args = append(args, in.Origin, in.Seq, in.ContentID)
 	err = tx.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&existing)
 	if err == nil {
 		return out, ErrDuplicateEvent

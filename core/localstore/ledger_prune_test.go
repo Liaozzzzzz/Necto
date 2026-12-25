@@ -1,6 +1,7 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -16,7 +17,7 @@ func TestInsertRemoteTextAcceptsNewContentOnReusedSeq(t *testing.T) {
 	ev1 := uuid.New()
 	text1 := "first after install"
 	in1 := RemoteText{
-		EventID: ev1[:], Origin: origin, Seq: 3,
+		EventID: ev1[:], Origin: origin, OriginID: bytes.Repeat([]byte{0x46}, 16), Seq: 3,
 		ContentID: TextContentID(text1), Text: text1, CreatedAtMs: 1000,
 	}
 	if _, err := st.InsertRemoteText(ctx, in1); err != nil {
@@ -29,6 +30,7 @@ func TestInsertRemoteTextAcceptsNewContentOnReusedSeq(t *testing.T) {
 	text2 := "second after reinstall"
 	in2 := in1
 	in2.EventID = ev2[:]
+	in2.OriginID = bytes.Repeat([]byte{0x47}, 16)
 	in2.Text = text2
 	in2.ContentID = TextContentID(text2)
 	in2.CreatedAtMs = 2000

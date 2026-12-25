@@ -36,7 +36,7 @@ func TestInsertContentAndRemoteRichKinds(t *testing.T) {
 	origin := bytes.Repeat([]byte{0x42}, 16)
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 	remote, err := st.InsertRemoteContent(ctx, RemoteContent{
-		EventID: eventID, Origin: origin, Seq: 7, ContentID: ids.ContentID(uint8(3), png),
+		EventID: eventID, Origin: origin, OriginID: bytes.Repeat([]byte{0x51}, 16), Seq: 7, ContentID: ids.ContentID(uint8(3), png),
 		Kind: 3, Payload: png, Preview: "", CreatedAtMs: 2000, ReceivedAtMs: 2100,
 	})
 	if err != nil {
@@ -46,13 +46,13 @@ func TestInsertContentAndRemoteRichKinds(t *testing.T) {
 		t.Fatalf("remote rich event = %+v", remote)
 	}
 	if _, err := st.InsertRemoteContent(ctx, RemoteContent{
-		EventID: eventID, Origin: origin, Seq: 7, ContentID: ids.ContentID(uint8(3), png),
+		EventID: eventID, Origin: origin, OriginID: bytes.Repeat([]byte{0x51}, 16), Seq: 7, ContentID: ids.ContentID(uint8(3), png),
 		Kind: 3, Payload: png, CreatedAtMs: 2000, ReceivedAtMs: 2200,
 	}); !errors.Is(err, ErrDuplicateEvent) {
 		t.Fatalf("duplicate remote rich content error = %v", err)
 	}
 	if _, err := st.InsertRemoteContent(ctx, RemoteContent{
-		EventID: bytes.Repeat([]byte{0x43}, 16), Origin: origin, Seq: 8,
+		EventID: bytes.Repeat([]byte{0x43}, 16), Origin: origin, OriginID: bytes.Repeat([]byte{0x52}, 16), Seq: 8,
 		ContentID: ids.ContentID(uint8(3), []byte("wrong")), Kind: 3, Payload: png,
 		CreatedAtMs: 2000, ReceivedAtMs: 2200,
 	}); err == nil {
