@@ -75,3 +75,27 @@ func TestHubBindingValidation(t *testing.T) {
 		t.Fatal("malformed stored binding was accepted")
 	}
 }
+
+func TestHubBindingReadsGroupsRegistryAsPrimarySource(t *testing.T) {
+	st := openTestStore(t)
+	ctx := context.Background()
+	b := testHubBinding(t)
+	if err := st.SaveHubBinding(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an upgrade where the legacy meta row is missing or malformed.
+	// The groups table is authoritative and must keep returning the binding.
+	if _, err := st.db.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, metaHubBinding); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMeta(ctx, metaHubBinding, "{bad-json"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := st.GetHubBinding(ctx)
+	if err != nil || !ok {
+		t.Fatalf("GetHubBinding from groups = ok:%v err:%v", ok, err)
+	}
+	if string(got.GroupID) != string(b.GroupID) || string(got.DeviceID) != string(b.DeviceID) {
+		t.Fatalf("groups binding mismatch: %+v", got)
+	}
+}
