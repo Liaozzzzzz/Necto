@@ -283,6 +283,8 @@
 | Q6 | **已完成**：移动端旧服务器绑定入口、互斥文案与死代码已移除；已配对设备通过配对码加入另一个设备网络；`applyItemState` 去除未用参数，v0014 补历史迁移改名边界说明 | 设计 §13、工程卫生 | **已完成（2026-12-25）** |
 | Q7 | **已完成**：新增 `.github/workflows/test.yml`，在 Linux 上执行 Go core/desktop/vector 测试、core-ts 与桌面/管理台测试和构建、移动端 typecheck 与 Jest | 计划纪律 0.2 | **已完成（2026-12-25）** |
 
+> **A.3 收尾（2026-12-25）**：PC 手动重试只重置 queued/sent/failed 组副本，保留 acked/stored/skipped/rejected 副本；ClipAck 优先按 `origin_id` 定位 item。移动端在 `deliveryPeers[peer].copies[group]` 持久化每组状态，设备状态等待所有组副本终态后再聚合，ClipAck 回调携带信封 `group_id`。
+
 ---
 
 ## 风险登记册
