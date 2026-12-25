@@ -101,6 +101,12 @@ type ClientConfig struct {
 	// NeedsPairing and carries its Ed25519 identity key. The pairing transcript
 	// must still bind that key to the out-of-band invited device_id.
 	AllowUnpaired bool
+	// AdvertiseIdentity includes Hello.id_pub even though the client will not
+	// accept a needs-pairing result. A server that no longer lists this device
+	// as a member can then answer HelloAck{needs_pairing:true} instead of
+	// dropping the handshake, which gives the client durable evidence that the
+	// pairing was dissolved on the far side.
+	AdvertiseIdentity bool
 	// ExpectedServerID, when non-empty, pins the server device_id from the
 	// out-of-band invitation/QR. It is independent of AllowUnpaired.
 	ExpectedServerID []byte
@@ -171,7 +177,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		Nonce:        nonce,
 		EphPub:       ephPub,
 	}
-	if cfg.AllowUnpaired {
+	if cfg.AllowUnpaired || cfg.AdvertiseIdentity {
 		hello.IDPub = append(ed25519.PublicKey(nil), cfg.Identity.Ed25519Public...)
 	}
 	helloBody, err := EncodeBody(KindHello, hello)
@@ -332,7 +338,7 @@ type ServerConfig struct {
 	Binding      BindingMethod
 	BindingData  []byte // QUIC: 32-byte TLS exporter; ignored for WSS
 	Capabilities uint64
-	GroupID       []byte
+	GroupID      []byte
 	KeyEpoch     uint32
 	PeerLookup   PeerLookup
 	// PairingPeerLookup is consulted instead of PeerLookup when the client
@@ -486,7 +492,7 @@ func (s *Server) HandleHello(data []byte) ([]byte, error) {
 		Nonce:         nonce,
 		ServerTimeMs:  s.now().UnixMilli(),
 		NeedsPairing:  needsPairing,
-		GroupID:        s.cfg.GroupID,
+		GroupID:       s.cfg.GroupID,
 		EphPub:        ephPub,
 	}
 	if needsPairing {

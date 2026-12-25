@@ -40,14 +40,17 @@ type frameTransport interface {
 
 // ClientConfig configures the initiator side of one QUIC binding.
 type ClientConfig struct {
-	Identity         *identity.Identity
-	PeerLookup       func(deviceID []byte) (ed25519.PublicKey, error)
-	AllowUnpaired    bool
-	ExpectedServerID []byte
-	Capabilities     uint64
-	Rand             io.Reader
-	HandshakeTimeout time.Duration
-	Now              func() time.Time
+	Identity      *identity.Identity
+	PeerLookup    func(deviceID []byte) (ed25519.PublicKey, error)
+	AllowUnpaired bool
+	// AdvertiseIdentity sends Hello.id_pub so a server that dropped this
+	// device can answer needs_pairing; see handshake.ClientConfig.
+	AdvertiseIdentity bool
+	ExpectedServerID  []byte
+	Capabilities      uint64
+	Rand              io.Reader
+	HandshakeTimeout  time.Duration
+	Now               func() time.Time
 	// ALPN selects the ordinary necto/1 binding (default) or RelayALPN for a
 	// dedicated relay connection. Normal callers leave this empty.
 	ALPN string
@@ -70,6 +73,11 @@ type Client struct {
 
 	chunkMu      sync.RWMutex
 	chunkHandler func([]byte) error
+
+	// idleReadTimeout, when positive, makes every frame read refresh the
+	// transport read deadline. An idle direct peer is then detected after a
+	// few missed application heartbeats instead of the QUIC idle timeout.
+	idleReadTimeout time.Duration
 }
 
 // Dial opens a QUIC connection to a quic://host:port endpoint (or host:port),
@@ -142,7 +150,8 @@ func Dial(ctx context.Context, endpoint string, cfg ClientConfig) (*Client, erro
 		Identity: cfg.Identity, Binding: handshake.BindingQUIC, BindingData: exporter,
 		Capabilities: capabilities, PeerLookup: cfg.PeerLookup,
 		AllowUnpaired: cfg.AllowUnpaired, ExpectedServerID: cfg.ExpectedServerID,
-		Rand: cfg.Rand,
+		AdvertiseIdentity: cfg.AdvertiseIdentity,
+		Rand:              cfg.Rand,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("quic: create client handshake: %w", err)
@@ -320,6 +329,11 @@ func (c *Client) ReadMessage() (frame.Message, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	for {
+		if c.idleReadTimeout > 0 {
+			if err := c.tr.SetReadDeadline(time.Now().Add(c.idleReadTimeout)); err != nil {
+				return frame.Message{}, err
+			}
+		}
 		f, err := c.tr.ReadFrame()
 		if err != nil {
 			return frame.Message{}, err
@@ -387,6 +401,14 @@ func (c *Client) ReadMessage() (frame.Message, error) {
 
 func (c *Client) SetReadDeadline(deadline time.Time) error {
 	return c.tr.SetReadDeadline(deadline)
+}
+
+// SetIdleReadTimeout arms a rolling per-frame read deadline. Once set, the
+// connection fails when no frame at all arrives for the given duration;
+// chunks and transport PINGs count as activity. Call it before the next
+// ReadMessage call. A non-positive value disables the check.
+func (c *Client) SetIdleReadTimeout(timeout time.Duration) {
+	c.idleReadTimeout = timeout
 }
 
 func (c *Client) SetWriteDeadline(deadline time.Time) error {
