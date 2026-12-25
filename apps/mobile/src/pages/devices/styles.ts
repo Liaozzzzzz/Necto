@@ -49,6 +49,7 @@ const styles = StyleSheet.create({
   detailValue: {fontSize: 12, fontWeight: '600', color: C.ink, marginTop: 2},
   fullButton: {marginTop: 14},
   peerPanel: {padding: 0, overflow: 'hidden'},
+  peerIntro: {paddingHorizontal: 16, paddingBottom: 4},
   peerHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -159,6 +160,20 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   inviteInlineText: {fontSize: 9.5, fontWeight: '700', color: C.accent},
+  serverSection: {
+    marginTop: 16,
+    marginBottom: 0,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: C.divider,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    borderBottomWidth: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+  },
   inviteBox: {marginTop: 12, alignItems: 'center'},
   inviteQr: {
     width: 224,

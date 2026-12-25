@@ -115,11 +115,11 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
 
   return (
     <View style={styles.card}>
-      <Text style={ui.eyebrow}>LAN · 局域网直连</Text>
-      <Text style={styles.cardTitle}>与附近的设备直接配对</Text>
+      <Text style={ui.eyebrow}>LAN · 局域网配对</Text>
+      <Text style={styles.cardTitle}>扫描附近设备，进行局域网配对</Text>
       <Text style={styles.body}>
-        同一 Wi-Fi 内已打开 Necto 的设备会列在这里。点击配对并核对 6 位验证码后，
-        会自动创建本地连接，不需要先创建设备网络。
+        局域网配对只通过这里扫描建立：同一 Wi-Fi 内已打开 Necto 的设备会列在这里。
+        点击配对并核对 6 位验证码后，即可建立局域网连接，不需要配对码。
       </Text>
       {lanSupported ? (
         <>
@@ -158,7 +158,6 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
                   <Text style={styles.lanName} numberOfLines={1}>
                     {lan.name?.trim() || shortId(lan.deviceId)}
                   </Text>
-                  <Text style={styles.lanAddress}>{lan.address}</Text>
                 </View>
                 <Pressable
                   accessibilityRole="button"
@@ -176,7 +175,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
         </>
       ) : (
         <Text style={styles.lanEmpty}>
-          当前版本暂不支持局域网设备发现，请使用下方的配对码加入。
+          当前版本暂不支持局域网设备发现，无法进行局域网配对；可使用下方配对码连接服务器。
         </Text>
       )}
       <SasDialog
@@ -191,7 +190,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
   );
 }
 
-export function PairingCard({onPaired}: {onPaired: () => void}) {
+export function PairingCard({onPaired, embedded = false}: {onPaired: () => void; embedded?: boolean}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -290,12 +289,12 @@ export function PairingCard({onPaired}: {onPaired: () => void}) {
   };
 
   return (
-    <View style={styles.card}>
-      <Text style={ui.eyebrow}>PAIR CODE · 配对码</Text>
-      <Text style={styles.cardTitle}>使用配对码加入设备网络</Text>
+    <View style={embedded ? styles.embeddedCard : styles.card}>
+      <Text style={ui.eyebrow}>SERVER · 服务器</Text>
+      <Text style={styles.cardTitle}>连接服务器</Text>
       <Text style={styles.body}>
-        在已配对的手机或电脑上生成配对码，扫描屏幕二维码或粘贴到下方。同一
-        Wi-Fi 内即使服务器暂时离线也能配对，配对时需要核对 6 位验证码。
+        连接服务器只能使用已连接该服务器的设备生成的配对码。让对方在设备页生成配对码，
+        扫描屏幕二维码或粘贴到下方；配对时需要核对 6 位验证码。
       </Text>
       <TextField
         accessibilityLabel="配对码"

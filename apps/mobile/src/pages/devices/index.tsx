@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {Image, Pressable, Text, View} from 'react-native';
-import type {DevicePeerRecord} from '@necto/core-ts';
+import type {DevicePeerRecord, PairingPeerInfo} from '@necto/core-ts';
 import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {nectoNative} from '@/services/native';
@@ -31,16 +31,14 @@ function platformGlyph(platform: number): string {
 function PeerRow({
   device,
   last,
-  lanLine,
-  lanFound = false,
   connections,
+  links,
   onOpen,
 }: {
   device: DevicePeerRecord;
   last: boolean;
-  lanLine?: string;
-  lanFound?: boolean;
   connections?: {shared: boolean; local: boolean};
+  links?: {server: boolean; local: boolean};
   onOpen?: (device: DevicePeerRecord) => void;
 }) {
   const id = hexOf(device.deviceId);
@@ -61,17 +59,22 @@ function PeerRow({
         </Text>
         {connections?.shared || connections?.local ? (
           <Text style={styles.peerMeta}>
-            {[
-              connections.shared ? '通过服务器' : null,
-              connections.local ? '局域网直连' : null,
-            ].filter(Boolean).join(' · ')}
+            {`配对：${[
+              connections.local ? '局域网' : null,
+              connections.shared ? '服务器' : null,
+            ].filter(Boolean).join(' · ')}`}
           </Text>
         ) : null}
-        {lanLine ? (
-          <Text style={[styles.peerLan, lanFound && styles.peerLanFound]}>
-            {lanLine}
+        {device.online ? (
+          <Text style={styles.peerMeta}>
+            {`当前连接：${[
+              links?.local ? '局域网' : null,
+              links?.server ? '服务器' : null,
+            ].filter(Boolean).join(' · ') || '已连接'}`}
           </Text>
-        ) : null}
+        ) : (
+          <Text style={styles.peerMeta}>当前未连接</Text>
+        )}
       </View>
       <View
         style={[styles.peerState, !device.online && styles.peerStateOffline]}>
@@ -126,7 +129,13 @@ export function DevicesPage({
   const [lanScanning, setLanScanning] = useState(false);
   const [lanError, setLanError] = useState<string | null>(null);
   const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
-  const [invitingLanId, setInvitingLanId] = useState<string | null>(null);
+  const [pairingLanId, setPairingLanId] = useState<string | null>(null);
+  const [lanSasRequest, setLanSasRequest] = useState<{
+    sas: string;
+    inviterName?: string;
+    inviterId?: string;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
   const [confirmLeaveShared, setConfirmLeaveShared] = useState(false);
   const [leaveSharedBusy, setLeaveSharedBusy] = useState(false);
   const [hideOffline, setHideOffline] = useState(false);
@@ -208,22 +217,35 @@ export function DevicesPage({
     }
   };
 
-  const inviteLan = async (deviceId: string) => {
-    if (invitingLanId) return;
-    setInvitingLanId(deviceId);
+  const pairLan = async (deviceId: string) => {
+    if (pairingLanId) return;
+    setPairingLanId(deviceId);
     try {
-      await runtime.inviteLanDiscovered(deviceId);
-      showToast('已向该设备发出配对邀请，等待对方确认后核对 6 位验证码。');
+      await runtime.pairLanDiscovered(deviceId, (sas, peer: PairingPeerInfo) =>
+        new Promise<boolean>(resolve => {
+          setLanSasRequest({
+            sas,
+            inviterName: peer?.name,
+            inviterId: peer?.deviceId ? hexOf(peer.deviceId) : undefined,
+            resolve,
+          });
+        }),
+      );
+      showToast('已通过局域网发起配对，请核对 6 位验证码。');
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
-      setInvitingLanId(null);
+      setPairingLanId(null);
     }
   };
 
+  const answerLanSas = (ok: boolean) => {
+    const request = lanSasRequest;
+    setLanSasRequest(null);
+    request?.resolve(ok);
+  };
+
   const lanById = new Map((lanDevices ?? []).map(device => [device.deviceId, device]));
-  // LAN discovery is only a hint that direct dialing may work. It does not
-  // make the device online; the row already shows "局域网 · address" below.
   const devicesWithPresence = snapshot.devices;
   const onlinePeers = devicesWithPresence.filter(device => device.online).length;
   const visibleDevices = hideOffline
@@ -235,7 +257,7 @@ export function DevicesPage({
       <PageHeading
         eyebrow="DEVICES · 设备"
         title="设备"
-        description="查看当前手机、同一设备网络的其他设备及在线状态。"
+        description="查看当前手机、已配对设备及其连接方式。"
       />
 
       <Panel>
@@ -318,6 +340,7 @@ export function DevicesPage({
             同步已暂停。请到“总览”或“设置”恢复同步。
           </Text>
         ) : null}
+        {snapshot.paired && snapshot.localOnly ? <PairingCard embedded onPaired={() => undefined} /> : null}
       </Panel>
 
       <ConfirmDialog
@@ -332,12 +355,71 @@ export function DevicesPage({
         }}
       />
 
+      <Panel style={styles.peerPanel}>
+        <View style={styles.peerHead}>
+          <View style={styles.flex}>
+            <Text style={ui.eyebrow}>PEERS · 设备列表</Text>
+            <Text style={ui.sectionTitle}>设备列表</Text>
+          </View>
+          <Text style={styles.peerCount}>{visibleDevices.length} / {snapshot.devices.length} 台</Text>
+        </View>
+        <Text style={[ui.body, styles.peerIntro]}>
+          设备行显示配对方式是局域网还是服务器，以及当前实际使用的连接方式。
+        </Text>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{checked: hideOffline}}
+          accessibilityLabel="隐藏离线设备"
+          onPress={() => setHideOffline(current => !current)}
+          style={styles.hideOfflineRow}>
+          <View style={[styles.hideOfflineCheck, hideOffline && styles.hideOfflineCheckOn]}>
+            <Text style={styles.hideOfflineCheckText}>{hideOffline ? '✓' : ''}</Text>
+          </View>
+          <Text style={styles.hideOfflineText}>隐藏离线设备</Text>
+        </Pressable>
+        {snapshot.devices.length === 0 ? (
+          <View style={styles.peerEmpty}>
+            <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
+            <Text style={styles.peerEmptyText}>
+              连接服务器或与附近设备配对后，这里会显示其他设备及它的连接方式。
+            </Text>
+          </View>
+        ) : visibleDevices.length === 0 ? (
+          <View style={styles.peerEmpty}>
+            <Text style={styles.peerEmptyTitle}>当前没有在线的其他设备。</Text>
+            <Pressable onPress={() => setHideOffline(false)} hitSlop={8}>
+              <Text style={styles.reviewLink}>显示离线设备</Text>
+            </Pressable>
+          </View>
+        ) : (
+          visibleDevices.map((device, index) => {
+            const id = hexOf(device.deviceId);
+            return (
+              <PeerRow
+                key={id}
+                device={device}
+                last={index === visibleDevices.length - 1}
+                onOpen={onOpenDevice
+                  ? target => {
+                      const targetId = hexOf(target.deviceId);
+                      onOpenDevice(targetId, lanById.get(targetId)?.address);
+                    }
+                  : undefined}
+                connections={snapshot.deviceConnections?.[id]}
+                links={snapshot.deviceLinks?.[id]}
+              />
+            );
+          })
+        )}
+        {snapshot.paired && !snapshot.localOnly ? <AddDevicePanel snapshot={snapshot} embedded /> : null}
+      </Panel>
+
       {lanSupported ? (
         <Panel>
           <View style={styles.lanHead}>
             <View style={styles.flex}>
-              <Text style={ui.eyebrow}>LAN · 本地网络</Text>
-              <Text style={ui.sectionTitle}>当前 Wi-Fi 的 Necto 设备</Text>
+              <Text style={ui.eyebrow}>NEARBY · 附近设备</Text>
+              <Text style={ui.sectionTitle}>附近设备</Text>
             </View>
             <Button
               label={lanScanning ? '扫描中…' : '重新扫描'}
@@ -348,7 +430,7 @@ export function DevicesPage({
             />
           </View>
           <Text style={ui.body}>
-            这里只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备会显示对方声明的名称、设备 ID 和地址。
+            这里列出同一 Wi-Fi 内已打开 Necto 的附近设备。点击“配对”后，由对方允许并核对 6 位验证码，即可建立局域网配对并直接同步。
           </Text>
           {lanError ? <ErrorBanner message={lanError} /> : null}
           {lanDevices === null ? (
@@ -393,9 +475,8 @@ export function DevicesPage({
                     <Text style={styles.peerMeta}>
                       {paired
                         ? `${platformLabel(paired.platform)} · 已配对`
-                        : `未加入当前设备网络 · ${shortId(lan.deviceId)}`}
+                        : `未配对 · ${shortId(lan.deviceId)}`}
                     </Text>
-                    <Text style={styles.lanAddress}>{lan.address}</Text>
                   </View>
                   <View
                     style={[
@@ -413,12 +494,12 @@ export function DevicesPage({
                   {!paired && snapshot.paired && !snapshot.revoked ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`邀请该局域网设备加入当前设备网络`}
-                      disabled={invitingLanId !== null}
-                      onPress={() => void inviteLan(lan.deviceId)}
+                      accessibilityLabel={`与附近设备 ${shortId(lan.deviceId)} 配对`}
+                      disabled={pairingLanId !== null}
+                      onPress={() => void pairLan(lan.deviceId)}
                       style={styles.inviteInlineButton}>
                       <Text style={styles.inviteInlineText}>
-                        {invitingLanId === lan.deviceId ? '发送中…' : '邀请'}
+                        {pairingLanId === lan.deviceId ? '配对中…' : '配对'}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -435,76 +516,14 @@ export function DevicesPage({
         </Panel>
       ) : null}
 
-      <Panel style={styles.peerPanel}>
-        <View style={styles.peerHead}>
-          <View style={styles.flex}>
-            <Text style={ui.eyebrow}>PEERS · 已配对设备</Text>
-            <Text style={ui.sectionTitle}>同一设备网络的其他设备</Text>
-          </View>
-          <Text style={styles.peerCount}>{visibleDevices.length} / {snapshot.devices.length} 台</Text>
-        </View>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{checked: hideOffline}}
-          accessibilityLabel="隐藏离线设备"
-          onPress={() => setHideOffline(current => !current)}
-          style={styles.hideOfflineRow}>
-          <View style={[styles.hideOfflineCheck, hideOffline && styles.hideOfflineCheckOn]}>
-            <Text style={styles.hideOfflineCheckText}>{hideOffline ? '✓' : ''}</Text>
-          </View>
-          <Text style={styles.hideOfflineText}>隐藏离线设备</Text>
-        </Pressable>
-        {snapshot.devices.length === 0 ? (
-          <View style={styles.peerEmpty}>
-            <Text style={styles.peerEmptyTitle}>还没有收到设备列表。</Text>
-            <Text style={styles.peerEmptyText}>
-              连接服务器后，这里会显示同一设备网络的其他设备。
-            </Text>
-          </View>
-        ) : visibleDevices.length === 0 ? (
-          <View style={styles.peerEmpty}>
-            <Text style={styles.peerEmptyTitle}>当前没有在线的其他设备。</Text>
-            <Pressable onPress={() => setHideOffline(false)} hitSlop={8}>
-              <Text style={styles.reviewLink}>显示离线设备</Text>
-            </Pressable>
-          </View>
-        ) : (
-          visibleDevices.map((device, index) => {
-            const id = hexOf(device.deviceId);
-            const lan = lanById.get(id);
-            const lanLine = lanSupported
-              ? lan
-                ? `局域网 · ${lan.address}`
-                : lanScanning
-                ? '正在查找局域网…'
-                : lanError
-                ? '局域网扫描失败'
-                : lanScannedAt
-                ? '未在局域网发现'
-                : '等待扫描局域网'
-              : undefined;
-            return (
-              <PeerRow
-                key={id}
-                device={device}
-                last={index === visibleDevices.length - 1}
-                onOpen={onOpenDevice
-                  ? target => {
-                      const targetId = hexOf(target.deviceId);
-                      onOpenDevice(targetId, lanById.get(targetId)?.address);
-                    }
-                  : undefined}
-                lanLine={lanLine}
-                lanFound={Boolean(lan)}
-                connections={snapshot.deviceConnections?.[id]}
-              />
-            );
-          })
-        )}
-      </Panel>
-
-      <AddDevicePanel snapshot={snapshot} />
-      <PairingCard onPaired={() => undefined} />
+      <SasDialog
+        mode="join"
+        sas={lanSasRequest?.sas ?? null}
+        inviterName={lanSasRequest?.inviterName ?? null}
+        inviterId={lanSasRequest?.inviterId ?? null}
+        onCancel={() => answerLanSas(false)}
+        onConfirm={() => answerLanSas(true)}
+      />
     </>
   );
 }
@@ -513,7 +532,7 @@ export function DevicesPage({
  * Phone-side inviter. The one-time code is short-lived and only kept in
  * memory; a new device on the same Wi-Fi can pair without the server.
  */
-function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
+function AddDevicePanel({snapshot, embedded = false}: {snapshot: RuntimeSnapshot; embedded?: boolean}) {
   const [invite, setInvite] = useState<{
     uri: string;
     expiresAtMs: number;
@@ -597,16 +616,18 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   };
 
   return (
-    <Panel>
-      <Text style={ui.eyebrow}>ADD DEVICE · 添加设备</Text>
-      <Text style={ui.sectionTitle}>让新设备加入设备网络</Text>
+    <Panel style={embedded ? styles.serverSection : undefined}>
+      <Text style={ui.eyebrow}>SERVER · 服务器设备管理</Text>
+      <Text style={ui.sectionTitle}>服务器设备管理</Text>
       <Text style={ui.body}>
-        新设备与这台手机连接同一个 Wi-Fi 时，即使连不上服务器也能完成配对。
-        让新设备打开 Necto 扫描下方二维码；无法扫码时，可复制配对码粘贴到新设备，再核对 6 位验证码。
+        这里管理与当前服务器的成员邀请：新设备只能通过这里的配对码加入当前服务器，在“连接服务器”入口扫描下方二维码；
+        无法扫码时，可复制配对码粘贴到新设备，再核对 6 位验证码。要与附近设备直接配对，请使用“附近设备”卡片。
       </Text>
-      {snapshot.phase === 'paused' ? (
+      {snapshot.phase !== 'online' ? (
         <Text style={ui.footnote}>
-          同步已暂停。请先在“总览”或“设置”恢复同步。
+          {snapshot.phase === 'paused'
+            ? '同步已暂停。请先在“总览”或“设置”恢复同步。'
+            : '当前未连接服务器，连接后才能生成邀请配对码。'}
         </Text>
       ) : null}
       {error ? <ErrorBanner message={error} /> : null}
@@ -614,7 +635,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
         label={invite ? '重新生成配对码' : busy ? '正在生成…' : '生成配对码'}
         onPress={() => void create()}
         variant="primary"
-        disabled={busy || snapshot.phase === 'paused'}
+        disabled={busy || snapshot.phase !== 'online'}
         style={styles.fullButton}
       />
       {invite ? (

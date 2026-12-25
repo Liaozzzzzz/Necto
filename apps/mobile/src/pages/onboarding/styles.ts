@@ -21,6 +21,12 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
   },
+  embeddedCard: {
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    paddingTop: 16,
+    marginTop: 16,
+  },
   cardTitle: {fontSize: 18, fontWeight: '700', color: C.ink, marginBottom: 6},
   body: {fontSize: 12, lineHeight: 18, color: C.muted, marginBottom: 8},
   footnote: {fontSize: 10, lineHeight: 15, color: C.faint, marginTop: 8},

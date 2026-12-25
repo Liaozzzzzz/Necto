@@ -15,7 +15,7 @@ test('renders correctly and cleans up its polling timer', async () => {
     });
     await ReactTestRenderer.act(async () => undefined);
     expect(JSON.stringify(renderer?.toJSON())).toContain(
-      '使用配对码加入设备网络',
+      '连接服务器',
     );
     expect(
       renderer?.root.findAll(node => node.props.accessibilityRole === 'tab'),

@@ -70,7 +70,9 @@ function Stat({
   return (
     <View style={styles.stat}>
       <Text style={styles.statLabel}>{label}</Text>
-      <Text style={[styles.statValue, accent && styles.statValueAccent]} numberOfLines={1}>
+      <Text
+        style={[styles.statValue, accent && styles.statValueAccent]}
+        numberOfLines={1}>
         {value}
       </Text>
     </View>
@@ -137,8 +139,7 @@ export function DeviceDetail({
   const prefix = id.slice(0, 8);
   const received = snapshot.history.filter(
     entry =>
-      entry.direction === 'in' &&
-      entry.from?.toLowerCase().startsWith(prefix),
+      entry.direction === 'in' && entry.from?.toLowerCase().startsWith(prefix),
   );
   const clipboardCount = received.filter(entry => entry.kind === 'text').length;
   const files = received.filter(entry => entry.kind === 'file');
@@ -148,27 +149,36 @@ export function DeviceDetail({
     0,
   );
   const connections = snapshot.deviceConnections?.[id];
-  const canRemoveServer = connections ? connections.shared : snapshot.localOnly !== true;
-  const canRemoveLocal = connections ? connections.local : snapshot.localOnly === true;
+  const canRemoveServer = connections
+    ? connections.shared
+    : snapshot.localOnly !== true;
+  const canRemoveLocal = connections
+    ? connections.local
+    : snapshot.localOnly === true;
   const lanHint = lanAddress?.trim() || null;
   const statusText = device.online ? '在线' : lanHint ? '局域网可连接' : '离线';
   const statusColor = device.online ? C.accent : lanHint ? C.gold : C.muted;
   // Missing rows inherit the global default. Both masks in a row are the
   // effective per-device values after the direction switch is applied.
   const effectiveSendMask = peerPermission
-    ? (sendEnabled ? (peerPermission.customSendMask ?? peerPermission.sendMask) : 0)
-    : (snapshot.syncPermissions?.sendMask ?? ContentMaskAll);
+    ? sendEnabled
+      ? peerPermission.customSendMask ?? peerPermission.sendMask
+      : 0
+    : snapshot.syncPermissions?.sendMask ?? ContentMaskAll;
   const effectiveRecvMask = peerPermission
-    ? (recvEnabled ? (peerPermission.customRecvMask ?? peerPermission.recvMask) : 0)
-    : (snapshot.syncPermissions?.recvMask ?? ContentMaskAll);
+    ? recvEnabled
+      ? peerPermission.customRecvMask ?? peerPermission.recvMask
+      : 0
+    : snapshot.syncPermissions?.recvMask ?? ContentMaskAll;
   const remoteRecvMask = peerPermission?.remoteRecvMask ?? ContentMaskAll;
 
   const toggleCategory = async (direction: 'send' | 'recv', type: number) => {
     const key = `${direction}:${type}`;
     if (categoryBusy !== null) return;
-    const current = direction === 'send'
-      ? maskAllows(effectiveSendMask, type)
-      : maskAllows(effectiveRecvMask, type);
+    const current =
+      direction === 'send'
+        ? maskAllows(effectiveSendMask, type)
+        : maskAllows(effectiveRecvMask, type);
     setCategoryBusy(key);
     try {
       await runtime.setPeerContentPermission(id, direction, type, !current);
@@ -192,7 +202,11 @@ export function DeviceDetail({
         const next = !recvAllowed;
         await runtime.setPeerSyncControl(id, {recvEnabled: next});
         setRecvAllowed(next);
-        showToast(next ? '已允许接收来自这台设备的数据。' : '已关闭接收来自这台设备的数据。');
+        showToast(
+          next
+            ? '已允许接收来自这台设备的数据。'
+            : '已关闭接收来自这台设备的数据。',
+        );
       }
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -209,9 +223,13 @@ export function DeviceDetail({
       else await runtime.unpairLocalDevice(id);
       const mode = removeMode;
       setRemoveMode(null);
-      showToast(mode === 'server'
-        ? `已移除 ${name} 的服务器访问${canRemoveLocal ? '；局域网直连仍保留。' : '。'}`
-        : `已解除与 ${name} 的局域网直连。`);
+      showToast(
+        mode === 'server'
+          ? `已移除 ${name} 的服务器访问${
+              canRemoveLocal ? '；局域网直连仍保留。' : '。'
+            }`
+          : `已解除与 ${name} 的局域网直连。`,
+      );
       onBack();
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -232,17 +250,8 @@ export function DeviceDetail({
       <Panel>
         <Text style={ui.eyebrow}>STATUS · 设备状态</Text>
         <View style={styles.statusRow}>
-          <View
-            style={[
-              styles.statusDot,
-              {backgroundColor: statusColor},
-            ]}
-          />
-          <Text
-            style={[
-              styles.statusText,
-              {color: statusColor},
-            ]}>
+          <View style={[styles.statusDot, {backgroundColor: statusColor}]} />
+          <Text style={[styles.statusText, {color: statusColor}]}>
             {statusText}
           </Text>
         </View>
@@ -250,8 +259,8 @@ export function DeviceDetail({
           {device.online
             ? '当前至少有一条可用连接。'
             : lanHint
-              ? `已在当前 Wi-Fi 发现这台设备：${lanHint}，可通过局域网直连。`
-              : '当前未检测到活跃连接，也未在当前 Wi-Fi 发现这台设备。'}
+            ? '已在当前 Wi-Fi 发现这台设备，可通过局域网直连。'
+            : '当前未检测到活跃连接，也未在当前 Wi-Fi 发现这台设备。'}
         </Text>
         <InfoRow label="设备名称" value={name} />
         <InfoRow label="平台" value={platformLabel(device.platform)} />
@@ -262,21 +271,34 @@ export function DeviceDetail({
         <Text style={ui.eyebrow}>SYNC CONTROL · 同步控制</Text>
         <Text style={ui.sectionTitle}>与这台设备的同步</Text>
         <Text style={ui.body}>
-          分开控制是否向这台设备发送内容、是否接收这台设备发来的内容；下面是按内容类别细分的设备级权限。全局默认在“设置 → 同步权限”中调整。
+          分开控制是否向这台设备发送内容、是否接收这台设备发来的内容；下面是按内容类别细分的设备级权限。全局默认在“设置
+          → 同步权限”中调整。
         </Text>
         <View style={styles.controlRow}>
           <View style={styles.flex}>
             <Text style={styles.controlTitle}>发送到该设备</Text>
-            <Text style={styles.controlDescription}>允许向这台设备发送剪贴板和文件</Text>
+            <Text style={styles.controlDescription}>
+              允许向这台设备发送剪贴板和文件
+            </Text>
           </View>
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="允许发送到该设备"
-            accessibilityState={{checked: sendAllowed, disabled: syncBusy !== null}}
+            accessibilityState={{
+              checked: sendAllowed,
+              disabled: syncBusy !== null,
+            }}
             disabled={syncBusy !== null}
             onPress={() => void toggleDeviceSync('send')}
-            style={[styles.controlToggle, sendAllowed && styles.controlToggleOn]}>
-            <Text style={[styles.controlToggleText, sendAllowed && styles.controlToggleTextOn]}>
+            style={[
+              styles.controlToggle,
+              sendAllowed && styles.controlToggleOn,
+            ]}>
+            <Text
+              style={[
+                styles.controlToggleText,
+                sendAllowed && styles.controlToggleTextOn,
+              ]}>
               {sendAllowed ? '允许' : '关闭'}
             </Text>
           </Pressable>
@@ -284,23 +306,37 @@ export function DeviceDetail({
         <View style={styles.controlRow}>
           <View style={styles.flex}>
             <Text style={styles.controlTitle}>接收来自该设备的同步数据</Text>
-            <Text style={styles.controlDescription}>接收并保存这台设备发来的剪贴板和文件</Text>
+            <Text style={styles.controlDescription}>
+              接收并保存这台设备发来的剪贴板和文件
+            </Text>
           </View>
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="允许接收来自该设备的同步数据"
-            accessibilityState={{checked: recvAllowed, disabled: syncBusy !== null}}
+            accessibilityState={{
+              checked: recvAllowed,
+              disabled: syncBusy !== null,
+            }}
             disabled={syncBusy !== null}
             onPress={() => void toggleDeviceSync('recv')}
-            style={[styles.controlToggle, recvAllowed && styles.controlToggleOn]}>
-            <Text style={[styles.controlToggleText, recvAllowed && styles.controlToggleTextOn]}>
+            style={[
+              styles.controlToggle,
+              recvAllowed && styles.controlToggleOn,
+            ]}>
+            <Text
+              style={[
+                styles.controlToggleText,
+                recvAllowed && styles.controlToggleTextOn,
+              ]}>
               {recvAllowed ? '允许' : '关闭'}
             </Text>
           </Pressable>
         </View>
         <View style={styles.matrix}>
           <View style={styles.matrixHead}>
-            <Text style={[styles.matrixHeadText, styles.matrixLabel]}>内容类别</Text>
+            <Text style={[styles.matrixHeadText, styles.matrixLabel]}>
+              内容类别
+            </Text>
             <Text style={styles.matrixHeadText}>向它发送</Text>
             <Text style={styles.matrixHeadText}>允许它发来</Text>
           </View>
@@ -313,7 +349,9 @@ export function DeviceDetail({
                 <View style={styles.matrixLabel}>
                   <Text style={styles.matrixLabelText}>{category.label}</Text>
                   {canSend && !remoteAllows ? (
-                    <Text style={styles.matrixHint}>对方未允许接收{category.label}</Text>
+                    <Text style={styles.matrixHint}>
+                      对方未允许接收{category.label}
+                    </Text>
                   ) : null}
                 </View>
                 {(['send', 'recv'] as const).map(direction => {
@@ -323,19 +361,29 @@ export function DeviceDetail({
                     <Pressable
                       key={direction}
                       accessibilityRole="switch"
-                      accessibilityLabel={`${direction === 'send' ? '允许向该设备发送' : '允许该设备发来'}${category.label}`}
-                      accessibilityState={{checked, disabled: categoryBusy !== null}}
+                      accessibilityLabel={`${
+                        direction === 'send'
+                          ? '允许向该设备发送'
+                          : '允许该设备发来'
+                      }${category.label}`}
+                      accessibilityState={{
+                        checked,
+                        disabled: categoryBusy !== null,
+                      }}
                       disabled={categoryBusy !== null}
-                      onPress={() => void toggleCategory(direction, category.type)}
+                      onPress={() =>
+                        void toggleCategory(direction, category.type)
+                      }
                       style={[
                         styles.matrixToggle,
                         checked && styles.controlToggleOn,
                         busy && styles.matrixToggleBusy,
                       ]}>
-                      <Text style={[
-                        styles.controlToggleText,
-                        checked && styles.controlToggleTextOn,
-                      ]}>
+                      <Text
+                        style={[
+                          styles.controlToggleText,
+                          checked && styles.controlToggleTextOn,
+                        ]}>
                         {checked ? '允许' : '关闭'}
                       </Text>
                     </Pressable>
@@ -369,7 +417,8 @@ export function DeviceDetail({
       </Panel>
 
       <Text style={ui.footnote}>
-        是否可以向所有设备发送或接收剪贴板、文件，统一在「设置 → 同步权限」中配置。
+        是否可以向所有设备发送或接收剪贴板、文件，统一在「设置 →
+        同步权限」中配置。
       </Text>
 
       {canRemoveServer ? (
@@ -391,10 +440,16 @@ export function DeviceDetail({
 
       <ConfirmDialog
         visible={removeMode !== null}
-         title={removeMode === 'server' ? `移除 ${name} 的服务器访问？` : `解除与 ${name} 的局域网直连？`}
-         description={removeMode === 'server'
-           ? '该设备将无法再通过服务器访问本机内容，服务器设备网络密钥会更新。同一设备的局域网直连不受影响，仍需单独解除。已经收到的内容不会被远程擦除。此操作无法撤销。'
-           : '只会解除这台手机与该设备之间的局域网直连，并删除该本地配对；服务器设备网络及其他配对不受影响。已经收到的内容不会被远程擦除。此操作无法撤销。'}
+        title={
+          removeMode === 'server'
+            ? `移除 ${name} 的服务器访问？`
+            : `解除与 ${name} 的局域网直连？`
+        }
+        description={
+          removeMode === 'server'
+            ? '该设备将无法再通过服务器访问本机内容，服务器设备网络密钥会更新。同一设备的局域网直连不受影响，仍需单独解除。已经收到的内容不会被远程擦除。此操作无法撤销。'
+            : '只会解除这台手机与该设备之间的局域网直连，并删除该本地配对；服务器设备网络及其他配对不受影响。已经收到的内容不会被远程擦除。此操作无法撤销。'
+        }
         confirmLabel={removing ? '正在移除…' : '确认移除'}
         busy={removing}
         onConfirm={() => void remove()}

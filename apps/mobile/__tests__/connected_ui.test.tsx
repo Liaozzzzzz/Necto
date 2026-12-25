@@ -616,7 +616,7 @@ test('device rows open a detail page with status, info and sync statistics', asy
   await act(async () => {
     findButton(renderer, '返回设备列表').props.onPress();
   });
-  expect(textOf(renderer)).toContain('添加设备');
+  expect(textOf(renderer)).toContain('服务器设备管理');
   expect(findButton(renderer, '查看设备详情 MacBookPro')).toBeTruthy();
 
   await act(async () => {
@@ -650,7 +650,7 @@ test('removing a device uses the custom in-app confirmation dialog', async () =>
     await new Promise(resolve => setTimeout(resolve, 0));
   });
   expect(revoke).toHaveBeenCalledWith('0102030405060708090a0b0c0d0e0f10');
-  expect(textOf(renderer)).toContain('添加设备');
+  expect(textOf(renderer)).toContain('服务器设备管理');
 
   await act(async () => {
     renderer.unmount();
@@ -716,7 +716,8 @@ test('device detail uses LAN discovery as reachability and applies per-device sy
   expect(page).not.toContain('支持功能');
   expect(page).not.toContain('当前没有可用的服务器或局域网直连路径');
   expect(page).toContain('局域网可连接');
-  expect(page).toContain('192.168.1.20:4433');
+  expect(page).not.toContain('192.168.1.20:4433');
+  expect(page).toContain('已在当前 Wi-Fi 发现这台设备，可通过局域网直连。');
 
   const sendSwitch = renderer.root.findAll(
     node =>
