@@ -1782,10 +1782,8 @@ export class MobileRuntime {
       quicPort: quicPort && quicPort > 0 && quicPort <= 65535 ? quicPort : undefined,
       fingerprint,
       ...(localGroup ? {
-        // Local groups carry the reserved marker only; joining uses LAN.
-        hubUrl: LOCAL_GROUP_URL,
-        hubDeviceId: decodeBase64(binding.deviceId),
-        hubEd25519Public: decodeBase64(binding.ed25519Public),
+        // A local group has no server: omit every hub field entirely so
+        // older and newer Go clients both classify the invite as LAN-only.
       } : {
         hubUrl: binding.url,
         hubQuicUrl: binding.quicUrl,

@@ -35,9 +35,14 @@ it('creates a valid LAN invitation without any hub identity', async () => {
   const parsed = parsePairingURI(invitation.uri);
   expect(parsed.inviterDeviceId).toEqual(identity.deviceId);
   expect(parsed.groupId).toEqual(groupId);
-  expect(parsed.hubUrl).toBe('ws://local-group.invalid:9/ws/v1');
-  expect(parsed.hubDeviceId).toEqual(identity.deviceId);
-  expect(parsed.hubEd25519Public).toEqual(identity.ed25519Public);
+  // A local invite must not look like a hub invitation to the Go joiner:
+  // no hub URL, hub device id or hub public key may appear on the wire.
+  expect(parsed.hubUrl).toBeUndefined();
+  expect(parsed.hubDeviceId).toBeUndefined();
+  expect(parsed.hubEd25519Public).toBeUndefined();
+  expect(invitation.uri).not.toContain('hub=');
+  expect(invitation.uri).not.toContain('&hd=');
+  expect(invitation.uri).not.toContain('&hp=');
 });
 
 test('creating a local-only group emits a successful transition for the home shell', async () => {

@@ -210,3 +210,49 @@ func TestInvitationURICarriesLANHubCoordinates(t *testing.T) {
 		t.Fatalf("mismatched hub id error = %v", err)
 	}
 }
+
+func TestLocalGroupInviteClassification(t *testing.T) {
+	f := newStateFixture(t)
+	plain, err := f.invite.URI(f.token, URIOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseURI(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.IsLocalGroupInvite() {
+		t.Fatalf("no-hub invitation was not classified as local: %+v", parsed)
+	}
+
+	// Older mobile builds carried the reserved sentinel as if it were a hub.
+	legacy, err := f.invite.URI(f.token, URIOptions{
+		HubURL:      LegacyLocalGroupURL,
+		HubDeviceID: f.inviter.DeviceID, HubEd25519Public: f.inviter.Ed25519Public,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyParsed, err := ParseURI(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !legacyParsed.IsLocalGroupInvite() {
+		t.Fatalf("sentinel invitation was not classified as local: %+v", legacyParsed)
+	}
+
+	realHub, err := f.invite.URI(f.token, URIOptions{
+		HubURL:      "wss://nas.example/ws/v1",
+		HubDeviceID: f.client.DeviceID, HubEd25519Public: f.client.Ed25519Public,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	realParsed, err := ParseURI(realHub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if realParsed.IsLocalGroupInvite() {
+		t.Fatalf("server invitation was classified as local: %+v", realParsed)
+	}
+}

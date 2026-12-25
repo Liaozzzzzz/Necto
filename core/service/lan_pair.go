@@ -72,7 +72,7 @@ func JoinLAN(ctx context.Context, opts JoinLANOptions) (JoinResult, error) {
 	if uri.Expired(now()) {
 		return out, pairing.ErrInvitationExpired
 	}
-	localPair := len(uri.HubDeviceID) == 0 && len(uri.HubEd25519Public) == 0 && uri.HubURL == "" && uri.HubQUICURL == ""
+	localPair := uri.IsLocalGroupInvite()
 	if !localPair && (len(uri.HubDeviceID) != 16 || len(uri.HubEd25519Public) != ed25519.PublicKeySize ||
 		(uri.HubURL == "" && uri.HubQUICURL == "")) {
 		return out, errors.New("service: LAN pairing invitation has malformed hub identity")

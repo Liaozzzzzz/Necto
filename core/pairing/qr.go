@@ -26,6 +26,11 @@ var ErrBadURI = errors.New("pairing: invalid pairing URI")
 const (
 	// DefaultWebPort is used when a URI omits the optional w= parameter.
 	DefaultWebPort uint16 = 8080
+
+	// LegacyLocalGroupURL is the reserved, non-dialable hub URL that older
+	// mobile builds put on local-pair invitations. It never identifies a real
+	// server: an invitation carrying it is a LAN-only local-group invite.
+	LegacyLocalGroupURL = "ws://local-group.invalid:9/ws/v1"
 )
 
 var pairBase32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -34,7 +39,7 @@ var pairBase32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 // optional. Token is the raw one-time join token; it must not be logged or
 // persisted by the joining device either.
 type URI struct {
-	GroupID          []byte
+	GroupID         []byte
 	InviterDeviceID []byte
 	Token           []byte
 	ExpiresAtMs     int64
@@ -50,6 +55,18 @@ type URI struct {
 	HubQUICURL       string
 	HubDeviceID      []byte
 	HubEd25519Public []byte
+}
+
+// IsLocalGroupInvite reports whether this invitation can only join a local
+// pair over the LAN: either it carries no hub identity at all, or it is the
+// reserved sentinel URL older mobile builds used for local groups. Both forms
+// must never be routed through the server pairing path.
+func (u URI) IsLocalGroupInvite() bool {
+	if u.HubURL == LegacyLocalGroupURL {
+		return true
+	}
+	return u.HubURL == "" && u.HubQUICURL == "" &&
+		len(u.HubDeviceID) == 0 && len(u.HubEd25519Public) == 0
 }
 
 // URIOptions are the optional QR fields supplied by the inviter.

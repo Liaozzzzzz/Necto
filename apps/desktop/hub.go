@@ -100,8 +100,7 @@ func (a *DesktopApp) JoinHub(uri string) (desktopPairingView, error) {
 	var result service.JoinResult
 	viaLAN := false
 	localInvite := false
-	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil && len(parsed.HubDeviceID) == 0 &&
-		len(parsed.HubEd25519Public) == 0 && parsed.HubURL == "" {
+	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil && parsed.IsLocalGroupInvite() {
 		localInvite = true
 	}
 	if parsed, parseErr := pairing.ParseURI(uri); parseErr == nil &&
