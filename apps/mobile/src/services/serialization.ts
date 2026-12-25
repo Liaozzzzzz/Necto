@@ -316,9 +316,14 @@ export function parseStoredGroups(text: string | null): StoredMobileGroup[] | nu
       const state = deserializeSyncState(typeof record.state === 'string'
         ? record.state : JSON.stringify(record.state ?? null));
       if (!state) continue;
+      // The persisted kind is the source of truth. Only records written
+      // before kinds were stored fall back to the local-group sentinel URL.
+      const kind: 'shared' | 'local' =
+        record.kind === 'shared' || record.kind === 'local'
+          ? record.kind
+          : binding.url === 'ws://local-group.invalid:9/ws/v1' ? 'local' : 'shared';
       groups.push({
-        kind: record.kind === 'shared' || binding.url !== 'ws://local-group.invalid:9/ws/v1'
-          ? 'shared' : 'local',
+        kind,
         binding, state,
       });
     }

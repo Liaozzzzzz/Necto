@@ -129,4 +129,27 @@ describe('mobile group registry serialization', () => {
     expect(restored[1].state.nextSeq).toBe(2);
     expect(restored[0].state.keys[0].key).toEqual(key);
   });
+
+  it('trusts a persisted kind even when the binding URL has drifted', () => {
+    const state: DeviceSessionState = {
+      nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
+    };
+    const binding = {
+      url: 'wss://nas.example/ws/v1',
+      deviceId: encodeBase64(new Uint8Array(16).fill(2)),
+      ed25519Public: encodeBase64(new Uint8Array(32).fill(3)),
+      groupId: encodeBase64(new Uint8Array(16).fill(4)),
+    };
+    const raw = JSON.stringify([{kind: 'local', binding, state: serializeSyncState(state)}]);
+    const restored = parseStoredGroups(raw)!;
+    expect(restored[0].kind).toBe('local');
+
+    const storedShared: StoredMobileGroup[] = [{
+      kind: 'shared',
+      binding: {...binding, url: 'ws://local-group.invalid:9/ws/v1'},
+      state,
+    }];
+    const sharedAgain = parseStoredGroups(serializeStoredGroups(storedShared))!;
+    expect(sharedAgain[0].kind).toBe('shared');
+  });
 });

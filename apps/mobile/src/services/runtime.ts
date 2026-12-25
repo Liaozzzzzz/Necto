@@ -658,12 +658,11 @@ export class MobileRuntime {
       this.primaryGroupId = null;
       return;
     }
-    const kind: 'shared' | 'local' = value.url === LOCAL_GROUP_URL ? 'local' : 'shared';
     const existing = this.groups.find(group => group.id === value.groupId);
     if (existing) {
       existing.binding = value;
-      existing.kind = kind;
     } else {
+      const kind: 'shared' | 'local' = value.url === LOCAL_GROUP_URL ? 'local' : 'shared';
       this.groups.push({
         id: value.groupId, kind, binding: value,
         state: {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []},
