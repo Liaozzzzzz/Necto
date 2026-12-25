@@ -78,6 +78,8 @@ const PAIR_REQUEST_LIMIT = 5;
 const PAIR_REQUEST_WINDOW_MS = 60_000;
 const HISTORY_KEY = 'necto.history.v1';
 const ITEM_STATE_KEY = 'necto.itemstate.v1';
+/** ItemState copies use the same 7-day TTL as clip copies. */
+const ITEM_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCAL_OUTBOX_KEY = 'necto.localoutbox.v1';
 const SHARE_ORIGIN_KEY = 'necto.shareorigins.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
@@ -142,6 +144,15 @@ interface MobileItemState {
     op: number;
     lamport: number;
     actor: string;
+  }>;
+  /** Durable per-group ItemState copies waiting for delivery/ack or TTL expiry. */
+  outbox?: Array<{
+    groupId: string;
+    actionId: string;
+    op: number;
+    lamport: number;
+    actor: string;
+    expiresAtMs: number;
   }>;
 }
 
@@ -848,6 +859,7 @@ export class MobileRuntime {
   /** Durable LAN-only copies that could not be sent before the peer went away. */
   private pendingLocalText: PendingLocalText[] = [];
   private flushingLocalText = false;
+  private itemStateFlushPromise: Promise<boolean> | null = null;
   /** Stable item origin for a native pending share across retries/restarts. */
   private shareOrigins: Record<string, string> = {};
 
@@ -2600,7 +2612,7 @@ export class MobileRuntime {
     this.emit();
     this.announcePeerPolicyTo(session, transport.result.peerDeviceId);
     void this.flushPendingLocalText();
-    void this.flushPersistedItemStates();
+    void this.flushItemStateOutbox();
     return session;
   }
 
@@ -2767,7 +2779,7 @@ export class MobileRuntime {
       this.emit();
       session.start();
       void this.flushPendingLocalText();
-      void this.flushPersistedItemStates();
+      void this.flushItemStateOutbox();
       for (const peer of this.state.peers) {
         if (!sameBytes(peer.deviceId, this.identity.deviceId)) {
           this.announcePeerPolicyTo(session, peer.deviceId);
@@ -5263,47 +5275,91 @@ export class MobileRuntime {
     return delivered;
   }
 
+  /** Queue one ItemState copy for a group in the item's durable outbox. */
+  private queueItemStateCopy(state: MobileItemState, groupId: string, message: ItemState): void {
+    const groupKey = canonicalGroupKey(groupId);
+    const actionId = toHex(message.actionId);
+    if (!state.outbox) state.outbox = [];
+    if (state.outbox.some(entry => entry.groupId === groupKey && entry.actionId === actionId)) return;
+    state.outbox.push({
+      groupId: groupKey, actionId, op: message.op, lamport: Number(message.lamport),
+      actor: toHex(message.actor), expiresAtMs: Date.now() + ITEM_STATE_TTL_MS,
+    });
+  }
+
   /** Replay the current winning state after an item first appears in a group. */
   private async resendCurrentItemStateToGroup(state: MobileItemState, groupId: string): Promise<void> {
-    const group = this.groupByAnyId(groupId);
-    if (!group) return;
+    if (!this.groupByAnyId(groupId)) return;
     const originId = fromHex(state.originId);
     const originDevice = fromHex(state.originDevice);
-    const messages: ItemState[] = [];
     if (state.pinLamport > 0 && state.pinAction) {
-      messages.push({
+      this.queueItemStateCopy(state, groupId, {
         originId, originDevice, op: state.pinned ? ItemStateOp.Pin : ItemStateOp.Unpin,
         lamport: state.pinLamport, actor: fromHex(state.pinActor), actionId: fromHex(state.pinAction),
       });
     }
     if (state.deleted && state.deleteAction) {
-      messages.push({
+      this.queueItemStateCopy(state, groupId, {
         originId, originDevice, op: ItemStateOp.Delete, lamport: state.deleteLamport,
         actor: fromHex(state.deleteActor), actionId: fromHex(state.deleteAction),
       });
     }
-    for (const message of messages) await this.sendItemStateToGroup(group, message);
+    this.persistItemStates();
+    await this.flushItemStateOutbox();
   }
 
   /**
-   * State actions are persisted locally before their envelopes leave. When a
-   * session becomes reachable again, replay the current winning record to
-   * every recorded group; receiver action_id deduplication makes this safe
-   * even when the previous send actually succeeded but its ack was lost.
+   * Flush durable per-item/per-group ItemState copies. Each copy has the same
+   * 7-day TTL as a content copy, counted from creation, and is retried until
+   * an authenticated session accepts it or the TTL elapses. Successful sends
+   * leave the outbox; failed ones stay for the next reconnect/action.
    */
-  private async flushPersistedItemStates(): Promise<void> {
-    if (this.paused) return;
-    for (const state of Object.values(this.itemStates)) {
-      if (state.groups.length === 0) continue;
-      if (!state.deleted && state.pinLamport <= 0) continue;
-      for (const groupId of [...state.groups]) {
-        try {
-          await this.resendCurrentItemStateToGroup(state, groupId);
-        } catch {
-          // A later reconnect will retry the still-persisted local state.
+  private flushItemStateOutbox(): Promise<boolean> {
+    if (this.itemStateFlushPromise) return this.itemStateFlushPromise;
+    this.itemStateFlushPromise = (async () => {
+      let delivered = false;
+      let changed = false;
+      const now = Date.now();
+      for (const state of Object.values(this.itemStates)) {
+        const copies = state.outbox;
+        if (!copies || copies.length === 0) continue;
+        const originId = fromHex(state.originId);
+        const originDevice = fromHex(state.originDevice);
+        const processed = new Set<(typeof copies)[number]>();
+        for (const copy of copies) {
+          if (copy.expiresAtMs <= now) {
+            processed.add(copy);
+            changed = true;
+            continue;
+          }
+          const group = this.groupByAnyId(copy.groupId);
+          if (!group) {
+            processed.add(copy);
+            changed = true;
+            continue;
+          }
+          try {
+            const sent = await this.sendItemStateToGroup(group, {
+              originId, originDevice, op: copy.op, lamport: copy.lamport,
+              actor: fromHex(copy.actor), actionId: fromHex(copy.actionId),
+            });
+            if (sent) {
+              processed.add(copy);
+              delivered = true;
+              changed = true;
+            }
+          } catch {
+            // Keep the copy queued for the next reconnect or local action.
+          }
+        }
+        if (processed.size > 0) {
+          state.outbox = state.outbox?.filter(entry => !processed.has(entry));
         }
       }
-    }
+      if (changed) this.persistItemStates();
+      return delivered;
+    })().finally(() => { this.itemStateFlushPromise = null; });
+    return this.itemStateFlushPromise;
   }
 
   private async broadcastItemState(entry: HistoryEntry, op: number): Promise<boolean> {
@@ -5339,30 +5395,12 @@ export class MobileRuntime {
       this.emit();
       return false;
     }
-    const sends: Promise<void>[] = [];
-    for (const group of targetGroups) {
-      const groupId = decodeBase64(group.binding.groupId);
-      const sessions = new Set<DeviceSession>();
-      const members = new Set(this.groupPeers(group).map(peer => toHex(peer.deviceId)));
-      if (group.kind === 'shared' && this.session) sessions.add(this.session);
-      for (const session of this.directSessions) {
-        if (group.kind === 'local' && this.directSessionOrigins.get(session) === 'relay') continue;
-        if (!members.has(toHex(session.hub.deviceId))) continue;
-        sessions.add(session);
-      }
-      for (const session of sessions) {
-        sends.push(session.sendItemState(state, {timeoutMs: 15_000, groupId}));
-      }
-    }
-    if (sends.length === 0) {
-      await this.persistHistory();
-      this.emit();
-      return false;
-    }
-    const results = await Promise.allSettled(sends);
+    for (const group of targetGroups) this.queueItemStateCopy(itemState, group.id, state);
+    this.persistItemStates();
+    const delivered = await this.flushItemStateOutbox();
     await this.persistHistory();
     this.emit();
-    return results.some(result => result.status === 'fulfilled');
+    return delivered;
   }
 
   /** Toggle the local pinned flag; pinned rows are excluded from retention. */

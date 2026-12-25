@@ -242,14 +242,15 @@ test('ItemState targets a received item group by its canonical hex id and can re
     originId: new Uint8Array(16).fill(0x52), contentId: new Uint8Array(32).fill(0x53),
     text: 'address this item by group', sensitive: false, createdAtMs: Date.now(),
   }));
-  internal.sendItemStateToGroup = jest.fn(async () => true);
+  const flushed = jest.fn(async () => true);
+  internal.sendItemStateToGroup = flushed;
   const synced = await (runtime as unknown as {
     broadcastItemState(entry: unknown, op: number): Promise<boolean>;
   }).broadcastItemState(runtime.getSnapshot().history[0], ItemStateOp.Pin);
   expect(synced).toBe(true);
-  expect(internal.session.sendItemState).toHaveBeenCalledWith(
+  expect(flushed).toHaveBeenCalledWith(
+    expect.objectContaining({id: groupId}),
     expect.objectContaining({op: ItemStateOp.Pin, originId: new Uint8Array(16).fill(0x52)}),
-    expect.objectContaining({groupId: groupIdBytes}),
   );
   const state = Object.values((runtime as unknown as {
     itemStates: Record<string, {
