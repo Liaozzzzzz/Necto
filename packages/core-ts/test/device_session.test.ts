@@ -4,7 +4,7 @@ import {
   decodeChunkFetch, decodeChunkFrame, decodeFileOffer, decodeNotifyPut, decodeNotifyReply, encodeCbor,
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
   encodeFileAccept, encodeFileDone, decodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
-  encodeClipPin, decodeClipPin, encodeClipDelete,
+  encodeClipPin, encodeClipDelete,
   encodeItemState, ItemStateOp,
   encodeChunkFrame, encodeManifest, decodeManifest, computeManifestId, sealChunk, fastCdcSplit,
   CHUNKER_FASTCDC, COMPRESS_NONE,
@@ -1096,15 +1096,13 @@ describe("DeviceSession rich send", () => {
 
 
 describe("DeviceSession clipboard controls", () => {
-  it("ignores retired ClipPin and ClipDelete envelopes", async () => {
+  it("rejects retired ClipPin and ClipDelete envelopes with an explicit error", async () => {
     const receiver = generateIdentity();
     const sender = generateIdentity();
     const transport = new FakeTransport();
-    const pins: { eventId: Uint8Array; pinned: boolean }[] = [];
-    const deletes: Uint8Array[] = [];
+    const errors: string[] = [];
     const session = await baseSession(receiver, transport, {
-      onClipPin: (record) => { pins.push(record); },
-      onClipDelete: (eventId) => { deletes.push(eventId); },
+      onError: (error) => { errors.push(error.message); },
     });
     session.start();
     transport.push(devList([sender]));
@@ -1121,24 +1119,9 @@ describe("DeviceSession clipboard controls", () => {
     transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(sealEnvelopeCBOR(
       header(22, MessageTypes.ClipDelete), k1, sender.ed25519Seed, encodeClipDelete({ eventId }),
     )) });
-    await waitFor(() => transport.delivered.length === 2, "DeliveredAck for retired controls");
-    expect(pins).toHaveLength(0);
-    expect(deletes).toHaveLength(0);
-    await session.stop();
-  });
-
-  it("sends signed ClipPin messages and waits for the hub ack", async () => {
-    const identity = generateIdentity();
-    const transport = new FakeTransport();
-    const session = await baseSession(identity, transport);
-    session.start();
-    const eventId = new Uint8Array(16).fill(3);
-    await session.sendClipPin(eventId, true, { timeoutMs: 1000 });
-    expect(transport.sentEnvelopes.length).toBeGreaterThan(0);
-    const env = decodeEnvelope(transport.sentEnvelopes[transport.sentEnvelopes.length - 1]);
-    expect(env.bodyType).toBe(MessageTypes.ClipPin);
-    const opened = openEnvelope(env, k1, identity.ed25519Public);
-    expect(decodeClipPin(opened.msgBytes)).toEqual({ eventId, pinned: true });
+    await waitFor(() => errors.filter(message => message.includes("retired ClipPin")).length === 2,
+      "rejection errors for retired controls");
+    expect(errors.filter(message => message.includes("retired ClipPin"))).toHaveLength(2);
     await session.stop();
   });
 });

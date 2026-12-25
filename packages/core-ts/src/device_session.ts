@@ -3,7 +3,6 @@ import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./m
 import { WssClient, type WssClientConfig } from "./wss_client";
 import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
 import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
-import { encodeClipDelete, encodeClipPin } from "./clipcontrol";
 import { decodeItemState, encodeItemState, type ItemState } from "./itemstate";
 import { decodeGroupLeave, encodeGroupLeave } from "./group_leave";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
@@ -316,8 +315,6 @@ export interface DeviceSessionConfig {
    * implemented yet and throw a clear error.
    */
   directPeer?: boolean;
-  /** Server-less group: direct sessions exchange the local member roster. */
-  localOnlyGroup?: boolean;
   /** Local-pair group ids accepted for a best-effort dissolution notice. */
   localGroupIds?: string[];
   /** Clipboard kinds this caller can apply. Defaults to plain text only. */
@@ -328,8 +325,6 @@ export interface DeviceSessionConfig {
    * to the clipboard automatically.
    */
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
-  onClipPin?: (record: { eventId: Uint8Array; pinned: boolean }) => void | Promise<void>;
-  onClipDelete?: (eventId: Uint8Array) => void | Promise<void>;
   /** Multi-group item-level state (pin/unpin/delete) addressed by origin_id. */
   onItemState?: (
     state: ItemState,
@@ -409,13 +404,6 @@ const TRANSPORT_PING_INTERVAL_MS = 20_000;
 function hexBytes(bytes: Uint8Array): string {
   let out = "";
   for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
-  return out;
-}
-
-function bytesFromHex(value: string): Uint8Array | undefined {
-  if (!/^[0-9a-f]{32}$/.test(value)) return undefined;
-  const out = new Uint8Array(value.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 
@@ -539,8 +527,6 @@ export class DeviceSession {
   private readonly incomingQueue: string[] = [];
   private readonly fileResumeStore?: DeviceFileResumeStore;
   private readonly directPeer: boolean;
-  private readonly localOnlyGroup: boolean;
-  private readonly localDeviceName: string;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
   private readonly onLocalGroupLeave?: (groupId: Uint8Array) => void | Promise<void>;
@@ -608,9 +594,7 @@ export class DeviceSession {
     this.autoApplyMaxAgeMs = Number.isFinite(maxAge) && maxAge > 0 ? Math.floor(maxAge) : 0;
     this.fileResumeStore = config.fileResumeStore;
     this.directPeer = config.directPeer ?? false;
-    this.localOnlyGroup = config.localOnlyGroup ?? false;
     for (const id of config.localGroupIds ?? []) this.localGroupIds.add(id.toLowerCase());
-    this.localDeviceName = config.deviceName ?? "";
     this.onStateChange = config.onStateChange;
     this.onDevicesChanged = config.onDevicesChanged;
     this.onLocalGroupLeave = config.onLocalGroupLeave;
@@ -700,7 +684,6 @@ export class DeviceSession {
     if (this.running) return;
     this.running = true;
     this.loopPromise = this.loop();
-    if (this.directPeer && this.localOnlyGroup) this.sendLocalRoster(false);
     // Retrying the outbox and pinging the transport keep this session alive.
     this.flushTimer = setInterval(() => this.flushOutbox(), OUTBOX_FLUSH_INTERVAL_MS);
     this.pingTimer = setInterval(() => this.sendTransportPing(), TRANSPORT_PING_INTERVAL_MS);
@@ -1165,31 +1148,6 @@ export class DeviceSession {
         timer = setTimeout(() => waiter.reject(new DeviceSessionError("device: timeout waiting for EnvelopeAck")), timeoutMs);
       }
     });
-  }
-
-  /** Broadcast a signed ClipPin/ClipDelete control for one event id. */
-  private async sendClipControl(controlType: number, body: Uint8Array, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
-    this.ensureRunning();
-    const now = this.now();
-    const msgId = uuidV7(now, this.random(10));
-    const epoch = this.currentEpoch();
-    const header: EnvelopeHeader = {
-      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: 0, recipients: options.recipients ?? [],
-      bodyType: controlType,
-    };
-    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
-    const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.sendReliable("control", encodeEnvelope(env), msgId);
-    await ack;
-  }
-
-  async sendClipPin(eventId: Uint8Array, pinned: boolean, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
-    await this.sendClipControl(MessageTypes.ClipPin, encodeClipPin({eventId, pinned}), options);
-  }
-
-  async sendClipDelete(eventId: Uint8Array, options: {timeoutMs?: number; recipients?: Uint8Array[]} = {}): Promise<void> {
-    await this.sendClipControl(MessageTypes.ClipDelete, encodeClipDelete({eventId}), options);
   }
 
   /** Send one item-level ItemState action (pin/unpin/delete) to this session's group. */
@@ -1883,6 +1841,9 @@ export class DeviceSession {
         if (this.onPeerPolicy) await this.onPeerPolicy(env.sender, snapshot);
         return;
       }
+      case MessageTypes.ClipPin:
+      case MessageTypes.ClipDelete:
+        throw new DeviceSessionError("device: retired ClipPin/ClipDelete message");
       default:
         return;
     }
@@ -2042,44 +2003,6 @@ export class DeviceSession {
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, encodePeerPolicy(snapshot));
     this.transport.sendEnvelope(encodeEnvelope(env));
-  }
-
-  /**
-   * Broadcast the local-group member roster over this authenticated direct
-   * session. Active entries are unioned and removed members travel as explicit
-   * tombstones in field 4; omission is never a removal signal.
-   */
-  private sendLocalRoster(authoritative = false): void {
-    if (!this.directPeer || !this.localOnlyGroup) return;
-    const now = this.now();
-    const epoch = this.currentEpoch();
-    const items: any[] = [];
-    const capabilities = typeof this.capabilities === "bigint"
-      ? Number(this.capabilities) : this.capabilities;
-    items.push(new Map<number, any>([
-      [1, this.identity.deviceId.slice()], [2, this.localDeviceName], [3, false],
-      [4, now], [5, capabilities], [6, this.platform], [8, epoch],
-      [9, this.identity.ed25519Public.slice()], [10, this.identity.x25519Public.slice()],
-    ]));
-    for (const peer of this.peers.values()) {
-      if (peer.deviceId.length !== 16 || !peer.idPub || !peer.xPub) continue;
-      if (this.revokedPeers.has(hexBytes(peer.deviceId))) continue;
-      items.push(new Map<number, any>([
-        [1, peer.deviceId.slice()], [2, peer.name ?? ""], [3, false], [4, 0],
-        [5, typeof peer.capabilities === "bigint" ? Number(peer.capabilities) : peer.capabilities],
-        [6, peer.platform], [8, epoch], [9, peer.idPub.slice()], [10, peer.xPub.slice()],
-      ]));
-    }
-    const tombstones = [...this.revokedPeers]
-      .map(bytesFromHex)
-      .filter((id): id is Uint8Array => id !== undefined);
-    try {
-      this.transport.sendControl(MessageTypes.DevList, new Map<number, any>([
-        [1, items], [2, authoritative], [3, now], [4, tombstones],
-      ]));
-    } catch (err) {
-      this.noteError(err instanceof Error ? err : new Error(String(err)));
-    }
   }
 
   /**
@@ -2517,18 +2440,6 @@ export class DeviceSession {
     if (!Array.isArray(rawDevices)) return;
     const next = new Map<string, DevicePeerRecord>();
     let listedEpoch = this.hubEpoch;
-    if (this.localOnlyGroup && Array.isArray(msg.get(4))) {
-      for (const raw of msg.get(4) as unknown[]) {
-        if (!(raw instanceof Uint8Array) || raw.length !== 16) continue;
-        const id = hexBytes(raw);
-        if (id === hexBytes(this.identity.deviceId)) continue;
-        // Explicit removal records are monotonic. Keeping them in the
-        // session state makes them survive reconnects and prevents an
-        // in-flight stale roster (which still contains the member as active)
-        // from bringing the removed device back.
-        this.revokedPeers.add(id);
-      }
-    }
     for (const raw of rawDevices) {
       try {
         const device = asMap(raw as never);
@@ -2598,11 +2509,6 @@ export class DeviceSession {
       throw new DeviceSessionError("device: this transport cannot send rotation grants");
     }
     this.transport.sendMessage({kind: SealedKind.KeyGrant, payload});
-  }
-
-  /** Push the local-group roster; authoritative=true tells receivers to drop absent peers. */
-  sendLocalRosterNow(authoritative = false): void {
-    this.sendLocalRoster(authoritative);
   }
 
   /**

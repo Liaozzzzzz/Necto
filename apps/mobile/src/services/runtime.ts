@@ -2488,7 +2488,6 @@ export class MobileRuntime {
       seenMessageIds: this.state.seenMessageIds, seenEventIds: this.state.seenEventIds,
       peers: this.allPeers(), revokedPeerIds: [...this.removedPeerIds], capabilities: CAPABILITIES,
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
-      localOnlyGroup: isLocalOnlyBinding(this.binding),
       localGroupIds: this.groups.filter(group => group.kind === 'local').map(group => toHex(decodeBase64(group.id))),
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
       maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
@@ -2496,8 +2495,6 @@ export class MobileRuntime {
       ...this.policyReceiverOption(),
       fileResumeStore: this.fileResumeStore,
       onClip: (record) => this.handleIncomingClip(record),
-      onClipPin: (record) => this.handleRemoteClipPin(record),
-      onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
       onItemState: (state, context) => this.handleRemoteItemState(state, context),
       onClipAck: (record) => this.handleRemoteClipAck(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
@@ -2678,8 +2675,6 @@ export class MobileRuntime {
         autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
         ...this.policyReceiverOption(),
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
-        onClipPin: (record) => this.handleRemoteClipPin(record),
-        onClipDelete: (eventId) => this.handleRemoteClipDelete(eventId),
         onItemState: (state, context) => this.handleRemoteItemState(state, context),
         onClipAck: (record: DeviceClipAck) => this.handleRemoteClipAck(record),
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
@@ -2806,23 +2801,11 @@ export class MobileRuntime {
   }
 
   private handleDirectStateChange(state: DeviceSessionState): void {
-    // A server-less roster may carry explicit tombstones. Keep them in the
-    // runtime's durable set before any peer union is applied, so a stale
-    // active entry from another member cannot re-add the removed device.
+    // Direct sessions are still allowed to carry explicit removal tombstones,
+    // but they may never expand a local pair beyond the two members persisted
+    // at pairing time. Local-group membership is authoritative in the group
+    // registry, not in a peer-supplied roster.
     for (const id of state.revokedPeerIds ?? []) this.removedPeerIds.add(id);
-    if (this.binding && isLocalOnlyBinding(this.binding) && this.state && state.peers.length > 0) {
-      // Server-less groups exchange a DevList-shaped roster on direct
-      // sessions. applySessionState below deliberately ignores direct peers
-      // for hub-backed groups; here the union is the only way a third member
-      // becomes known after joining through the original inviter.
-      const merged = new Map(this.state.peers.map(peer => [toHex(peer.deviceId), peer]));
-      for (const peer of state.peers) {
-        const id = toHex(peer.deviceId);
-        if (this.removedPeerIds.has(id)) continue;
-        if (peer.idPub && peer.xPub) merged.set(id, peer);
-      }
-      this.state = {...this.state, peers: [...merged.values()]};
-    }
     this.applySessionState(state, false);
     void this.flushPendingLocalText();
   }
@@ -3720,23 +3703,6 @@ export class MobileRuntime {
     this.applyItemStateAction(itemState, {
       op: state.op, lamport: Number(state.lamport), actor: toHex(state.actor), actionId,
     });
-  }
-
-  private async handleRemoteClipPin(record: {eventId: Uint8Array; pinned: boolean}): Promise<void> {
-    const id = toHex(record.eventId);
-    const index = this.history.findIndex(entry => entry.id === id);
-    if (index < 0) return;
-    this.history = this.history.map((entry, i) => i === index ? {...entry, pinned: record.pinned} : entry);
-    await this.persistHistory();
-    this.emit();
-  }
-
-  private async handleRemoteClipDelete(eventId: Uint8Array): Promise<void> {
-    const id = toHex(eventId);
-    if (!this.history.some(entry => entry.id === id)) return;
-    this.history = this.history.filter(entry => entry.id !== id);
-    await this.persistHistory();
-    this.emit();
   }
 
   /** Apply the receiver's application-level result to the matching sent item. */
