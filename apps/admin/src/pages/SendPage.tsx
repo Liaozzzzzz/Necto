@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MemberSession } from "@necto/core-ts";
-import type { DeviceItem } from "@necto/web-shared";
 import { Icon } from "../components/Icon";
 import { PageHeader, PanelHeading, StatusBadge } from "../components/Ui";
 import {
@@ -8,7 +7,6 @@ import {
 } from "../components/ConfirmSasDialog";
 import { buttonPrimary, buttonQuiet, eyebrowLight, panel } from "../components/uiStyles";
 import { cn } from "../lib/cn";
-import { fetchDevices } from "../lib/api";
 import { shortId } from "../lib/format";
 import {
   clearMemberState, loadMemberState, type StoredMemberState,
@@ -39,17 +37,6 @@ async function* readFileChunks(file: File, sliceSize = 1 << 20): AsyncGenerator<
   }
 }
 
-function hexToBytes(hex: string): Uint8Array | null {
-  if (!/^[0-9a-fA-F]{32}$/.test(hex)) return null;
-  const out = new Uint8Array(16);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function recipientLabel(device: DeviceItem): string {
-  return device.name?.trim() || shortId(device.device_id);
-}
-
 /** The browser must become a group member (`platform=web`) before it can send.
  * Admin login (Bearer token) is intentionally independent from this state. */
 export function SendPage() {
@@ -62,8 +49,6 @@ export function SendPage() {
   const [fileProgress, setFileProgress] = useState<{ done: number; total: number | null } | null>(null);
   const [fileUploading, setFileUploading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [devices, setDevices] = useState<DeviceItem[]>([]);
-  const [recipients, setRecipients] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -181,14 +166,11 @@ export function SendPage() {
     if (!session || !member || busy || !text.trim()) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const targets = recipientBytes();
-      await (targets
-        ? session.sendClipPut(text, { recipients: targets })
-        : session.sendClipPut(text));
+      await session.sendClipPut(text);
       const next = await persistMemberSequence(member, session.nextSequence);
       setMember(next);
       setText("");
-      setNotice(targets ? `已发送给选中的 ${targets.length} 台设备。` : "已发送给全部可用设备。");
+      setNotice("已发送给全部可用设备。");
     } catch (caught) {
       setError("发送失败，请稍后重试。");
     } finally {
@@ -201,11 +183,9 @@ export function SendPage() {
     if (!session || busy || !file) return;
     setBusy(true); setFileUploading(true); setError(""); setNotice(""); setFileProgress(null);
     try {
-      const targets = recipientBytes();
       const result = await session.sendFileStream(readFileChunks(file), file.size, file.name, {
         mime: file.type || undefined,
         onProgress: (done, total) => setFileProgress({ done, total }),
-        ...(targets ? { recipients: targets } : {}),
       });
       setNotice(`文件已发送：${result.name}（${result.size} 字节）。`);
       setFile(null);
@@ -219,36 +199,6 @@ export function SendPage() {
 
   const ready = phase === "ready" && session !== null;
   const deviceIdHex = member ? Array.from(member.identity.deviceId).map((b) => b.toString(16).padStart(2, "0")).join("") : "";
-  const candidateDevices = devices.filter((device) =>
-    device.state === 0 && device.device_id !== deviceIdHex && hexToBytes(device.device_id) !== null);
-  const selectedRecipients = candidateDevices.filter((device) => recipients.has(device.device_id));
-
-  useEffect(() => {
-    if (!ready) return;
-    const controller = new AbortController();
-    void fetchDevices(controller.signal)
-      .then((response) => setDevices(response.devices))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [ready]);
-
-  function recipientBytes(): Uint8Array[] | undefined {
-    if (selectedRecipients.length === 0) return undefined;
-    return selectedRecipients.map((device) => hexToBytes(device.device_id)!).filter(Boolean);
-  }
-
-  function toggleRecipient(id: string) {
-    setRecipients((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  }
-
-  function recipientSummary(): string {
-    if (selectedRecipients.length === 0) return "接收成员：全部可用成员";
-    return `接收成员：已选 ${selectedRecipients.length} 台设备`;
-  }
 
   return (
     <>
@@ -323,41 +273,10 @@ export function SendPage() {
           <section className={panel} aria-labelledby="send-composer-title">
             <PanelHeading
               title="发送剪贴板"
-              description="输入文本后，内容会先在浏览器中加密，再通过服务器发送给所选成员。"
+              description="输入文本后，内容会先在浏览器中加密，再通过服务器发送给全部可用成员。"
               action={<span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted"><Icon name={ready ? "check" : "lock"} size={14} /> {ready ? "已连接" : "未连接"}</span>}
             />
             <form onSubmit={handleSend}>
-              <fieldset className="mb-4 rounded-[12px] border border-line bg-[#fffdf8]/50 p-3">
-                <legend className="px-1 text-[11px] font-semibold text-muted">接收成员</legend>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={recipients.size === 0 ? buttonPrimary : buttonQuiet}
-                    onClick={() => setRecipients(new Set())}
-                    aria-pressed={recipients.size === 0}
-                  >
-                    全部可用成员
-                  </button>
-                  {candidateDevices.map((device) => (
-                    <label
-                      key={device.device_id}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper-raised px-3 py-1.5 text-[11px] text-ink-soft"
-                    >
-                      <input
-                        type="checkbox"
-                        aria-label={`接收成员 ${recipientLabel(device)}`}
-                        checked={recipients.has(device.device_id)}
-                        onChange={() => toggleRecipient(device.device_id)}
-                        disabled={busy}
-                      />
-                      {recipientLabel(device)}
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
-                  不选择任何成员时，将发送给全部可用成员；离线成员的消息会由服务器暂存。{selectedRecipients.length > 0 ? `当前：${recipientSummary()}` : ""}
-                </p>
-              </fieldset>
               <label htmlFor="send-text" className="mb-2 block text-[11px] font-semibold text-muted">文本内容</label>
               <textarea
                 id="send-text"
@@ -368,7 +287,7 @@ export function SendPage() {
                 disabled={!ready || busy}
               />
               <div className="mt-[13px] flex flex-col items-start gap-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between">
-                <span>{recipientSummary()}</span>
+                <span>接收成员：全部可用成员</span>
                 <button type="submit" className={cn(buttonPrimary, "min-w-[152px]")} disabled={!ready || busy || !text.trim()}>
                   {busy && !fileUploading ? "发送中…" : "发送"} <Icon name="send" size={17} />
                 </button>

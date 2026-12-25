@@ -10,16 +10,6 @@ import { clearMemberState, memberStateFromPairing, saveMemberState } from "../li
 import {
   connectStoredMember, persistMemberSequence, unlockWithPairingUri,
 } from "../lib/memberAccess";
-import { fetchDevices } from "../lib/api";
-import type { DeviceItem } from "@necto/web-shared";
-
-vi.mock("../lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/api")>();
-  return {
-    ...actual,
-    fetchDevices: vi.fn(async () => ({ devices: [], snapshot_ms: 1 })),
-  };
-});
 
 vi.mock("../lib/memberAccess", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/memberAccess")>();
@@ -78,6 +68,7 @@ describe("SendPage", () => {
     render(<SendPage />);
     const textarea = await screen.findByLabelText("文本内容");
     await vi.waitFor(() => expect(textarea).toBeEnabled());
+    expect(screen.queryByRole("checkbox", { name: /接收成员/ })).not.toBeInTheDocument();
     await user.type(textarea, "hello from admin");
     await user.click(screen.getByRole("button", { name: /^发送$/ }));
     await vi.waitFor(() => expect(sendClipPut).toHaveBeenCalledWith("hello from admin"));
@@ -126,42 +117,6 @@ describe("SendPage", () => {
     expect(options.mime).toBe("application/octet-stream");
     expect(await screen.findByRole("status")).toHaveTextContent("文件已发送：notes.bin");
   });
-  it("sends a ClipPut only to the selected devices", async () => {
-    const state = pairedState();
-    await saveMemberState(state);
-    const sendClipPut = vi.fn(async (text: string, options?: { recipients?: Uint8Array[] }) => ({
-      msgId: new Uint8Array(16).fill(9), eventId: new Uint8Array(16).fill(8),
-      seq: 1, epoch: 1, contentId: new Uint8Array(32).fill(7), text, options,
-    }));
-    const fakeSession = {
-      currentEpoch: () => 1, nextSequence: 2, sendClipPut, close: vi.fn(),
-    };
-    vi.mocked(connectStoredMember).mockResolvedValue(fakeSession as never);
-    vi.mocked(persistMemberSequence).mockResolvedValue({ ...state, nextSeq: 2 });
-    const pixel: DeviceItem = {
-      device_id: "11".repeat(16), name: "Pixel", platform: 3, capabilities: 41,
-      joined_at_ms: 1, last_seen_ms: 2, state: 0, revoked_at_ms: null, online: true,
-    };
-    const laptop: DeviceItem = {
-      device_id: "22".repeat(16), name: "Laptop", platform: 1, capabilities: 41,
-      joined_at_ms: 1, last_seen_ms: 2, state: 0, revoked_at_ms: null, online: false,
-    };
-    vi.mocked(fetchDevices).mockResolvedValue({ devices: [pixel, laptop], snapshot_ms: 1 });
-
-    const user = userEvent.setup();
-    render(<SendPage />);
-    const textarea = await screen.findByLabelText("文本内容");
-    await vi.waitFor(() => expect(textarea).toBeEnabled());
-    const checkbox = await screen.findByLabelText("接收成员 Pixel");
-    await user.click(checkbox);
-    await user.type(textarea, "only phone");
-    await user.click(screen.getByRole("button", { name: /^发送$/ }));
-    await vi.waitFor(() => expect(sendClipPut).toHaveBeenCalledWith("only phone", {
-      recipients: [Uint8Array.from({ length: 16 }, () => 0x11)],
-    }));
-    expect(await screen.findByRole("status")).toHaveTextContent("已发送给选中的 1 台设备。");
-  });
-
   it("shows the inviter name in the custom pairing SAS dialog", async () => {
     let answer: boolean | undefined;
     vi.mocked(unlockWithPairingUri).mockImplementation(async (_uri, options) => {

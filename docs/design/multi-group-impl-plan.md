@@ -142,7 +142,7 @@
 
 - 产生动作入口（剪贴板捕获、主动发送、文件发送）统一走新函数 `fanOutItem(item) → []copy`：
   1. 生成 `origin_id`（`ids.RandomID(16)`），落 item 行；
-  2. 遍历注册表 active 组：收件人 = `成员 - self ∩ 目标设备 ∩ peerpolicy 过滤`；非空则 `sealForGroup` 生成 copy（独立 `msg_id`、**组内独立 `seq`**（附录 A.4）、`expires_at = now + TTL`）入 outbox + deliveries；
+  2. 遍历注册表 active 组：收件人 = `成员 - self` 后按 `peerpolicy` 过滤；非空则 `sealForGroup` 生成 copy（独立 `msg_id`、**组内独立 `seq`**（附录 A.4）、`expires_at = now + TTL`）入 outbox + deliveries；
   3. `item_groups` 写入全部 fan-out 组（设计 §8.4，不等 ack）；
 - `seq` 计数器改为 per-group（`meta` 键加组维度）。
 
