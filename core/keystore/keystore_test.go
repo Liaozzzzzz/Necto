@@ -502,3 +502,51 @@ func TestGroupKeyStoredAt(t *testing.T) {
 		t.Fatal("malformed group_id accepted by GroupKeyStoredAt")
 	}
 }
+
+func TestLegacyV1KeystoreDropsOldGroupKeysOnUpgrade(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "keys.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := migrations.ReadFile("migrations/v0001_keys.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, string(legacy)); err != nil {
+		t.Fatal(err)
+	}
+	legacyGroup := bytes.Repeat([]byte{0x61}, 16)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO group_keys(group_id, epoch, nonce, ciphertext, stored_at_ms)
+		VALUES (?, 1, ?, ?, 1)`,
+		legacyGroup, bytes.Repeat([]byte{0x62}, 24), bytes.Repeat([]byte{0x63}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := Open(ctx, path, staticProvider{key: testKEK()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 2 {
+		t.Fatalf("schema version after upgrade = %d, %v; want 2", version, err)
+	}
+	keys, err := st.LoadGroupKeys(ctx, legacyGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 0 {
+		t.Fatalf("legacy group keys survived destructive migration: %d", len(keys))
+	}
+	if _, err := st.LoadIdentity(ctx); !errors.Is(err, ErrIdentityNotFound) {
+		t.Fatalf("legacy keystore migration should leave no paired identity: %v", err)
+	}
+}
