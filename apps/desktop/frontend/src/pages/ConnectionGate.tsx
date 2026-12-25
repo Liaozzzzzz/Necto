@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { desktop, errorText } from "../lib/bridge";
 import { cn } from "../lib/cn";
+import { shortDeviceId } from "../lib/format";
 import type { DesktopPairRequest, DesktopStatus } from "../lib/types";
 import { buttonPrimary, buttonSecondary, eyebrow, inputClass, panel } from "../lib/ui";
 import { Brand } from "../components/Brand";
@@ -26,7 +27,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
   const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [creatingLocal, setCreatingLocal] = useState(false);
+  const [pairingLan, setPairingLan] = useState<string | null>(null);
   const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
   const [pairRequestBusy, setPairRequestBusy] = useState(false);
   useEffect(() => {
@@ -74,7 +75,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
 
   async function join() {
     const candidate = uri.trim();
-    if (!candidate || joining) return;
+    if (!candidate || joining || pairingLan !== null) return;
     setJoining(true);
     setJoinSas(null);
     setJoinInviterName(null);
@@ -120,19 +121,28 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
     }
   }
 
-  async function createLocalGroup() {
-    if (creatingLocal || joining) return;
-    setCreatingLocal(true);
+  async function pairLan(deviceID: string) {
+    if (joining || pairingLan !== null) return;
+    setPairingLan(deviceID);
+    setJoinSas(null);
+    setJoinInviterName(null);
+    setJoinConfirmBusy(false);
     setError(null);
     try {
-      await desktop.createLocalGroup();
+      await desktop.pairLanDiscovered(deviceID);
+      setUri("");
       await onConnected();
     } catch (caught) {
       setError(errorText(caught));
     } finally {
-      setCreatingLocal(false);
+      setPairingLan(null);
+      setJoinSas(null);
+      setJoinInviterName(null);
+      setJoinConfirmBusy(false);
     }
   }
+
+  const lanDevices = status.lan_devices ?? [];
 
   return (
     <div className="relative z-10 flex h-full min-h-0 bg-paper">
@@ -142,14 +152,14 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
         <div className="relative">
           <Brand />
           <p className="mt-7 max-w-[190px] font-display text-[22px] font-medium leading-snug tracking-[-0.02em] text-paper/90">
-            连接这台电脑到服务器。
+            连接这台电脑到设备网络。
           </p>
         </div>
         <div className="relative space-y-2.5 text-[11px] leading-relaxed text-paper/45">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-paper/30">连接之前</p>
           <p>不会读取或监听剪贴板</p>
           <p>不会启动同步与文件传输</p>
-          <p>配对时只查找提供配对码的设备</p>
+          <p>只查找同一局域网内的设备或有效配对码</p>
         </div>
       </aside>
 
@@ -168,7 +178,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
           )}
           <div className="mb-5 flex items-center gap-2 text-[11px] text-muted">
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
-            {status.revoked ? "已移除 · 等待重新配对" : "未连接服务器 · 未开始监听"}
+            {status.revoked ? "已移除 · 等待重新配对" : "未配对 · 未开始监听"}
           </div>
           <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
             <p className={eyebrow}>PAIR · 配对</p>
@@ -176,13 +186,60 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               id="connect-title"
               className="mt-1.5 font-display text-[30px] font-semibold tracking-[-0.035em] text-ink"
             >
-              连接这台电脑到服务器
+              连接这台电脑到设备网络
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
-              在一台已经配对的设备上打开 Necto，在“设备”页生成并复制配对码，再粘贴到下方。
-              同一局域网内即使服务器暂时离线也能配对；配对后先走局域网直连同步，
-              服务器恢复后会自动补同步。
+              直接选择同一 Wi-Fi 内已打开 Necto 的设备配对，或者在已配对的设备上生成配对码并粘贴到下方。
+              配对时会核对 6 位验证码；完成后会自动创建局域网连接，无需提前创建设备网络。
             </p>
+
+            <div className="mt-5 rounded-2xl border border-line/80 bg-paper/55 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className={eyebrow}>LAN · 本地网络</p>
+                  <h2 className="mt-1 font-display text-[16px] font-semibold tracking-[-0.02em] text-ink">
+                    局域网内可配对的设备
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
+                  <Icon name="devices" size={12} />
+                  发现 {lanDevices.length} 台
+                </span>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                列表随当前 Wi-Fi 的局域网发现自动更新；点击配对并完成验证码核对，就会创建局域网连接。
+              </p>
+              {lanDevices.length === 0 ? (
+                <p className="mt-3 rounded-xl border border-dashed border-line-strong bg-paper/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
+                  正在查找局域网内的 Necto 设备。请确认另一台设备已打开 Necto，并与这台电脑连接同一个 Wi-Fi。
+                </p>
+              ) : (
+                <ul className="mt-3 grid gap-2" aria-label="可点击配对的局域网设备">
+                  {lanDevices.map((lan) => (
+                    <li
+                      key={lan.device_id}
+                      className="flex items-center gap-3 rounded-xl border border-line/70 bg-paper px-3.5 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[10px] text-faint" title={lan.device_id}>
+                          {shortDeviceId(lan.device_id)}
+                        </p>
+                        <p className="mt-0.5 break-all font-mono text-[10px] text-muted">{lan.address}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className={buttonSecondary}
+                        disabled={joining || pairingLan !== null}
+                        onClick={() => void pairLan(lan.device_id)}
+                        aria-label={`通过局域网与设备 ${shortDeviceId(lan.device_id)} 配对`}
+                      >
+                        {pairingLan === lan.device_id ? "正在配对…" : "配对"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
             <label htmlFor="connect-uri" className="mt-5 block text-xs font-semibold text-ink-soft">
               配对码
@@ -196,7 +253,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               }}
               placeholder="粘贴配对码"
               className={cn(inputClass, "mt-2 min-h-[112px] resize-y font-mono text-[11px] leading-[1.7]")}
-              disabled={joining}
+              disabled={joining || pairingLan !== null}
               spellCheck={false}
               autoComplete="off"
               autoFocus
@@ -216,7 +273,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               <button
                 type="button"
                 className={buttonPrimary}
-                disabled={joining || !uri.trim()}
+                disabled={joining || pairingLan !== null || !uri.trim()}
                 onClick={() => void join()}
               >
                 <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
@@ -225,7 +282,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               <button
                 type="button"
                 className={buttonSecondary}
-                disabled={joining}
+                disabled={joining || pairingLan !== null}
                 onClick={() => void pasteFromClipboard()}
               >
                 <Icon name="copy" size={14} />
@@ -235,19 +292,6 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             <p className="mt-3 text-[11px] leading-relaxed text-muted">
               配对码有效期 5 分钟，只能使用一次。配对成功后才会开始监听剪贴板并同步。
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-line/60 pt-4">
-              <button
-                type="button"
-                className={buttonSecondary}
-                disabled={creatingLocal || joining}
-                onClick={() => void createLocalGroup()}
-              >
-                {creatingLocal ? "正在创建…" : "创建仅局域网设备网络"}
-              </button>
-              <span className="text-[10.5px] leading-relaxed text-muted">
-                没有服务器也可以先创建。另一台设备仍可通过配对码加入。
-              </span>
-            </div>
           </section>
 
           <p className="mt-5 text-center text-[10.5px] leading-relaxed text-faint">

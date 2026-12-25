@@ -46,7 +46,17 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
   await waitFor(() => expect(connected).toHaveBeenCalled());
 });
 
-it("does not show discovered LAN devices on the pairing page", () => {
+it("shows discovered LAN devices on the pairing page and pairs directly", async () => {
+  const user = userEvent.setup();
+  const PairLANDiscovered = vi.fn(async (_deviceID: string) => ({
+    device_id: "0123456789abcdef0123456789abcdef", hub_url: "", sas: "654321", epoch: 1,
+  }));
+  Object.defineProperty(window, "go", {
+    configurable: true,
+    value: { main: { DesktopApp: { PairLANDiscovered } } },
+  });
+  Object.defineProperty(window, "runtime", { configurable: true, value: { EventsOn: vi.fn(() => vi.fn()) } });
+  const connected = vi.fn(async () => undefined);
   render(
     <ConnectionGate
       status={makeStatus({
@@ -60,14 +70,17 @@ it("does not show discovered LAN devices on the pairing page", () => {
           },
         ],
       })}
-      onConnected={vi.fn(async () => undefined)}
+      onConnected={connected}
     />,
   );
 
-  expect(screen.queryByText(/局域网内发现/)).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("已发现的局域网设备")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("可点击配对的局域网设备")).not.toBeInTheDocument();
-  expect(screen.queryByText("192.168.1.20:4433")).not.toBeInTheDocument();
-  expect(screen.queryByText("01234567…cdef")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "局域网内可配对的设备" })).toBeInTheDocument();
+  expect(screen.getByText("发现 1 台")).toBeInTheDocument();
+  expect(screen.getByText("192.168.1.20:4433")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /创建仅局域网设备网络/ })).not.toBeInTheDocument();
   expect(screen.getByLabelText("配对码")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /通过局域网与设备/ }));
+  await waitFor(() => expect(PairLANDiscovered).toHaveBeenCalledWith("0123456789abcdef0123456789abcdef"));
+  await waitFor(() => expect(connected).toHaveBeenCalled());
 });
