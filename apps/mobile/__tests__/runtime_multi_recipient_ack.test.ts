@@ -60,3 +60,65 @@ test('one rejected recipient keeps the device pending while another copy is outs
   expect((entry as any).deliveryPeers[peerB].state).toBe('pending');
   expect(entry.deliveryState).toBe('pending');
 });
+
+test('group copies for the same device settle independently before aggregating', () => {
+  const {runtime, internal, peerA, primary, second} = setup();
+  const groupA = 'c1'.repeat(16);
+  const groupB = 'c2'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'two groups', atMs: Date.now(),
+    deliveryState: 'pending',
+    deliveryPeers: {
+      [peerA]: {
+        state: 'pending',
+        copies: {
+          [groupA]: {state: 'pending'},
+          [groupB]: {state: 'pending'},
+        },
+      },
+    },
+    // The extra group's copy has its own LAN event id.
+    deliveryEventPeers: {[second]: peerA},
+  }];
+
+  internal.handleRemoteClipAck({...ack(peerA, primary, 0), groupId: hexBytes(groupA)});
+  let entry = runtime.getSnapshot().history[0];
+  expect((entry as any).deliveryPeers[peerA].copies[groupA].state).toBe('delivered');
+  expect((entry as any).deliveryPeers[peerA].copies[groupB].state).toBe('pending');
+  expect(entry.deliveryState).toBe('pending');
+
+  internal.handleRemoteClipAck({
+    ...ack(peerA, second, 4, 'receive_disabled:text'),
+    groupId: hexBytes(groupB),
+  });
+  entry = runtime.getSnapshot().history[0];
+  expect((entry as any).deliveryPeers[peerA].copies[groupA].state).toBe('delivered');
+  expect((entry as any).deliveryPeers[peerA].copies[groupB].state).toBe('rejected');
+  expect((entry as any).deliveryPeers[peerA].state).toBe('rejected');
+  expect(entry.deliveryState).toBe('rejected');
+});
+
+test('outgoing registration creates one pending copy per group for a device', () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    history: any[];
+    initOutgoingDelivery(historyId: string, deliveries: {
+      eventId: string; peerId: string; groupId?: string;
+    }[]): void;
+  };
+  const primary = 'aa'.repeat(16);
+  const peer = '11'.repeat(16);
+  const groupA = 'd1'.repeat(16);
+  const groupB = 'd2'.repeat(16);
+  internal.history = [{id: primary, direction: 'out', kind: 'text', text: 'two groups', atMs: Date.now()}];
+  internal.initOutgoingDelivery(primary, [
+    {eventId: primary, peerId: peer, groupId: groupA},
+    {eventId: primary, peerId: peer, groupId: groupB},
+  ]);
+
+  const entry = runtime.getSnapshot().history[0] as any;
+  expect(Object.keys(entry.deliveryPeers[peer].copies).sort()).toEqual([groupA, groupB].sort());
+  expect(entry.deliveryPeers[peer].copies[groupA].state).toBe('pending');
+  expect(entry.deliveryPeers[peer].copies[groupB].state).toBe('pending');
+  expect(entry.deliveryState).toBe('pending');
+});

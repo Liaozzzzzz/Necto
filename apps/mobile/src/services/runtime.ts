@@ -419,12 +419,14 @@ function isTerminalFileRejection(error: unknown): boolean {
 }
 
 type DeliveryPeerMap = NonNullable<HistoryEntry['deliveryPeers']>;
+type DeliveryPeerEntry = DeliveryPeerMap[string];
+type DeliveryCopyState = NonNullable<DeliveryPeerEntry['copies']>[string];
+type DeliveryOutcome = NonNullable<HistoryEntry['deliveryState']>;
 
-function aggregateDelivery(peers: DeliveryPeerMap): {
-  state: HistoryEntry['deliveryState'];
+function aggregateDeliveryStates(states: DeliveryCopyState[]): {
+  state: DeliveryOutcome;
   reason?: string;
 } {
-  const states = Object.values(peers);
   // A device is terminal only when every copy is terminal (appendix A.3).
   // One rejected copy must not hide another group copy that is still in
   // flight or waiting for its LAN grant.
@@ -438,6 +440,17 @@ function aggregateDelivery(peers: DeliveryPeerMap): {
   if (states.every(item => item.state === 'skipped')) return {state: 'skipped'};
   if (states.some(item => item.state === 'delivered')) return {state: 'delivered'};
   return {state: 'skipped'};
+}
+
+function aggregateDelivery(peers: DeliveryPeerMap): {state: DeliveryOutcome; reason?: string} {
+  return aggregateDeliveryStates(Object.values(peers).flatMap(peer =>
+    peer.copies && Object.keys(peer.copies).length > 0 ? Object.values(peer.copies) : [peer]));
+}
+
+function pendingDeliveryPeers(peerIds: string[], groupKey?: string): DeliveryPeerMap {
+  return Object.fromEntries(peerIds.map(peerId => [peerId, groupKey
+    ? {state: 'pending' as const, copies: {[groupKey]: {state: 'pending' as const}}}
+    : {state: 'pending' as const}]));
 }
 
 function errorText(value: unknown): string {
@@ -3701,6 +3714,8 @@ export class MobileRuntime {
   private handleRemoteClipAck(record: DeviceClipAck): void {
     const id = toHex(record.eventId);
     const sender = toHex(record.sender);
+    const groupKey = record.groupId && record.groupId.length === 16
+      ? canonicalGroupKey(toHex(record.groupId)) : '';
     let changed = false;
     const deliveryState: HistoryEntry['deliveryState'] =
       record.result === 4 ? 'rejected'
@@ -3716,9 +3731,22 @@ export class MobileRuntime {
         // Only a peer this event was actually sent to may settle the row.
         if (mappedPeer && mappedPeer !== sender) return entry;
         if (!Object.prototype.hasOwnProperty.call(entry.deliveryPeers, peerKey)) return entry;
+        const current = entry.deliveryPeers[peerKey];
+        let peerState: DeliveryPeerEntry;
+        if (current.copies && Object.keys(current.copies).length > 0) {
+          const copyKey = groupKey || (Object.keys(current.copies).length === 1
+            ? Object.keys(current.copies)[0] : '__unscoped__');
+          const copies = {
+            ...current.copies,
+            [copyKey]: {state: deliveryState, reason: record.reason, updatedAtMs: Date.now()},
+          };
+          peerState = {...current, ...aggregateDeliveryStates(Object.values(copies)), copies};
+        } else {
+          peerState = {...current, state: deliveryState, reason: record.reason, updatedAtMs: Date.now()};
+        }
         const peers: DeliveryPeerMap = {
           ...entry.deliveryPeers,
-          [peerKey]: {state: deliveryState, reason: record.reason, updatedAtMs: Date.now()},
+          [peerKey]: peerState,
         };
         const aggregate = aggregateDelivery(peers);
         changed = true;
@@ -4297,8 +4325,10 @@ export class MobileRuntime {
     const session = this.session;
     if (!session || this.phase !== 'online') throw new Error(LAN_UNAVAILABLE_MESSAGE);
     const sensitive = detectSensitiveText(text);
+    const primary = this.primaryGroup();
+    const groupKey = action?.groupId ? toHex(action.groupId) : primary ? this.groupHex(primary) : undefined;
     const deliveryPeers: DeliveryPeerMap | undefined = recipients && recipients.length > 0
-      ? Object.fromEntries(recipients.map(id => [toHex(id), {state: 'pending' as const}]))
+      ? pendingDeliveryPeers(recipients.map(toHex), groupKey)
       : undefined;
     return this.sendThroughHub(
       session,
@@ -4387,7 +4417,7 @@ export class MobileRuntime {
    */
   private initOutgoingDelivery(
     historyId: string,
-    deliveries: {eventId: string; peerId: string}[],
+    deliveries: {eventId: string; peerId: string; groupId?: string}[],
   ): void {
     if (deliveries.length === 0) return;
     let changed = false;
@@ -4396,14 +4426,28 @@ export class MobileRuntime {
       const peers: DeliveryPeerMap = {...(entry.deliveryPeers ?? {})};
       const eventPeers: Record<string, string> = {...(entry.deliveryEventPeers ?? {})};
       for (const delivery of deliveries) {
-        peers[delivery.peerId] = peers[delivery.peerId] ?? {state: 'pending'};
+        const current = peers[delivery.peerId] ?? {state: 'pending' as const};
+        const groupKey = delivery.groupId ? canonicalGroupKey(delivery.groupId) : '';
+        if (groupKey) {
+          const copies = {
+            ...(current.copies ?? {}),
+            [groupKey]: (current.copies?.[groupKey]) ?? {state: 'pending' as const},
+          };
+          peers[delivery.peerId] = {
+            ...current, ...aggregateDeliveryStates(Object.values(copies)), copies,
+          };
+        } else {
+          peers[delivery.peerId] = current;
+        }
         if (delivery.eventId !== entry.id) eventPeers[delivery.eventId] = delivery.peerId;
       }
+      const aggregate = aggregateDelivery(peers);
       changed = true;
       return {
         ...entry, deliveryPeers: peers,
         ...(Object.keys(eventPeers).length > 0 ? {deliveryEventPeers: eventPeers} : {}),
-        deliveryState: entry.deliveryState ?? 'pending',
+        deliveryState: aggregate.state, deliveryReason: aggregate.reason,
+        deliveryUpdatedAtMs: Date.now(),
       };
     });
     if (changed) {
@@ -4421,7 +4465,9 @@ export class MobileRuntime {
     if (peers.length === 0) return null;
     let delivered: {origin: AddressOrigin; eventId: string} | null = null;
     const failed: DevicePeerRecord[] = [];
-    const deliveries: {eventId: string; peerId: string}[] = [];
+    const deliveries: {eventId: string; peerId: string; groupId?: string}[] = [];
+    const primary = this.primaryGroup();
+    const groupKey = action?.groupId ? toHex(action.groupId) : primary ? this.groupHex(primary) : undefined;
     let lastError: unknown;
     const payload = new TextEncoder().encode(text);
     const detection = detectSensitiveText(text);
@@ -4434,7 +4480,10 @@ export class MobileRuntime {
           ...action,
         });
         if (!delivered) delivered = sent;
-        deliveries.push({eventId: sent.eventId, peerId: toHex(peer.deviceId)});
+        deliveries.push({
+          eventId: sent.eventId, peerId: toHex(peer.deviceId),
+          ...(groupKey ? {groupId: groupKey} : {}),
+        });
       } catch (error) {
         lastError = error;
         failed.push(peer);
@@ -4711,7 +4760,7 @@ export class MobileRuntime {
     },
   ): Promise<{
     origin: AddressOrigin; eventId: string; failed: DevicePeerRecord[];
-    deliveries: {eventId: string; peerId: string}[];
+    deliveries: {eventId: string; peerId: string; groupId?: string}[];
   } | null> {
     const contentType = contentTypeForClip(kind, payload);
     const peers = (options.peers ?? this.directSendPeers()).filter(peer =>
@@ -4720,14 +4769,19 @@ export class MobileRuntime {
     let delivered: {origin: AddressOrigin; eventId: string} | null = null;
     let lastError: unknown;
     const failed: DevicePeerRecord[] = [];
-    const deliveries: {eventId: string; peerId: string}[] = [];
+    const deliveries: {eventId: string; peerId: string; groupId?: string}[] = [];
+    const primary = this.primaryGroup();
+    const groupKey = options.groupId ? toHex(options.groupId) : primary ? this.groupHex(primary) : undefined;
     for (const peer of peers) {
       try {
         const sent = await this.sendClipToPeer(
           toHex(peer.deviceId), kind, payload, options,
         );
         if (!delivered) delivered = sent;
-        deliveries.push({eventId: sent.eventId, peerId: toHex(peer.deviceId)});
+        deliveries.push({
+          eventId: sent.eventId, peerId: toHex(peer.deviceId),
+          ...(groupKey ? {groupId: groupKey} : {}),
+        });
       } catch (error) {
         lastError = error;
         failed.push(peer);
@@ -4952,6 +5006,8 @@ export class MobileRuntime {
     if (peers.length > 0 && allowed.length === 0) {
       throw new Error('没有设备允许接收这类内容。请在设置的“同步权限”中开启发送和接收。');
     }
+    const primary = this.primaryGroup();
+    const groupKey = primary ? this.groupHex(primary) : undefined;
     const direct = allowed.length > 0
       ? await this.sendClipToLANPeers(choice.kind, choice.payload, {
           mime: choice.mime, preview,
@@ -4992,9 +5048,7 @@ export class MobileRuntime {
         {
           direction: 'out', kind: 'text', text: choice.historyText,
           ...(allowed.length > 0 ? {
-            deliveryPeers: Object.fromEntries(allowed.map(peer => [
-              toHex(peer.deviceId), {state: 'pending' as const},
-            ])),
+            deliveryPeers: pendingDeliveryPeers(allowed.map(peer => toHex(peer.deviceId)), groupKey),
           } : {}),
           ...(kind !== ClipKind.Text ? {
             clipKind: kind === ClipKind.HTML ? 'html' : kind === ClipKind.RTF ? 'rtf' : kind === ClipKind.ImagePNG ? 'png' : 'text',

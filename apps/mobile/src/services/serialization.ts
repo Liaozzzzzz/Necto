@@ -53,17 +53,29 @@ export interface HistoryEntry {
   sensitiveRule?: string;
   degradedFrom?: number;
   /** Latest application-level delivery feedback for an outgoing item. */
-  deliveryState?: 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
+  deliveryState?: DeliveryOutcome;
   deliveryReason?: string;
   deliveryUpdatedAtMs?: number;
-  /** Per-recipient delivery results for multi-recipient sends. */
-  deliveryPeers?: Record<string, {
-    state?: 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
-    reason?: string;
-    updatedAtMs?: number;
-  }>;
+  /** Per-recipient delivery results, aggregated across that device's group copies. */
+  deliveryPeers?: Record<string, DeliveryPeerEntry>;
   /** Map a per-peer event id (LAN fan-out) back to its recipient device id. */
   deliveryEventPeers?: Record<string, string>;
+}
+
+export type DeliveryOutcome = 'delivered' | 'rejected' | 'failed' | 'skipped' | 'pending';
+
+export interface DeliveryCopyState {
+  state?: DeliveryOutcome;
+  reason?: string;
+  updatedAtMs?: number;
+}
+
+export interface DeliveryPeerEntry extends DeliveryCopyState {
+  /**
+   * Delivery state per 16-byte group id (lowercase hex). The state on the
+   * parent entry is the aggregate shown for the device.
+   */
+  copies?: Record<string, DeliveryCopyState>;
 }
 
 export function toHex(bytes: Uint8Array): string {

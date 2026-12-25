@@ -114,6 +114,8 @@ export interface DeviceClipRecord {
 /** One receiver application-level acknowledgement for an outgoing clip. */
 export interface DeviceClipAck {
   sender: Uint8Array;
+  /** Group whose copy produced this application-level ack. */
+  groupId?: Uint8Array;
   eventId: Uint8Array;
   seq: number | bigint;
   result: number;
@@ -1787,6 +1789,7 @@ export class DeviceSession {
         if (equalBytes(ack.origin, this.identity.deviceId) && this.onClipAck) {
           await this.onClipAck({
             sender: env.sender.slice(), eventId: ack.eventId.slice(), seq: ack.seq,
+            groupId: env.groupId.slice(),
             result: ack.result, reason: ack.reason, appliedAtMs: ack.appliedAtMs,
           });
         }
