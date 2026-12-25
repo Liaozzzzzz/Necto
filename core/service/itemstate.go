@@ -189,7 +189,7 @@ func (s *Service) applyPendingItemStates(ctx context.Context, originDevice, orig
 			_ = s.store.DeletePendingItemState(ctx, p.GroupID, p.OriginDevice, p.OriginID, p.ActionID)
 			continue
 		}
-		if _, err := s.applyItemState(ctx, originDevice, originID, p.Body, nowMs, false); err != nil {
+		if _, err := s.applyItemState(ctx, originDevice, originID, p.Body, nowMs); err != nil {
 			return err
 		}
 		_ = m
@@ -200,7 +200,7 @@ func (s *Service) applyPendingItemStates(ctx context.Context, originDevice, orig
 
 // applyItemState merges one decoded state body into the item's persistent
 // state. It never forwards the state to any other group (invariant 6).
-func (s *Service) applyItemState(ctx context.Context, originDevice, originID, body []byte, nowMs int64, fromRemote bool) (bool, error) {
+func (s *Service) applyItemState(ctx context.Context, originDevice, originID, body []byte, nowMs int64) (bool, error) {
 	// RecordItemAction and the state read/merge/write are one logical
 	// transition. Serializing them prevents concurrent pin/delete deliveries
 	// from overwriting each other (and from resurrecting a deleted item) after
@@ -372,7 +372,7 @@ func (s *Service) handleItemStateEnvelope(ctx context.Context, client hubClient,
 	if err != nil {
 		return err
 	}
-	if _, err := s.applyItemState(ctx, originDevice, m.OriginID, body, nowMs, true); err != nil {
+	if _, err := s.applyItemState(ctx, originDevice, m.OriginID, body, nowMs); err != nil {
 		return err
 	}
 	if err := markSeen(); err != nil {
@@ -413,7 +413,7 @@ func (s *Service) itemStateLocalAction(ctx context.Context, eventID string, op i
 	if err != nil {
 		return err
 	}
-	if _, err := s.applyItemState(ctx, item.OriginDevice, item.OriginID, body, nowMs, false); err != nil {
+	if _, err := s.applyItemState(ctx, item.OriginDevice, item.OriginID, body, nowMs); err != nil {
 		return err
 	}
 	item, err = s.store.GetItem(ctx, item.OriginDevice, item.OriginID)

@@ -80,7 +80,7 @@ func (s *Service) DeleteClipboardEvent(ctx context.Context, eventID string) erro
 		return err
 	}
 	nowMs := s.now().UnixMilli()
-	if _, err := s.applyItemState(ctx, item.OriginDevice, item.OriginID, body, nowMs, false); err != nil {
+	if _, err := s.applyItemState(ctx, item.OriginDevice, item.OriginID, body, nowMs); err != nil {
 		return err
 	}
 	item, err = s.store.GetItem(ctx, item.OriginDevice, item.OriginID)

@@ -1,5 +1,8 @@
 -- v0014: group registry and group-scoped sync ledgers.
 -- Decision #10: destructive rebuild, no historical data migration.
+-- Historical migrations keep their original knot-named schema (A.14): this
+-- destructive rebuild is the upgrade boundary, so old peers/columns are not
+-- expected to carry their historical names into a fresh database.
 
 CREATE TABLE groups (
   group_id        BLOB PRIMARY KEY,
