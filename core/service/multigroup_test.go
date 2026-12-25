@@ -168,6 +168,95 @@ func TestFanOutItemStateAcrossFakeGroups(t *testing.T) {
 	}
 }
 
+func TestSharedPlusTwoLocalGroupsThreeDevices(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID, cID := newIdentity(t), newIdentity(t), newIdentity(t)
+	addHubMember(t, h, aID, "A")
+	addHubMember(t, h, bID, "B")
+	addHubMember(t, h, cID, "C")
+	sharedKey := bytes.Repeat([]byte{0x4d}, 32)
+	a := newDevice(t, h, aID, []*identity.Identity{bID, cID}, sharedKey)
+	b := newDevice(t, h, bID, []*identity.Identity{aID, cID}, sharedKey)
+	c := newDevice(t, h, cID, []*identity.Identity{aID, bID}, sharedKey)
+
+	abGroup := bytes.Repeat([]byte{0x61}, 16)
+	acGroup := bytes.Repeat([]byte{0x62}, 16)
+	abKey := bytes.Repeat([]byte{0x6b}, 32)
+	acKey := bytes.Repeat([]byte{0x6c}, 32)
+	addPairGroup(t, a.ls, abGroup, abKey, aID, bID)
+	addPairGroup(t, b.ls, abGroup, abKey, aID, bID)
+	addPairGroup(t, a.ls, acGroup, acKey, aID, cID)
+	addPairGroup(t, c.ls, acGroup, acKey, aID, cID)
+	for _, d := range []*device{a, b, c} {
+		d.svc.keys = GroupKeyRing{
+			hex.EncodeToString(h.rt.GroupID()): {h.rt.Epoch(): sharedKey},
+			hex.EncodeToString(abGroup):        {1: abKey},
+			hex.EncodeToString(acGroup):        {1: acKey},
+		}
+		if err := d.svc.refreshGroups(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ev, err := a.svc.PublishText(ctx, "one shared and two local groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.ls.ListOutbox(ctx, "clip", 20)
+	if err != nil || len(out) != 3 {
+		t.Fatalf("clip outbox copies = %d, err=%v; want one per group", len(out), err)
+	}
+	byGroup := make(map[string][]byte, len(out))
+	for _, row := range out {
+		byGroup[string(row.GroupID)] = row.Payload
+	}
+	client := &countingHubClient{}
+	for _, groupID := range [][]byte{abGroup, acGroup, h.rt.GroupID()} {
+		payload := byGroup[string(groupID)]
+		if payload == nil {
+			t.Fatalf("missing clip copy for group %x", groupID)
+		}
+		switch {
+		case bytes.Equal(groupID, abGroup):
+			if err := b.svc.handleEnvelope(ctx, client, payload); err != nil {
+				t.Fatal(err)
+			}
+		case bytes.Equal(groupID, acGroup):
+			if err := c.svc.handleEnvelope(ctx, client, payload); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			for _, d := range []*device{b, c} {
+				if err := d.svc.handleEnvelope(ctx, client, payload); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for name, d := range map[string]*device{"B": b, "C": c} {
+		events, err := d.ls.List(ctx, localstore.HistoryQuery{Limit: 10})
+		if err != nil || len(events) != 1 {
+			t.Fatalf("%s history = %d, %v; want one deduped item", name, len(events), err)
+		}
+		if got := <-d.applied; got != "one shared and two local groups" {
+			t.Fatalf("%s applied = %q", name, got)
+		}
+		select {
+		case extra := <-d.applied:
+			t.Fatalf("%s applied the item twice: %q", name, extra)
+		default:
+		}
+		item, err := d.ls.GetItem(ctx, aID.DeviceID, eventOriginID(ev))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(item.Groups) != 2 {
+			t.Fatalf("%s item groups = %x, want shared + its local group", name, item.Groups)
+		}
+	}
+}
+
 func TestContentMismatchRejectedAndTombstoneNoResurrect(t *testing.T) {
 	h := newTestHub(t)
 	ctx := context.Background()
