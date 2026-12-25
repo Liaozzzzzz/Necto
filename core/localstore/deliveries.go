@@ -195,6 +195,9 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 	if e.Kind == "" || len(e.Payload) == 0 {
 		return errors.New("localstore: outbox kind and payload are required")
 	}
+	if !validStoredGroupID(e.GroupID) {
+		return errors.New("localstore: outbox group_id is missing or all zero")
+	}
 	if e.CreatedAtMs <= 0 {
 		return errors.New("localstore: outbox created_at_ms must be positive")
 	}
@@ -222,7 +225,7 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO outbox(msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms, last_error)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		e.MsgID, normalizeOutboxGroup(e), e.Kind, len(peers), e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
+		e.MsgID, e.GroupID, e.Kind, len(peers), e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
 		e.State, e.Attempts, nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError)); err != nil {
 		if isUniqueConstraint(err) {
 			return fmt.Errorf("localstore: outbox message %x already exists", e.MsgID)
@@ -243,7 +246,7 @@ func (s *Store) EnqueueOutboxWithDeliveries(ctx context.Context, e OutboxEntry, 
 			                       created_at_ms, updated_at_ms, expires_at_ms)
 			VALUES (?,?,?,?,0,0,?,?,?,?)
 			ON CONFLICT(msg_id, peer_id) DO NOTHING`,
-			eventID, peer, e.MsgID, normalizeOutboxGroup(e), nextTryMs, e.CreatedAtMs, e.CreatedAtMs, expiresAtMs); err != nil {
+			eventID, peer, e.MsgID, e.GroupID, nextTryMs, e.CreatedAtMs, e.CreatedAtMs, expiresAtMs); err != nil {
 			return fmt.Errorf("localstore: insert event delivery: %w", err)
 		}
 	}

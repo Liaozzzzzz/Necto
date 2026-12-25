@@ -17,12 +17,12 @@ func TestOutboxEnqueueDeferAndAck(t *testing.T) {
 	ctx := context.Background()
 	first := OutboxEntry{
 		MsgID: outboxMsg(0x11), Kind: "clip", Payload: []byte("envelope one"),
-		CreatedAtMs: 1000, State: OutboxPending,
+		GroupID: outboxMsg(0x71), CreatedAtMs: 1000, State: OutboxPending,
 	}
 	secondNext := int64(3000)
 	second := OutboxEntry{
 		MsgID: outboxMsg(0x22), Kind: "clip", Payload: []byte("envelope two"),
-		CreatedAtMs: 2000, State: OutboxPending, NextTryMs: &secondNext,
+		GroupID: outboxMsg(0x72), CreatedAtMs: 2000, State: OutboxPending, NextTryMs: &secondNext,
 	}
 	if err := st.EnqueueOutbox(ctx, first); err != nil {
 		t.Fatal(err)
@@ -93,11 +93,11 @@ func TestOutboxSendLeaseAndDuplicateAck(t *testing.T) {
 	ctx := context.Background()
 	first := OutboxEntry{
 		MsgID: outboxMsg(0x31), Kind: "clip", Payload: []byte("envelope one"),
-		CreatedAtMs: 1000, State: OutboxPending,
+		GroupID: outboxMsg(0x73), CreatedAtMs: 1000, State: OutboxPending,
 	}
 	second := OutboxEntry{
 		MsgID: outboxMsg(0x32), Kind: "clip", Payload: []byte("envelope two"),
-		CreatedAtMs: 2000, State: OutboxPending,
+		GroupID: outboxMsg(0x74), CreatedAtMs: 2000, State: OutboxPending,
 	}
 	if err := st.EnqueueOutbox(ctx, first); err != nil {
 		t.Fatal(err)
@@ -147,6 +147,14 @@ func TestOutboxValidation(t *testing.T) {
 	for i, e := range bad {
 		if err := st.EnqueueOutbox(ctx, e); err == nil {
 			t.Errorf("invalid outbox %d accepted", i)
+		}
+	}
+	for i, groupID := range [][]byte{nil, make([]byte, 16)} {
+		if err := st.EnqueueOutbox(ctx, OutboxEntry{
+			MsgID: outboxMsg(byte(0x91 + i)), GroupID: groupID, Kind: "clip",
+			Payload: []byte{1}, CreatedAtMs: 1000, State: OutboxPending,
+		}); err == nil {
+			t.Errorf("zero/missing outbox group %d accepted", i)
 		}
 	}
 	if _, err := st.GetOutbox(ctx, []byte{1}); err == nil {

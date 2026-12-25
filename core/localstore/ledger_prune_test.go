@@ -56,12 +56,14 @@ func TestPruneSettledLedgersKeepsPendingRows(t *testing.T) {
 	msgAcked := []byte("0123456789abcdef")
 	msgPending := []byte("fedcba9876543210")
 	if err := st.EnqueueOutbox(ctx, OutboxEntry{
-		MsgID: msgAcked, Kind: "clip", Payload: []byte("acked"), CreatedAtMs: old,
+		MsgID: msgAcked, GroupID: bytes.Repeat([]byte{0x71}, 16), Kind: "clip",
+		Payload: []byte("acked"), CreatedAtMs: old,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.EnqueueOutbox(ctx, OutboxEntry{
-		MsgID: msgPending, Kind: "clip", Payload: []byte("pending"), CreatedAtMs: old,
+		MsgID: msgPending, GroupID: bytes.Repeat([]byte{0x72}, 16), Kind: "clip",
+		Payload: []byte("pending"), CreatedAtMs: old,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +83,8 @@ func TestPruneSettledLedgersKeepsPendingRows(t *testing.T) {
 	// A freshly acked row is retained for the audit window.
 	msgRecent := []byte("aaaaaaaaaaaaaaaa")
 	if err := st.EnqueueOutbox(ctx, OutboxEntry{
-		MsgID: msgRecent, Kind: "clip", Payload: []byte("recent"), CreatedAtMs: now,
+		MsgID: msgRecent, GroupID: bytes.Repeat([]byte{0x73}, 16), Kind: "clip",
+		Payload: []byte("recent"), CreatedAtMs: now,
 	}); err != nil {
 		t.Fatal(err)
 	}

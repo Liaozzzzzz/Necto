@@ -1,6 +1,7 @@
 package localstore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -41,11 +42,8 @@ type OutboxEntry struct {
 	LastError   string
 }
 
-func normalizeOutboxGroup(e OutboxEntry) []byte {
-	if len(e.GroupID) == ids.GroupIDSize {
-		return e.GroupID
-	}
-	return zeroGroupID
+func validStoredGroupID(groupID []byte) bool {
+	return len(groupID) == ids.GroupIDSize && !bytes.Equal(groupID, zeroGroupID)
 }
 
 // EnqueueOutbox inserts a pending outbox row. A duplicate msg_id is rejected
@@ -56,6 +54,9 @@ func (s *Store) EnqueueOutbox(ctx context.Context, e OutboxEntry) error {
 	}
 	if e.Kind == "" || len(e.Payload) == 0 {
 		return errors.New("localstore: outbox kind and payload are required")
+	}
+	if !validStoredGroupID(e.GroupID) {
+		return errors.New("localstore: outbox group_id is missing or all zero")
 	}
 	if e.CreatedAtMs <= 0 {
 		e.CreatedAtMs = time.Now().UnixMilli()
@@ -68,7 +69,7 @@ func (s *Store) EnqueueOutbox(ctx context.Context, e OutboxEntry) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO outbox(msg_id, group_id, kind, recipients, payload, created_at_ms, expires_at_ms, state, attempts, next_try_ms, last_error)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		e.MsgID, normalizeOutboxGroup(e), e.Kind, e.Recipients, e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
+		e.MsgID, e.GroupID, e.Kind, e.Recipients, e.Payload, e.CreatedAtMs, e.ExpiresAtMs,
 		e.State, e.Attempts, nullablePositive(e.NextTryMs), nullIfEmpty(e.LastError))
 	if err != nil {
 		if isUniqueConstraint(err) {

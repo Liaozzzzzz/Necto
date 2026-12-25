@@ -16,7 +16,8 @@ func TestDeliveryLifecycleAndAckResults(t *testing.T) {
 	peerA := bytes.Repeat([]byte{0x51}, 16)
 	peerB := bytes.Repeat([]byte{0x52}, 16)
 	err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
-		MsgID: msgID, Kind: "clip", Payload: []byte{0xa1, 0x01, 0x02}, CreatedAtMs: 1000,
+		MsgID: msgID, GroupID: bytes.Repeat([]byte{0x61}, 16), Kind: "clip",
+		Payload: []byte{0xa1, 0x01, 0x02}, CreatedAtMs: 1000,
 	}, eventID, [][]byte{peerA, peerB, peerA}, 1100, 5000)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +75,8 @@ func TestDeliveryExpiryAndHubRejection(t *testing.T) {
 	msgID := bytes.Repeat([]byte{0x42}, 16)
 	peer := bytes.Repeat([]byte{0x54}, 16)
 	if err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
-		MsgID: msgID, Kind: "clip", Payload: []byte{0xa0}, CreatedAtMs: 1000,
+		MsgID: msgID, GroupID: bytes.Repeat([]byte{0x62}, 16), Kind: "clip",
+		Payload: []byte{0xa0}, CreatedAtMs: 1000,
 	}, eventID, [][]byte{peer}, 1100, 2000); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,8 @@ func TestDeliveryStoredAckIsTerminal(t *testing.T) {
 	msgID := bytes.Repeat([]byte{0x45}, 16)
 	peer := bytes.Repeat([]byte{0x56}, 16)
 	if err := st.EnqueueOutboxWithDeliveries(ctx, OutboxEntry{
-		MsgID: msgID, Kind: "clip", Payload: []byte{0xa0}, CreatedAtMs: 1000,
+		MsgID: msgID, GroupID: bytes.Repeat([]byte{0x63}, 16), Kind: "clip",
+		Payload: []byte{0xa0}, CreatedAtMs: 1000,
 	}, eventID, [][]byte{peer}, 1100, 5000); err != nil {
 		t.Fatal(err)
 	}
