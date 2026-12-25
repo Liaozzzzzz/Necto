@@ -475,6 +475,7 @@ type Service struct {
 	autoAcceptFiles bool
 	filesMu         sync.Mutex
 	itemStateMu     sync.Mutex
+	clipIngestMu    sync.Mutex
 	incomingFiles   map[string]*incomingFile
 	outgoingFiles   map[string]*outgoingFile
 	lanTransfers    map[string]*lanTransfer
@@ -2134,6 +2135,13 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	// an envelope this device already handled is answered with its original
 	// outcome. Checking policy first let a later policy change flip an applied
 	// delivery to "rejected" on the sender's ledger.
+	//
+	// Serialize the item-existence check and the first-copy insert. Two groups
+	// can deliver the same item concurrently; without this lock both can miss
+	// the item and one can then fall into ErrDuplicateEvent without unioning
+	// its group or triggering state catch-up.
+	s.clipIngestMu.Lock()
+	defer s.clipIngestMu.Unlock()
 	decision, err := s.guard.Evaluate(ctx, env.GroupID, env.MsgID, clip.Origin, clip.ContentID, clip.Seq)
 	if err != nil {
 		return err
