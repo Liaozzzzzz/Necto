@@ -47,7 +47,7 @@ test('local-only removal dissolves the two-device pair', async () => {
   const session = (p: ReturnType<typeof generateIdentity>) => ({
     hub: {deviceId: p.deviceId},
     sendKeyGrantPayload: jest.fn(),
-    sendRevokeNotice: jest.fn(),
+    sendLocalGroupLeave: jest.fn(),
     mergeKeys: jest.fn(), mergePeers: jest.fn(), markPeerRevoked: jest.fn(),
     sendLocalRosterNow: jest.fn(),
     stop: jest.fn(async () => undefined),
@@ -60,7 +60,7 @@ test('local-only removal dissolves the two-device pair', async () => {
 
   expect(removed).toBe(1);
   expect(runtime.getSnapshot().devices).toEqual([]);
-  expect(targetSession.sendRevokeNotice).toHaveBeenCalled();
+  expect(targetSession.sendLocalGroupLeave).toHaveBeenCalled();
   expect(targetSession.sendKeyGrantPayload).not.toHaveBeenCalled();
   expect(targetSession.stop).toHaveBeenCalled();
 });
@@ -150,7 +150,7 @@ test('a stale local roster cannot resurrect a dissolved pair in the operator lis
   };
   const session = (p: ReturnType<typeof generateIdentity>) => ({
     hub: {deviceId: p.deviceId},
-    sendKeyGrantPayload: jest.fn(), sendRevokeNotice: jest.fn(),
+    sendKeyGrantPayload: jest.fn(), sendLocalGroupLeave: jest.fn(),
     mergeKeys: jest.fn(), mergePeers: jest.fn(), markPeerRevoked: jest.fn(),
     sendLocalRosterNow: jest.fn(),
     mergeSeenIds: jest.fn(), bumpNextSeq: jest.fn(), mergeOriginSeqs: jest.fn(),

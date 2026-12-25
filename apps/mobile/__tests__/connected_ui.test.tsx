@@ -586,7 +586,7 @@ test('device rows open a detail page with status, info and sync statistics', asy
 });
 
 test('removing a device uses the custom in-app confirmation dialog', async () => {
-  const revoke = jest.spyOn(runtime, 'revokeDevice').mockResolvedValue(2);
+  const revoke = jest.spyOn(runtime, 'removeServerAccess').mockResolvedValue(2);
   const renderer = await renderShell();
   await pressTab(renderer, 'devices');
   await act(async () => {
@@ -616,6 +616,40 @@ test('removing a device uses the custom in-app confirmation dialog', async () =>
   await act(async () => {
     renderer.unmount();
   });
+});
+
+test('device detail exposes server and local removal as separate actions', async () => {
+  const removeServer = jest.spyOn(runtime, 'removeServerAccess').mockResolvedValue(2);
+  const unpairLocal = jest.spyOn(runtime, 'unpairLocalDevice').mockResolvedValue(1);
+  const device = snapshot().devices[0];
+  const peerId = '0102030405060708090a0b0c0d0e0f10';
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <DeviceDetail
+        snapshot={snapshot({
+          deviceConnections: {[peerId]: {shared: true, local: true}},
+        })}
+        deviceId={peerId}
+        onBack={jest.fn()}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(findButton(renderer, '移除服务器访问')).toBeTruthy();
+  expect(findButton(renderer, '解除局域网直连')).toBeTruthy();
+
+  await act(async () => {
+    findButton(renderer!, '解除局域网直连').props.onPress();
+  });
+  expect(textOf(renderer)).toContain('解除与 MacBookPro 的局域网直连？');
+  await act(async () => {
+    findButton(renderer!, '确认移除').props.onPress();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(unpairLocal).toHaveBeenCalledWith(peerId);
+  expect(removeServer).not.toHaveBeenCalled();
+  await act(async () => { renderer!.unmount(); });
 });
 
 test('device detail uses LAN discovery as reachability and applies per-device sync controls', async () => {

@@ -102,6 +102,22 @@ const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 5 * 60_000;
 
+/**
+ * Group ids are exchanged as raw 16-byte values but persisted in two forms:
+ * bindings use Base64 while history/item-state rows use hex. Normalize every
+ * set membership and lookup to lowercase hex so both paths address the same
+ * group.
+ */
+function canonicalGroupKey(id: string): string {
+  const value = id.trim();
+  if (/^[0-9a-f]{32}$/i.test(value)) return value.toLowerCase();
+  try {
+    const raw = decodeBase64(value);
+    if (raw.length === 16) return toHex(raw);
+  } catch { /* keep the original key for non-group synthetic ids */ }
+  return value.toLowerCase();
+}
+
 interface MobileItemState {
   originDevice: string;
   originId: string;
@@ -587,6 +603,17 @@ export class MobileRuntime {
 
   private groupById(id: string): MobileRuntimeGroup | null {
     return this.groups.find(group => group.id === id) ?? null;
+  }
+
+  /** Canonical hex form of a registered group's 16-byte id. */
+  private groupHex(group: MobileRuntimeGroup): string {
+    return canonicalGroupKey(group.binding?.groupId ?? group.id ?? '');
+  }
+
+  /** Find a group regardless of whether the caller has hex or Base64. */
+  private groupByAnyId(id: string): MobileRuntimeGroup | null {
+    const wanted = canonicalGroupKey(id);
+    return this.groups.find(group => this.groupHex(group) === wanted) ?? null;
   }
 
   private groupForBinding(binding: StoredBinding | null): MobileRuntimeGroup | null {
@@ -1208,6 +1235,18 @@ export class MobileRuntime {
           // Keep the AsyncStorage copy if the native history database is
           // temporarily unavailable (for example an older app build).
         }
+      }
+      // Older builds persisted Base64 group ids in item state/history while
+      // wire-derived rows used hex. Canonicalize both on load so group
+      // membership and state fan-out compare the same 16-byte identifiers.
+      this.history = this.history.map(entry => entry.groupIds
+        ? {...entry, groupIds: [...new Set(entry.groupIds.map(canonicalGroupKey))]}
+        : entry);
+      for (const state of Object.values(this.itemStates)) {
+        state.groups = [...new Set(state.groups.map(canonicalGroupKey))];
+        state.pending = (state.pending ?? []).map(pending => ({
+          ...pending, groupId: canonicalGroupKey(pending.groupId),
+        }));
       }
       try {
         const rawRoutes = JSON.parse(await AsyncStorage.getItem(ROUTE_MEMORY_KEY) ?? '{}') as Record<string, unknown>;
@@ -2465,7 +2504,7 @@ export class MobileRuntime {
       onNotificationReply: (record) => this.handleNotificationReply(record),
       onStateChange: (state) => this.handleDirectStateChange(state),
       onDevicesChanged: (peers, authoritative) => this.handleDirectDevicesChanged(peers, authoritative),
-      onSelfRevoked: (groupId) => { void this.handleRevoked(new Error('removed from local group'), groupId); },
+      onLocalGroupLeave: (groupId) => { void this.handleLocalGroupLeave(groupId); },
       onError: (error) => {
         this.directOnlineIds.delete(directPeerId);
         if (session) {
@@ -2661,6 +2700,7 @@ export class MobileRuntime {
       this.backoffMs = RECONNECT_MIN_MS;
       this.emit();
       session.start();
+      void this.flushPendingLocalText();
       for (const peer of this.state.peers) {
         if (!sameBytes(peer.deviceId, this.identity.deviceId)) {
           this.announcePeerPolicyTo(session, peer.deviceId);
@@ -2701,13 +2741,18 @@ export class MobileRuntime {
     // Revocation is group-scoped: only the named group (or the shared group
     // when the hub revoked this device) is removed. Local-pair groups remain
     // usable and keep their history.
+    let removedGroups: MobileRuntimeGroup[];
     if (groupId) {
-      this.groups = this.groups.filter(group => group.id !== groupId);
+      const removedKey = canonicalGroupKey(groupId);
+      removedGroups = this.groups.filter(group => this.groupHex(group) === removedKey);
     } else if (this.groups.some(group => group.kind === 'shared')) {
-      this.groups = this.groups.filter(group => group.kind !== 'shared');
+      removedGroups = this.groups.filter(group => group.kind === 'shared');
     } else {
-      this.groups = [];
+      removedGroups = [...this.groups];
     }
+    const removedGroupIds = new Set(removedGroups.map(group => group.id));
+    this.groups = this.groups.filter(group => !removedGroupIds.has(group.id));
+    this.purgeGroupReferences(new Set(removedGroups.map(group => this.groupHex(group))));
     this.selectPrimaryGroup();
     if (this.groups.length > 0) {
       this.transportKind = null;
@@ -3173,12 +3218,14 @@ export class MobileRuntime {
     for (const group of localGroups) {
       for (const session of this.directSessions) {
         if (!sameBytes(session.hub.deviceId, target)) continue;
-        try { session.sendRevokeNotice(target, 1, 1, decodeBase64(group.id)); } catch { /* offline */ }
+        try { session.sendLocalGroupLeave(target, decodeBase64(group.id)); } catch { /* offline */ }
       }
     }
+    const removedKeys = new Set(localGroups.map(group => this.groupHex(group)));
     for (const group of localGroups) {
       this.groups = this.groups.filter(candidate => candidate.id !== group.id);
     }
+    this.purgeGroupReferences(removedKeys);
     const stillAny = this.groups.some(group =>
       this.groupPeers(group).some(peer => toHex(peer.deviceId) === id));
     if (stillAny) this.removedPeerIds.delete(id);
@@ -3204,6 +3251,66 @@ export class MobileRuntime {
     }
     this.emit();
     return localGroups.length;
+  }
+
+  /** Remove every local reference to a dissolved group without touching others. */
+  private purgeGroupReferences(removedKeys: ReadonlySet<string>): void {
+    if (removedKeys.size === 0) return;
+    for (const state of Object.values(this.itemStates)) {
+      state.groups = state.groups.filter(id => !removedKeys.has(canonicalGroupKey(id)));
+      state.pending = (state.pending ?? []).filter(
+        pending => !removedKeys.has(canonicalGroupKey(pending.groupId)),
+      );
+    }
+    this.pendingLocalText = this.pendingLocalText.filter(
+      entry => !removedKeys.has(canonicalGroupKey(entry.groupId)),
+    );
+    this.persistItemStates();
+    void this.persistLocalOutbox();
+  }
+
+  /** A peer sent an authenticated, encrypted A.11 dissolution notice. */
+  private async handleLocalGroupLeave(groupId: Uint8Array): Promise<void> {
+    const key = toHex(groupId);
+    const group = this.groupByAnyId(key);
+    if (!group || group.kind !== 'local') return;
+    const peerIds = this.groupPeers(group).map(peer => toHex(peer.deviceId));
+    const removedKey = this.groupHex(group);
+    this.groups = this.groups.filter(candidate => candidate.id !== group.id);
+    this.purgeGroupReferences(new Set([removedKey]));
+    if (this.groups.length === 0) {
+      this.connectGeneration += 1;
+      this.clearReconnectTimer();
+      await this.stopSession();
+      await this.stopDirectServer();
+      this.selectPrimaryGroup();
+      await this.persistGroups();
+      await AsyncStorage.multiRemove([BINDING_KEY, SYNC_KEY]).catch(() => undefined);
+      this.phase = 'unpaired';
+      this.transportKind = null;
+      this.revoked = false;
+      this.error = null;
+      this.emit();
+      return;
+    }
+    this.selectPrimaryGroup();
+    await this.persistGroups();
+    for (const peerId of peerIds) {
+      const stillAny = this.groups.some(candidate =>
+        this.groupPeers(candidate).some(peer => toHex(peer.deviceId) === peerId));
+      if (stillAny) continue;
+      this.directOnlineIds.delete(peerId);
+      for (const session of [...this.directSessions]) {
+        if (toHex(session.hub.deviceId) !== peerId) continue;
+        this.directSessions.delete(session);
+        this.directSessionOrigins.delete(session);
+        void session.stop().catch(() => undefined);
+      }
+    }
+    if (!this.paused && this.primaryGroup()?.kind === 'shared' && this.phase !== 'online') {
+      void this.connect();
+    }
+    this.emit();
   }
 
   /**
@@ -3501,7 +3608,8 @@ export class MobileRuntime {
       this.itemStates[key] = state;
     }
     if (contentId && !state.contentId) state.contentId = contentId;
-    if (groupId && !state.groups.includes(groupId)) state.groups.push(groupId);
+    const groupKey = groupId ? canonicalGroupKey(groupId) : '';
+    if (groupKey && !state.groups.includes(groupKey)) state.groups.push(groupKey);
     return state;
   }
 
@@ -3587,8 +3695,10 @@ export class MobileRuntime {
   }
 
   private async handleRemoteItemState(state: ItemState, context?: {groupId: Uint8Array; sender: Uint8Array}): Promise<void> {
-    if (!state.originDevice) return;
-    const originDevice = toHex(state.originDevice);
+    const originDeviceBytes = state.originDevice && state.originDevice.length === 16
+      ? state.originDevice : context?.sender;
+    if (!originDeviceBytes) return;
+    const originDevice = toHex(originDeviceBytes);
     const originId = toHex(state.originId);
     const actionId = toHex(state.actionId);
     const groupId = context ? toHex(context.groupId) : '';
@@ -3779,12 +3889,27 @@ export class MobileRuntime {
     const originId = toHex(record.originId ?? record.transferId);
     const contentId = toHex(record.contentId ?? record.blobId);
     const groupId = record.groupId ? toHex(record.groupId) : undefined;
+    const priorItemState = this.itemStates[this.itemStateKey(originDevice, originId)];
+    const groupWasKnown = Boolean(groupId && priorItemState?.groups.includes(groupId));
     const itemState = this.ensureItemState(originDevice, originId, contentId, groupId);
     if (itemState.contentId && itemState.contentId !== contentId) {
       throw new Error('文件 item 的 content_id 不一致。');
     }
+    if (groupId) this.applyPendingItemStates(itemState, groupId);
     const existing = this.history.find(entry =>
       (entry.originId ?? entry.id) === originId && entry.originDevice === originDevice);
+    if (itemState.deleted) {
+      if (existing) {
+        this.history = this.history.filter(entry => entry !== existing);
+        await this.persistHistory();
+      }
+      if (!groupWasKnown && groupId) {
+        await this.resendCurrentItemStateToGroup(itemState, groupId);
+      }
+      this.persistItemStates();
+      this.emit();
+      return;
+    }
     if (existing) {
       if (groupId) {
         const groupIds = [...new Set([...(existing.groupIds ?? []), groupId])];
@@ -3792,10 +3917,9 @@ export class MobileRuntime {
         await this.persistHistory();
         this.emit();
       }
-      this.persistItemStates();
-      return;
-    }
-    if (itemState.deleted) {
+      if (!groupWasKnown && groupId) {
+        await this.resendCurrentItemStateToGroup(itemState, groupId);
+      }
       this.persistItemStates();
       return;
     }
@@ -3807,6 +3931,9 @@ export class MobileRuntime {
       originId, originDevice, contentId, groupIds: groupId ? [groupId] : undefined,
       size: record.size, path, atMs: Date.now(), from: originDevice.slice(0, 8),
     });
+    if (!groupWasKnown && groupId) {
+      await this.resendCurrentItemStateToGroup(itemState, groupId);
+    }
     this.persistItemStates();
   }
 
@@ -3917,8 +4044,8 @@ export class MobileRuntime {
           changed = true;
           continue;
         }
-        const group = this.groupById(entry.groupId);
-        if (!group || group.kind !== 'local') {
+        const group = this.groupByAnyId(entry.groupId);
+        if (!group) {
           this.pendingLocalText = this.pendingLocalText.filter(candidate => candidate !== entry);
           changed = true;
           continue;
@@ -3927,6 +4054,27 @@ export class MobileRuntime {
         const clipPayload = entry.payloadBase64
           ? decodeBase64(entry.payloadBase64)
           : new TextEncoder().encode(entry.text);
+        if (group.kind === 'shared') {
+          if (!(this.session && this.phase === 'online')) continue;
+          try {
+            const action = {
+              groupId: decodeBase64(group.binding.groupId), eventId: fromHex(entry.eventId),
+              originId: fromHex(entry.originId), seq: entry.seq,
+            };
+            if (!entry.kind && !entry.payloadBase64) {
+              await this.sendTextThroughHub(entry.text, undefined, false, action);
+            } else {
+              await this.session.sendClip(clipKind, clipPayload, {
+                mime: entry.mime, preview: entry.preview, timeoutMs: 15_000, ...action,
+              });
+            }
+            this.pendingLocalText = this.pendingLocalText.filter(candidate => candidate !== entry);
+            changed = true;
+          } catch {
+            // Keep the shared-group copy for the next reconnect.
+          }
+          continue;
+        }
         const contentType = contentTypeForClip(clipKind, clipPayload);
         const peers = this.groupPeers(group).filter(peer =>
           this.peerAllowsSend(toHex(peer.deviceId), contentType));
@@ -3966,6 +4114,14 @@ export class MobileRuntime {
       this.groupPeers(group).length > 0 ||
       (group.kind === 'shared' && Boolean(this.session && this.phase === 'online'));
     let chosen: MobileRuntimeGroup | null = this.primaryGroup();
+    if (chosen?.kind === 'shared' && this.phase !== 'online') {
+      const local = this.groups.find(group =>
+        group.kind === 'local' && this.groupPeers(group).length > 0);
+      if (local) {
+        this.primaryGroupId = local.id;
+        chosen = local;
+      }
+    }
     if (!chosen || !canSend(chosen)) {
       const alternative = this.groups.find(canSend);
       if (alternative) {
@@ -3996,8 +4152,8 @@ export class MobileRuntime {
           const seq = chosen.state.nextSeq;
           chosen.state.nextSeq = Math.max(chosen.state.nextSeq, seq + 1);
           await this.queueLocalText(chosen, text, entry.id, entry.originId ?? entry.id, seq);
-          entry.groupIds = [...new Set([...(entry.groupIds ?? []), chosen.id])];
-          this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, chosen.id);
+          entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen)])];
+          this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, this.groupHex(chosen));
           this.primaryGroupId = originalPrimary;
           await this.persistGroups();
           await this.persistHistory();
@@ -4013,8 +4169,8 @@ export class MobileRuntime {
     const eventIdHex = entry?.id;
     const chosenId = chosen?.id;
     if (entry && chosenId) {
-      entry.groupIds = [...new Set([...(entry.groupIds ?? []), chosenId])];
-      this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, chosenId);
+      entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen!)])];
+      this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, this.groupHex(chosen!));
       void this.persistHistory();
     }
     if (eventIdHex) {
@@ -4044,8 +4200,8 @@ export class MobileRuntime {
         }
         const row = this.history.find(item => item.id === eventIdHex);
         if (row) {
-          row.groupIds = [...new Set([...(row.groupIds ?? []), group.id])];
-          this.ensureItemState(toHex(this.identity!.deviceId), row.originId ?? row.id, row.contentId, group.id);
+          row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+          this.ensureItemState(toHex(this.identity!.deviceId), row.originId ?? row.id, row.contentId, this.groupHex(group));
         }
       }
     }
@@ -4554,7 +4710,7 @@ export class MobileRuntime {
     }
     const defaultGroupId = this.binding ? decodeBase64(this.binding.groupId) : undefined;
     const groupHex = options.groupId ?? defaultGroupId;
-    const sendGroup = groupHex ? this.groupById(toHex(groupHex)) : this.primaryGroup();
+    const sendGroup = groupHex ? this.groupByAnyId(toHex(groupHex)) : this.primaryGroup();
     const allowRelay = !sendGroup || sendGroup.kind === 'shared';
     const {session, origin} = await this.connectPeer(deviceIdHex, directEndpoint, allowRelay);
     const result = await session.sendClip(kind, payload, {
@@ -4726,6 +4882,14 @@ export class MobileRuntime {
         this.peerAllowsSend(toHex(peer.deviceId), contentTypeForClip(choice.kind, choice.payload))).length > 0 ||
       (group.kind === 'shared' && Boolean(this.session && this.phase === 'online'));
     let chosen: MobileRuntimeGroup | null = this.primaryGroup();
+    if (chosen?.kind === 'shared' && this.phase !== 'online') {
+      const local = this.groups.find(group =>
+        group.kind === 'local' && this.groupPeers(group).length > 0);
+      if (local) {
+        this.primaryGroupId = local.id;
+        chosen = local;
+      }
+    }
     if (!chosen || !canSend(chosen)) {
       const alternative = this.groups.find(canSend);
       if (alternative) {
@@ -4753,10 +4917,10 @@ export class MobileRuntime {
           const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
           await this.queueLocalClip(chosen, choice.kind, choice.payload, choice.mime, preview,
             entry.id, entry.originId ?? entry.id, seq);
-          entry.groupIds = [...new Set([...(entry.groupIds ?? []), chosen.id])];
+          entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen)])];
           entry.originDevice = this.identity ? toHex(this.identity.deviceId) : undefined;
           entry.deliveryState = 'pending';
-          this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, chosen.id);
+          this.ensureItemState(toHex(this.identity!.deviceId), entry.originId ?? entry.id, entry.contentId, this.groupHex(chosen));
           this.primaryGroupId = originalPrimary;
           await this.persistGroups();
           await this.persistHistory();
@@ -4771,7 +4935,7 @@ export class MobileRuntime {
     const eventIdHex = entry?.id;
     const chosenId = chosen?.id;
     if (entry && chosenId) {
-      entry.groupIds = [...new Set([...(entry.groupIds ?? []), chosenId])];
+      entry.groupIds = [...new Set([...(entry.groupIds ?? []), this.groupHex(chosen!)])];
       void this.persistHistory();
     }
     if (eventIdHex) {
@@ -4806,8 +4970,8 @@ export class MobileRuntime {
         }
         const row = this.history.find(item => item.id === eventIdHex);
         if (row) {
-          row.groupIds = [...new Set([...(row.groupIds ?? []), group.id])];
-          this.ensureItemState(toHex(this.identity!.deviceId), row.originId ?? row.id, row.contentId, group.id);
+          row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+          this.ensureItemState(toHex(this.identity!.deviceId), row.originId ?? row.id, row.contentId, this.groupHex(group));
         }
       }
     }
@@ -4942,7 +5106,7 @@ export class MobileRuntime {
 
   /** Replay the current winning state after an item first appears in a group. */
   private async resendCurrentItemStateToGroup(state: MobileItemState, groupId: string): Promise<void> {
-    const group = this.groupById(groupId);
+    const group = this.groupByAnyId(groupId);
     if (!group) return;
     const originId = fromHex(state.originId);
     const originDevice = fromHex(state.originDevice);
@@ -4974,7 +5138,8 @@ export class MobileRuntime {
     if (!originDevice || originId.length !== 16) return false;
     const itemState = this.ensureItemState(toHex(originDevice), toHex(originId), entry.contentId);
     for (const groupId of entry.groupIds ?? []) {
-      if (!itemState.groups.includes(groupId)) itemState.groups.push(groupId);
+      const groupKey = canonicalGroupKey(groupId);
+      if (!itemState.groups.includes(groupKey)) itemState.groups.push(groupKey);
     }
     if (op !== ItemStateOp.Delete && itemState.deleted) return false;
     const lamport = itemState.maxLamport + 1;
@@ -4987,7 +5152,7 @@ export class MobileRuntime {
     });
     // State never widens item.groups. If an old row has no recorded group,
     // keep the change local instead of backfilling every group.
-    const targetGroups = this.groups.filter(group => itemState.groups.includes(group.id));
+    const targetGroups = this.groups.filter(group => itemState.groups.includes(this.groupHex(group)));
     if (targetGroups.length === 0) {
       this.persistItemStates();
       await this.persistHistory();
@@ -5276,7 +5441,6 @@ export class MobileRuntime {
             let fileBytes: Uint8Array | null = null;
             let primaryContentId: Uint8Array | null = null;
             let primaryGroupId: string | undefined;
-            let primaryFileId: string | undefined;
             let filePartialFailure = false;
             try {
               const onBytesProgress = (uploadedBytes: number) =>
@@ -5342,7 +5506,6 @@ export class MobileRuntime {
                         signal: controller.signal, originId: fileOriginId, ...(recipients ? {recipients} : {}),
                       });
                   if (controller.signal.aborted) throw new Error('device: file transfer cancelled');
-                  primaryFileId = toHex(result.msgId);
                   primaryContentId = result.blobId;
                   const originHex = toHex(fileOriginId);
                   if (!this.history.some(entry => entry.originId === originHex)) {
@@ -5351,6 +5514,13 @@ export class MobileRuntime {
                       originId: originHex, originDevice: this.identity ? toHex(this.identity.deviceId) : undefined,
                       name: item.name, size: item.size, atMs: Date.now(),
                     });
+                  }
+                }
+                if (primaryGroupId) {
+                  const row = this.history.find(entry => entry.originId === toHex(fileOriginId));
+                  const group = this.groupByAnyId(primaryGroupId);
+                  if (row && group) {
+                    row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
                   }
                 }
                 // Shared delivery succeeded; every other active group gets
@@ -5372,9 +5542,9 @@ export class MobileRuntime {
                           contentId: contentId!, recordHistory: false,
                         },
                       );
-                      if (copy.failed.length === 0 && primaryFileId) {
-                        const row = this.history.find(entry => entry.id === primaryFileId);
-                        if (row) row.groupIds = [...new Set([...(row.groupIds ?? []), group.id])];
+                      if (copy.failed.length === 0) {
+                        const row = this.history.find(entry => entry.originId === toHex(fileOriginId));
+                        if (row) row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
                       }
                     } catch (copyError) {
                       if (controller.signal.aborted) throw copyError;
@@ -5390,6 +5560,7 @@ export class MobileRuntime {
                 const bytes = await this.readSharedFileBytes(item);
                 const contentId = blobId(bytes);
                 let recorded = false;
+                let failedGroups = 0;
                 for (const group of this.groups) {
                   const peers = this.groupPeers(group).filter(peer =>
                     this.peerAllowsSend(toHex(peer.deviceId), ContentType.File));
@@ -5402,15 +5573,24 @@ export class MobileRuntime {
                       },
                     );
                     recorded = true;
+                    const originHex = toHex(fileOriginId);
+                    const row = this.history.find(entry => entry.originId === originHex);
+                    if (row) {
+                      row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+                    }
                     if (typeof sent === 'object' && sent !== null && sent.failed.length === 0) {
                       primaryGroupId = group.id;
                     }
                   } catch (copyError) {
                     if (controller.signal.aborted) throw copyError;
+                    failedGroups += 1;
                     console.warn('[necto] local file fan-out failed', copyError);
                   }
                 }
                 if (!recorded) throw new Error(LAN_UNAVAILABLE_MESSAGE);
+                if (failedGroups > 0) {
+                  throw new Error('部分设备暂不可达，文件已保留；稍后会自动重试其余组。');
+                }
               }
             } finally {
               if (this.shareAbort === controller) this.shareAbort = null;

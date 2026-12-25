@@ -5,6 +5,7 @@ import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type En
 import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
 import { encodeClipDelete, encodeClipPin } from "./clipcontrol";
 import { decodeItemState, encodeItemState, type ItemState } from "./itemstate";
+import { decodeGroupLeave, encodeGroupLeave } from "./group_leave";
 import { StreamingFastCdc, fastCdcSplit } from "./chunker";
 import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
 import { openChunk, sealChunk } from "./crypto";
@@ -350,8 +351,8 @@ export interface DeviceSessionConfig {
   onStateChange?: (state: DeviceSessionState) => void;
   /** Called after the hub's authoritative DevList replaces the peer table. */
   onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
-  /** A local-only peer directly told this device that it was removed. */
-  onSelfRevoked?: (groupId?: string) => void;
+  /** A local-pair peer sent an authenticated, encrypted dissolution notice. */
+  onLocalGroupLeave?: (groupId: Uint8Array) => void | Promise<void>;
   /** Per-peer consent snapshot received from a verified envelope. */
   onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
   /** Receiver-side content consent check. Absent means all categories allowed. */
@@ -542,7 +543,7 @@ export class DeviceSession {
   private readonly localDeviceName: string;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
   private readonly onDevicesChanged?: (peers: DevicePeerRecord[], authoritative?: boolean) => void;
-  private readonly onSelfRevoked?: (groupId?: string) => void;
+  private readonly onLocalGroupLeave?: (groupId: Uint8Array) => void | Promise<void>;
   private readonly localGroupIds = new Set<string>();
   private readonly onError?: (error: Error) => void;
   private readonly onStopped?: () => void;
@@ -612,7 +613,7 @@ export class DeviceSession {
     this.localDeviceName = config.deviceName ?? "";
     this.onStateChange = config.onStateChange;
     this.onDevicesChanged = config.onDevicesChanged;
-    this.onSelfRevoked = config.onSelfRevoked;
+    this.onLocalGroupLeave = config.onLocalGroupLeave;
     this.onPeerPolicy = config.onPeerPolicy;
     this.receiveAllowed = config.receiveAllowed;
     this.catchUpEnabled = config.catchUpEnabled ?? true;
@@ -1848,11 +1849,27 @@ export class DeviceSession {
       case MessageTypes.ItemState: {
         const state = decodeItemState(opened.msgBytes);
         if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
-        if (!equalBytes(state.actor, env.sender)) return;
+        // A device can replay another actor's winning record to a newly
+        // joined group (§9.4), so the authenticated envelope sender need not
+        // be the actor stored in the signed record.
+        if (state.actor.length === 0) state.actor = env.sender.slice();
         this.rememberMessage(env.msgId);
         if (this.onItemState) await this.onItemState(state, {
           groupId: env.groupId.slice(), sender: env.sender.slice(),
         });
+        return;
+      }
+      case MessageTypes.Revoke: {
+        // Appendix A.11: only an encrypted envelope can dissolve a local
+        // pair. Verify the signed body against both the envelope and this
+        // device before handing a removal to the runtime.
+        const leave = decodeGroupLeave(opened.msgBytes);
+        if (!equalBytes(leave.groupId, env.groupId)) return;
+        if (!equalBytes(leave.targetDevice, this.identity.deviceId)) return;
+        if (!this.localGroupIds.has(hexBytes(env.groupId))) return;
+        if (this.seenMessageSet.has(hexBytes(env.msgId))) return;
+        this.rememberMessage(env.msgId);
+        await this.onLocalGroupLeave?.(env.groupId.slice());
         return;
       }
       case MessageTypes.NotifyPut:
@@ -2475,15 +2492,9 @@ export class DeviceSession {
         this.applyDevList(c.msg);
         return;
       case MessageTypes.Revoke: {
-        const target = c.msg.get(2);
-        if (!(target instanceof Uint8Array) || !equalBytes(target, this.identity.deviceId)) return;
-        const groupID = c.msg.get(1);
-        const groupHex = groupID instanceof Uint8Array && groupID.length === 16 ? hexBytes(groupID) : '';
-        const knownLocal = this.localOnlyGroup || this.localGroupIds.has(groupHex);
-        if (!knownLocal) return;
-        if (groupHex && !equalBytes(groupID as Uint8Array, this.hub.groupId) && !this.localGroupIds.has(groupHex)) return;
-        this.onSelfRevoked?.(groupID instanceof Uint8Array && groupID.length === 16
-          ? hexBytes(groupID) : hexBytes(this.hub.groupId));
+        // A bare control frame has no envelope-level group/recipient
+        // authorization. A local-pair dissolution is accepted only from the
+        // signed envelope branch in routeEnvelope (appendix A.11).
         return;
       }
       case MessageTypes.Error: {
@@ -2556,13 +2567,28 @@ export class DeviceSession {
     }
   }
 
-  /** Tell a peer over this direct session that this group removed it. */
-  sendRevokeNotice(target: Uint8Array, epoch: number, previousEpoch: number, groupId?: Uint8Array): void {
+  /**
+   * Send one best-effort local-pair dissolution notice. It uses the normal
+   * encrypted-envelope path and is deliberately not added to the durable
+   * outbox: a peer that is offline misses it, which is the documented
+   * no-authority boundary for local pairs.
+   */
+  sendLocalGroupLeave(target: Uint8Array, groupId: Uint8Array): boolean {
     this.ensureRunning();
-    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, (groupId ?? this.hub.groupId).slice()], [2, target.slice()], [3, epoch], [4, previousEpoch],
-      [5, this.now()], [6, 4],
-    ]));
+    if (target.length !== 16 || groupId.length !== 16) return false;
+    const keys = this.groupKeyMap(groupId);
+    const key = keys?.get(1);
+    if (!key) return false;
+    const now = this.now();
+    const msgId = uuidV7(now, this.random(10));
+    const body = encodeGroupLeave({groupId: groupId.slice(), targetDevice: target.slice()});
+    const env = sealEnvelopeCBOR({
+      groupId: groupId.slice(), epoch: 1, sender: this.identity.deviceId.slice(), msgId,
+      sentAtMs: now, ttlMs: 5 * 60_000, recipients: [target.slice()],
+      bodyType: MessageTypes.Revoke,
+    }, key, this.identity.ed25519Seed, body);
+    this.transport.sendEnvelope(encodeEnvelope(env));
+    return true;
   }
 
   /** Send one already-sealed KeyGrant over a live direct session. */

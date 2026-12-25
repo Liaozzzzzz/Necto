@@ -32,12 +32,14 @@ function PeerRow({
   last,
   lanLine,
   lanFound = false,
+  connections,
   onOpen,
 }: {
   device: DevicePeerRecord;
   last: boolean;
   lanLine?: string;
   lanFound?: boolean;
+  connections?: {shared: boolean; local: boolean};
   onOpen?: (device: DevicePeerRecord) => void;
 }) {
   const id = hexOf(device.deviceId);
@@ -56,6 +58,14 @@ function PeerRow({
         <Text style={styles.peerMeta}>
           {platformLabel(device.platform)} · {shortId(id)}
         </Text>
+        {connections?.shared || connections?.local ? (
+          <Text style={styles.peerMeta}>
+            {[
+              connections.shared ? '通过服务器' : null,
+              connections.local ? '局域网直连' : null,
+            ].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
         {lanLine ? (
           <Text style={[styles.peerLan, lanFound && styles.peerLanFound]}>
             {lanLine}
@@ -481,6 +491,7 @@ export function DevicesPage({
                   : undefined}
                 lanLine={lanLine}
                 lanFound={Boolean(lan)}
+                connections={snapshot.deviceConnections?.[id]}
               />
             );
           })

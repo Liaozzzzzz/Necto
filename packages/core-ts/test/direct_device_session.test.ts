@@ -6,6 +6,9 @@ import {
 } from "../src";
 import { generateIdentity, type DeviceIdentity, type RandomBytes } from "../src/identity";
 
+const hex = (bytes: Uint8Array): string =>
+  Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+
 class MemoryTransport implements MemberTransport {
   peer?: MemoryTransport;
   readonly queue: SealedMessage[] = [];
@@ -164,7 +167,7 @@ describe("DeviceSession direct peer mode", () => {
     await b.stop();
   });
 
-  it("invokes onSelfRevoked for a local-only Revoke notice naming this device", async () => {
+  it("accepts an encrypted local-group dissolution notice and ignores bare Revoke controls", async () => {
     const aId = generateIdentity(counterRandom(5));
     const bId = generateIdentity(counterRandom(95));
     const groupId = new Uint8Array(16).fill(0x2a);
@@ -173,27 +176,28 @@ describe("DeviceSession direct peer mode", () => {
     const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
     aTransport.peer = bTransport;
     bTransport.peer = aTransport;
-    let selfRevoked = 0;
+    let leftGroup: Uint8Array | null = null;
     const a = await DeviceSession.connect({
       identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
-      directPeer: true, localOnlyGroup: true, random: counterRandom(35), nowMs: () => 1_766_000_000_200,
-      capabilities: 41,
+      directPeer: true, localOnlyGroup: true, localGroupIds: [hex(groupId)],
+      random: counterRandom(35), nowMs: () => 1_766_000_000_200, capabilities: 41,
     });
     const b = await DeviceSession.connect({
       identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
-      directPeer: true, localOnlyGroup: true, random: counterRandom(65), nowMs: () => 1_766_000_000_200,
-      capabilities: 41, onSelfRevoked: () => { selfRevoked += 1; },
+      directPeer: true, localOnlyGroup: true, localGroupIds: [hex(groupId)],
+      random: counterRandom(65), nowMs: () => 1_766_000_000_200, capabilities: 41,
+      onLocalGroupLeave: (groupId) => { leftGroup = groupId; },
     });
     a.start();
     b.start();
-    a.sendRevokeNotice(bId.deviceId, 2, 1);
+    a.sendLocalGroupLeave(bId.deviceId, groupId);
     const deadline = Date.now() + 1000;
-    while (selfRevoked === 0 && Date.now() < deadline) {
+    while (leftGroup === null && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
-    expect(selfRevoked).toBe(1);
+    expect(leftGroup).toEqual(groupId);
     await a.stop();
     await b.stop();
   });

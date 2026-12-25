@@ -5,6 +5,7 @@ import {
   encodeClipPut, encodeControl, encodeEnvelope, openClipAck,
   encodeFileAccept, encodeFileDone, decodeFileDone, encodeKeyGrant, encodeNotifyPut, encodeNotifyReply,
   encodeClipPin, decodeClipPin, encodeClipDelete,
+  encodeItemState, ItemStateOp,
   encodeChunkFrame, encodeManifest, decodeManifest, computeManifestId, sealChunk, fastCdcSplit,
   CHUNKER_FASTCDC, COMPRESS_NONE,
   contentId, openClipPut, openEnvelope, sealEnvelopeCBOR, sealKeyGrant, uuidV7,
@@ -125,6 +126,38 @@ function clipEnvelope(sender: DeviceIdentity, text: string, seq: number, sensiti
 }
 
 describe("DeviceSession", () => {
+  it("accepts a replayed ItemState whose actor differs from the envelope sender", async () => {
+    const receiver = generateIdentity();
+    const origin = generateIdentity();
+    const replayingPeer = generateIdentity();
+    const transport = new FakeTransport();
+    const states: any[] = [];
+    const session = await baseSession(receiver, transport, {
+      onItemState: (state) => { states.push(state); },
+    });
+    session.start();
+    transport.push(devList([origin, replayingPeer]));
+    await waitFor(() => session.devices().length === 2, "DevList");
+    const now = 1_766_000_000_000;
+    const body = encodeItemState({
+      originId: new Uint8Array(16).fill(0x22), originDevice: origin.deviceId,
+      op: ItemStateOp.Pin, lamport: 2, actor: origin.deviceId,
+      actionId: new Uint8Array(16).fill(0x33),
+    });
+    const header: EnvelopeHeader = {
+      groupId, epoch: 1, sender: replayingPeer.deviceId.slice(), msgId: new Uint8Array(16).fill(0x44),
+      sentAtMs: now, ttlMs: 60_000, recipients: [receiver.deviceId.slice()],
+      bodyType: MessageTypes.ItemState,
+    };
+    const env = sealEnvelopeCBOR(header, k1, replayingPeer.ed25519Seed, body);
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(env) });
+    await waitFor(() => states.length === 1, "replayed ItemState");
+    expect(states[0].actor).toEqual(origin.deviceId);
+    expect(states[0].originDevice).toEqual(origin.deviceId);
+    expect(states[0].op).toBe(ItemStateOp.Pin);
+    await session.stop();
+  });
+
   it("verifies, dedupes and acknowledges inbound ClipPut", async () => {
     const receiver = generateIdentity();
     const sender = generateIdentity();

@@ -141,3 +141,36 @@ test('a queued rich clipboard copy is retried through the clip path', async () =
   }));
   expect(internal.pendingLocalText).toEqual([]);
 });
+
+test('a queued shared-group copy is replayed through the hub after reconnect', async () => {
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  const groupId = encodeBase64(new Uint8Array(16).fill(9));
+  const internal = runtime as unknown as any;
+  internal.identity = identity;
+  internal.groups = [{
+    id: groupId, kind: 'shared',
+    binding: {
+      url: 'wss://nas/ws/v1', quicUrl: 'quic://nas:4433',
+      deviceId: encodeBase64(identity.deviceId),
+      ed25519Public: encodeBase64(identity.ed25519Public), groupId,
+    },
+    state: {nextSeq: 3, keys: [], seenMessageIds: [], seenEventIds: [], peers: []},
+  }];
+  internal.primaryGroupId = groupId;
+  internal.phase = 'online';
+  internal.session = {};
+  internal.pendingLocalText = [{
+    id: 'bb', groupId, eventId: '01'.repeat(16), originId: '02'.repeat(16),
+    seq: 2, text: 'queued for shared group', createdAtMs: Date.now(),
+    expiresAtMs: Date.now() + 60_000,
+  }];
+  const send = jest.fn(async () => 'hub');
+  internal.sendTextThroughHub = send;
+
+  await internal.flushPendingLocalText();
+
+  expect(send).toHaveBeenCalledWith('queued for shared group', undefined, false,
+    expect.objectContaining({eventId: expect.any(Uint8Array), originId: expect.any(Uint8Array), seq: 2}));
+  expect(internal.pendingLocalText).toEqual([]);
+});

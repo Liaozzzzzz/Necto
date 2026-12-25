@@ -93,7 +93,7 @@ export function DeviceDetail({
   onBack: () => void;
 }) {
   const {showToast} = useAppToast();
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeMode, setRemoveMode] = useState<'server' | 'local' | null>(null);
   const [removing, setRemoving] = useState(false);
   const id = deviceId.toLowerCase();
   const peerPermission = snapshot.peerPermissions?.[id];
@@ -202,12 +202,14 @@ export function DeviceDetail({
   };
 
   const remove = async () => {
-    if (removing) return;
+    if (removing || !removeMode) return;
     setRemoving(true);
     try {
-      await runtime.revokeDevice(id);
-      setConfirmRemove(false);
-      showToast(canRemoveServer
+      if (removeMode === 'server') await runtime.removeServerAccess(id);
+      else await runtime.unpairLocalDevice(id);
+      const mode = removeMode;
+      setRemoveMode(null);
+      showToast(mode === 'server'
         ? `已移除 ${name} 的服务器访问${canRemoveLocal ? '；局域网直连仍保留。' : '。'}`
         : `已解除与 ${name} 的局域网直连。`);
       onBack();
@@ -370,24 +372,34 @@ export function DeviceDetail({
         是否可以向所有设备发送或接收剪贴板、文件，统一在「设置 → 同步权限」中配置。
       </Text>
 
-      <Button
-        label={canRemoveServer ? '移除服务器访问' : '解除局域网直连'}
-        variant="danger"
-        onPress={() => setConfirmRemove(true)}
-        style={styles.removeButton}
-      />
+      {canRemoveServer ? (
+        <Button
+          label="移除服务器访问"
+          variant="danger"
+          onPress={() => setRemoveMode('server')}
+          style={styles.removeButton}
+        />
+      ) : null}
+      {canRemoveLocal ? (
+        <Button
+          label="解除局域网直连"
+          variant="danger"
+          onPress={() => setRemoveMode('local')}
+          style={styles.removeButton}
+        />
+      ) : null}
 
       <ConfirmDialog
-        visible={confirmRemove}
-         title={canRemoveServer ? `移除 ${name} 的服务器访问？` : `解除与 ${name} 的局域网直连？`}
-         description={canRemoveServer
+        visible={removeMode !== null}
+         title={removeMode === 'server' ? `移除 ${name} 的服务器访问？` : `解除与 ${name} 的局域网直连？`}
+         description={removeMode === 'server'
            ? '该设备将无法再通过服务器访问本机内容，服务器设备网络密钥会更新。同一设备的局域网直连不受影响，仍需单独解除。已经收到的内容不会被远程擦除。此操作无法撤销。'
            : '只会解除这台手机与该设备之间的局域网直连，并删除该本地配对；服务器设备网络及其他配对不受影响。已经收到的内容不会被远程擦除。此操作无法撤销。'}
         confirmLabel={removing ? '正在移除…' : '确认移除'}
         busy={removing}
         onConfirm={() => void remove()}
         onCancel={() => {
-          if (!removing) setConfirmRemove(false);
+          if (!removing) setRemoveMode(null);
         }}
       />
     </>

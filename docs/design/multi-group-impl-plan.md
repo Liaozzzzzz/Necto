@@ -221,7 +221,7 @@
 ### 4.3 解除流程（设计 §11.2）
 
 - 本机解除：删组行、组成员、该组 outbox/deliveries、keystore 组密钥；`item_groups` 剔除该组；best-effort 通知（旧组密钥封装，对端收到即同样清理）；
-- 解除通知的 wire 规格见设计 A.11（envelope-body Revoke，target 校验，裸控制帧不得删数据）。**对端未完成**：core-ts 目前仍按旧本地组 v1 语义处置控制帧 Revoke（`device_session.ts` 的 `localOnlyGroup`/`localGroupIds`/roster 交换均为 v1 残留），不处理 envelope-body 解除通知——见文末复核欠账 Q1；
+- 解除通知的 wire 规格见设计 A.11（envelope-body Revoke，target 校验，裸控制帧不得删数据）。Go 与 core-ts 均已按此收发并校验；裸控制帧 Revoke 不再触发删除。core-ts 仍保留 `localOnlyGroup` roster 与旧 ClipPin 兼容代码，清理项见文末 Q1；
 - 对端残留时：其后续消息在本机因"组不存在"被拒（`settleUnusable`），对端 UI 提示需本机解除（§16 边界，文案见 Phase 5）。
 
 ### 4.4 旧本地组处置（决策 #10，无迁移代码）
@@ -275,8 +275,8 @@
 
 | # | 欠账 | 依据 | 优先级 |
 |---|---|---|---|
-| Q1 | 移动端/core-ts 处理 A.11 envelope 解除通知；控制帧 Revoke 改为不删数据；删 v1 残留（`localOnlyGroup` roster 交换、`sendClipPin`/`onClipPin` 等 3.5 死代码）；TS 对退役消息按 Go 口径"拒收+原因"而非静默丢弃 | 设计 A.2/A.11、计划 3.5/4.3 | **P1（跨端协议缺口）** |
-| Q2 | `MsgItemState` body 与 `FileOffer.origin_id` 黄金向量 + Go↔TS 互解测试；`core/itemstate` 补单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **P1（协议冻结债）** |
+| Q1 | **部分完成**：A.11 envelope 解除通知与裸 Revoke 不删数据已落地；仍剩 v1 残留（`localOnlyGroup` roster 交换、`sendClipPin`/`onClipPin` 等死代码）和退役消息"拒收+原因"清理 | 设计 A.2/A.11、计划 3.5/4.3 | **P1（跨端协议缺口）** |
+| Q2 | **已完成**：`itemstate-01.json`、`fileoffer-01.json` 黄金向量与 Go/TS 双向 round-trip 测试；`core/itemstate` 单测 | 设计 A.8"以黄金向量定稿"、计划 2.1/3.1 | **已完成（2026-12-25）** |
 | Q3 | 破坏性升级验收测试（`b791157` 旧库 → 未配对启动）；`GetHubBinding` groups 主源回归测试（本轮刚修复 32/16 字节判定，此前恒读 meta） | 计划 1.1 测试项、1.4 | P2 |
 | Q4 | §15 测试矩阵缺口：15-5 并发收敛 property 测试；15-3"先置顶→第二组补发"时序；15-6 本地 outbox 跨重启（Go 端）；15-8 撤销后本地组继续；15-9 三台拒入/重配对新组；15-10/13 不回填；假组基建扩到 1 共享 + 2 本地、3 设备（15-1） | 设计 §15、计划 Phase 3/4 验收、2.6/5.3 | P2 |
 | Q5 | 删除 `SaveHubBinding/GetHubBinding` 兼容壳与 meta 双写（1.4 未收尾）；peers 从建表迁移中移除；存储层零值 group_id 占位收紧（outbox/deliveries/seen 拒绝全零组、`isSharedGroupID` 的零组兼容加退出计划）；`remote.go` "无 origin_id 以 event_id 顶替"回退移除、收敛进测试 helper | 计划 1.4、设计不变量 1/7、§12.1 | P2 |

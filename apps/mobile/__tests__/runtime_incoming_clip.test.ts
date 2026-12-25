@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {ClipKind, type DeviceClipRecord, type DeviceFileRecord, type ItemState} from '@necto/core-ts';
+import {
+  ClipKind, ItemStateOp, encodeBase64, generateIdentity,
+  type DeviceClipRecord, type DeviceFileRecord, type ItemState,
+} from '@necto/core-ts';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -200,6 +203,65 @@ test('a repeated sensitive event does not add a duplicate history row', async ()
 
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(native.writeClipboard).not.toHaveBeenCalled();
+});
+
+test('ItemState targets a received item group by its canonical hex id and can resend it', async () => {
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  const groupIdBytes = new Uint8Array(16).fill(0x51);
+  const groupId = encodeBase64(groupIdBytes);
+  const group = {
+    id: groupId, kind: 'shared' as const,
+    binding: {
+      url: 'wss://nas.example/ws/v1', deviceId: encodeBase64(identity.deviceId),
+      ed25519Public: encodeBase64(identity.ed25519Public), groupId,
+    },
+    state: {
+      nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
+    },
+  };
+  const internal = runtime as unknown as {
+    identity: unknown;
+    groups: unknown[];
+    primaryGroupId: string | null;
+    session: {sendItemState: jest.Mock; devices(): unknown[]};
+    sendItemStateToGroup: jest.Mock;
+    resendCurrentItemStateToGroup(
+      state: {originDevice: string; originId: string; pinLamport: number; pinAction: string;
+        pinned: boolean; pinActor: string; groups: string[]},
+      groupId: string,
+    ): Promise<void>;
+  };
+  internal.identity = identity;
+  internal.groups = [group];
+  internal.primaryGroupId = groupId;
+  internal.session = {sendItemState: jest.fn(async () => undefined), devices: () => []};
+  internal.sendItemStateToGroup = jest.fn(async () => true);
+  await handle(runtime, incoming({
+    origin: identity.deviceId, groupId: groupIdBytes,
+    originId: new Uint8Array(16).fill(0x52), contentId: new Uint8Array(32).fill(0x53),
+    text: 'address this item by group', sensitive: false, createdAtMs: Date.now(),
+  }));
+  internal.sendItemStateToGroup = jest.fn(async () => true);
+  const synced = await (runtime as unknown as {
+    broadcastItemState(entry: unknown, op: number): Promise<boolean>;
+  }).broadcastItemState(runtime.getSnapshot().history[0], ItemStateOp.Pin);
+  expect(synced).toBe(true);
+  expect(internal.session.sendItemState).toHaveBeenCalledWith(
+    expect.objectContaining({op: ItemStateOp.Pin, originId: new Uint8Array(16).fill(0x52)}),
+    expect.objectContaining({groupId: groupIdBytes}),
+  );
+  const state = Object.values((runtime as unknown as {
+    itemStates: Record<string, {
+      groups: string[]; originDevice: string; originId: string; pinned: boolean;
+      pinLamport: number; pinActor: string; pinAction: string;
+    }>;
+  }).itemStates)[0];
+  expect(state.groups).toEqual(['51'.repeat(16)]);
+
+  internal.sendItemStateToGroup = jest.fn(async () => true);
+  await internal.resendCurrentItemStateToGroup(state as never, '51'.repeat(16));
+  expect(internal.sendItemStateToGroup).toHaveBeenCalledTimes(1);
 });
 
 test('the same file item through two groups is saved once and unions groups', async () => {

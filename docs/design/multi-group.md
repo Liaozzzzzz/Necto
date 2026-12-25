@@ -208,13 +208,16 @@ C 从 S 收到 → 应用置顶
   ```
   ItemState {
       origin_id     16 B
+      origin_device 16 B       （CBOR 字段 6；补发其他设备的动作时必须携带原件）
       op            pin | unpin | read | delete
       lamport       u64
-      actor         device_id   （可省略，取信封 sender；写进 body 便于签名一致）
+      actor         device_id   （CBOR 字段 4；空值取信封 sender；补发时保留原 actor）
       action_id     16 B        （本次用户动作唯一；同一动作发多组的各信封共用）
   }
   ```
   - 取代现有 `MsgClipPin` / `MsgClipDelete`；它们现在引用本地 `event_id` 且广播给所有在线设备，不适合多组。已读（`read`）预留同一类型。
+  - 状态补发/重放由当前设备发信封时，信封 `sender` 是补发者，`actor` 仍是原始动作的执行者；接收端不能要求 `actor == sender`。
+  - `origin_device` 省略时仅能回退为信封 `sender`（兼容发起者自己操作的情况）；跨设备补发必须保留原 `origin_device`，否则会寻址到错误的 item。
   - 同一个 `action_id` 经多组到达同一设备时只应用一次。
 - ack / delivery ack / key grant / revoke 等原有消息语义不变，但都按 `group_id` 作用域处理：ack 只确认该组的 `msg_id`。
 
@@ -551,7 +554,7 @@ CREATE TABLE tombstones (
 
 - 台账主键、状态机与跨设备对账以 `(msg_id, peer_id)` 为权威（A.5 不变）；设备级投递状态 = 同一 item 发往该设备各组 copy 的 delivery 行按 A.3 归并。
 - `event_id` 保留为**本地 join 列**：item 的本地历史视图行 id 仍是 `event_id`（§12 clip_events 条、计划 2.2"UI 读路径零改动"决策），发送端历史/投递 UI 以它为 item→delivery 行的查询键；设计不提供其它替代路径，故撤回"退役"表述。
-- `event_id` 不得出现在任何 wire 字段、不得用于跨设备去重或状态判定。item 的跨设备身份永远只有 `(origin_device, origin_id)`。
+- 为保持现有剪贴板线格式，`ClipPut`/`ClipAck` 的字段 1 仍携带 `event_id`，用于把同一发送端事件的 ACK 和本地历史行关联起来；它不得用于跨设备 item 身份、去重或状态判定。item 的跨设备身份永远只有 `(origin_device, origin_id)`。
 
 ### A.13 墓碑保留边界（定稿 §10 公式）
 
