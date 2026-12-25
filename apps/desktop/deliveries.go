@@ -89,6 +89,7 @@ func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, erro
 func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery) desktopDelivery {
 	out := desktopDelivery{PeerID: peerID, PeerName: peerName}
 	var queued, sent, expired, failed, rejected, acked, stored, skipped bool
+	expiredRows := 0
 	for _, row := range rows {
 		switch row.State {
 		case localstore.DeliveryQueued:
@@ -106,6 +107,7 @@ func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery
 		case localstore.DeliveryFailed:
 			if strings.Contains(strings.ToLower(row.LastError), "expired") {
 				expired = true
+				expiredRows++
 			} else {
 				failed = true
 			}
@@ -134,7 +136,7 @@ func aggregateDeliveryCopies(peerID, peerName string, rows []localstore.Delivery
 		out.State = "queued"
 	case sent:
 		out.State = "sent"
-	case expired && (acked || stored || skipped || rejected):
+	case expired && expiredRows < len(rows):
 		out.State = "partial_expired"
 		out.Reason = "部分副本已过期"
 	case expired:

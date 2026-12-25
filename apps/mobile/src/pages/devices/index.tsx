@@ -18,6 +18,7 @@ import {
 import {C} from '@/constants/theme';
 import {errorText, hexOf, platformLabel, shortId} from '@/utils';
 import {ui} from '@/styles/common.styles';
+import {PairingCard} from '@/pages/onboarding';
 import styles from './styles';
 
 function platformGlyph(platform: number): string {
@@ -183,10 +184,6 @@ export function DevicesPage({
 
   const reconnect = async () => {
     if (reconnecting || snapshot.phase === 'paused') return;
-    if (snapshot.localOnly) {
-      showToast('本地配对不再支持绑定服务器；请先解除本地配对，再加入服务器设备网络。', 'danger');
-      return;
-    }
     setReconnecting(true);
     setError(null);
     try {
@@ -307,19 +304,15 @@ export function DevicesPage({
         {snapshot.error ? <ErrorBanner message={snapshot.error} /> : null}
         {error ? <ErrorBanner message={error} /> : null}
 
-        <Button
-          label={
-            reconnecting
-              ? '正在重连…'
-              : snapshot.localOnly
-              ? '连接服务器'
-              : '立即重连'
-          }
-          variant="secondary"
-          disabled={reconnecting || snapshot.phase === 'paused'}
-          onPress={() => void reconnect()}
-          style={styles.fullButton}
-        />
+        {!snapshot.localOnly ? (
+          <Button
+            label={reconnecting ? '正在重连…' : '立即重连'}
+            variant="secondary"
+            disabled={reconnecting || snapshot.phase === 'paused'}
+            onPress={() => void reconnect()}
+            style={styles.fullButton}
+          />
+        ) : null}
         {snapshot.phase === 'paused' ? (
           <Text style={ui.footnote}>
             同步已暂停。请到“总览”或“设置”恢复同步。
@@ -499,6 +492,7 @@ export function DevicesPage({
       </Panel>
 
       <AddDevicePanel snapshot={snapshot} />
+      <PairingCard onPaired={() => undefined} />
       <ServerBindDialog
         visible={bindOpen}
         busy={bindBusy}

@@ -50,6 +50,13 @@ func TestDeliveryCopiesAggregatePerDevice(t *testing.T) {
 		t.Fatalf("aggregated delivery = %+v", got)
 	}
 	rows = []localstore.Delivery{
+		{PeerID: peer, State: localstore.DeliveryFailed, LastError: "delivery retry window expired"},
+		{PeerID: peer, State: localstore.DeliveryFailed, LastError: "peer rejected"},
+	}
+	if got := aggregateDeliveryCopies(hexID(peer), "Phone", rows); got.State != "partial_expired" {
+		t.Fatalf("expired + failed copies = %+v, want partial_expired", got)
+	}
+	rows = []localstore.Delivery{
 		{PeerID: peer, State: localstore.DeliveryAcked, Attempts: 2},
 		{PeerID: peer, State: localstore.DeliverySkipped, Attempts: 1},
 	}

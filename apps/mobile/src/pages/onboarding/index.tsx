@@ -50,7 +50,7 @@ function pairingErrorText(caught: unknown): string {
     : '配对失败，请检查配对码和网络后重试。';
 }
 
-function PairingCard({onPaired}: {onPaired: () => void}) {
+export function PairingCard({onPaired}: {onPaired: () => void}) {
   const [uri, setUri] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -151,7 +151,7 @@ function PairingCard({onPaired}: {onPaired: () => void}) {
   return (
     <View style={styles.card}>
       <Text style={ui.eyebrow}>PAIR · 配对</Text>
-      <Text style={styles.cardTitle}>连接这台手机到服务器</Text>
+      <Text style={styles.cardTitle}>加入一个设备网络</Text>
       <Text style={styles.body}>
         在已配对的手机或电脑上打开
         Necto，进入“设备”页生成配对码，然后扫描屏幕二维码，或复制配对码粘贴到下方。同一

@@ -505,6 +505,32 @@ func (s *Service) handleFileEnvelope(ctx context.Context, env envelope.Envelope,
 }
 
 func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, offer transfer.FileOffer) error {
+	if offer.Mode == transfer.ModeDrop && len(offer.OriginID) == 16 {
+		// Existing-item handling runs before policy/backlog/autoAccept: a later
+		// group copy must only union the group and replay state, even if the
+		// receiver has since disabled auto-accept or considers this a backlog
+		// delivery. The content itself is already present.
+		if item, itemErr := s.store.GetItem(ctx, env.Sender, offer.OriginID); itemErr == nil {
+			if !bytes.Equal(item.ContentID, fileOfferContentID(offer)) {
+				return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "content_id mismatch for item")
+			}
+			added, addErr := s.store.AddItemGroup(ctx, env.Sender, offer.OriginID, env.GroupID, s.now().UnixMilli())
+			if addErr != nil {
+				return addErr
+			}
+			if added {
+				if perr := s.applyPendingItemStates(ctx, env.Sender, offer.OriginID, s.now().UnixMilli()); perr != nil {
+					return perr
+				}
+				if rerr := s.resendItemStateOnGroupJoin(ctx, env.Sender, offer.OriginID, env.GroupID); rerr != nil {
+					s.logger.Debug("resend state to duplicate file group failed", "error", rerr)
+				}
+			}
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "duplicate item; group recorded")
+		} else if !errors.Is(itemErr, localstore.ErrNotFound) {
+			return itemErr
+		}
+	}
 	if offer.Mode == transfer.ModeDrop {
 		allowed, err := s.contentReceiveAllowed(ctx, env.Sender, protocol.ContentTypeFile)
 		if err != nil {
@@ -541,30 +567,6 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 			reason = "auto accept disabled"
 		}
 		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, reason)
-	}
-	if offer.Mode == transfer.ModeDrop && len(offer.OriginID) == 16 {
-		// A second group's copy of an already-known file item only records the
-		// new delivery group. It must not create another transfer/history row.
-		if item, itemErr := s.store.GetItem(ctx, env.Sender, offer.OriginID); itemErr == nil {
-			if !bytes.Equal(item.ContentID, fileOfferContentID(offer)) {
-				return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "content_id mismatch for item")
-			}
-			added, addErr := s.store.AddItemGroup(ctx, env.Sender, offer.OriginID, env.GroupID, s.now().UnixMilli())
-			if addErr != nil {
-				return addErr
-			}
-			if added {
-				if perr := s.applyPendingItemStates(ctx, env.Sender, offer.OriginID, s.now().UnixMilli()); perr != nil {
-					return perr
-				}
-				if rerr := s.resendItemStateOnGroupJoin(ctx, env.Sender, offer.OriginID, env.GroupID); rerr != nil {
-					s.logger.Debug("resend state to duplicate file group failed", "error", rerr)
-				}
-			}
-			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "duplicate item; group recorded")
-		} else if !errors.Is(itemErr, localstore.ErrNotFound) {
-			return itemErr
-		}
 	}
 	var syncState *incomingSyncState
 	if offer.Mode != transfer.ModeDrop {
