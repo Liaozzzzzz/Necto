@@ -484,9 +484,17 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		return nil, err
 	}
 	groupKinds := map[string]localstore.GroupKind{}
-	if gs, gerr := a.store.ListGroups(ctx, false); gerr == nil {
+	pendingGroups := map[string]struct{}{}
+	if gs, gerr := a.store.ListGroups(ctx, true); gerr == nil {
 		for _, g := range gs {
-			groupKinds[string(g.GroupID)] = g.Kind
+			if g.State == localstore.GroupPending {
+				// Invitation-only local groups are not device networks yet.
+				pendingGroups[string(g.GroupID)] = struct{}{}
+				continue
+			}
+			if g.State == localstore.GroupActive {
+				groupKinds[string(g.GroupID)] = g.Kind
+			}
 		}
 	}
 	a.mu.RLock()
@@ -509,6 +517,7 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 	if err != nil {
 		return nil, err
 	}
+	nowMs := a.now().UnixMilli()
 	out := make([]desktopDevice, 0, len(devices)+1)
 	out = append(out, desktopDevice{
 		DeviceID: localID, Name: cfg.Device.Name, Platform: localPlatform(),
@@ -518,12 +527,25 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		if hexID(d.DeviceID) == localID {
 			continue
 		}
+		if len(d.Groups) > 0 {
+			visible := false
+			for _, gid := range d.Groups {
+				if _, pending := pendingGroups[string(gid)]; !pending {
+					visible = true
+					break
+				}
+			}
+			if !visible {
+				continue
+			}
+		}
 		perms, permErr := a.store.GetPeerPermissions(ctx, d.DeviceID)
 		if permErr != nil {
 			perms = localstore.DefaultPeerPermissions(d.DeviceID)
 		}
 		serverOnline := onlinePeers[string(d.DeviceID)]
 		directOnlineNow := directOnline[string(d.DeviceID)]
+		lanPresenceNow := a.lanPresenceFresh(hexID(d.DeviceID), nowMs)
 		lanDiscoveredNow := lanDiscovered[hexID(d.DeviceID)]
 		viaServer, viaLAN := false, false
 		for _, gid := range d.Groups {
@@ -537,8 +559,9 @@ func (a *DesktopApp) GetDevices() ([]desktopDevice, error) {
 		out = append(out, desktopDevice{
 			DeviceID: hexID(d.DeviceID), Name: d.Name, Platform: d.Platform,
 			// mDNS discovery is only a reachability hint. A device is online
-			// only when an authenticated hub/direct session is actually live.
-			Online:       serverOnline || directOnlineNow,
+			// while an authenticated hub/direct session is live, or a recent
+			// pinned LAN Ping/Pong probe succeeded.
+			Online:       serverOnline || directOnlineNow || lanPresenceNow,
 			ServerOnline: serverOnline, DirectOnline: directOnlineNow,
 			LanDiscovered: lanDiscoveredNow,
 			JoinedAtMs:    d.JoinedAtMs, LastSeenMs: d.LastSeenMs,

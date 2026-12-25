@@ -379,6 +379,7 @@ func (a *DesktopApp) setLanAddresses(next map[string]string) {
 	// fresh status whenever discovery changes the set.
 	a.notifyStatus()
 	a.kickLanFallback()
+	a.kickLanPresence()
 }
 
 // lanCandidateIDs returns the sorted Necto device ids currently seen on the
@@ -519,6 +520,12 @@ func (a *DesktopApp) ProbeLanPeer(deviceID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := lanProbeDial(ctx, rt.identity, peer, address); err != nil {
+		if errors.Is(err, errLanPeerDissolved) {
+			// The manual probe found the same durable evidence as the
+			// background one: the peer removed this pairing. Drop the
+			// local group so both device lists converge.
+			a.dissolveLocalGroupsWith(context.Background(), rawID)
+		}
 		return false, err
 	}
 	a.markLanSuccess(idHex, time.Now().UnixMilli())
@@ -537,6 +544,9 @@ func dialLanClient(ctx context.Context, id *identity.Identity, peer localstore.P
 		ExpectedServerID: append([]byte(nil), peer.DeviceID...),
 		Capabilities:     service.LanPeerCapabilities,
 		HandshakeTimeout: 2 * time.Second,
+		// A peer that dropped this device answers needs_pairing instead of
+		// killing the handshake, which the probe reports as a dissolved pair.
+		AdvertiseIdentity: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("局域网直连握手失败：%w", err)
@@ -557,6 +567,12 @@ func dialLanPeer(ctx context.Context, id *identity.Identity, peer localstore.Pee
 		return err
 	}
 	defer func() { _ = client.Close() }()
+	if client.Result().NeedsPairing {
+		// The pinned identity handshake succeeded, but the peer's listener
+		// fell back to pairing mode: it no longer lists this device as a
+		// member, so the local pair is gone on its side.
+		return errLanPeerDissolved
+	}
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
 		return fmt.Errorf("局域网直连：生成探测随机数失败：%w", err)
@@ -796,14 +812,21 @@ func (a *DesktopApp) runLanFallback(ctx context.Context, kick <-chan struct{}) {
 	drain()
 	ticker := time.NewTicker(lanFallbackTick)
 	defer ticker.Stop()
+	presenceTicker := time.NewTicker(lanPresenceInterval)
+	defer presenceTicker.Stop()
+	a.probeLocalGroupPresence(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-kick:
 			drain()
+		case <-a.lanPresenceKick:
+			a.probeLocalGroupPresence(ctx)
 		case <-ticker.C:
 			drain()
+		case <-presenceTicker.C:
+			a.probeLocalGroupPresence(ctx)
 		}
 	}
 }

@@ -198,6 +198,7 @@ type DesktopApp struct {
 	lanFallbackCancel context.CancelFunc
 	lanFallbackDone   chan struct{}
 	lanFallbackKick   chan struct{}
+	lanPresenceKick   chan struct{}
 
 	// pendingNotifications holds mirrored phone notifications in memory only
 	// until the WebView drains them through GetPendingNotifications.
@@ -240,11 +241,12 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		return nil, err
 	}
 	a := &DesktopApp{
-		configPath: configPath,
-		store:      st,
-		clipboard:  clipboardBackendFn(),
-		now:        time.Now,
-		cfg:        cfg,
+		configPath:      configPath,
+		store:           st,
+		clipboard:       clipboardBackendFn(),
+		now:             time.Now,
+		cfg:             cfg,
+		lanPresenceKick: make(chan struct{}, 1),
 	}
 	a.loadLanLastSuccess(ctx)
 	// The protocol DeviceId must be the one derived from the Ed25519 identity.
