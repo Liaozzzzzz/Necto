@@ -16,7 +16,6 @@ import { PageHeader } from "../components/PageHeader";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MessageDialog } from "../components/MessageDialog";
 import { JoinSasDialog } from "../components/JoinSasDialog";
-import { LanCandidatesNotice } from "../components/LanCandidatesNotice";
 import { CONTENT_MASK_ALL, CONTENT_TYPES, contentLabels, maskAllows } from "../lib/content";
 
 interface DevicesPageProps {
@@ -88,10 +87,20 @@ function DeviceRow({
             <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">本机</span>
           )}
           {!device.local && device.via_server && (
-            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">通过服务器</span>
+            <span
+              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted"
+              title="这台设备通过服务器配对"
+            >
+              服务器配对
+            </span>
           )}
           {!device.local && device.via_lan && (
-            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted">局域网直连</span>
+            <span
+              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[9.5px] font-medium text-muted"
+              title="这台设备通过局域网扫描配对"
+            >
+              局域网配对
+            </span>
           )}
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-faint">
@@ -105,11 +114,11 @@ function DeviceRow({
                 type="button"
                 className="text-moss underline decoration-dotted underline-offset-2 hover:text-pine-700 disabled:opacity-50"
                 disabled={lanProbing}
-                title={`局域网地址 ${device.lan_address}${device.lan_last_success_ms ? ` · 上次成功 ${formatDateTime(device.lan_last_success_ms)}` : ""} · 点击测试局域网直连`}
+                title="测试局域网直连"
                 aria-label={`测试局域网直连 ${device.name || "未命名设备"}`}
                 onClick={() => onProbeLan(device)}
               >
-                {lanProbing ? "正在检测…" : "局域网直连 · 测试"}
+                {lanProbing ? "正在检测…" : "测试局域网直连"}
               </button>
             </>
           )}
@@ -130,12 +139,10 @@ function DeviceRow({
               <span>·</span>
               <span>
                 {device.server_online && device.direct_online
-                  ? "服务器与局域网均已连接"
-                  : device.direct_online
-                    ? "已通过局域网连接"
-                    : device.server_online
-                      ? "已通过服务器连接"
-                      : "已在局域网发现"}
+                  ? "当前连接：服务器与局域网均已连接"
+                  : device.server_online
+                    ? "当前连接：服务器"
+                    : "当前连接：局域网"}
               </span>
             </>
           )}
@@ -302,9 +309,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
-  const [creatingLocal, setCreatingLocal] = useState(false);
   const [pairingLAN, setPairingLAN] = useState<string | null>(null);
-  const [invitingLAN, setInvitingLAN] = useState<string | null>(null);
   const [pending, setPending] = useState<DesktopPairingPending[]>([]);
   const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
   const [pairRequestBusy, setPairRequestBusy] = useState(false);
@@ -312,7 +317,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
-  const [lanProbing, setLanProbing] = useState<string | null>(null);
   const [hideOffline, setHideOffline] = useState(() => {
     try {
       return window.localStorage.getItem("necto.hideOffline") === "1";
@@ -320,6 +324,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       return false;
     }
   });
+  const [lanProbing, setLanProbing] = useState<string | null>(null);
   const [permissionDeviceID, setPermissionDeviceID] = useState<string | null>(null);
   const [permissionBusyKey, setPermissionBusyKey] = useState("");
   const baselineCount = useRef(0);
@@ -508,35 +513,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     }
   }
 
-  async function handleCreateLocalGroup() {
-    if (creatingLocal) return;
-    setCreatingLocal(true);
-    try {
-      await desktop.createLocalGroup();
-      await onRefreshStatus();
-      onToast("已创建仅局域网设备网络。请生成配对码，让同一局域网内的另一台设备加入。", "success");
-    } catch (caught) {
-      onToast(errorText(caught), "danger");
-    } finally {
-      setCreatingLocal(false);
-    }
-  }
-
-  async function handleCreateLocalInvite() {
-    if (creatingLocal) return;
-    setCreatingLocal(true);
-    try {
-      await desktop.createLocalGroup();
-      await onRefreshStatus();
-      await handleInvite();
-      onToast("已创建新的局域网配对，请让同一局域网内的另一台设备扫描或粘贴配对码。", "success");
-    } catch (caught) {
-      onToast(errorText(caught), "danger");
-    } finally {
-      setCreatingLocal(false);
-    }
-  }
-
   async function handlePairLAN(lan: DesktopStatus["lan_devices"][number]) {
     if (pairingLAN) return;
     setPairingLAN(lan.device_id);
@@ -587,20 +563,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       setPending([]);
       setInvite(next);
       setNow(Date.now());
-  }
-
-  async function handleInviteLAN(lan: DesktopStatus["lan_devices"][number]) {
-    if (invitingLAN) return;
-    setInvitingLAN(lan.device_id);
-    try {
-      const next = await desktop.inviteLanDiscovered(lan.device_id);
-      adoptInvitation(next);
-      onToast("已向局域网设备发出配对邀请；对方确认后，请在这里核对 6 位验证码。", "success");
-    } catch (caught) {
-      onToast(errorText(caught), "danger");
-    } finally {
-      setInvitingLAN(null);
-    }
   }
 
   async function copyInvite() {
@@ -682,12 +644,14 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const local = devices.find((device) => device.local);
   const onlinePeers = devices.filter((device) => !device.local && device.online).length;
   const localOnly = Boolean(status.local_only);
+  const hasSharedGroup = status.paired && !localOnly;
   const localOnline = localOnly && onlinePeers > 0;
   const lanDevices = status.lan_devices ?? [];
   const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
+  const remoteDevices = devices.filter((device) => !device.local);
   const visibleDevices = hideOffline
-    ? devices.filter((device) => device.local || device.online)
-    : devices;
+    ? remoteDevices.filter((device) => device.online)
+    : remoteDevices;
   const permissionDevice = permissionDeviceID
     ? devices.find((device) => device.device_id === permissionDeviceID) ?? null
     : null;
@@ -718,7 +682,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         }
         description={
           status.paired
-            ? "在这里管理已配对的设备、连接状态和配对码；发送内容请前往“主动发送”，查看记录请前往“历史”。"
+            ? "在这里管理已配对设备、当前连接方式和配对码；发送内容请前往“主动发送”，查看记录请前往“历史”。"
             : "从已配对的设备获取配对码，粘贴到下方完成配对。"
         }
       />
@@ -814,6 +778,34 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             </div>
           </dl>
           {status.sync_note && <p className="mt-4 text-[11px] leading-relaxed text-faint">{status.sync_note}</p>}
+          {!hasSharedGroup && (
+            <div className="mt-4 border-t border-line/60 pt-4">
+              <p className="text-[11.5px] font-semibold text-ink-soft">连接服务器</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                使用已连接服务器的设备生成的配对码，把当前设备加入服务器。加入后会自动同步，不需要重启。
+              </p>
+              <label htmlFor="connect-server-uri" className="mt-3 block text-xs font-semibold text-ink-soft">
+                服务器配对码
+              </label>
+              <textarea
+                id="connect-server-uri"
+                value={uri}
+                onChange={(event) => setUri(event.target.value)}
+                placeholder="粘贴服务器配对码"
+                className={cn(inputClass, "mt-2 min-h-[88px] resize-y font-mono text-[11px] leading-[1.7]")}
+                disabled={joining}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button type="button" className={buttonPrimary} onClick={() => void handleJoin()} disabled={joining || !uri.trim()}>
+                  <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
+                  {joining ? "正在连接…" : "连接服务器"}
+                </button>
+                <span className="text-[11px] text-muted">需要对方提供服务器配对码。</span>
+              </div>
+            </div>
+          )}
           {status.paired && !localOnly && (
             <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
               <button
@@ -831,104 +823,114 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         </section>
       </div>
 
-      <section className={cn(panel, "mt-5 p-6")} aria-labelledby="pair-join-title">
-          <p className={eyebrow}>PAIR · 加入设备网络</p>
-          <h2 id="pair-join-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-            粘贴可信设备给出的配对码
-          </h2>
-          <p className="mt-2 max-w-[720px] text-[12px] leading-relaxed text-muted">
-            在已配对的手机或电脑上打开“设备”页，生成并复制配对码，粘贴到下方。同一 Wi-Fi 内即使服务器暂时离线也可以配对。配对码有效期 5 分钟，只能使用一次。
+      <section className={cn(panel, "mt-5 overflow-hidden")}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
+          <div>
+            <p className={eyebrow}>PEERS · 设备列表</p>
+            <h2 className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
+              {remoteDevices.length > 0
+                ? hideOffline
+                  ? `显示 ${visibleDevices.length} / ${remoteDevices.length} 台设备`
+                  : `${remoteDevices.length} 台设备`
+                : loading ? "正在读取…" : "还没有设备"}
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {status.paired && (
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={!status.online || securityBusy}
+                onClick={() => setSecurityAction({ kind: "rotate" })}
+              >
+                <Icon name="refresh" size={13} />
+                更新密钥
+              </button>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
+              <Icon name="shield" size={12} />
+              {status.paired ? "端到端加密" : "加入后可同步"}
+            </span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
+              <input
+                type="checkbox"
+                checked={hideOffline}
+                onChange={(event) => setHideOffline(event.target.checked)}
+              />
+              隐藏离线设备
+            </label>
+          </div>
+        </div>
+        <div className="px-5 py-5">
+          <p className="mb-4 max-w-[760px] text-[11.5px] leading-relaxed text-muted">
+            设备后的徽标标记它的配对方式：<strong className="font-semibold text-ink-soft">服务器配对</strong>或
+            <strong className="font-semibold text-ink-soft">局域网配对</strong>；下方同时显示当前是通过服务器还是局域网连接。
           </p>
-          {!status.revoked && (
-            <LanCandidatesNotice candidates={status.lan_candidates} className="mt-4" />
-          )}
-          {status.lan_devices.length > 0 && (
-            <ul className="mt-3 grid gap-2 md:grid-cols-2" aria-label="可点击配对的局域网设备">
-              {status.lan_devices.map((lan) => (
-                <li
-                  key={lan.device_id}
-                  className="flex items-center gap-3 rounded-xl border border-line/70 bg-paper px-3.5 py-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[10px] text-faint" title={lan.device_id}>
-                      {shortDeviceId(lan.device_id)}
-                    </p>
-                    <p className="mt-0.5 break-all font-mono text-[10px] text-muted">{lan.address}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className={buttonSecondary}
-                    disabled={pairingLAN !== null}
-                    onClick={() => void handlePairLAN(lan)}
-                    aria-label={`通过局域网与设备 ${shortDeviceId(lan.device_id)} 配对`}
-                  >
-                    {pairingLAN === lan.device_id ? "正在配对…" : "配对"}
-                  </button>
-                </li>
+          {remoteDevices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
+              <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="devices" size={25} /></span>
+              <p className="mt-4 font-display text-[20px] font-semibold text-ink">无法读取设备列表</p>
+              <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">请重试；配对新设备后，这里会显示设备名称、平台和在线状态。</p>
+            </div>
+          ) : visibleDevices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
+              <p className="font-display text-[20px] font-semibold text-ink">当前没有在线的其他设备</p>
+              <p className="mt-1.5 text-[11.5px] text-muted">离线设备仍然保留，关闭过滤即可查看。</p>
+              <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={() => setHideOffline(false)}>
+                显示离线设备
+              </button>
+            </div>
+          ) : (
+            <ul className="grid gap-2.5 md:grid-cols-2">
+              {visibleDevices.map((device) => (
+                <DeviceRow
+                  key={device.device_id}
+                  device={device}
+                  lanProbing={lanProbing === device.device_id}
+                  onProbeLan={probeLan}
+                  onEditPermissions={(target) =>
+                    setPermissionDeviceID((current) => current === target.device_id ? null : target.device_id)
+                  }
+                  onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
+                  onUnpairLocal={(target) => void unpairLocal(target)}
+                />
               ))}
             </ul>
           )}
-          <div className="mt-4 flex flex-col gap-3">
-            <label htmlFor="pair-uri" className="text-xs font-semibold text-ink-soft">配对码</label>
-            <textarea
-              id="pair-uri"
-              value={uri}
-              onChange={(event) => setUri(event.target.value)}
-              placeholder="粘贴配对码"
-              className={cn(inputClass, "min-h-[108px] resize-y font-mono text-[11px] leading-[1.7]")}
-              disabled={joining}
-              spellCheck={false}
-              autoComplete="off"
+          {permissionDevice && (
+            <ContentPermissionPanel
+              device={permissionDevice}
+              busyKey={permissionBusyKey}
+              onToggle={(device, type, direction) => void togglePermission(device, type, direction)}
+              onClose={() => setPermissionDeviceID(null)}
             />
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className={buttonPrimary} onClick={() => void handleJoin()} disabled={joining || !uri.trim()}>
-                <Icon name={joining ? "spinner" : "shield"} size={16} className={joining ? "animate-spin" : ""} />
-                {joining ? "正在配对…" : "配对并连接"}
-              </button>
-              <span className="text-[11px] text-muted">配对成功后会自动开始同步，不需要重启。</span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
-              <button
-                type="button"
-                className={buttonSecondary}
-                disabled={creatingLocal}
-                onClick={() => void handleCreateLocalGroup()}
-              >
-                {creatingLocal ? "正在创建…" : "创建仅局域网设备网络"}
-              </button>
-              <span className="text-[11px] text-muted">
-                没有服务器或还没有设备网络时，可以先在本机创建。别的设备仍通过配对码加入；这个设备网络不连接服务器。
-              </span>
-            </div>
-          </div>
-      </section>
-
-      {status.paired && (
-        <section className={cn(panel, "mt-5 overflow-hidden p-6")} aria-labelledby="pair-invite-title">
+          )}
+        </div>
+      {hasSharedGroup && (
+        <div className="mx-5 mb-5 mt-5 rounded-2xl border border-line/80 bg-paper/60 p-5" aria-labelledby="pair-invite-title">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-[620px]">
-              <p className={eyebrow}>PAIR · 配对新设备</p>
+              <p className={eyebrow}>SERVER · 服务器设备管理</p>
               <h2 id="pair-invite-title" className="mt-1.5 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-                让新设备加入设备网络
+                服务器设备管理
               </h2>
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
-                生成后将配对码交给新设备。同一局域网内的设备即使服务器离线也能直接配对；新成员会在服务器恢复后自动登记。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。
+                这里管理与当前服务器的成员邀请：新设备只能通过这里的配对码加入当前服务器，在“连接服务器”入口粘贴或扫描。配对码仅在本机保留 5 分钟，不会保存到日志或磁盘。生成配对码需要当前设备在线并已连接服务器；要与附近设备直接配对，请使用“附近设备”卡片。
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className={buttonSecondary}
-                onClick={() => void handleCreateLocalInvite()}
-                disabled={creatingLocal || inviteBusy}
+                onClick={() => void handleInvite()}
+                disabled={inviteBusy || !status.online}
               >
-                <Icon name={creatingLocal ? "spinner" : "devices"} size={15} className={creatingLocal ? "animate-spin" : ""} />
-                添加局域网设备
-              </button>
-              <button type="button" className={buttonSecondary} onClick={() => void handleInvite()} disabled={inviteBusy}>
                 <Icon name={inviteBusy ? "spinner" : "spark"} size={15} className={inviteBusy ? "animate-spin" : ""} />
                 {invite ? "重新生成" : "生成配对码"}
               </button>
+              {!status.online && (
+                <span className="text-[11px] text-muted">当前未连接服务器，连接后才能生成邀请配对码。</span>
+              )}
             </div>
           </div>
 
@@ -981,15 +983,17 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
               </div>
             </div>
           )}
-        </section>
+        </div>
       )}
+
+      </section>
 
       <section className={cn(panel, "mt-5 overflow-hidden")} aria-labelledby="lan-devices-title">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
           <div>
-            <p className={eyebrow}>LAN · 本地网络</p>
+            <p className={eyebrow}>NEARBY · 附近设备</p>
             <h2 id="lan-devices-title" className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-              当前 Wi-Fi 的 Necto 设备
+              附近设备
             </h2>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
@@ -999,7 +1003,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         </div>
         <div className="px-5 py-5">
           <p className="max-w-[760px] text-[11.5px] leading-relaxed text-muted">
-            只列出当前 Wi-Fi 内能通过 mDNS 发现的 Necto 设备，与服务器在线状态无关。未配对设备仅显示设备 ID 和局域网地址。
+            这里列出同一 Wi-Fi 内已打开 Necto 的附近设备。点击“配对”后，由对方允许并核对 6 位验证码，即可建立局域网配对并直接同步。
           </p>
           {lanDevices.length === 0 ? (
             <div className="mt-4 rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-6 text-center">
@@ -1040,19 +1044,16 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
                         {paired ? `${devicePlatform(paired.platform)} · ` : ""}
                         {shortDeviceId(lan.device_id)}
                       </p>
-                      <p className="mt-1 break-all font-mono text-[10px] text-muted">
-                        {lan.address}
-                      </p>
                     </div>
-                    {!paired && status.paired && (
+                    {!paired && (
                       <button
                         type="button"
                         className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[10.5px] font-medium text-ink-soft transition hover:bg-paper-deep disabled:opacity-50"
-                        disabled={invitingLAN !== null}
-                        onClick={() => void handleInviteLAN(lan)}
-                        aria-label={`邀请局域网设备 ${shortDeviceId(lan.device_id)} 加入当前设备网络`}
+                        disabled={pairingLAN !== null}
+                        onClick={() => void handlePairLAN(lan)}
+                        aria-label={`与附近设备 ${shortDeviceId(lan.device_id)} 配对`}
                       >
-                        {invitingLAN === lan.device_id ? "发送中…" : "邀请"}
+                        {pairingLAN === lan.device_id ? "正在配对…" : "配对"}
                       </button>
                     )}
                   </li>
@@ -1063,87 +1064,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
           <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
             列表随当前 Wi-Fi 的局域网发现自动更新；地址只是发现提示，直连时仍会校验设备身份。
           </p>
-        </div>
-      </section>
-
-      <section className={cn(panel, "mt-5 overflow-hidden")}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
-          <div>
-            <p className={eyebrow}>PEERS · 设备列表</p>
-            <h2 className="mt-1 font-display text-[23px] font-semibold tracking-[-0.03em] text-ink">
-              {devices.length > 0
-                ? hideOffline
-                  ? `显示 ${visibleDevices.length} / ${devices.length} 台设备`
-                  : `${devices.length} 台设备`
-                : loading ? "正在读取…" : "还没有设备"}
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {status.paired && (
-              <button
-                type="button"
-                className={buttonSecondary}
-                disabled={!status.online || securityBusy}
-                onClick={() => setSecurityAction({ kind: "rotate" })}
-              >
-                <Icon name="refresh" size={13} />
-                更新密钥
-              </button>
-            )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
-              <Icon name="shield" size={12} />
-              {status.paired ? "端到端加密" : "加入后可同步"}
-            </span>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[10.5px] text-muted">
-              <input
-                type="checkbox"
-                checked={hideOffline}
-                onChange={(event) => setHideOffline(event.target.checked)}
-              />
-              隐藏离线设备
-            </label>
-          </div>
-        </div>
-        <div className="px-5 py-5">
-          {devices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
-              <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="devices" size={25} /></span>
-              <p className="mt-4 font-display text-[20px] font-semibold text-ink">无法读取设备列表</p>
-              <p className="mt-1.5 max-w-[360px] text-[11.5px] leading-relaxed text-muted">请重试；配对新设备后，这里会显示设备名称、平台和在线状态。</p>
-            </div>
-          ) : visibleDevices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
-              <p className="font-display text-[20px] font-semibold text-ink">当前没有在线的其他设备</p>
-              <p className="mt-1.5 text-[11.5px] text-muted">离线设备仍然保留，关闭过滤即可查看。</p>
-              <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={() => setHideOffline(false)}>
-                显示离线设备
-              </button>
-            </div>
-          ) : (
-            <ul className="grid gap-2.5 md:grid-cols-2">
-              {visibleDevices.map((device) => (
-                <DeviceRow
-                  key={device.device_id}
-                  device={device}
-                  lanProbing={lanProbing === device.device_id}
-                  onProbeLan={probeLan}
-                  onEditPermissions={(target) =>
-                    setPermissionDeviceID((current) => current === target.device_id ? null : target.device_id)
-                  }
-                  onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
-                  onUnpairLocal={(target) => void unpairLocal(target)}
-                />
-              ))}
-            </ul>
-          )}
-          {permissionDevice && (
-            <ContentPermissionPanel
-              device={permissionDevice}
-              busyKey={permissionBusyKey}
-              onToggle={(device, type, direction) => void togglePermission(device, type, direction)}
-              onClose={() => setPermissionDeviceID(null)}
-            />
-          )}
         </div>
       </section>
 

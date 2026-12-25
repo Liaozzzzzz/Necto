@@ -26,7 +26,7 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
   render(<ConnectionGate status={makeStatus({ paired: false, online: false })} onConnected={connected} />);
 
   await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&group=abc");
-  await user.click(screen.getByRole("button", { name: /配对并连接/ }));
+  await user.click(screen.getByRole("button", { name: /连接服务器/ }));
   await waitFor(() => expect(JoinHub).toHaveBeenCalled());
 
   const subscription = (EventsOn.mock.calls as unknown as [string, (payload: {sas: string; inviterName?: string}) => void][])
@@ -74,11 +74,11 @@ it("keeps LAN and pairing-code entries separate and pairs with a discovered devi
     />,
   );
 
-  const lanHeading = screen.getByRole("heading", { name: "与附近的设备直接配对" });
-  const codeHeading = screen.getByRole("heading", { name: "使用配对码加入设备网络" });
+  const lanHeading = screen.getByRole("heading", { name: "扫描附近设备，进行局域网配对" });
+  const codeHeading = screen.getByRole("heading", { name: "连接服务器" });
   expect(lanHeading.closest("section")).not.toBe(codeHeading.closest("section"));
   expect(screen.getByText("发现 1 台")).toBeInTheDocument();
-  expect(screen.getByText("192.168.1.20:4433")).toBeInTheDocument();
+  expect(screen.queryByText("192.168.1.20:4433")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /创建仅局域网设备网络/ })).not.toBeInTheDocument();
   expect(screen.getByLabelText("配对码")).toBeInTheDocument();
 

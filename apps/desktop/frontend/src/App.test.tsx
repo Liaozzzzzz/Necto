@@ -188,7 +188,7 @@ describe("Necto desktop App", () => {
     expect(bindings.GetPendingNotifications).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&group=abc");
-    await user.click(screen.getByRole("button", { name: "配对并连接" }));
+    await user.click(screen.getByRole("button", { name: "连接服务器" }));
     await waitFor(() =>
       expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&group=abc"),
     );
@@ -207,7 +207,7 @@ describe("Necto desktop App", () => {
 
     await screen.findByRole("heading", { name: /连接这台电脑到设备网络/ });
     await user.type(screen.getByLabelText("配对码"), "necto://pair?v=1&group=expired");
-    await user.click(screen.getByRole("button", { name: "配对并连接" }));
+    await user.click(screen.getByRole("button", { name: "连接服务器" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("配对码已过期");
     expect(screen.getByRole("heading", { name: /连接这台电脑到设备网络/ })).toBeInTheDocument();

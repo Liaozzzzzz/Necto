@@ -190,7 +190,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               连接这台电脑到设备网络
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
-              两个入口任选其一：同一局域网内直接选择附近的设备，或者使用另一台设备给出的配对码。
+              两个入口分别对应两种设备网络：局域网配对通过扫描附近设备建立，连接服务器则使用另一台已连接服务器的设备生成的配对码。
               配对时都会核对 6 位验证码。
             </p>
           </header>
@@ -204,12 +204,12 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <p className={eyebrow}>LAN · 局域网直连</p>
+                      <p className={eyebrow}>LAN · 局域网配对</p>
                       <h2
                         id="lan-pair-title"
                         className="mt-1 font-display text-[20px] font-semibold tracking-[-0.025em] text-ink"
                       >
-                        与附近的设备直接配对
+                        扫描附近设备，进行局域网配对
                       </h2>
                     </div>
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
@@ -218,7 +218,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                     </span>
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                    同一 Wi-Fi 内已打开 Necto 的设备会列在这里。点击配对并核对验证码后，会自动创建本地连接。
+                    局域网配对只通过这里扫描建立：同一 Wi-Fi 内已打开 Necto 的设备会列在这里，点击配对并核对验证码后即可建立局域网连接。不需要配对码。
                   </p>
                 </div>
               </div>
@@ -246,7 +246,6 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                         <p className="font-mono text-[10px] text-faint" title={lan.device_id}>
                           {shortDeviceId(lan.device_id)}
                         </p>
-                        <p className="mt-0.5 break-all font-mono text-[10px] text-muted">{lan.address}</p>
                       </div>
                       <button
                         type="button"
@@ -269,15 +268,15 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                   <Icon name="shield" size={18} />
                 </span>
                 <div className="min-w-0">
-                  <p className={eyebrow}>PAIR CODE · 配对码</p>
+                  <p className={eyebrow}>SERVER · 服务器</p>
                   <h2
                     id="code-pair-title"
                     className="mt-1 font-display text-[20px] font-semibold tracking-[-0.025em] text-ink"
                   >
-                    使用配对码加入设备网络
+                    连接服务器
                   </h2>
                   <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                    在已配对的设备上生成配对码，粘贴到下方。同一 Wi-Fi 内即使服务器暂时离线也能配对。
+                    服务器只能通过已连接该服务器的设备生成的配对码加入。让对方在设备页生成配对码并交给你，粘贴到下方；分享二维码或配对码都可以。
                   </p>
                 </div>
               </div>
@@ -317,7 +316,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                   onClick={() => void join()}
                 >
                   <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
-                  {joining ? "正在配对…" : "配对并连接"}
+                  {joining ? "正在连接…" : "连接服务器"}
                 </button>
                 <button
                   type="button"

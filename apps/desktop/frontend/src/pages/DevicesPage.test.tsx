@@ -50,13 +50,88 @@ describe("DevicesPage", () => {
       />,
     );
 
-    const input = await screen.findByLabelText("配对码");
+    const input = await screen.findByLabelText("服务器配对码");
     await user.type(input, "necto://pair?v=1&group=abc");
-    await user.click(screen.getByRole("button", { name: /配对并连接/ }));
+    await user.click(screen.getByRole("button", { name: /连接服务器/ }));
     await waitFor(() => expect(bindings.JoinHub).toHaveBeenCalledWith("necto://pair?v=1&group=abc"));
     await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/配对成功/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("marks shared-group and local-group memberships on device rows", async () => {
+    const GetDevices = vi.fn(async () => [
+      { device_id: "local-id", name: "本机", platform: 1, online: true, local: true, joined_at_ms: 1, last_seen_ms: 0 },
+      { device_id: "shared-id", name: "共享设备", platform: 0, online: true, local: false, joined_at_ms: 2, last_seen_ms: Date.now(), via_server: true },
+      { device_id: "local-peer-id", name: "本地设备", platform: 3, online: true, local: false, joined_at_ms: 3, last_seen_ms: Date.now(), via_lan: true },
+    ]);
+    installBindings({ GetDevices });
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("2 台设备")).toBeInTheDocument();
+    expect(screen.getByText("共享设备")).toBeInTheDocument();
+    expect(screen.getByText("本地设备")).toBeInTheDocument();
+    expect(screen.getByTitle("这台设备通过服务器配对")).toBeInTheDocument();
+    expect(screen.getByTitle("这台设备通过局域网扫描配对")).toBeInTheDocument();
+  });
+
+  it("shows the connect-server entry only when no server group exists", async () => {
+    installBindings();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: false, local_only: true })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByRole("button", { name: "连接服务器" })).toBeInTheDocument();
+    expect(screen.getByLabelText("服务器配对码")).toBeInTheDocument();
+    expect(screen.queryByText("服务器设备管理")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /生成配对码/ })).not.toBeInTheDocument();
+  });
+
+  it("requires an online server connection to generate an invitation", async () => {
+    const bindings = installBindings();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: false, hub_url: "ws://nas:8080/ws/v1" })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("1 台设备");
+    expect(screen.getByText("服务器设备管理")).toBeInTheDocument();
+    expect(screen.getByText("当前未连接服务器，连接后才能生成邀请配对码。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /生成配对码/ })).toBeDisabled();
+    expect(bindings.CreatePairingInvitation).not.toHaveBeenCalled();
+  });
+
+  it("orders current device, device list and nearby devices", async () => {
+    installBindings();
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true, hub_url: "ws://nas:8080/ws/v1" })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("1 台设备");
+    const text = document.body.textContent ?? "";
+    const current = text.indexOf("THIS DEVICE · 当前设备");
+    const peers = text.indexOf("PEERS · 设备列表");
+    const nearby = text.indexOf("NEARBY · 附近设备");
+    expect(current).toBeGreaterThanOrEqual(0);
+    expect(peers).toBeGreaterThan(current);
+    expect(nearby).toBeGreaterThan(peers);
   });
 
   it("asks for the pairing SAS in a custom in-app modal", async () => {
@@ -76,8 +151,8 @@ describe("DevicesPage", () => {
       />,
     );
 
-    await user.type(await screen.findByLabelText("配对码"), "necto://pair?v=1&group=abc");
-    await user.click(screen.getByRole("button", { name: /配对并连接/ }));
+    await user.type(await screen.findByLabelText("服务器配对码"), "necto://pair?v=1&group=abc");
+    await user.click(screen.getByRole("button", { name: /连接服务器/ }));
     await waitFor(() => expect(JoinHub).toHaveBeenCalled());
     const subscription = (bindings.EventsOn.mock.calls as unknown as [string, (payload: {sas: string}) => void][])
       .find((call) => call[0] === "pairing:join-sas");
@@ -108,13 +183,14 @@ describe("DevicesPage", () => {
       />,
     );
 
-    expect(await screen.findByText("2 台设备")).toBeInTheDocument();
+    expect(await screen.findByText("1 台设备")).toBeInTheDocument();
     expect(screen.getByText("客厅电脑")).toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.44:4433")).not.toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /测试局域网直连 客厅电脑/ }));
     await waitFor(() => expect(bindings.ProbeLanPeer).toHaveBeenCalledWith("remote-id"));
     await waitFor(() => expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/局域网直连成功/), "success"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("在线").length).toBeGreaterThanOrEqual(1);
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(() => expect(bindings.CreatePairingInvitation).toHaveBeenCalledTimes(1));
     expect(await screen.findByAltText("配对二维码")).toBeInTheDocument();
@@ -127,7 +203,7 @@ describe("DevicesPage", () => {
     expect(screen.queryByText("DROP · 文件投递")).not.toBeInTheDocument();
   });
 
-  it("lists every LAN device with its address and pairing state", async () => {
+  it("lists every nearby LAN device without exposing its IP address", async () => {
     installBindings();
     const unpairedId = "f".repeat(32);
     render(
@@ -145,13 +221,13 @@ describe("DevicesPage", () => {
       />,
     );
 
-    const heading = await screen.findByRole("heading", { name: "当前 Wi-Fi 的 Necto 设备" });
+    const heading = await screen.findByRole("heading", { name: "附近设备" });
     const section = heading.closest("section");
     expect(section).not.toBeNull();
     const lanList = within(section!);
     expect(lanList.getByText("发现 2 台")).toBeInTheDocument();
-    expect(lanList.getByText("192.0.2.44:4433")).toBeInTheDocument();
-    expect(lanList.getByText("192.0.2.55:51000")).toBeInTheDocument();
+    expect(lanList.queryByText("192.0.2.44:4433")).not.toBeInTheDocument();
+    expect(lanList.queryByText("192.0.2.55:51000")).not.toBeInTheDocument();
     expect(lanList.getByText("未配对设备")).toBeInTheDocument();
     expect(await lanList.findByText("客厅电脑")).toBeInTheDocument();
   });
@@ -173,7 +249,7 @@ describe("DevicesPage", () => {
       />,
     );
 
-    await screen.findByText("2 台设备");
+    await screen.findByText("1 台设备");
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     await waitFor(
       () => expect(screen.getByText("123456")).toBeInTheDocument(),
@@ -213,7 +289,7 @@ describe("DevicesPage", () => {
       />,
     );
 
-    await screen.findByText("2 台设备");
+    await screen.findByText("1 台设备");
     await user.click(screen.getByRole("button", { name: /生成配对码/ }));
     expect(await screen.findByText("123456", undefined, { timeout: 3000 })).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog", { name: "请核对新设备的验证码" })).getByRole("button", { name: "确认" }));
@@ -240,7 +316,7 @@ describe("DevicesPage", () => {
       />,
     );
 
-    await screen.findByText("2 台设备");
+    await screen.findByText("1 台设备");
     expect(screen.getByText("第 1 版")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "更新密钥" }));
     expect(bindings.RotateKey).not.toHaveBeenCalled();
