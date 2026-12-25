@@ -32,7 +32,7 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 		quotaBytes:     opts.QuotaBytes, onlineTTLMs: opts.OnlineTTL.Milliseconds(),
 		onlineDevices: opts.OnlineDevices,
 		startedAtMs:   opts.StartedAtMs, version: opts.Version, logger: opts.Logger,
-		webSocket: opts.WebSocket, settings: opts.Settings, bindGroup: opts.BindGroup, groupInfo: opts.GroupInfo,
+		webSocket: opts.WebSocket, settings: opts.Settings, groupInfo: opts.GroupInfo,
 		mux: http.NewServeMux(),
 	}
 	for _, origin := range opts.AllowedOrigins {
@@ -65,9 +65,6 @@ func newHandler(opts Options, adminFS fs.FS) (*Handler, error) {
 	h.mux.HandleFunc("GET /api/audit", h.requireAuth(h.handleAudit))
 	h.mux.HandleFunc("GET /api/settings", h.requireAuth(h.handleSettings))
 	h.mux.HandleFunc("POST /api/settings", h.requireAuth(h.handleUpdateSettings))
-	if opts.BindGroup != nil {
-		h.mux.HandleFunc("POST /api/group/bind", h.handleGroupBind)
-	}
 	if opts.GroupInfo != nil {
 		h.mux.HandleFunc("GET /api/group/info", h.handleGroupInfo)
 	}

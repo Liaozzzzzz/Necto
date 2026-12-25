@@ -32,7 +32,6 @@ Usage:
   necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
-  necto [--config path] pair bind-token [--ttl 10m]
   necto [--config path] [--keyfile path] send <file> [--timeout 15s]
   necto [--config path] [--keyfile path] folder [--once] [--timeout 30s]
   necto [--config path] [--keyfile path] key rotate

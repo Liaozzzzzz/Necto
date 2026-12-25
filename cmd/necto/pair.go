@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,7 +33,6 @@ func pairUsage() {
   necto [--config path] [--keyfile path] pair bootstrap [--hub ws(s)://.../ws/v1] [--sas] [--ttl 5m]
   necto [--config path] [--keyfile path] pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]
   necto [--config path] [--keyfile path] pair join <necto://pair?...> [--hub ws(s)://.../ws/v1] [--sas]
-  necto [--config path] pair bind-token [--ttl 10m]
 `)
 }
 
@@ -50,8 +48,6 @@ func runPair(configPath string, explicit bool, keyfile string, args []string) in
 		return runPairInvite(configPath, explicit, keyfile, args[1:])
 	case "join":
 		return runPairJoin(configPath, explicit, keyfile, args[1:])
-	case "bind-token":
-		return runPairBindToken(configPath, explicit, args[1:])
 	case "help", "--help", "-h":
 		pairUsage()
 		return 0
@@ -634,59 +630,4 @@ func runPairBootstrap(configPath string, explicit bool, keyfile string, args []s
 			return 0
 		}
 	}
-}
-
-// runPairBindToken creates a one-time administrator token for importing a
-// client-created LAN group into an empty server. The plaintext token is shown
-// once; only its hash and expiry are stored in hub.db.
-func runPairBindToken(configPath string, explicit bool, args []string) int {
-	fs := flag.NewFlagSet("necto pair bind-token", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	ttl := fs.Duration("ttl", 10*time.Minute, "token lifetime (max 24h)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 0 {
-		fmt.Fprintf(os.Stderr, "necto pair bind-token: unexpected argument %q\n", fs.Arg(0))
-		return 2
-	}
-	if *ttl <= 0 || *ttl > 24*time.Hour {
-		fmt.Fprintln(os.Stderr, "necto pair bind-token: ttl must be between 0 and 24h")
-		return 2
-	}
-	cfg, _, err := config.Load(configPath, explicit)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "necto:", err)
-		return 1
-	}
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(cfg.Storage.Root, "hub.db"))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "necto:", err)
-		return 1
-	}
-	defer st.Close()
-	members, err := st.ListMembers(ctx, true)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "necto:", err)
-		return 1
-	}
-	if len(members) != 0 {
-		fmt.Fprintln(os.Stderr, "necto: server already has a device group; local groups are not merged automatically")
-		return 1
-	}
-	tokenBytes := make([]byte, 32)
-	if _, err := rand.Read(tokenBytes); err != nil {
-		fmt.Fprintln(os.Stderr, "necto:", err)
-		return 1
-	}
-	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
-	expiresAtMs := time.Now().Add(*ttl).UnixMilli()
-	if err := st.CreateGroupBindToken(ctx, token, expiresAtMs); err != nil {
-		fmt.Fprintln(os.Stderr, "necto:", err)
-		return 1
-	}
-	fmt.Printf("bind token (valid until %s):\n%s\n", time.UnixMilli(expiresAtMs).Format(time.RFC3339), token)
-	fmt.Println("Enter this token together with the server's HTTP URL on the device that owns the local group.")
-	return 0
 }
