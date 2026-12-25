@@ -378,26 +378,15 @@ func (s *Service) sendFileEnvelopeDirectInGroup(ctx context.Context, client hubC
 	if !ok {
 		return fmt.Errorf("service: unknown group %x", groupID)
 	}
-	epoch, key, err := s.keyForGroupSend(gc)
-	if err != nil {
-		return err
-	}
-	defer corecrypto.Wipe(key)
-	now := s.now().UnixMilli()
-	msgID, err := ids.NewMsgID(now)
-	if err != nil {
-		return err
-	}
 	var recipients [][]byte
 	if len(recipient) > 0 {
 		recipients = [][]byte{append([]byte(nil), recipient...)}
 	}
-	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
-		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
-		Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
-	}, key, s.identity.Ed25519Private, body, s.random)
+	env, err := s.sealForGroup(gc, groupSealSpec{
+		Recipients: recipients, BodyType: typ, TTLMs: uint64(clipDeliveryTTLMs),
+		ThreadID: threadID, Backlog: len(recipients) == 1 && s.shouldMarkBacklog(recipients[0]),
+		Body: body,
+	})
 	if err != nil {
 		return err
 	}
@@ -422,21 +411,11 @@ func (s *Service) sendFileEnvelopeToGroup(ctx context.Context, groupID []byte, r
 	if !ok {
 		return fmt.Errorf("service: unknown group %x", groupID)
 	}
-	epoch, key, err := s.keyForGroupSend(gc)
-	if err != nil {
-		return err
-	}
-	defer corecrypto.Wipe(key)
 	now := s.now().UnixMilli()
-	msgID, err := ids.NewMsgID(now)
-	if err != nil {
-		return err
-	}
-	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
-		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients, BodyType: typ, ThreadID: append([]byte(nil), threadID...),
-	}, key, s.identity.Ed25519Private, body, s.random)
+	env, err := s.sealForGroup(gc, groupSealSpec{
+		Recipients: recipients, BodyType: typ, TTLMs: uint64(clipDeliveryTTLMs),
+		ThreadID: threadID, SentAtMs: now, Body: body,
+	})
 	if err != nil {
 		return err
 	}
@@ -445,7 +424,7 @@ func (s *Service) sendFileEnvelopeToGroup(ctx context.Context, groupID []byte, r
 		return err
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, GroupID: append([]byte(nil), groupID...), Kind: kind, Payload: payload,
+		MsgID: append([]byte(nil), env.MsgID...), GroupID: append([]byte(nil), groupID...), Kind: kind, Payload: payload,
 		CreatedAtMs: now, ExpiresAtMs: now + clipDeliveryTTLMs,
 	}); err != nil {
 		return err

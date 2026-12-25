@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
-	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/itemstate"
@@ -82,25 +81,15 @@ func (s *Service) sendItemStateToGroup(ctx context.Context, groupID []byte, m it
 	if len(recipients) == 0 {
 		return nil
 	}
-	epoch, key, err := s.keyForGroupSend(gc)
-	if err != nil {
-		return err
-	}
-	defer corecrypto.Wipe(key)
 	body, err := m.Encode()
 	if err != nil {
 		return err
 	}
 	nowMs := s.now().UnixMilli()
-	msgID, err := ids.NewMsgID(nowMs)
-	if err != nil {
-		return err
-	}
-	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
-		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
-		TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients, BodyType: protocol.MsgItemState,
-	}, key, s.identity.Ed25519Private, body, s.random)
+	env, err := s.sealForGroup(gc, groupSealSpec{
+		Recipients: recipients, BodyType: protocol.MsgItemState,
+		TTLMs: uint64(clipDeliveryTTLMs), SentAtMs: nowMs, Body: body,
+	})
 	if err != nil {
 		return err
 	}
@@ -109,7 +98,7 @@ func (s *Service) sendItemStateToGroup(ctx context.Context, groupID []byte, m it
 		return err
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, GroupID: append([]byte(nil), groupID...), Kind: "item_state",
+		MsgID: append([]byte(nil), env.MsgID...), GroupID: append([]byte(nil), groupID...), Kind: "item_state",
 		Recipients: len(recipients), Payload: payload, CreatedAtMs: nowMs,
 		ExpiresAtMs: nowMs + clipDeliveryTTLMs,
 	}); err != nil {

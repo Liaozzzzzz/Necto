@@ -37,10 +37,6 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	if appliedAtMs <= 0 {
 		appliedAtMs = nowMs
 	}
-	msgID, err := ids.NewMsgID(nowMs)
-	if err != nil {
-		return fmt.Errorf("service: generate ClipAck message id: %w", err)
-	}
 	var reasonPtr *string
 	if reason != "" {
 		r := reason
@@ -54,12 +50,19 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 	// Use the envelope's epoch key: the origin already proved it has that key
 	// by sending under it, and a just-rotated current epoch might not yet be
 	// available on the other side.
-	ackEnv, err := clipsync.SealClipAck(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), env.GroupID...),
-		Epoch: env.Epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
-		SentAtMs: nowMs, TTLMs: 0, Recipients: [][]byte{append([]byte(nil), clip.Origin...)},
-		BodyType: protocol.MsgClipAck,
-	}, key, s.identity.Ed25519Private, ack, s.random)
+	gc, ok := s.groupContext(env.GroupID)
+	if !ok {
+		return fmt.Errorf("service: ClipAck for unknown group %x", env.GroupID)
+	}
+	ackBody, err := ack.Encode()
+	if err != nil {
+		return err
+	}
+	ackEnv, err := s.sealForGroup(gc, groupSealSpec{
+		Epoch: env.Epoch, Key: key, TTLMs: 0,
+		Recipients: [][]byte{append([]byte(nil), clip.Origin...)},
+		BodyType:   protocol.MsgClipAck, SentAtMs: nowMs, Body: ackBody,
+	})
 	if err != nil {
 		return err
 	}
@@ -79,7 +82,7 @@ func (s *Service) enqueueClipAck(ctx context.Context, env envelope.Envelope, cli
 		// path is still useful, so fall through to the durable outbox.
 	}
 	if err := s.store.EnqueueOutbox(ctx, localstore.OutboxEntry{
-		MsgID: msgID, GroupID: append([]byte(nil), env.GroupID...), Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
+		MsgID: append([]byte(nil), ackEnv.MsgID...), GroupID: append([]byte(nil), env.GroupID...), Kind: "clip_ack", Recipients: 1, Payload: payload, CreatedAtMs: nowMs,
 		ExpiresAtMs: nowMs + clipDeliveryTTLMs,
 	}); err != nil {
 		return err

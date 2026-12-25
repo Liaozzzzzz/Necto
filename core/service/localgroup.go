@@ -181,18 +181,14 @@ func (s *Service) LeaveLocalGroup(ctx context.Context, groupID []byte) error {
 				if body, bodyErr := codec.Encode(map[uint8]any{
 					1: append([]byte(nil), groupID...), 2: append([]byte(nil), m.DeviceID...),
 				}); bodyErr == nil {
-					nowMs := s.now().UnixMilli()
-					if msgID, idErr := ids.NewMsgID(nowMs); idErr == nil {
-						if env, sealErr := envelope.SealCBOR(envelope.Header{
-							Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: 1,
-							Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
-							TTLMs: 5 * 60 * 1000, Recipients: [][]byte{append([]byte(nil), m.DeviceID...)},
-							BodyType: protocol.MsgRevoke,
-						}, key, s.identity.Ed25519Private, body, s.random); sealErr == nil {
-							if payload, encErr := env.Encode(); encErr == nil {
-								for _, client := range s.directClientsForLAN(m.DeviceID) {
-									_ = client.SendEnvelope(payload)
-								}
+					if env, sealErr := s.sealForGroup(gc, groupSealSpec{
+						Epoch: 1, Key: key, TTLMs: 5 * 60 * 1000,
+						Recipients: [][]byte{append([]byte(nil), m.DeviceID...)},
+						BodyType:   protocol.MsgRevoke, SentAtMs: s.now().UnixMilli(), Body: body,
+					}); sealErr == nil {
+						if payload, encErr := env.Encode(); encErr == nil {
+							for _, client := range s.directClientsForLAN(m.DeviceID) {
+								_ = client.SendEnvelope(payload)
 							}
 						}
 					}

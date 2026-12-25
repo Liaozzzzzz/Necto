@@ -307,17 +307,15 @@ func lanDeadline(ctx context.Context) time.Time {
 }
 
 func (s *Service) lanSendFileEnvelope(ctx context.Context, client lanFileClient, peer localstore.Peer, groupID []byte, epoch uint32, key []byte, typ protocol.MessageType, body, threadID []byte) error {
-	now := s.now().UnixMilli()
-	msgID, err := ids.NewMsgID(now)
-	if err != nil {
-		return err
+	gc, ok := s.groupContext(groupID)
+	if !ok {
+		return fmt.Errorf("service: unknown group %x", groupID)
 	}
-	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
-		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: now,
-		TTLMs: uint64(clipDeliveryTTLMs), Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
-		BodyType: typ, ThreadID: append([]byte(nil), threadID...),
-	}, key, s.identity.Ed25519Private, body, s.random)
+	env, err := s.sealForGroup(gc, groupSealSpec{
+		Epoch: epoch, Key: key, TTLMs: uint64(clipDeliveryTTLMs),
+		Recipients: [][]byte{append([]byte(nil), peer.DeviceID...)},
+		BodyType:   typ, ThreadID: threadID, Body: body,
+	})
 	if err != nil {
 		return err
 	}

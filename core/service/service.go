@@ -24,6 +24,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/codec"
+	corecrypto "github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/frame"
 	"github.com/liaozzzzzz/necto/core/handshake"
@@ -1017,10 +1018,6 @@ func (s *Service) publishClipVariants(ctx context.Context, ev localstore.Event, 
 		}
 		// One logical copy per group, addressed to all permitted recipients.
 		// Per-recipient delivery rows still drive acks and LAN-first routing.
-		msgID, idErr := ids.NewMsgID(nowMs)
-		if idErr != nil {
-			return fmt.Errorf("service: generate message id: %w", idErr)
-		}
 		groupClip := baseClip
 		groupClip.Seq = seq
 		backlog := false
@@ -1030,12 +1027,21 @@ func (s *Service) publishClipVariants(ctx context.Context, ev localstore.Event, 
 				break
 			}
 		}
-		env, sealErr := clipsync.SealClipPut(envelope.Header{
-			Version: envelope.Version, GroupID: append([]byte(nil), gc.ID...),
-			Epoch: epoch, Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID,
-			SentAtMs: nowMs, TTLMs: uint64(clipDeliveryTTLMs), Recipients: recipients,
-			BodyType: protocol.MsgClipPut, Backlog: backlog,
-		}, key, s.identity.Ed25519Private, groupClip, s.random)
+		if !bytes.Equal(groupClip.Origin, s.identity.DeviceID) {
+			corecrypto.Wipe(key)
+			return fmt.Errorf("service: clip origin does not match signing identity")
+		}
+		body, encodeErr := groupClip.Encode()
+		if encodeErr != nil {
+			corecrypto.Wipe(key)
+			return encodeErr
+		}
+		env, sealErr := s.sealForGroup(gc, groupSealSpec{
+			Epoch: epoch, Key: key, Recipients: recipients,
+			BodyType: protocol.MsgClipPut, TTLMs: uint64(clipDeliveryTTLMs),
+			Backlog: backlog, SentAtMs: nowMs, Body: body,
+		})
+		corecrypto.Wipe(key)
 		if sealErr != nil {
 			return sealErr
 		}
@@ -1044,7 +1050,7 @@ func (s *Service) publishClipVariants(ctx context.Context, ev localstore.Event, 
 			return encodeErr
 		}
 		outbox := localstore.OutboxEntry{
-			MsgID: msgID, GroupID: append([]byte(nil), gc.ID...), Kind: "clip",
+			MsgID: append([]byte(nil), env.MsgID...), GroupID: append([]byte(nil), gc.ID...), Kind: "clip",
 			Recipients: len(recipients), Payload: payload, CreatedAtMs: nowMs, ExpiresAtMs: expiresAt,
 		}
 		if gc.Kind == localstore.GroupShared && s.lanAvailable != nil && s.lanAvailable(recipients) {

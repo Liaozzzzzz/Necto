@@ -8,7 +8,6 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/clipboard"
 	"github.com/liaozzzzzz/necto/core/envelope"
-	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/peerpolicy"
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -261,21 +260,10 @@ func (s *Service) sendPolicyToClientInGroup(ctx context.Context, client hubClien
 	if err != nil {
 		return err
 	}
-	epoch, key, err := s.keyForGroupSend(gc)
-	if err != nil {
-		return err
-	}
-	nowMs := s.now().UnixMilli()
-	msgID, err := ids.NewMsgID(nowMs)
-	if err != nil {
-		return err
-	}
-	env, err := envelope.SealCBOR(envelope.Header{
-		Version: envelope.Version, GroupID: append([]byte(nil), groupID...), Epoch: epoch,
-		Sender: append([]byte(nil), s.identity.DeviceID...), MsgID: msgID, SentAtMs: nowMs,
-		TTLMs: 0, Recipients: [][]byte{append([]byte(nil), peerID...)},
-		BodyType: protocol.MsgPeerPolicy,
-	}, key, s.identity.Ed25519Private, body, s.random)
+	env, err := s.sealForGroup(gc, groupSealSpec{
+		Recipients: [][]byte{append([]byte(nil), peerID...)},
+		BodyType:   protocol.MsgPeerPolicy, Body: body,
+	})
 	if err != nil {
 		return err
 	}
