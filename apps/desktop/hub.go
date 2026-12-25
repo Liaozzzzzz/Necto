@@ -399,7 +399,11 @@ func (a *DesktopApp) CreatePairingInvitation() (desktopInvitation, error) {
 	// remains the default then.
 	var pendingLocal []byte
 	if groups, listErr := a.store.ListGroups(ctx, false); listErr == nil {
-		for _, group := range groups {
+		// Prefer the newest unfilled local group. "Add LAN device" creates a
+		// fresh group before asking for an invitation; picking the oldest would
+		// keep reusing a stale orphan after an earlier invitation was abandoned.
+		for i := len(groups) - 1; i >= 0; i-- {
+			group := groups[i]
 			if group.Kind != localstore.GroupLocalPair {
 				continue
 			}
@@ -566,6 +570,13 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 	rt := a.syncRT.Load()
 	if rt == nil || rt.service == nil {
 		return results, errors.New("请先完成配对，再发送文件。")
+	}
+	if !rt.service.Status().Connected {
+		// Without a live hub, prepare a direct LAN transfer instead of failing
+		// in SendFileTo's shared-group branch. sendFilesViaLAN picks the
+		// peer's local pair when available and otherwise the shared group;
+		// this keeps the documented "server down, LAN still works" path alive.
+		return a.sendFilesViaLAN(rt, paths)
 	}
 	for _, path := range paths {
 		path = strings.TrimSpace(path)
