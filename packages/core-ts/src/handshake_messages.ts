@@ -281,6 +281,13 @@ export interface HandshakeClientConfig {
   capabilities: number | bigint;
   peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
   allowUnpaired?: boolean;
+  /**
+   * Include Hello.id_pub even though a needs-pairing result will not be
+   * accepted. A server that dropped this device can then answer
+   * HelloAck{needs_pairing:true} instead of killing the handshake, which
+   * gives the client durable evidence that the pairing was dissolved.
+   */
+  advertiseIdentity?: boolean;
   expectedServerId?: Uint8Array;
   random?: RandomBytes;
 }
@@ -335,7 +342,7 @@ export class HandshakeClient {
     this.hello = {
       deviceId: cfg.identity.deviceId, minVersion: PROTOCOL_VERSION, maxVersion: PROTOCOL_VERSION,
       capabilities: cfg.capabilities, nonce, ephPub,
-      idPub: cfg.allowUnpaired ? cfg.identity.ed25519Public : undefined,
+      idPub: cfg.allowUnpaired || cfg.advertiseIdentity ? cfg.identity.ed25519Public : undefined,
     };
     this.helloBody = encodeHelloBody(this.hello);
     this.helloWire = encodeHandshakeMessage(HandshakeKind.Hello, this.hello);

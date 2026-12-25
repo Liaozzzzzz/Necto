@@ -159,8 +159,8 @@ export class MemberSession {
     this.random = random;
     transport.setChunkHandler(() => undefined);
     // A browser member has no receive loop of its own. Without transport PINGs
-    // the hub's authenticated-session idle deadline (120 s) would close a
-    // perfectly healthy, idle Send page after two minutes.
+    // the hub's authenticated-session idle deadline would close a perfectly
+    // healthy, idle Send page.
     if (typeof transport.sendTransportPing === "function") {
       this.pingTimer = setInterval(() => {
         if (this.closed) return;
@@ -171,7 +171,7 @@ export class MemberSession {
           // A send error surfaces on the next real operation; keep the timer
           // from becoming an unhandled exception in the browser console.
         }
-      }, 30_000);
+      }, 5_000);
     }
   }
 

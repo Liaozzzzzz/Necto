@@ -186,6 +186,7 @@ export class QuicClient {
         capabilities: config.capabilities,
         peerLookup: config.peerLookup,
         allowUnpaired: config.allowUnpaired,
+        advertiseIdentity: config.advertiseIdentity,
         expectedServerId: config.expectedServerId,
         random: config.random,
       };

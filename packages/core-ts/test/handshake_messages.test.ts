@@ -7,7 +7,7 @@ import {
   type Auth, type AuthOk, type HandshakeFailureBody, type Hello, type HelloAck,
 } from "../src";
 import { deriveSessionKeys } from "../src/handshake";
-import { identityFromSecrets, signEd25519, verifyEd25519 } from "../src/identity";
+import { generateIdentity, identityFromSecrets, signEd25519, verifyEd25519 } from "../src/identity";
 
 function fromHex(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
@@ -95,5 +95,24 @@ describe("handshake message codecs", () => {
     const m = decodeHandshakeMessage(encodeHandshakeMessage(HandshakeKind.Error, body));
     expect(m.kind).toBe(HandshakeKind.Error);
     expect(m.body).toEqual(body);
+  });
+
+  it("advertiseIdentity puts id_pub in Hello without accepting a pairing result", () => {
+    const id = generateIdentity();
+    const bindingData = new Uint8Array(32).fill(7);
+    const plain = new HandshakeClient({
+      identity: id, binding: BindingMethod.QUIC, bindingData,
+      capabilities: 0x1b, peerLookup: () => undefined,
+    });
+    expect(plain.hello.idPub).toBeUndefined();
+    const advertising = new HandshakeClient({
+      identity: id, binding: BindingMethod.QUIC, bindingData,
+      capabilities: 0x1b, peerLookup: () => undefined, advertiseIdentity: true,
+    });
+    expect(advertising.hello.idPub).toEqual(id.ed25519Public);
+    // The wire Hello body carries the key so a server that dropped this
+    // device can answer needs_pairing instead of killing the handshake.
+    const decoded = decodeHelloBody(advertising.helloBody);
+    expect(decoded.idPub).toEqual(id.ed25519Public);
   });
 });

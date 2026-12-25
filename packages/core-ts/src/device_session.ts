@@ -401,7 +401,7 @@ const RETRYABLE_ENVELOPE_REJECT_CODES = new Set([0x0007, 0x0008, 0x0009, 0x000a,
 
 const OUTBOX_RETRY_MS = 30_000;
 const OUTBOX_FLUSH_INTERVAL_MS = 25_000;
-const TRANSPORT_PING_INTERVAL_MS = 20_000;
+const TRANSPORT_PING_INTERVAL_MS = 5_000;
 
 function hexBytes(bytes: Uint8Array): string {
   let out = "";
@@ -557,6 +557,12 @@ export class DeviceSession {
   private readonly pendingAcks = new Map<string, PendingAck>();
   private readonly pendingFiles = new Map<string, PendingFile>();
   private readonly incomingFiles = new Map<string, IncomingFile>();
+  /** Outstanding application-level Ping nonces waiting for their Pong. */
+  private readonly pongWaiters = new Map<string, {
+    resolve: () => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }>();
 
   private nextSeq: number;
   private outbox: PendingOutboxEntry[] = [];
@@ -566,6 +572,7 @@ export class DeviceSession {
   private closed = false;
   private loopPromise: Promise<void> | null = null;
   private lastError: Error | null = null;
+  private lastPeerActivityAt = 0;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -675,7 +682,10 @@ export class DeviceSession {
       throw new DeviceSessionError("device: transport peer device_id does not match the saved binding");
     }
     const session = new DeviceSession(config, transport, random, now);
-    transport.setChunkHandler((payload) => session.receiveChunkFrame(payload));
+    transport.setChunkHandler((payload) => {
+      session.lastPeerActivityAt = now();
+      return session.receiveChunkFrame(payload);
+    });
     if (config.deviceName) session.announceProfile(config.deviceName);
     return session;
   }
@@ -707,10 +717,41 @@ export class DeviceSession {
     } catch { /* heartbeat is best effort */ }
   }
 
+  /**
+   * Send an application-level Ping and wait for its matching Pong. Unlike the
+   * transport PING above, this proves that the peer's receive loop is still
+   * alive instead of relying on the transport's much longer idle timeout.
+   */
+  ping(timeoutMs = 2_000): Promise<void> {
+    if (this.closed || !this.running) {
+      return Promise.reject(new DeviceSessionError("device: session is not running"));
+    }
+    const nonce = this.random(8);
+    const key = hexBytes(nonce);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pongWaiters.delete(key);
+        reject(new DeviceSessionError("device: ping timeout"));
+      }, timeoutMs);
+      if (typeof (timer as unknown as {unref?: () => void}).unref === "function") {
+        (timer as unknown as {unref: () => void}).unref();
+      }
+      this.pongWaiters.set(key, {resolve, reject, timer});
+      try {
+        this.transport.sendControl(MessageTypes.Ping, new Map<number, any>([[1, nonce], [2, this.now()]]));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pongWaiters.delete(key);
+        reject(err instanceof Error ? err : new DeviceSessionError(String(err)));
+      }
+    });
+  }
+
   /** Wait for one inbound message and dispatch it. Useful in tests and for a caller-owned pump. */
   async receiveOnce(): Promise<void> {
     if (this.closed) throw new DeviceSessionError("device: session is closed");
     const message = await this.transport.receiveMessage();
+    this.lastPeerActivityAt = this.now();
     await this.dispatch(message);
   }
 
@@ -724,6 +765,7 @@ export class DeviceSession {
         break;
       }
       if (!this.running) break;
+      this.lastPeerActivityAt = this.now();
       try {
         await this.dispatch(message);
       } catch (err) {
@@ -764,6 +806,8 @@ export class DeviceSession {
   get nextSequence(): number { return this.nextSeq; }
   get isRunning(): boolean { return this.running; }
   get error(): Error | null { return this.lastError; }
+  /** Wall-clock time of the last message received from the peer. */
+  get lastPeerActivityMs(): number { return this.lastPeerActivityAt; }
 
   currentEpoch(): number {
     let epoch = 0;
@@ -796,6 +840,18 @@ export class DeviceSession {
     let map = this.extraGroupKeys.get(key);
     if (!map) { map = new Map(); this.extraGroupKeys.set(key, map); }
     for (const entry of keys) map.set(entry.epoch, entry.key.slice());
+  }
+
+  /**
+   * A local group may be paired after this device-level session was already
+   * established (for example a second LAN pairing with an existing shared
+   * peer). Let the running session accept its encrypted dissolution notice.
+   */
+  mergeLocalGroupIds(groupIds: string[]): void {
+    for (const id of groupIds) {
+      const value = id.toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(value)) this.localGroupIds.add(value);
+    }
   }
 
   private groupKeyMap(groupId: Uint8Array): Map<number, Uint8Array> | undefined {
@@ -2433,8 +2489,22 @@ export class DeviceSession {
         this.transport.sendControl(MessageTypes.Pong, new Map<number, any>([[1, nonce], [2, sentAt]]));
         return;
       }
-      case MessageTypes.Pong:
+      case MessageTypes.Pong: {
+        let nonce: Uint8Array;
+        try {
+          nonce = getBytes(c.msg, 1);
+        } catch {
+          return;
+        }
+        const key = hexBytes(nonce);
+        const waiter = this.pongWaiters.get(key);
+        if (waiter) {
+          clearTimeout(waiter.timer);
+          this.pongWaiters.delete(key);
+          waiter.resolve();
+        }
         return;
+      }
       case MessageTypes.EnvelopeAck: {
         const key = hexBytes(getBytes(c.msg, 1));
         const pending = this.pendingAcks.get(key);
@@ -2590,6 +2660,11 @@ export class DeviceSession {
     this.pendingAcks.clear();
     for (const pending of [...this.pendingFiles.values()]) pending.reject(stopped());
     this.pendingFiles.clear();
+    for (const waiter of [...this.pongWaiters.values()]) {
+      clearTimeout(waiter.timer);
+      waiter.reject(stopped());
+    }
+    this.pongWaiters.clear();
     if (this.loopPromise) {
       try { await this.loopPromise; } catch { /* already reported */ }
     }

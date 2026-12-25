@@ -152,6 +152,44 @@ describe("DeviceSession direct peer mode", () => {
     await b.stop();
   });
 
+  it("accepts a local-group dissolution notice after the group is added to a live session", async () => {
+    const aId = generateIdentity(counterRandom(6));
+    const bId = generateIdentity(counterRandom(96));
+    const groupId = new Uint8Array(16).fill(0x2c);
+    const key = new Uint8Array(32).fill(10);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    let leftGroup: Uint8Array | null = null;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, localGroupIds: [hex(groupId)],
+      random: counterRandom(36), nowMs: () => 1_766_000_000_200, capabilities: 41,
+    });
+    // The peer already had a device-level direct session before this local
+    // group was paired, so its initial allowlist does not contain the group.
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true,
+      random: counterRandom(66), nowMs: () => 1_766_000_000_200, capabilities: 41,
+      onLocalGroupLeave: (groupId) => { leftGroup = groupId; },
+    });
+    a.start();
+    b.start();
+    b.mergeLocalGroupIds([hex(groupId)]);
+    a.sendLocalGroupLeave(bId.deviceId, groupId);
+    const deadline = Date.now() + 1000;
+    while (leftGroup === null && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(leftGroup).toEqual(groupId);
+    await a.stop();
+    await b.stop();
+  });
+
   it("streams file chunks over a direct link only after FileAccept", async () => {
     const aId = generateIdentity(counterRandom(3));
     const bId = generateIdentity(counterRandom(130));

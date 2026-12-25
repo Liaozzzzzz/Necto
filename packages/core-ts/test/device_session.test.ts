@@ -126,6 +126,27 @@ function clipEnvelope(sender: DeviceIdentity, text: string, seq: number, sensiti
 }
 
 describe("DeviceSession", () => {
+  it("resolves an application-level Ping with its matching Pong and times out a silent peer", async () => {
+    const identity = generateIdentity();
+    const transport = new FakeTransport();
+    const session = await baseSession(identity, transport, {directPeer: true});
+    session.start();
+    await session.ping(200);
+    expect(transport.controls.some((entry) => entry.type === MessageTypes.Ping)).toBe(true);
+    await session.stop();
+
+    const silent = new FakeTransport();
+    const sendControl = silent.sendControl.bind(silent);
+    silent.sendControl = (type, msg) => {
+      if (type === MessageTypes.Ping) return;
+      sendControl(type, msg);
+    };
+    const timedOut = await baseSession(identity, silent, {directPeer: true});
+    timedOut.start();
+    await expect(timedOut.ping(25)).rejects.toThrow(/ping timeout/);
+    await timedOut.stop();
+  });
+
   it("accepts a replayed ItemState whose actor differs from the envelope sender", async () => {
     const receiver = generateIdentity();
     const origin = generateIdentity();
