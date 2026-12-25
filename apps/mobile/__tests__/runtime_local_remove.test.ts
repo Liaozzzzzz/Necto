@@ -65,6 +65,55 @@ test('local-only removal dissolves the two-device pair', async () => {
   expect(targetSession.stop).toHaveBeenCalled();
 });
 
+test('a sent leave notice is given time to flush before the session teardown', async () => {
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  const target = generateIdentity();
+  const internal = runtime as unknown as {
+    identity: unknown;
+    binding: {url: string; deviceId: string; ed25519Public: string; groupId: string};
+    state: {nextSeq: number; keys: {epoch: number; key: Uint8Array}[]; seenMessageIds: string[]; seenEventIds: string[]; peers: any[]};
+    directSessions: Set<any>;
+    directOnlineIds: Set<string>;
+  };
+  internal.identity = identity;
+  internal.binding = {
+    url: 'ws://local-group.invalid:9/ws/v1',
+    deviceId: encodeBase64(identity.deviceId),
+    ed25519Public: encodeBase64(identity.ed25519Public),
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
+  };
+  internal.state = {
+    nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    seenMessageIds: [], seenEventIds: [],
+    peers: [{
+      deviceId: target.deviceId, name: 'PC', online: true, platform: 1,
+      capabilities: 1, idPub: target.ed25519Public, xPub: target.x25519Public,
+    }],
+  };
+  const targetSession = {
+    hub: {deviceId: target.deviceId},
+    sendKeyGrantPayload: jest.fn(),
+    sendLocalGroupLeave: jest.fn(() => true),
+    mergeKeys: jest.fn(), mergePeers: jest.fn(), markPeerRevoked: jest.fn(),
+    sendLocalRosterNow: jest.fn(),
+    stop: jest.fn(async () => undefined),
+  };
+  internal.directSessions = new Set([targetSession]);
+  internal.directOnlineIds = new Set([toHex(target.deviceId)]);
+
+  const startedAt = Date.now();
+  await runtime.revokeDevice(toHex(target.deviceId));
+  const elapsed = Date.now() - startedAt;
+
+  // The abrupt native close can drop a merely buffered frame; the removal
+  // must wait for the notice to reach the wire before stopping the session.
+  expect(elapsed).toBeGreaterThanOrEqual(250);
+  expect(targetSession.sendLocalGroupLeave).toHaveBeenCalled();
+  expect(targetSession.stop).toHaveBeenCalled();
+  expect(runtime.getSnapshot().devices).toEqual([]);
+});
+
 test('hub removal drops a peer that applySessionState briefly re-added from pending admits', async () => {
   const runtime = new MobileRuntime();
   const identity = generateIdentity();

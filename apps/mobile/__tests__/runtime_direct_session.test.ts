@@ -228,7 +228,7 @@ test('sending while both the server and LAN are unavailable explains what to che
   internal.session = null;
 
   await expect(runtime.sendText('nowhere to send')).rejects.toThrow(
-    '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页查看当前 Wi-Fi 的 Necto 设备。',
+    '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页扫描局域网设备。',
   );
 });
 

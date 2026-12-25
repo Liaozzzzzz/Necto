@@ -103,6 +103,16 @@ const HISTORY_LIMIT = 2000;
 const HISTORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 5 * 60_000;
+// A LAN-only pair has no server presence list. Probe it periodically and keep
+// the authenticated direct session alive; an application Ping/Pong on that
+// session detects a vanished peer without waiting for the transport's much
+// longer idle timeout.
+const LOCAL_PRESENCE_INTERVAL_MS = 3_000;
+const LOCAL_PRESENCE_PING_TIMEOUT_MS = 3_000;
+// The native QUIC close aborts the connection, which can drop a frame that
+// was only buffered. After writing a local-group leave notice, give the
+// transport this long to actually put it on the wire before tearing down.
+const LEAVE_NOTICE_FLUSH_MS = 300;
 
 /**
  * Group ids are exchanged as raw 16-byte values but persisted in two forms:
@@ -177,7 +187,7 @@ const CAPABILITIES = DeviceCapabilities.Text | DeviceCapabilities.FileDrop | Dev
 const ACCEPTED_CLIP_KINDS: number[] = [ClipKind.Text, ClipKind.HTML, ClipKind.RTF, ClipKind.ImagePNG];
 const REMOTE_ERR_REVOKED = 0x0006;
 const LAN_UNAVAILABLE_MESSAGE =
-  '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页查看当前 Wi-Fi 的 Necto 设备。';
+  '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页扫描局域网设备。';
 
 /** Device-wide content-category permission bits shared by all paired peers. */
 export interface SyncPermissions {
@@ -362,6 +372,8 @@ export interface RuntimeSnapshot {
   syncPermissions?: SyncPermissions;
   /** Which independent connections this device has with each peer id. */
   deviceConnections?: Record<string, { shared: boolean; local: boolean }>;
+  /** Live transports currently attached per peer id (server vs LAN direct). */
+  deviceLinks?: Record<string, { server: boolean; local: boolean }>;
   lanEnabled?: boolean;
   /** null means the legacy "all active interfaces" default. */
   lanNetworks?: string[] | null;
@@ -658,6 +670,19 @@ export class MobileRuntime {
     return this.groupById(binding.groupId);
   }
 
+  /**
+   * Effective, paired groups only. A pending local group is just an invitation
+   * target: it must not count as a pairing or take part in device lists, send
+   * fan-out, group-key distribution or other normal business flows.
+   */
+  private activeGroups(): MobileRuntimeGroup[] {
+    return this.groups.filter(group => !group.pending);
+  }
+
+  private hasActiveGroup(): boolean {
+    return this.groups.some(group => !group.pending);
+  }
+
   private get binding(): StoredBinding | null {
     return this.primaryGroup()?.binding ?? null;
   }
@@ -743,9 +768,17 @@ export class MobileRuntime {
     this.groups = this.groups.filter(candidate => candidate !== group);
     if (this.primaryGroupId === group.id) this.primaryGroupId = null;
     if (this.preferredInviteGroupId === group.id) this.preferredInviteGroupId = null;
+    if (this.invitationGroupId === group.id) this.invitationGroupId = null;
     this.selectPrimaryGroup();
     void this.persistGroups();
     return true;
+  }
+
+  /** Return to the unpaired listener after the last pending invitation target is gone. */
+  private restoreUnpairedListener(): void {
+    if (!this.binding && !this.paused && this.settings.lanEnabled !== false) {
+      void this.startUnpairedPairServer();
+    }
   }
 
   /** Drop expired pending invitation targets that were never paired. */
@@ -756,20 +789,23 @@ export class MobileRuntime {
       if ((group.pendingExpiresAtMs ?? 0) > nowMs) continue;
       if (this.dropPendingLocalGroup(group.id)) changed = true;
     }
-    if (changed) this.emit();
+    if (changed) {
+      this.emit();
+      this.restoreUnpairedListener();
+    }
   }
 
   /** Every group's keys, passed to one device-level session so any共同 group
    * envelope can be verified without opening a separate connection. */
   private groupKeySets(): {groupId: Uint8Array; keys: DeviceSessionState['keys']}[] {
-    return this.groups.map(group => ({
+    return this.activeGroups().map(group => ({
       groupId: decodeBase64(group.binding.groupId), keys: group.state.keys,
     }));
   }
 
   private findPeerEntry(deviceIdHex: string): {group: MobileRuntimeGroup; peer: DevicePeerRecord} | null {
     const id = deviceIdHex.toLowerCase();
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       const peer = group.state.peers.find(candidate => toHex(candidate.deviceId) === id);
       if (peer) return {group, peer};
     }
@@ -778,7 +814,7 @@ export class MobileRuntime {
 
   private allPeers(): DevicePeerRecord[] {
     const merged = new Map<string, DevicePeerRecord>();
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       for (const peer of group.state.peers) {
         const id = toHex(peer.deviceId);
         if (this.removedPeerIds.has(id)) continue;
@@ -802,7 +838,7 @@ export class MobileRuntime {
 
   private groupMemberSets(): Record<string, string[]> {
     const out: Record<string, string[]> = {};
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       out[toHex(decodeBase64(group.id))] = [
         ...this.groupPeers(group).map(peer => toHex(peer.deviceId)),
         ...(this.identity ? [toHex(this.identity.deviceId)] : []),
@@ -813,15 +849,21 @@ export class MobileRuntime {
 
   private isGroupMemberInGroup(groupId: Uint8Array, sender: Uint8Array): boolean {
     const group = this.groupById(encodeBase64(groupId));
-    if (!group) return false;
+    if (!group || group.pending) return false;
     return this.groupPeers(group).some(peer => sameBytes(peer.deviceId, sender));
   }
 
   private pushGroupKeysToSessions(): void {
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       const groupId = decodeBase64(group.binding.groupId);
       for (const session of this.directSessions) session.mergeGroupKeySet(groupId, group.state.keys);
       this.session?.mergeGroupKeySet(groupId, group.state.keys);
+    }
+    const localGroupIds = this.activeGroups()
+      .filter(group => group.kind === 'local')
+      .map(group => this.groupHex(group));
+    for (const session of this.directSessions) {
+      session.mergeLocalGroupIds?.(localGroupIds);
     }
   }
 
@@ -919,6 +961,8 @@ export class MobileRuntime {
     },
   };
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private localPresenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly localPresenceProbing = new Set<string>();
   private backoffMs = RECONNECT_MIN_MS;
   private initialized = false;
   private serviceEventsBound = false;
@@ -980,6 +1024,7 @@ export class MobileRuntime {
       peerPermissions: {},
       syncPermissions: {...DEFAULT_SYNC_PERMISSIONS},
       deviceConnections: {},
+      deviceLinks: {},
       lanEnabled: true,
       lanNetworks: null,
   };
@@ -994,7 +1039,7 @@ export class MobileRuntime {
   private emit(): void {
     this.current = {
       phase: this.phase,
-      paired: this.binding !== null,
+      paired: this.hasActiveGroup(),
       revoked: this.revoked,
       transport: this.transportKind,
       error: this.error,
@@ -1029,10 +1074,11 @@ export class MobileRuntime {
       peerPermissions: {...this.settings.peerPermissions},
       syncPermissions: {...this.settings.syncPermissions},
       deviceConnections: this.deviceConnectionKinds(),
+      deviceLinks: this.deviceLinkKinds(),
       lanEnabled: this.settings.lanEnabled,
       lanNetworks: this.settings.lanNetworks ? [...this.settings.lanNetworks] : null,
       lanPort: this.lanPort,
-      localOnly: isLocalOnlyBinding(this.binding),
+      localOnly: this.hasActiveGroup() && isLocalOnlyBinding(this.binding),
     };
     const label = this.statusLabel();
     if (nectoNative && typeof nectoNative.updateStatus === 'function' &&
@@ -1121,7 +1167,7 @@ export class MobileRuntime {
       hubOnline.set(toHex(live.deviceId), live.online);
     }
     const merged = new Map<string, DevicePeerRecord>();
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       for (const peer of group.state.peers) {
         const id = toHex(peer.deviceId);
         if (this.removedPeerIds.has(id)) continue;
@@ -1153,7 +1199,7 @@ export class MobileRuntime {
 
   private deviceConnectionKinds(): Record<string, { shared: boolean; local: boolean }> {
     const out: Record<string, { shared: boolean; local: boolean }> = {};
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       for (const peer of this.groupPeers(group)) {
         const id = toHex(peer.deviceId);
         const current = out[id] ?? { shared: false, local: false };
@@ -1163,6 +1209,37 @@ export class MobileRuntime {
       }
     }
     return out;
+  }
+
+  /** Currently attached transport kinds per peer (not group membership). */
+  private deviceLinkKinds(): Record<string, { server: boolean; local: boolean }> {
+    const out: Record<string, { server: boolean; local: boolean }> = {};
+    for (const live of this.session?.devices() ?? []) {
+      if (!live.online) continue;
+      out[toHex(live.deviceId)] = { server: true, local: false };
+    }
+    for (const session of this.directSessions) {
+      if (!session.isRunning) continue;
+      const id = toHex(session.hub.deviceId);
+      const current = out[id] ?? { server: false, local: false };
+      if (this.directSessionOrigins.get(session) === 'relay') current.server = true;
+      else current.local = true;
+      out[id] = current;
+    }
+    return out;
+  }
+
+  /** Recompute whether at least one live direct session remains for this peer. */
+  private refreshDirectOnlineId(deviceIdHex: string): void {
+    let online = false;
+    for (const session of this.directSessions) {
+      if (session.isRunning && toHex(session.hub.deviceId) === deviceIdHex) {
+        online = true;
+        break;
+      }
+    }
+    if (online) this.directOnlineIds.add(deviceIdHex);
+    else this.directOnlineIds.delete(deviceIdHex);
   }
 
   private statusLabel(): string {
@@ -1391,6 +1468,7 @@ export class MobileRuntime {
   async pair(
     uriText: string,
     confirmSAS: (sas: string, peer: PairingPeerInfo) => boolean | Promise<boolean>,
+    options?: {allowLocalGroup?: boolean},
   ): Promise<void> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
@@ -1403,6 +1481,12 @@ export class MobileRuntime {
         (!parsed.hubUrl && !parsed.hubDeviceId && !parsed.hubEd25519Public);
     } catch {
       // parsePairingURI throws its own clearer error below.
+    }
+    // A local group is established only by scanning a nearby LAN device. Its
+    // one-time invitation is passed internally over that authenticated LAN
+    // session; pasting/scanning it as a pairing code is deliberately rejected.
+    if (localOnlyInvite && !options?.allowLocalGroup) {
+      throw new Error('局域网配对只能通过扫描附近设备发起，不能使用配对码加入。');
     }
     if (parsedInvite && this.groups.some(group => group.kind === 'shared') && !localOnlyInvite) {
       throw new Error('这台设备已加入服务器设备网络；请先退出当前服务器设备网络，再加入其他设备网络。');
@@ -1540,11 +1624,9 @@ export class MobileRuntime {
   }
 
   /**
-   * Generate a one-time LAN pairing invitation (shown as a QR / copied code).
-   * It works while the server is unreachable: a new computer discovers this
-   * device over mDNS, completes the same PairHello/Accept/Confirm exchange
-   * over QUIC, and checks the six-digit SAS before joining. The new member is
-   * admitted to the hub on the next hub connection.
+   * Create an invitation-only local group for a LAN scan. It is not an active
+   * pairing until the other device confirms the SAS and the peer is stored;
+   * the invitation itself is delivered only through that LAN pairing session.
    */
   async createLocalGroup(): Promise<void> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
@@ -1552,8 +1634,10 @@ export class MobileRuntime {
     await this.stopUnpairedPairServer();
     // A pending group only exists to carry one invitation. Abandoning the old
     // invitation must not leave another local group behind; sharing the same
-    // cleanup with cancelPairingInvitation also invalidates the old QR.
-    this.cancelPairingInvitation();
+    // cleanup with cancelPairingInvitation also invalidates the old QR. Do not
+    // restart the unpaired listener here: a fresh direct listener is started
+    // below for the new pending group.
+    this.cancelPairingInvitation(false);
     const nowMs = Date.now();
     const binding: StoredBinding = {
       url: LOCAL_GROUP_URL,
@@ -1598,15 +1682,11 @@ export class MobileRuntime {
     try { await nectoNative.startService(); } catch { /* best effort */ }
     this.phase = 'offline';
     this.error = null;
-    // Entering the connected shell after creating a local-only group is a
-    // fresh pairing flow too: the home screen must not immediately offer to
-    // sync whatever happened to be in the clipboard before the group existed.
-    // Set this before starting the listener: startDirectServer emits a
-    // snapshot as soon as the port is bound, which would otherwise mount the
-    // home screen with no successful-pairing marker and open the clipboard
-    // prompt before this method reaches its final emit.
+    // The group is still pending: it carries one invitation but is not a
+    // pairing yet, so the snapshot stays unpaired and the home shell must not
+    // mount until the candidate confirms the SAS. The success outcome is set
+    // only by the PairConfirm path (handleLanPaired).
     this.preferredInviteGroupId = binding.groupId;
-    this.setPairingOutcome('success', '局域网设备网络已创建。');
     await this.startDirectServer();
     this.emit();
   }
@@ -1647,7 +1727,7 @@ export class MobileRuntime {
         const parsed = parsePairingURI(uri);
         if (toHex(parsed.inviterDeviceId) !== idHex) throw new Error('对方返回的配对码无效。');
         client.close();
-        await this.pair(uri, confirmSAS);
+        await this.pair(uri, confirmSAS, {allowLocalGroup: true});
         return;
       }
     } finally {
@@ -1665,21 +1745,20 @@ export class MobileRuntime {
   }
 
   /**
-   * A paired device invites an unpaired LAN device into its current group.
-   * It creates the same one-time invitation as the QR flow, pushes the URI to
-   * the target's NeedsPairing listener, and lets the target run JoinHub. The
+   * A paired device scans an unpaired LAN device and starts a new local group
+   * with it. The invitation is pushed over the authenticated LAN session; the
    * normal SAS-confirmed pairing transcript is still the security boundary.
    */
   async inviteLanDiscovered(deviceIdHex: string): Promise<void> {
     if (!quicBridge || !this.identity) throw new Error('当前设备不支持局域网配对。');
-    if (!this.binding || !this.state) throw new Error('请先完成配对，再邀请新设备。');
+    if (!this.binding || !this.hasActiveGroup() || !this.state) throw new Error('请先完成配对，再邀请新设备。');
     if (this.paused) throw new Error('同步已暂停，请恢复后再邀请新设备。');
     const idHex = deviceIdHex.toLowerCase();
     if (!/^[0-9a-f]{32}$/.test(idHex)) throw new Error('无效的设备 ID');
     const client = await this.connectUnpairedLanDevice(idHex);
     try {
       if (!client.needsPairing) throw new Error('对方已经加入设备网络，无需重复邀请。');
-      const invite = await this.createPairingInvitation();
+      const invite = await this.createLocalPairingInvitation();
       this.pairingFromDiscovery = true;
       this.emit();
       client.sendControl(MessageTypes.PairOffer, new Map([[1, invite.uri]]));
@@ -1749,23 +1828,41 @@ export class MobileRuntime {
   }
 
   /**
-   * Generate a one-time LAN pairing invitation (shown as a QR / copied code).
-   * It works while the server is unreachable: a new computer discovers this
-   * device over mDNS, completes the same PairHello/Accept/Confirm exchange
-   * over QUIC, and checks the six-digit SAS before joining. The new member is
-   * admitted to the hub on the next hub connection.
+   * Create a one-time pairing code for the shared (server) group only. Local
+   * groups are created exclusively by scanning a nearby LAN device; they do
+   * not expose a pairing-code entry.
    */
-  async createPairingInvitation(groupId?: string): Promise<{uri: string; expiresAtMs: number}> {
+  async createPairingInvitation(): Promise<{uri: string; expiresAtMs: number}> {
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     if (!this.identity) throw new Error('请先完成配对，再生成配对码。');
     this.prunePendingLocalGroups();
-    const inviteGroup = (groupId && this.groupById(groupId)) ||
-      (this.preferredInviteGroupId && this.groupById(this.preferredInviteGroupId)) ||
-      this.primaryGroup();
-    if (!inviteGroup) throw new Error('请先完成配对，再生成配对码。');
+    const shared = this.groups.find(group => group.kind === 'shared' && !group.pending);
+    if (!shared) {
+      throw new Error('当前未连接服务器。要与附近设备配对，请使用扫描局域网设备。');
+    }
+    if (this.phase !== 'online') {
+      throw new Error('当前未连接服务器，连接后才能生成邀请配对码。');
+    }
+    return this.issuePairingInvitation(shared);
+  }
+
+  /**
+   * Start a fresh local group for a LAN scan and return its one-time
+   * invitation. The invitation is sent only over the authenticated LAN
+   * pairing session and is never shown as a copyable pairing code.
+   */
+  private async createLocalPairingInvitation(): Promise<{uri: string; expiresAtMs: number}> {
+    await this.createLocalGroup();
+    const group = this.groups.filter(candidate => candidate.kind === 'local' && candidate.pending).at(-1);
+    if (!group) throw new Error('无法建立局域网配对，请确认本机已完成初始化。');
+    return this.issuePairingInvitation(group);
+  }
+
+  private async issuePairingInvitation(inviteGroup: MobileRuntimeGroup): Promise<{uri: string; expiresAtMs: number}> {
+    if (!this.identity) throw new Error('设备尚未完成初始化，请稍后重试。');
     if (this.paused) throw new Error('同步已暂停，请恢复后再生成配对码。');
     if (inviteGroup.kind === 'local' && this.groupPeers(inviteGroup).length >= 1) {
-      throw new Error('这个局域网配对已经有两台设备，请新建一个局域网配对。');
+      throw new Error('这个局域网配对已经有两台设备，请扫描另一台局域网设备。');
     }
     const binding = inviteGroup.binding;
     const state = inviteGroup.state;
@@ -1833,7 +1930,7 @@ export class MobileRuntime {
     return true;
   }
 
-  cancelPairingInvitation(): void {
+  cancelPairingInvitation(restartUnpaired = true): void {
     for (const pending of this.pairingServers.values()) pending.close();
     const pendingLocalId = this.invitationGroupId;
     this.invitations = [];
@@ -1844,8 +1941,9 @@ export class MobileRuntime {
     this.pairingInviteExpiresAtMs = null;
     this.pairingOutcome = null;
     this.invitationGroupId = null;
-    this.dropPendingLocalGroup(pendingLocalId);
+    const droppedPending = this.dropPendingLocalGroup(pendingLocalId);
     this.emit();
+    if (restartUnpaired && droppedPending) this.restoreUnpairedListener();
   }
 
   /**
@@ -1904,6 +2002,7 @@ export class MobileRuntime {
 
   private async startDirectServer(): Promise<void> {
     if (!quicBridge || !this.identity || !this.binding || !this.state) return;
+    this.scheduleLocalPresenceProbe();
     if (this.paused || this.directServer || this.directStarting) return;
     if (!(await this.lanAllowedOnActiveNetwork())) return;
     if (typeof nectoNative?.advertiseQuic !== 'function') return;
@@ -1963,7 +2062,7 @@ export class MobileRuntime {
    * still in flight.
    */
   private lanPeerKey(id: Uint8Array): Uint8Array | undefined {
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       const peer = group.state.peers.find((item) => sameBytes(item.deviceId, id));
       if (peer?.idPub) return peer.idPub;
     }
@@ -1971,7 +2070,93 @@ export class MobileRuntime {
     return pending ? decodeBase64(pending.idPub) : undefined;
   }
 
+  private clearLocalPresenceTimer(): void {
+    if (this.localPresenceTimer !== null) {
+      clearTimeout(this.localPresenceTimer);
+      this.localPresenceTimer = null;
+    }
+  }
+
+  private scheduleLocalPresenceProbe(delayMs = 0): void {
+    if (this.localPresenceTimer !== null || this.paused || !this.hasActiveGroup() || !quicBridge) return;
+    const timer = setTimeout(() => {
+      this.localPresenceTimer = null;
+      void this.probeLocalGroupPresence();
+    }, delayMs);
+    // Tests run under Node: do not keep the process alive solely for presence.
+    (timer as unknown as {unref?: () => void}).unref?.();
+    this.localPresenceTimer = timer;
+  }
+
+  /** Restart the countdown so a fresh LAN scan/resume probes immediately. */
+  private kickLocalPresenceProbe(): void {
+    if (this.paused || !this.hasActiveGroup() || !quicBridge) return;
+    this.clearLocalPresenceTimer();
+    this.scheduleLocalPresenceProbe(0);
+  }
+
+  /**
+   * Keep an authenticated LAN session to every active local-group peer and
+   * check each live direct session with an application Ping/Pong. The QUIC
+   * idle timeout is much longer than the presence tick, so relying on it left
+   * a vanished device looking online for tens of seconds. Failed pings drop
+   * the session immediately; missing local links are re-established as before.
+   */
+  private async probeLocalGroupPresence(): Promise<void> {
+    if (this.paused || !this.hasActiveGroup()) return;
+    await Promise.all([...this.directSessions].map(async session => {
+      if (!session.isRunning) {
+        this.directSessions.delete(session);
+        this.directSessionOrigins.delete(session);
+        this.refreshDirectOnlineId(toHex(session.hub.deviceId));
+        return;
+      }
+      if (typeof session.ping !== 'function') return;
+      try {
+        await session.ping(LOCAL_PRESENCE_PING_TIMEOUT_MS);
+      } catch {
+        // A busy file upload can queue the Ping behind a chunk. If the peer
+        // sent us anything recently it is still alive, so retry next tick
+        // instead of tearing down a working session.
+        const lastActivity = Number(session.lastPeerActivityMs ?? 0);
+        if (lastActivity > 0 && Date.now() - lastActivity < LOCAL_PRESENCE_PING_TIMEOUT_MS) return;
+        // The peer stopped answering. Do not wait for the OS/QUIC idle
+        // timeout to notice that the socket is gone.
+        this.directSessions.delete(session);
+        this.directSessionOrigins.delete(session);
+        this.refreshDirectOnlineId(toHex(session.hub.deviceId));
+        this.emit();
+        await session.stop().catch(() => undefined);
+      }
+    }));
+    const targets = new Set<string>();
+    for (const group of this.activeGroups()) {
+      if (group.kind !== 'local') continue;
+      for (const peer of this.groupPeers(group)) {
+        const id = toHex(peer.deviceId);
+        // A relay session from a shared group must not hide a missing LAN
+        // link for a local-paired peer.
+        if (!this.liveDirectSession(peer.deviceId, false)) targets.add(id);
+      }
+    }
+    await Promise.all([...targets].map(async id => {
+      if (this.paused || this.localPresenceProbing.has(id)) return;
+      this.localPresenceProbing.add(id);
+      try {
+        await this.connectPeer(id, undefined, false);
+      } catch {
+        // The peer is offline or no longer on this LAN. Retry next tick.
+      } finally {
+        this.localPresenceProbing.delete(id);
+      }
+    }));
+    if (!this.paused && this.hasActiveGroup()) {
+      this.scheduleLocalPresenceProbe(LOCAL_PRESENCE_INTERVAL_MS);
+    }
+  }
+
   private async stopDirectServer(): Promise<void> {
+    this.clearLocalPresenceTimer();
     this.directGeneration++;
     this.directStarting = false;
     await this.stopUnpairedPairServer();
@@ -2109,7 +2294,7 @@ export class MobileRuntime {
                 resolve,
               };
               this.emit();
-            }));
+            }), {allowLocalGroup: true});
           } catch (error) {
             console.warn('[necto] invited LAN pairing failed', error);
           } finally {
@@ -2131,8 +2316,7 @@ export class MobileRuntime {
         return;
       }
       await this.stopUnpairedPairServer();
-      if (!this.binding) await this.createLocalGroup();
-      const invite = await this.createPairingInvitation();
+      const invite = await this.createLocalPairingInvitation();
       this.pairingFromDiscovery = true;
       this.emit();
       transport.sendControl(MessageTypes.PairOffer, new Map([[1, invite.uri]]));
@@ -2291,8 +2475,13 @@ export class MobileRuntime {
       // though pairing did not finish, so close the card like the desktop.
       this.invitations = [];
       this.pairingInviteExpiresAtMs = null;
+      const pendingLocalId = this.invitationGroupId;
+      this.invitationGroupId = null;
+      const droppedPending = this.dropPendingLocalGroup(pendingLocalId);
       this.setPairingOutcome('danger', message);
       this.emit();
+      // The host is unpaired again: make it discoverable for a fresh request.
+      if (droppedPending) this.restoreUnpairedListener();
     };
     try {
       for (;;) {
@@ -2313,7 +2502,7 @@ export class MobileRuntime {
             continue;
           }
           try {
-            const invite = await this.createPairingInvitation();
+            const invite = await this.createLocalPairingInvitation();
             this.pairingFromDiscovery = true;
             this.emit();
             transport.sendControl(MessageTypes.PairOffer, new Map([[1, invite.uri]]));
@@ -2486,12 +2675,17 @@ export class MobileRuntime {
       ];
     }
     for (const session of this.directSessions) session.mergePeers(this.allPeers());
+    // The target side created its pending local group before this confirmation;
+    // sessions opened earlier (for example for an existing shared pairing)
+    // must learn the now-active group's keys and dissolution-notice allowlist.
+    this.pushGroupKeysToSessions();
     await this.persistGroups();
     if (targetGroup.kind === 'shared') {
       await AsyncStorage.setItem(PENDING_ADMITS_KEY, JSON.stringify(this.pendingAdmits));
     }
     this.emit();
     if (targetGroup.kind === 'shared') this.flushPendingAdmits();
+    this.kickLocalPresenceProbe();
   }
 
   /** Send queued MemberAdmits over an active hub session (idempotent). */
@@ -2573,7 +2767,7 @@ export class MobileRuntime {
       seenMessageIds: this.state.seenMessageIds, seenEventIds: this.state.seenEventIds,
       peers: this.allPeers(), revokedPeerIds: [...this.removedPeerIds], capabilities: CAPABILITIES,
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
-      localGroupIds: this.groups.filter(group => group.kind === 'local').map(group => toHex(decodeBase64(group.id))),
+      localGroupIds: this.activeGroups().filter(group => group.kind === 'local').map(group => toHex(decodeBase64(group.id))),
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
       maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
       autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
@@ -2588,12 +2782,12 @@ export class MobileRuntime {
       onDevicesChanged: (peers, authoritative) => this.handleDirectDevicesChanged(peers, authoritative),
       onLocalGroupLeave: (groupId) => { void this.handleLocalGroupLeave(groupId); },
       onError: (error) => {
-        this.directOnlineIds.delete(directPeerId);
         if (session) {
           this.directSessions.delete(session);
           this.directSessionOrigins.delete(session);
-          void session.stop().catch(() => undefined);
         }
+        this.refreshDirectOnlineId(directPeerId);
+        if (session) void session.stop().catch(() => undefined);
         // A peer closing a direct session is routine: the desktop connection
         // probe, for example, closes right after its Ping/Pong check. The hub
         // session is unaffected, so only real direct-session errors belong in
@@ -2604,8 +2798,11 @@ export class MobileRuntime {
         }
       },
       onStopped: () => {
-        this.directOnlineIds.delete(directPeerId);
-        if (session) this.directSessionOrigins.delete(session);
+        if (session) {
+          this.directSessions.delete(session);
+          this.directSessionOrigins.delete(session);
+        }
+        this.refreshDirectOnlineId(directPeerId);
         this.emit();
       },
     });
@@ -3129,6 +3326,7 @@ export class MobileRuntime {
     // LAN visibility can change without a hub DevList change; let the device
     // pages update even when the server is disconnected.
     this.emit();
+    this.kickLocalPresenceProbe();
     return out.sort((left, right) => left.deviceId.localeCompare(right.deviceId));
   }
 
@@ -3338,11 +3536,12 @@ export class MobileRuntime {
     const id = deviceIdHex.toLowerCase();
     if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('无效的设备 ID');
     const target = fromHex(id);
-    const localGroups = this.groups.filter(group => group.kind === 'local' &&
+    const localGroups = this.activeGroups().filter(group => group.kind === 'local' &&
       this.groupPeers(group).some(peer => toHex(peer.deviceId) === id));
     if (localGroups.length === 0) throw new Error('该设备不在局域网直连中。');
     // Best effort: the authenticated direct session carries a dissolution
     // notice naming each local group. There is no server authority to force it.
+    let noticeSent = false;
     for (const group of localGroups) {
       for (const session of this.directSessions) {
         if (!sameBytes(session.hub.deviceId, target)) continue;
@@ -3350,8 +3549,16 @@ export class MobileRuntime {
         // the leave notice is sealed with the group key, it must not use a
         // relay-origin session: A.11 only allows already connected LAN sessions.
         if (this.directSessionOrigins.get(session) === 'relay') continue;
-        try { session.sendLocalGroupLeave(target, decodeBase64(group.id)); } catch { /* offline */ }
+        try {
+          noticeSent = session.sendLocalGroupLeave(target, decodeBase64(group.id)) || noticeSent;
+        } catch { /* offline */ }
       }
+    }
+    if (noticeSent) {
+      // The teardown below closes the QUIC connection with an error, which
+      // can discard the buffered notice before it reaches the peer. Let the
+      // native writer flush it first; the local removal itself is unaffected.
+      await new Promise(resolve => setTimeout(resolve, LEAVE_NOTICE_FLUSH_MS));
     }
     const removedKeys = new Set(localGroups.map(group => this.groupHex(group)));
     for (const group of localGroups) {
@@ -3410,11 +3617,26 @@ export class MobileRuntime {
     if (historyChanged) void this.persistHistory();
   }
 
+  /**
+   * Durable evidence that a LAN peer no longer lists this device: its pinned
+   * handshake completed in needs-pairing mode. The encrypted leave notice was
+   * lost or never sent, so dissolve every local pair with that peer here and
+   * let both device lists converge.
+   */
+  private handlePeerDissolvedEvidence(deviceIdHex: string): void {
+    const id = deviceIdHex.toLowerCase();
+    for (const group of this.activeGroups()) {
+      if (group.kind !== 'local') continue;
+      if (!this.groupPeers(group).some(peer => toHex(peer.deviceId) === id)) continue;
+      void this.handleLocalGroupLeave(fromHex(this.groupHex(group)));
+    }
+  }
+
   /** A peer sent an authenticated, encrypted A.11 dissolution notice. */
   private async handleLocalGroupLeave(groupId: Uint8Array): Promise<void> {
     const key = toHex(groupId);
     const group = this.groupByAnyId(key);
-    if (!group || group.kind !== 'local') return;
+    if (!group || group.kind !== 'local' || group.pending) return;
     const peerIds = this.groupPeers(group).map(peer => toHex(peer.deviceId));
     const removedKey = this.groupHex(group);
     this.groups = this.groups.filter(candidate => candidate.id !== group.id);
@@ -3696,6 +3918,7 @@ export class MobileRuntime {
     this.settings = {...this.settings, paused: true};
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
     this.clearReconnectTimer();
+    this.clearLocalPresenceTimer();
     await this.stopSession();
     await this.stopDirectServer();
     this.phase = 'paused';
@@ -4242,7 +4465,7 @@ export class MobileRuntime {
 
   async sendText(text: string): Promise<AddressOrigin | 'hub' | 'queued'> {
     if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     const payload = new TextEncoder().encode(text);
     if (payload.length > INLINE_THRESHOLD) return this.sendTextPrimary(text);
     const originalPrimary = this.primaryGroupId;
@@ -4315,7 +4538,7 @@ export class MobileRuntime {
       const eventId = fromHex(eventIdHex);
       const originId = eventId.slice();
       const contentType = contentTypeForClip(ClipKind.Text, payload);
-      for (const group of [...this.groups]) {
+      for (const group of [...this.activeGroups()]) {
         if (group.id === chosenId) continue;
         const allowed = this.groupPeers(group).filter(peer =>
           this.peerAllowsSend(toHex(peer.deviceId), contentType));
@@ -4351,7 +4574,7 @@ export class MobileRuntime {
   }
 
   private async sendTextPrimary(text: string): Promise<AddressOrigin | 'hub'> {
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     // Try paired peers directly even while our own hub session is healthy.
     // The other device may be offline from the server (for example while its
     // auto-reconnect is paused) and can still be reached over the LAN.
@@ -4419,7 +4642,7 @@ export class MobileRuntime {
     let firstOrigin: AddressOrigin | 'hub' | null = null;
     let lastError: unknown;
     let recorded = false;
-    for (const group of this.groups) {
+    for (const group of this.activeGroups()) {
       const peers = this.groupPeers(group).filter(peer =>
         this.peerAllowsSend(toHex(peer.deviceId), ContentType.File));
       if (peers.length === 0) continue;
@@ -4823,7 +5046,7 @@ export class MobileRuntime {
     directEndpoint?: string,
     allowRelay = true,
   ): Promise<{session: DeviceSession; origin: AddressOrigin}> {
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     const foundPeer = this.findPeerEntry(deviceIdHex);
     const peer = foundPeer?.peer;
     if (!peer || !peer.idPub) throw new Error('设备信息尚未同步完成，请稍后重试。');
@@ -4831,7 +5054,9 @@ export class MobileRuntime {
     if (live) {
       // Sending several texts must not pay for a fresh mDNS scan, QUIC
       // handshake and full DeviceSession setup on every message. Reuse the
-      // already authenticated direct link to this exact peer.
+      // already authenticated direct link to this exact peer and keep the
+      // presence set consistent with it.
+      this.directOnlineIds.add(deviceIdHex);
       return live;
     }
     if (!quicBridge || !nectoNative) throw new Error('当前设备不支持此连接方式，请更新 Necto。');
@@ -4876,8 +5101,16 @@ export class MobileRuntime {
             const client = await QuicClient.connect(bridge, `quic://${address}`, {
               identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
               expectedServerId: peer.deviceId, allowUnpaired: false,
+              advertiseIdentity: true,
               handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
             });
+            if (client.needsPairing) {
+              // The pinned handshake completed in pairing mode: the peer no
+              // longer lists this device, so the local pair is gone there.
+              client.close();
+              this.handlePeerDissolvedEvidence(deviceIdHex);
+              throw new Error('对方已解除与本机的局域网配对。');
+            }
             this.rememberLanAddress(deviceIdHex, address);
             return client;
           } catch (error) {
@@ -4886,11 +5119,18 @@ export class MobileRuntime {
           }
         }
         if (candidate.origin === 'direct') {
-          return QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
+          const client = await QuicClient.connect(bridge, `quic://${candidate.endpoint}`, {
             identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
             expectedServerId: peer.deviceId, allowUnpaired: false,
+            advertiseIdentity: true,
             handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
           });
+          if (client.needsPairing) {
+            client.close();
+            this.handlePeerDissolvedEvidence(deviceIdHex);
+            throw new Error('对方已解除与本机的局域网配对。');
+          }
+          return client;
         }
         if (!binding.quicUrl) throw new Error('未配置服务器的本地直连地址。');
         return RelayClient.connect(bridge, binding.quicUrl, {
@@ -5032,7 +5272,7 @@ export class MobileRuntime {
     },
   ): Promise<{origin: AddressOrigin; failed: DevicePeerRecord[]; rejected: DevicePeerRecord[]}> {
     if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     const peers = (options?.peers ?? this.directSendPeers()).filter(peer =>
       this.peerAllowsSend(toHex(peer.deviceId), ContentType.File));
     if (peers.length === 0) throw new Error(LAN_UNAVAILABLE_MESSAGE);
@@ -5097,7 +5337,7 @@ export class MobileRuntime {
   /** Send the current clipboard in its richest inline form (falls back to text). */
   async sendClipboardRich(): Promise<void> {
     if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     if (!nectoNative) throw new Error('此功能暂不可用，请更新 Necto。');
     const clip = await nectoNative.readClipboard();
     if (!clip) throw new Error('剪贴板为空。');
@@ -5111,7 +5351,7 @@ export class MobileRuntime {
    */
   async sendClipboardSnapshot(clip: ClipboardRead): Promise<void> {
     if (this.paused) throw new Error('同步已暂停，请恢复后再发送。');
-    if (!this.binding || !this.identity || !this.state) throw new Error('请先完成配对。');
+    if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error('请先完成配对。');
     if (clip.sensitive) throw new Error('系统将这条剪贴板内容标记为敏感，已跳过。');
     const choice = chooseClipboardContent(clip);
     if (!choice) throw new Error('剪贴板中没有可发送的内容。');
@@ -5188,7 +5428,7 @@ export class MobileRuntime {
       const originId = eventId.slice();
       const contentType = contentTypeForClip(choice.kind, choice.payload);
       const preview = clip.text ? [...clip.text].slice(0, 200).join('') : undefined;
-      for (const group of [...this.groups]) {
+      for (const group of [...this.activeGroups()]) {
         if (group.id === chosenId) continue;
         const allowed = this.groupPeers(group).filter(peer =>
           this.peerAllowsSend(toHex(peer.deviceId), contentType));
@@ -5462,7 +5702,7 @@ export class MobileRuntime {
     });
     // State never widens item.groups. If an old row has no recorded group,
     // keep the change local instead of backfilling every group.
-    const targetGroups = this.groups.filter(group => itemState.groups.includes(this.groupHex(group)));
+    const targetGroups = this.activeGroups().filter(group => itemState.groups.includes(this.groupHex(group)));
     if (targetGroups.length === 0) {
       this.persistItemStates();
       await this.persistHistory();
@@ -5711,7 +5951,7 @@ export class MobileRuntime {
 
   /** Push pending ACTION_SEND / quick-tile items via server or the LAN fallback. */
   async drainPendingShares(): Promise<void> {
-    if (this.drainingShares || !nectoNative || !this.binding || this.paused) return;
+    if (this.drainingShares || !nectoNative || !this.binding || !this.hasActiveGroup() || this.paused) return;
     const online = Boolean(this.session && this.phase === 'online');
     if (!online && Date.now() < this.shareRetryAt) return;
     this.drainingShares = true;
@@ -5819,7 +6059,7 @@ export class MobileRuntime {
                 // Shared delivery succeeded; every other active group gets
                 // its own key/transfer copy with the same item origin id.
                 if (primaryGroupId) {
-                  const extraGroups = this.groups.filter(group => group.id !== primaryGroupId &&
+                  const extraGroups = this.activeGroups().filter(group => group.id !== primaryGroupId &&
                     this.groupPeers(group).some(peer =>
                       this.peerAllowsSend(toHex(peer.deviceId), ContentType.File)));
                   if (extraGroups.length > 0 && !fileBytes) fileBytes = await this.readSharedFileBytes(item);
@@ -5854,7 +6094,7 @@ export class MobileRuntime {
                 const contentId = blobId(bytes);
                 let recorded = false;
                 let failedGroups = 0;
-                for (const group of this.groups) {
+                for (const group of this.activeGroups()) {
                   const peers = this.groupPeers(group).filter(peer =>
                     this.peerAllowsSend(toHex(peer.deviceId), ContentType.File));
                   if (peers.length === 0) continue;
@@ -5996,13 +6236,14 @@ export class MobileRuntime {
     void this.refreshNotificationSetting();
     this.expirePendingLocalOutbox(Date.now());
     this.prunePendingLocalGroups();
-    if (this.binding && !this.paused) {
+    this.kickLocalPresenceProbe();
+    if (this.hasActiveGroup() && !this.paused) {
       void this.drainPendingShares();
       void this.flushPendingLocalText();
     }
     if (this.phase === 'online') {
       void this.drainPendingNotifications();
-    } else if (this.binding && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
+    } else if (this.hasActiveGroup() && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
       void this.connect();
     }
   }
