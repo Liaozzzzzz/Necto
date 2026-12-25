@@ -32,8 +32,8 @@ func (s *Service) serveRelayPeers(ctx context.Context) {
 			Identity: s.identity, ServerDeviceID: append([]byte(nil), s.hub.DeviceID...),
 			ServerPublicKey: append(ed25519.PublicKey(nil), s.hub.Ed25519Public...),
 			PeerLookup:      s.relayPeerLookup(), Capabilities: s.relayCapabilities(),
-			GroupID: append([]byte(nil), s.hub.GroupID...), KeyEpoch: s.currentEpoch(),
-			Rand: s.random, HandshakeTimeout: 5 * time.Second, Now: s.now,
+			KeyEpoch: s.currentEpoch(),
+			Rand:     s.random, HandshakeTimeout: 5 * time.Second, Now: s.now,
 		})
 		if err != nil {
 			s.logger.Debug("relay listener connect failed", "error", err)

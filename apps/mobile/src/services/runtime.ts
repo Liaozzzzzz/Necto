@@ -1839,7 +1839,7 @@ export class MobileRuntime {
     let server: QuicServer | null = null;
     try {
       server = await QuicServer.listen(quicBridge, bindAddress ?? '0.0.0.0:0', {
-        identity: this.identity, capabilities: CAPABILITIES, groupId: decodeBase64(this.binding.groupId), keyEpoch,
+        identity: this.identity, capabilities: CAPABILITIES, keyEpoch,
         allowPairing: true,
         peerLookup: (id) => this.lanPeerKey(id),
         acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
@@ -1944,7 +1944,7 @@ export class MobileRuntime {
     try {
       server = await QuicServer.listen(quicBridge, bindAddress ?? '0.0.0.0:0', {
         identity: this.identity, capabilities: CAPABILITIES,
-        groupId: new Uint8Array(16), keyEpoch: 0, allowPairing: true,
+        keyEpoch: 0, allowPairing: true,
         peerLookup: () => undefined, acceptTimeoutMs: 0, handshakeTimeoutMs: 3500,
       });
       if (generation !== this.unpairedGeneration || this.binding || this.paused) {
@@ -2084,7 +2084,7 @@ export class MobileRuntime {
       const binding = this.binding;
       if (!binding.quicUrl) return;
       listener = await RelayListener.connect(quicBridge, binding.quicUrl, {
-        identity: this.identity, capabilities: CAPABILITIES, groupId: decodeBase64(binding.groupId),
+        identity: this.identity, capabilities: CAPABILITIES,
         keyEpoch, serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
         peerLookup: (id) => {
           const peers = this.state?.peers ?? [];

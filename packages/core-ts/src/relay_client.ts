@@ -298,7 +298,8 @@ export interface RelayListenerConfig {
   peerLookup: (deviceId: Uint8Array) => Uint8Array | undefined | null;
   serverDeviceId: Uint8Array;
   serverPublicKey: Uint8Array;
-  groupId: Uint8Array;
+  /** Direct/relay sessions are device-level; appendix A.1 leaves this unset. */
+  groupId?: Uint8Array;
   keyEpoch: number;
   random?: RandomBytes;
   nowMs?: () => number;
