@@ -2050,6 +2050,17 @@ func (s *Service) notifyPeersChanged() {
 	}
 }
 
+// clockSkewAllowance is the receive-side margin for a sender whose clock runs
+// ahead (or a receiver whose clock runs behind). The plan's chaos budget is
+// ±10 minutes.
+const clockSkewAllowanceMs = int64(10 * 60 * 1000)
+
+// envelopeExpired reports whether env is past its TTL plus the clock-skew
+// margin at nowMs. TTL 0 means no expiry.
+func envelopeExpired(env envelope.Envelope, nowMs int64) bool {
+	return env.TTLMs > 0 && nowMs > env.SentAtMs+int64(env.TTLMs)+clockSkewAllowanceMs
+}
+
 // handleEnvelope verifies and stores one remote ClipPut. It always settles the
 // hub delivery row once the message is either accepted or proven unusable, so
 // one poisoned message cannot block the rest of the queue forever.
@@ -2058,11 +2069,8 @@ func (s *Service) handleEnvelope(ctx context.Context, client hubClient, payload 
 	if err != nil {
 		return err
 	}
-	if env.TTLMs > 0 {
-		const skewMs = int64(5 * 60 * 1000)
-		if s.now().UnixMilli() > env.SentAtMs+int64(env.TTLMs)+skewMs {
-			return s.settleUnusable(ctx, client, env.MsgID, "expired envelope")
-		}
+	if envelopeExpired(env, s.now().UnixMilli()) {
+		return s.settleUnusable(ctx, client, env.MsgID, "expired envelope")
 	}
 	groupCtx, ok := s.groupContext(env.GroupID)
 	if !ok {
