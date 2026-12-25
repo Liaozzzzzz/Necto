@@ -14,6 +14,13 @@ import (
 	quictransport "github.com/liaozzzzzz/necto/core/quic"
 )
 
+// directPeerHeartbeatTimeout is how long a direct session may stay silent
+// after its peer has started sending application-level Pings. Mobile clients
+// ping every few seconds; waiting for the transport's minute-long idle
+// timeout made a vanished phone look online long after it was gone. Peers
+// that never send an application Ping keep the old transport-driven timeout.
+var directPeerHeartbeatTimeout = 10 * time.Second
+
 // serveRelayPeers keeps a relay listener open so other members can reach this
 // service through the NAS when LAN/overlay paths are unavailable. A listener
 // connection accepts exactly one circuit, so a fresh listener is registered
@@ -148,6 +155,7 @@ func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Cli
 	client.SetChunkHandler(func(payload []byte) error {
 		return s.handleChunkFrame(peerCtx, payload)
 	})
+	appPingSeen := false
 	for {
 		m, err := client.ReadMessage()
 		if err != nil {
@@ -155,6 +163,14 @@ func (s *Service) serveDirectPeer(ctx context.Context, client *quictransport.Cli
 				s.logger.Debug("direct peer session ended", "error", err)
 			}
 			return
+		}
+		if m.Kind == frame.SealedControl {
+			if ctl, decodeErr := frame.DecodeControl(m.Payload); decodeErr == nil && ctl.Type == protocol.MsgPing {
+				if !appPingSeen {
+					appPingSeen = true
+					client.SetIdleReadTimeout(directPeerHeartbeatTimeout)
+				}
+			}
 		}
 		if m.Kind == frame.SealedEnvelope {
 			env, decodeErr := envelope.Decode(m.Payload)

@@ -215,9 +215,11 @@ type hubClient interface {
 }
 
 // transportHeartbeatInterval keeps idle hub connections alive through
-// NATs, VPNs and Wi-Fi access points that expire idle flows. QUIC also has
-// its own transport keepalive; this is the equivalent for the WSS fallback.
-const transportHeartbeatInterval = 20 * time.Second
+// NATs, VPNs and Wi-Fi access points that expire idle flows. It is deliberately
+// short: the hub treats a silent connection as offline after a few missed
+// beats, so a dead device leaves the online list within seconds. QUIC also
+// has its own transport keepalive; this is the equivalent for the WSS fallback.
+const transportHeartbeatInterval = 5 * time.Second
 
 type transportPingCloser interface {
 	SendTransportPing([]byte) error
