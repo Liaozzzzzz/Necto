@@ -46,7 +46,7 @@ it("shows the custom in-app SAS dialog while the unpaired computer joins", async
   await waitFor(() => expect(connected).toHaveBeenCalled());
 });
 
-it("shows discovered LAN devices on the pairing page and pairs directly", async () => {
+it("keeps LAN and pairing-code entries separate and pairs with a discovered device", async () => {
   const user = userEvent.setup();
   const PairLANDiscovered = vi.fn(async (_deviceID: string) => ({
     device_id: "0123456789abcdef0123456789abcdef", hub_url: "", sas: "654321", epoch: 1,
@@ -74,7 +74,9 @@ it("shows discovered LAN devices on the pairing page and pairs directly", async 
     />,
   );
 
-  expect(screen.getByRole("heading", { name: "局域网内可配对的设备" })).toBeInTheDocument();
+  const lanHeading = screen.getByRole("heading", { name: "与附近的设备直接配对" });
+  const codeHeading = screen.getByRole("heading", { name: "使用配对码加入设备网络" });
+  expect(lanHeading.closest("section")).not.toBe(codeHeading.closest("section"));
   expect(screen.getByText("发现 1 台")).toBeInTheDocument();
   expect(screen.getByText("192.168.1.20:4433")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /创建仅局域网设备网络/ })).not.toBeInTheDocument();

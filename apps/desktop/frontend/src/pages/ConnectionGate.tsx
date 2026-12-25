@@ -27,6 +27,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
   const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lanError, setLanError] = useState<string | null>(null);
   const [pairingLan, setPairingLan] = useState<string | null>(null);
   const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
   const [pairRequestBusy, setPairRequestBusy] = useState(false);
@@ -57,7 +58,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
       setPairRequests((current) => current.filter((item) => item.device_id !== request.device_id));
       if (accept) await onConnected();
     } catch (caught) {
-      setError(errorText(caught));
+      setLanError(errorText(caught));
     } finally {
       setPairRequestBusy(false);
     }
@@ -127,13 +128,13 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
     setJoinSas(null);
     setJoinInviterName(null);
     setJoinConfirmBusy(false);
-    setError(null);
+    setLanError(null);
     try {
       await desktop.pairLanDiscovered(deviceID);
       setUri("");
       await onConnected();
     } catch (caught) {
-      setError(errorText(caught));
+      setLanError(errorText(caught));
     } finally {
       setPairingLan(null);
       setJoinSas(null);
@@ -164,7 +165,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
       </aside>
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 py-12">
-        <div className="mx-auto flex min-h-full w-full max-w-[620px] flex-col justify-center">
+        <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-col justify-center">
           {status.revoked && (
             <div
               role="alert"
@@ -180,7 +181,7 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
             <span className={cn("size-2 rounded-full", status.revoked ? "bg-danger" : "bg-gold")} />
             {status.revoked ? "已移除 · 等待重新配对" : "未配对 · 未开始监听"}
           </div>
-          <section className={cn(panel, "p-7")} aria-labelledby="connect-title">
+          <header className="mb-5">
             <p className={eyebrow}>PAIR · 配对</p>
             <h1
               id="connect-title"
@@ -189,32 +190,53 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
               连接这台电脑到设备网络
             </h1>
             <p className="mt-2.5 max-w-[540px] text-[12.5px] leading-relaxed text-muted">
-              直接选择同一 Wi-Fi 内已打开 Necto 的设备配对，或者在已配对的设备上生成配对码并粘贴到下方。
-              配对时会核对 6 位验证码；完成后会自动创建局域网连接，无需提前创建设备网络。
+              两个入口任选其一：同一局域网内直接选择附近的设备，或者使用另一台设备给出的配对码。
+              配对时都会核对 6 位验证码。
             </p>
+          </header>
 
-            <div className="mt-5 rounded-2xl border border-line/80 bg-paper/55 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className={eyebrow}>LAN · 本地网络</p>
-                  <h2 className="mt-1 font-display text-[16px] font-semibold tracking-[-0.02em] text-ink">
-                    局域网内可配对的设备
-                  </h2>
-                </div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
-                  <Icon name="devices" size={12} />
-                  发现 {lanDevices.length} 台
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <section className={cn(panel, "p-6")} aria-labelledby="lan-pair-title">
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-pine-100 text-pine-700">
+                  <Icon name="devices" size={18} />
                 </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className={eyebrow}>LAN · 局域网直连</p>
+                      <h2
+                        id="lan-pair-title"
+                        className="mt-1 font-display text-[20px] font-semibold tracking-[-0.025em] text-ink"
+                      >
+                        与附近的设备直接配对
+                      </h2>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[10.5px] text-muted">
+                      <Icon name="devices" size={12} />
+                      发现 {lanDevices.length} 台
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                    同一 Wi-Fi 内已打开 Necto 的设备会列在这里。点击配对并核对验证码后，会自动创建本地连接。
+                  </p>
+                </div>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                列表随当前 Wi-Fi 的局域网发现自动更新；点击配对并完成验证码核对，就会创建局域网连接。
-              </p>
+              {lanError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-danger"
+                >
+                  <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+                  <span className="break-words">{lanError}</span>
+                </div>
+              )}
               {lanDevices.length === 0 ? (
-                <p className="mt-3 rounded-xl border border-dashed border-line-strong bg-paper/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
+                <p className="mt-4 rounded-xl border border-dashed border-line-strong bg-paper/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
                   正在查找局域网内的 Necto 设备。请确认另一台设备已打开 Necto，并与这台电脑连接同一个 Wi-Fi。
                 </p>
               ) : (
-                <ul className="mt-3 grid gap-2" aria-label="可点击配对的局域网设备">
+                <ul className="mt-4 grid gap-2" aria-label="可点击配对的局域网设备">
                   {lanDevices.map((lan) => (
                     <li
                       key={lan.device_id}
@@ -239,60 +261,79 @@ export function ConnectionGate({ status, onConnected }: ConnectionGateProps) {
                   ))}
                 </ul>
               )}
-            </div>
+            </section>
 
-            <label htmlFor="connect-uri" className="mt-5 block text-xs font-semibold text-ink-soft">
-              配对码
-            </label>
-            <textarea
-              id="connect-uri"
-              value={uri}
-              onChange={(event) => {
-                setUri(event.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="粘贴配对码"
-              className={cn(inputClass, "mt-2 min-h-[112px] resize-y font-mono text-[11px] leading-[1.7]")}
-              disabled={joining || pairingLan !== null}
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-            />
-
-            {error && (
-              <div
-                role="alert"
-                className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-danger"
-              >
-                <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-                <span className="break-words">{error}</span>
+            <section className={cn(panel, "p-6")} aria-labelledby="code-pair-title">
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-vermilion-soft text-vermilion-dark">
+                  <Icon name="shield" size={18} />
+                </span>
+                <div className="min-w-0">
+                  <p className={eyebrow}>PAIR CODE · 配对码</p>
+                  <h2
+                    id="code-pair-title"
+                    className="mt-1 font-display text-[20px] font-semibold tracking-[-0.025em] text-ink"
+                  >
+                    使用配对码加入设备网络
+                  </h2>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                    在已配对的设备上生成配对码，粘贴到下方。同一 Wi-Fi 内即使服务器暂时离线也能配对。
+                  </p>
+                </div>
               </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                className={buttonPrimary}
-                disabled={joining || pairingLan !== null || !uri.trim()}
-                onClick={() => void join()}
-              >
-                <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
-                {joining ? "正在配对…" : "配对并连接"}
-              </button>
-              <button
-                type="button"
-                className={buttonSecondary}
+              <label htmlFor="connect-uri" className="mt-4 block text-xs font-semibold text-ink-soft">
+                配对码
+              </label>
+              <textarea
+                id="connect-uri"
+                value={uri}
+                onChange={(event) => {
+                  setUri(event.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="粘贴配对码"
+                className={cn(inputClass, "mt-2 min-h-[112px] resize-y font-mono text-[11px] leading-[1.7]")}
                 disabled={joining || pairingLan !== null}
-                onClick={() => void pasteFromClipboard()}
-              >
-                <Icon name="copy" size={14} />
-                从剪贴板粘贴
-              </button>
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-muted">
-              配对码有效期 5 分钟，只能使用一次。配对成功后才会开始监听剪贴板并同步。
-            </p>
-          </section>
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+              />
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] leading-relaxed text-danger"
+                >
+                  <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+                  <span className="break-words">{error}</span>
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  className={buttonPrimary}
+                  disabled={joining || pairingLan !== null || !uri.trim()}
+                  onClick={() => void join()}
+                >
+                  <Icon name={joining ? "spinner" : "shield"} size={15} className={joining ? "animate-spin" : ""} />
+                  {joining ? "正在配对…" : "配对并连接"}
+                </button>
+                <button
+                  type="button"
+                  className={buttonSecondary}
+                  disabled={joining || pairingLan !== null}
+                  onClick={() => void pasteFromClipboard()}
+                >
+                  <Icon name="copy" size={14} />
+                  从剪贴板粘贴
+                </button>
+              </div>
+              <p className="mt-3 text-[11px] leading-relaxed text-muted">
+                配对码有效期 5 分钟，只能使用一次。配对成功后才会开始监听剪贴板并同步。
+              </p>
+            </section>
+          </div>
 
           <p className="mt-5 text-center text-[10.5px] leading-relaxed text-faint">
             Necto Desktop · v{status.version} · 本地优先，端到端加密
