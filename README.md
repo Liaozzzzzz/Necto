@@ -23,7 +23,7 @@ Necto 让 Windows、macOS、Android 和一台常驻服务器（NAS、电脑、VP
 
 不同于「两端必须同时在线」的即时传输，Necto 把内容先放到你自己的常驻节点，谁上线谁取。服务器只负责会合、中继、存储转发和内容寻址存储，看不到明文。
 
-> 当前版本 `0.1.0-dev`。主线功能已经可用，项目仍在活跃开发；尚未完成的内容见[待办事项](#待办事项)。
+> 当前版本 `0.1.0-dev.1`。主线功能已经可用，项目仍在活跃开发；尚未完成的内容见[待办事项](#待办事项)。
 
 ## 界面预览
 
@@ -244,7 +244,7 @@ make nas
 make docker
 
 # 或
-scripts/build-release.sh --targets windows,macos,android,nas,docker --out dist/necto-0.1.0-dev
+scripts/build-release.sh --targets windows,macos,android,nas,docker --out dist/necto-0.1.0-dev.1
 ```
 
 macOS 桌面只能在 macOS 上构建；Linux 桌面不是当前目标。Android 的 QUIC 原生库由 `apps/mobile/scripts/build-quicbridge.sh` 构建到 `jniLibs`（产物不入库）。
@@ -264,11 +264,11 @@ pnpm test:admin
 
 ### 发布
 
-版本号在 `core/version/version.go` 中维护，发布 tag 必须为 `v<version>`（例如当前版本对应 `v0.1.0-dev`）。推送 tag 会触发 GitHub Actions 的 Release 工作流：
+版本号在 `core/version/version.go` 中维护，发布 tag 必须为 `v<version>`（例如当前版本对应 `v0.1.0-dev.1`）。推送 tag 会触发 GitHub Actions 的 Release 工作流：
 
 ```sh
-git tag v0.1.0-dev
-git push origin v0.1.0-dev
+git tag v0.1.0-dev.1
+git push origin v0.1.0-dev.1
 ```
 
 工作流会分别在 macOS / Ubuntu 上构建桌面端、Android、Linux 服务器与 Docker 镜像，合并产物并生成 `manifest.json`、`SHA256SUMS` 和 `README.md`，然后在 GitHub Releases 发布。带 `-` 的版本号会自动作为预发布；重复运行会用新附件更新已有 release。发布说明的模板在 [`.github/RELEASE_NOTES.md`](.github/RELEASE_NOTES.md)，自动生成的分组规则在 [`.github/release.yml`](.github/release.yml)。
