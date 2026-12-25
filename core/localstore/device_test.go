@@ -93,13 +93,16 @@ func TestRebindUnpairedLegacyDeviceID(t *testing.T) {
 		// model a paired database without depending on identity crypto here.
 		t.Fatal("expected invalid test binding to fail")
 	}
-	if err := st.SetMeta(ctx, metaHubBinding, `{"url":"ws://127.0.0.1:8080/ws/v1"}`); err != nil {
+	pairedGroup := bytes.Repeat([]byte{0x32}, 16)
+	if err := st.UpsertGroup(ctx, Group{
+		GroupID: pairedGroup, Kind: GroupShared, State: GroupActive, CreatedAtMs: 1,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RebindUnpairedDeviceID(ctx, derived); !errors.Is(err, ErrDeviceIDMismatch) {
 		t.Fatalf("paired migration error = %v, want ErrDeviceIDMismatch", err)
 	}
-	if err := st.SetMeta(ctx, metaHubBinding, ""); err != nil {
+	if err := st.DeleteGroup(ctx, pairedGroup); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RebindUnpairedDeviceID(ctx, derived); err != nil {

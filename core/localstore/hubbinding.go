@@ -3,7 +3,6 @@ package localstore
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -57,9 +56,8 @@ func (b HubBinding) Validate() error {
 	return nil
 }
 
-// SaveHubBinding stores or replaces the single active shared-group binding.
-// The fields are public keys/identifiers, so they live in the local meta table
-// as well as the groups registry, not in the encrypted keystore.
+// SaveHubBinding stores or replaces the single active shared-group binding in
+// the groups registry. The old hub.binding meta row is not written anymore.
 func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
 	if err := b.Validate(); err != nil {
 		return err
@@ -77,37 +75,22 @@ func (s *Store) SaveHubBinding(ctx context.Context, b HubBinding) error {
 	if old.GroupID != nil && !bytes.Equal(old.GroupID, b.GroupID) {
 		_ = s.DeleteGroup(ctx, old.GroupID)
 	}
-	raw, err := json.Marshal(b)
-	if err != nil {
-		return fmt.Errorf("localstore: encode hub binding: %w", err)
-	}
-	return s.SetMeta(ctx, metaHubBinding, string(raw))
+	return nil
 }
 
-// GetHubBinding returns the active shared-group binding, if any. A malformed
-// legacy meta value is reported as an error instead of silently "not
-// configured"; new installations read the groups registry.
+// GetHubBinding returns the active shared-group binding from the groups
+// registry. Legacy hub.binding meta rows are never consulted.
 func (s *Store) GetHubBinding(ctx context.Context) (HubBinding, bool, error) {
 	var b HubBinding
 	g, ok, err := s.SharedGroup(ctx, false)
 	if err != nil {
 		return b, false, err
 	}
-	if ok && len(g.HubDeviceID) == 16 {
-		return HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL, DeviceID: g.HubDeviceID,
-			IDPub: g.HubIDPub, GroupID: g.GroupID}, true, nil
+	if !ok || len(g.HubDeviceID) != 16 {
+		return b, false, nil
 	}
-	raw, metaOK, err := s.GetMeta(ctx, metaHubBinding)
-	if err != nil || !metaOK {
-		return b, false, err
-	}
-	if err := json.Unmarshal([]byte(raw), &b); err != nil {
-		return b, false, fmt.Errorf("localstore: decode hub binding: %w", err)
-	}
-	if err := b.Validate(); err != nil {
-		return b, false, err
-	}
-	return b, true, nil
+	return HubBinding{URL: g.HubURL, QUICURL: g.HubQUICURL, DeviceID: g.HubDeviceID,
+		IDPub: g.HubIDPub, GroupID: g.GroupID}, true, nil
 }
 
 // DeleteHubBinding removes the persisted shared-group binding (and its group

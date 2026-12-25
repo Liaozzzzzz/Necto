@@ -71,8 +71,8 @@ func TestHubBindingValidation(t *testing.T) {
 	if err := st.SetMeta(ctx, metaHubBinding, "{bad-json"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.GetHubBinding(ctx); err == nil {
-		t.Fatal("malformed stored binding was accepted")
+	if _, ok, err := st.GetHubBinding(ctx); err != nil || ok {
+		t.Fatalf("legacy meta was consulted as a binding: ok=%v err=%v", ok, err)
 	}
 }
 

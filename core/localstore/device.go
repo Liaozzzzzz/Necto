@@ -54,9 +54,13 @@ func (s *Store) RebindUnpairedDeviceID(ctx context.Context, raw []byte) (string,
 	newID := hex.EncodeToString(raw)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if binding, ok, err := s.getMetaLocked(ctx, metaHubBinding); err != nil {
-		return "", err
-	} else if ok && binding != "" {
+	var paired int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM groups WHERE kind = ? AND state = ?`,
+		GroupShared, GroupActive).Scan(&paired); err != nil {
+		return "", fmt.Errorf("localstore: check active shared group: %w", err)
+	}
+	if paired > 0 {
 		return "", fmt.Errorf("%w: device is paired; refusing to change device_id", ErrDeviceIDMismatch)
 	}
 	existing, ok, err := s.getMetaLocked(ctx, "device_id")
