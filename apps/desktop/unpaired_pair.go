@@ -250,7 +250,7 @@ func (a *DesktopApp) PairLANDiscovered(deviceID string) (desktopPairingView, err
 	}
 	defer client.Close()
 	if !client.Result().NeedsPairing {
-		return out, errors.New("对方已经是同组成员，无需重新配对。")
+		return out, errors.New("对方已经在这个设备网络中，无需重新配对。")
 	}
 	a.mu.RLock()
 	localName := a.cfg.Device.Name

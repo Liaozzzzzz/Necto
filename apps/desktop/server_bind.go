@@ -163,7 +163,7 @@ func (a *DesktopApp) ConnectLocalGroupToServer(serverURL, token string) (Desktop
 	// Local-pair groups are server-less by definition. A device that wants a
 	// shared group joins it with a server pairing code; local pairs stay
 	// untouched and keep working alongside the shared group.
-	return DesktopStatus{}, errors.New("局域网直连设备不能转换为服务器设备网络；请在服务器上生成配对码后加入共享组")
+	return DesktopStatus{}, errors.New("局域网直连设备不能转换为服务器设备网络；请在服务器上生成配对码后加入服务器设备网络")
 }
 
 func (a *DesktopApp) applyServerBinding(ctx context.Context, groupID []byte, hubURL string, serverID, serverPub []byte) error {

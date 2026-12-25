@@ -5735,7 +5735,7 @@ export class MobileRuntime {
                   }
                 }
                 if (filePartialFailure) {
-                  throw new Error('部分本地组的文件副本暂未送达，稍后重试。');
+                  throw new Error('部分设备的文件副本暂未送达，稍后重试。');
                 }
               } else {
                 const bytes = await this.readSharedFileBytes(item);
@@ -5770,7 +5770,7 @@ export class MobileRuntime {
                 }
                 if (!recorded) throw new Error(LAN_UNAVAILABLE_MESSAGE);
                 if (failedGroups > 0) {
-                  throw new Error('部分设备暂不可达，文件已保留；稍后会自动重试其余组。');
+                  throw new Error('部分设备暂不可达，文件已保留；稍后会自动重试其余设备。');
                 }
               }
             } finally {
@@ -5796,7 +5796,7 @@ export class MobileRuntime {
             await nectoNative.requeuePendingShare(item).catch(() => undefined);
             this.shareRetryAt = Date.now() + 30_000;
             this.setPairingOutcome('danger', retryFile && !offlineNow
-              ? '部分设备暂时不可达，文件已保留；稍后会自动重试其余组。'
+              ? '部分设备暂时不可达，文件已保留；稍后会自动重试其余设备。'
               : SHARE_OFFLINE_MESSAGE);
             this.emit();
             break;

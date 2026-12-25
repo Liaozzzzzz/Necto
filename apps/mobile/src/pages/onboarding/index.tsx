@@ -238,11 +238,11 @@ function LocalGroupCard() {
   };
   return (
     <View style={styles.card}>
-      <Text style={ui.eyebrow}>LOCAL GROUP · 仅局域网</Text>
+      <Text style={ui.eyebrow}>仅局域网 · 无需服务器</Text>
       <Text style={styles.cardTitle}>没有服务器？先创建局域网设备网络</Text>
       <Text style={styles.body}>
         创建后不连接服务器；同一 Wi-Fi 或局域网内的另一台设备仍可通过配对码加入。
-        这个组的密钥、设备和内容都留在本机。
+        这个设备网络的密钥、设备和内容都留在本机。
       </Text>
       {error ? (
         <View style={styles.errorBox}>

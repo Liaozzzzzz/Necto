@@ -105,7 +105,7 @@ export function ClipboardDetail({
   const deliveryReason = entry.deliveryReason?.startsWith('catch_up_disabled')
     ? '接收方关闭了重连补齐。'
     : entry.deliveryReason?.startsWith('partial_expired')
-      ? '部分组副本已过期。'
+      ? '部分设备副本已过期。'
       : entry.deliveryReason?.startsWith('delivery_expired')
         ? '投递已过期。'
     : entry.deliveryReason?.startsWith('receive_disabled')
