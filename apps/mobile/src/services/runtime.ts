@@ -2615,10 +2615,15 @@ export class MobileRuntime {
     this.unpairedStarting = false;
     const server = this.unpairedServer;
     this.unpairedServer = null;
-    if (typeof nectoNative?.stopAdvertiseQuic === 'function') {
-      try { await nectoNative.stopAdvertiseQuic(); } catch { /* best effort */ }
+    // The native mDNS advertiser is shared with the paired direct listener.
+    // Only clear it when this side actually owned the advertisement; callers
+    // such as createLocalGroup() also run while a direct listener is active.
+    if (server) {
+      if (typeof nectoNative?.stopAdvertiseQuic === 'function') {
+        try { await nectoNative.stopAdvertiseQuic(); } catch { /* best effort */ }
+      }
+      await server.close().catch(() => undefined);
     }
-    if (server) await server.close().catch(() => undefined);
   }
 
   private async acceptUnpairedPairConnections(server: QuicServer): Promise<void> {

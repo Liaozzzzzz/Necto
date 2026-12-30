@@ -147,3 +147,46 @@ test('creating a local-only group stays pending and does not mount the home shel
   expect(snapshot.pairingOutcome ?? null).toBeNull();
   expect(prematureHomeMount).toBe(false);
 });
+
+test('creating a local invitation on a paired device keeps its direct LAN advertisement', async () => {
+  jest.resetModules();
+  const native = {
+    encodeQr: jest.fn(async () => ''),
+    updateStatus: jest.fn(async () => undefined),
+    startService: jest.fn(async () => true),
+    advertiseQuic: jest.fn(async () => true),
+    stopAdvertiseQuic: jest.fn(async () => true),
+  };
+  jest.doMock('@/services/native', () => ({
+    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+  }));
+  const {MobileRuntime} = require('@/services/runtime');
+  const runtime = new MobileRuntime();
+  const identity = generateIdentity();
+  const groupId = encodeBase64(new Uint8Array(16).fill(0x42));
+  const internal = runtime as unknown as any;
+  internal.identity = identity;
+  internal.binding = {
+    url: 'ws://local-group.invalid:9/ws/v1',
+    deviceId: encodeBase64(identity.deviceId),
+    ed25519Public: encodeBase64(identity.ed25519Public),
+    groupId,
+  };
+  internal.state = {
+    nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
+    seenMessageIds: [], seenEventIds: [], peers: [],
+  };
+  // The device is already paired and has a live direct listener plus its
+  // native mDNS advertisement. Creating another local invitation must not
+  // unregister that shared advertisement: the invitation's own pairing offer
+  // relies on the peer still being discoverable over mDNS.
+  const directServer = {address: '192.168.31.57:49219', close: jest.fn(async () => undefined)};
+  internal.directServer = directServer;
+
+  const invitation = await runtime.createLocalPairingInvitation();
+
+  expect(parsePairingURI(invitation.uri).hubUrl).toBeUndefined();
+  expect(native.stopAdvertiseQuic).not.toHaveBeenCalled();
+  expect(internal.directServer).toBe(directServer);
+  runtime.cancelPairingInvitation(false);
+});
