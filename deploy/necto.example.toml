@@ -1,0 +1,92 @@
+# Necto server example configuration.
+# Copy to /etc/necto/necto.toml on Linux, or pass `--config <path>`.
+# Change storage.root to a writable, private data directory for your host.
+
+[device]
+name = "Necto 服务器"
+
+[hub]
+url = ""
+cert_fingerprint = ""
+enabled = true
+
+[network]
+mdns = true
+# 默认广播 _necto._udp（prod 客户端发现）。dev 部署可改为 "_necto-dev._udp"。
+# mdns_service = "_necto-dev._udp"
+listen_port = 4433
+max_block_streams = 16
+connect_timeout_ms = 2000
+# 在线状态由连接和心跳决定：静默超过 idle_timeout_s 即视为离线并广播。
+idle_timeout_s = 15
+heartbeat_s = 5
+
+[clipboard]
+enabled = true
+poll_interval_ms = 750
+max_capture_bytes = 67108864
+inline_threshold = 262144
+notify_on_apply = true
+blocked_apps = ["keepass.exe", "1Password.exe", "KeePassXC.exe"]
+# 重连补同步时，超过这个时间的远端剪贴板只写入历史，不自动覆盖当前剪贴板。
+# 0 表示不限制（总是自动应用）。
+auto_apply_max_age_minutes = 10
+
+[retention]
+clip_max_age_days = 30
+clip_max_items = 5000
+trash_days = 7
+file_ttl_hours = 24
+key_epoch_retention_days = 30
+version_days = 30
+
+[file]
+upload_policy = "eager"
+auto_accept = true
+download_dir = ""             # 空 = 系统下载目录（桌面端）
+chunk_cache_bytes = 5368709120
+max_file_bytes = 0
+# 同时接收的文件数量；超出的文件会排队等待。0 表示不限制。
+max_concurrent_incoming = 3
+
+[security]
+require_pairing = true
+rotate_interval_days = 90
+
+[queue]
+# Online state is derived from live authenticated connections; this TTL is a
+# fallback for callers without a connection table and sets the last_seen
+# refresh cadence (half the TTL).
+devices_online_ttl_s = 30
+envelope_batch = 64
+retry_backoff = [1, 2, 4, 8, 16, 30, 60]
+# 默认离线队列保留时间（小时），以及每台设备最多保留多少条未投递消息。
+# 超出条数上限时会丢弃最旧的待投递消息；0 表示不限条数。
+envelope_ttl_hours = 168
+max_envelopes_per_device = 2000
+
+[storage]
+# Linux server default is /var/lib/necto; server daemon data lives here.
+root = "/var/lib/necto"
+quota_bytes = 21474836480
+gc_grace_hours = 24
+
+[web]
+# Defaults keep the admin listener loopback-only. Put it behind a TLS reverse
+# proxy before exposing it outside the host.
+bind = "127.0.0.1:8080"
+enabled = true
+admin = "embed"
+allowed_origins = []
+
+[log]
+level = "info"
+dir = ""
+
+# P2 folder synchronization. Uncomment to enable.
+# [[folders]]
+# name = "Notes"
+# path = "/home/you/Notes"
+# mode = "sync"                 # sync (bidirectional) or backup (one-way)
+# # role = "source"             # required for backup: source or target
+# # peers = ["0123456789abcdef0123456789abcdef"]  # optional device id scope

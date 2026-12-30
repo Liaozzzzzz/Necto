@@ -1,0 +1,71 @@
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+.cache/
+
+# --- Go ---
+/bin/
+*.test
+*.out
+.gocache-audit
+coverage.out
+
+# --- Node / Vite / React Native JS ---
+node_modules/
+.pnpm-store/
+dist/
+!apps/admin/dist/
+apps/admin/dist/*
+!apps/admin/dist/.gitkeep
+!apps/desktop/frontend/dist/
+apps/desktop/frontend/dist/*
+!apps/desktop/frontend/dist/.gitkeep
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+.expo/
+
+# --- Android / iOS native build ---
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/local.properties
+apps/mobile/android/keystore.properties
+apps/mobile/android/*.keystore
+!apps/mobile/android/app/debug.keystore
+apps/mobile/android/app/src/main/jniLibs/**/libquicbridge.so
+apps/mobile/android/app/src/main/jniLibs/**/libquicbridge.h
+apps/mobile/ios/Pods/
+apps/mobile/ios/build/
+apps/mobile/ios/DerivedData/
+
+# --- Wails generated ---
+cmd/necto-desktop/build/
+apps/desktop/build/bin/
+apps/desktop/frontend/package.json.md5
+
+# --- Runtime data / local config (never commit) ---
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+necto.toml
+!deploy/docker/necto.toml
+master.key
+keys.db
+
+# --- Bundled font binaries (downloaded locally, never commit) ---
+assets/fonts/
+
+# --- Generated test temp ---
+tests/tmp/
+.tmp/
+
+# local Go build artifacts
+/desktop

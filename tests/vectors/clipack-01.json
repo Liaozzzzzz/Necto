@@ -1,0 +1,10 @@
+{
+  "applied_at_ms": 1766000000123,
+  "body_hex": "a601501112131415161718191a1b1c1d1e1f20025085d84f65a5283ea1394da10f357e874203080401056973656e736974697665061b0000019b2dcd7c7b",
+  "event_id_hex": "1112131415161718191a1b1c1d1e1f20",
+  "note": "ClipAck body_type 0x0011 fixture: skipped because the source marked the clip sensitive.",
+  "origin_hex": "85d84f65a5283ea1394da10f357e8742",
+  "reason": "sensitive",
+  "result": 1,
+  "seq": 8
+}

@@ -1,0 +1,12 @@
+packages:
+  - "apps/admin"
+  - "apps/desktop/frontend"
+  - "packages/*"
+
+allowBuilds:
+  "@tailwindcss/oxide": true
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - '@noble/curves@2.5.1'
+  - '@noble/hashes@2.5.1'

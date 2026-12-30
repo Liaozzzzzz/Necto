@@ -1,0 +1,101 @@
+import {controlHeight, radius, typeScale} from '@/constants/design';
+import {C, createThemedStyleSheet} from '@/constants/theme';
+import {focusRing} from '@/styles/effects';
+
+const styles = createThemedStyleSheet(() => ({
+  trigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    minHeight: controlHeight.medium,
+    borderWidth: 1,
+    borderColor: C.lineStrong,
+    borderRadius: radius.lg,
+    backgroundColor: C.paperRaised,
+    paddingLeft: 12,
+    paddingRight: 9,
+  },
+  triggerOpen: {
+    ...focusRing(),
+  },
+  disabled: {opacity: 0.45},
+  value: {
+    flex: 1,
+    ...typeScale.label,
+    fontWeight: '600',
+    color: C.ink,
+  },
+  chevronBox: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 7,
+    backgroundColor: C.paperQuiet,
+  },
+  chevronBoxOpen: {backgroundColor: C.vermilionSoft},
+  chevronClosed: {transform: [{rotate: '90deg'}]},
+  chevronOpen: {transform: [{rotate: '-90deg'}]},
+  overlay: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    backgroundColor: 'rgba(13, 32, 26, 0.32)',
+  },
+  sheet: {
+    maxHeight: '72%',
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: radius.card,
+    backgroundColor: C.card,
+    padding: 14,
+    shadowColor: C.shadow,
+    shadowOffset: {width: 0, height: 12},
+    shadowOpacity: 0.22,
+    shadowRadius: 28,
+    elevation: 16,
+  },
+  sheetTitle: {
+    paddingHorizontal: 4,
+    paddingBottom: 10,
+    ...typeScale.body,
+    fontWeight: '700',
+    color: C.muted,
+  },
+  options: {flexGrow: 0},
+  optionsContent: {gap: 2},
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: radius.lg,
+  },
+  optionPressed: {backgroundColor: C.paperQuiet},
+  radio: {
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: C.lineStrong,
+    borderRadius: 9,
+    backgroundColor: 'transparent',
+  },
+  radioSelected: {
+    borderColor: C.vermilion,
+    backgroundColor: C.vermilion,
+  },
+  optionBody: {flex: 1, minWidth: 0},
+  optionLabel: {fontSize: 12.5, fontWeight: '600', color: C.muted},
+  optionLabelSelected: {color: C.ink},
+  optionHint: {
+    marginTop: 2,
+    fontSize: 10.5,
+    color: C.faint,
+  },
+}));
+
+export default styles;

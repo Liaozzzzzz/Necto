@@ -1,0 +1,282 @@
+import React from 'react';
+import {Pressable, Text, View} from 'react-native';
+import type {HistoryEntry} from '@/services/serialization';
+import {
+  CONTENT_CATEGORY_LABELS,
+  contentCategoryOf,
+  formatWhen,
+} from '@/utils';
+import {C} from '@/constants/theme';
+import {
+  DirectionTag,
+  Icon,
+  SwipeActionRow,
+  Tag,
+  type SwipeAction,
+} from '@/components';
+import {ContentVisual} from '@/pages/history/components/content-visual';
+import styles from './styles';
+
+import '@/i18n';
+import {useTranslation} from 'react-i18next';
+
+type ActionKind = 'copy' | 'share' | 'pin' | 'delete';
+
+function ActionGlyph({
+  kind,
+  color,
+  pinned = false,
+}: {
+  kind: ActionKind;
+  color: string;
+  pinned?: boolean;
+}) {
+  return (
+    <Icon
+      name={kind}
+      size={16}
+      color={color}
+      active={kind === 'pin' && pinned}
+    />
+  );
+}
+
+/**
+ * Content-specific row content. The gesture, tray and action button layout
+ * live in the shared SwipeActionRow; this component only supplies the content
+ * visual, the three information rows and the content-specific actions.
+ */
+export function ContentHistoryRow({
+  entry,
+  source,
+  busy,
+  actionsOpen,
+  onActionsOpenChange,
+  onOpen,
+  onCopy,
+  onShare,
+  onDelete,
+  onTogglePin,
+}: {
+  entry: HistoryEntry;
+  source: string;
+  busy: string | null;
+  actionsOpen: boolean;
+  onActionsOpenChange: (open: boolean) => void;
+  onOpen?: () => void;
+  onCopy?: () => void;
+  onShare?: () => void;
+  onDelete: () => void;
+  onTogglePin: () => void;
+}) {
+  const {t} = useTranslation();
+  const isFile = entry.kind === 'file';
+  const copyBusy = busy === `copy:${entry.id}`;
+  const shareBusy = busy === `share:${entry.id}`;
+  const deleteBusy = busy === `delete:${entry.id}`;
+  const pinBusy = busy === `pin:${entry.id}`;
+  const category = contentCategoryOf(entry);
+
+  const title = isFile
+    ? entry.name || t('common:unnamed-file')
+    : entry.text?.replace(/\s+/g, ' ').trim() ||
+      t(CONTENT_CATEGORY_LABELS[category]);
+  const direction = entry.direction === 'local'
+    ? t('common:this-device')
+    : entry.direction === 'out'
+    ? t('common:send')
+    : t('components:direction-tag.index.received');
+  const kindLabel = t(CONTENT_CATEGORY_LABELS[category]);
+  const accessibilityHint = `${title} · ${direction} · ${kindLabel}${
+    entry.pinned ? ` · ${t('common:pinned')}` : ''
+  }`;
+  const firstActionAccessibilityLabel = isFile
+    ? `${t('common:share')} ${entry.name || t('common:files')}`
+    : t('common:copy-this-entry-to-the-clipboard');
+  const pinAccessibilityLabel = isFile
+    ? `${entry.pinned ? t('common:unpin') : t('common:pin')} ${entry.name || t('common:files')}`
+    : entry.pinned
+    ? t('common:unpin-this-entry')
+    : t('common:pin-this-record');
+  const deleteAccessibilityLabel = isFile
+    ? t('pages-history:components.content-row.index.delete-record', {
+        0: entry.name || t('common:files'),
+      })
+    : t('common:delete-this-record');
+  const firstActionDisabled =
+    busy !== null ||
+    (isFile
+      ? !entry.path || !onShare
+      : (!entry.text && !entry.payloadBase64) || !onCopy);
+
+  const actions: SwipeAction[] = [
+    {
+      key: isFile ? 'share' : 'copy',
+      label: isFile ? t('common:share') : t('common:copy'),
+      accessibilityLabel: firstActionAccessibilityLabel,
+      icon: color => (
+        <ActionGlyph kind={isFile ? 'share' : 'copy'} color={color} />
+      ),
+      onPress: () => {
+        onActionsOpenChange(false);
+        if (isFile) {
+          onShare?.();
+        } else {
+          onCopy?.();
+        }
+      },
+      tone: 'primary',
+      disabled: firstActionDisabled,
+      busy: isFile ? shareBusy : copyBusy,
+      testID: isFile
+        ? `content-share-${entry.id}`
+        : `content-copy-${entry.id}`,
+    },
+    {
+      key: 'pin',
+      label: entry.pinned ? t('common:unpin') : t('common:pin'),
+      accessibilityLabel: pinAccessibilityLabel,
+      icon: color => (
+        <ActionGlyph
+          kind="pin"
+          color={color}
+          pinned={entry.pinned === true}
+        />
+      ),
+      onPress: () => {
+        onActionsOpenChange(false);
+        onTogglePin();
+      },
+      tone: entry.pinned ? 'gold' : 'secondary',
+      disabled: busy !== null,
+      busy: pinBusy,
+      testID: `content-pin-${entry.id}`,
+    },
+    {
+      key: 'delete',
+      label: t('common:delete'),
+      accessibilityLabel: deleteAccessibilityLabel,
+      icon: color => <ActionGlyph kind="delete" color={color} />,
+      onPress: () => {
+        onActionsOpenChange(false);
+        onDelete();
+      },
+      tone: 'danger',
+      disabled: busy !== null,
+      busy: deleteBusy,
+      testID: `content-delete-${entry.id}`,
+    },
+  ];
+
+  const content = (
+    <>
+      <ContentVisual entry={entry} />
+      <View style={styles.info}>
+        <View
+          testID={`content-title-row-${entry.id}`}
+          style={styles.titleRow}>
+          <DirectionTag
+            outgoing={entry.direction === 'out'}
+            local={entry.direction === 'local'}
+            size="small"
+          />
+          <Text
+            testID={`content-title-text-${entry.id}`}
+            style={[styles.title, isFile && styles.fileName]}
+            numberOfLines={1}
+            ellipsizeMode="tail">
+            {title}
+          </Text>
+          {entry.pinned ? (
+            <Icon
+              testID={`content-pinned-${entry.id}`}
+              name="pin"
+              color={C.gold}
+              size={13}
+              active
+            />
+          ) : null}
+        </View>
+        <View style={styles.statusRow}>
+          <Text style={styles.time}>{formatWhen(entry.atMs)}</Text>
+          {entry.direction === 'in' && source ? (
+            <>
+              <Text style={styles.dot}>·</Text>
+              <Text style={styles.source} numberOfLines={1}>
+                {source}
+              </Text>
+            </>
+          ) : null}
+          {entry.sensitive ? (
+            <Tag tone="danger" size="small">
+              {t('pages-history:components.content-row.index.sensitive')}
+            </Tag>
+          ) : null}
+        </View>
+      </View>
+      <View style={styles.detailsColumn} pointerEvents="none">
+        {onOpen ? (
+          <View
+            testID={`content-detail-arrow-${entry.id}`}
+            style={styles.detailArrow}>
+            <Icon name="chevron-right" color={C.faint} size={16} />
+          </View>
+        ) : null}
+      </View>
+    </>
+  );
+
+  return (
+    <View testID={`content-row-${entry.id}`} style={styles.swipeRow}>
+      <SwipeActionRow
+        actions={actions}
+        open={actionsOpen}
+        onOpenChange={onActionsOpenChange}
+        actionsTestID={`content-actions-${entry.id}`}>
+        {onOpen ? (
+          <Pressable
+            testID={`content-row-body-${entry.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={t('pages-history:components.content-row.index.view-details')}
+            accessibilityHint={accessibilityHint}
+            accessibilityState={{expanded: actionsOpen}}
+            accessibilityActions={
+              actionsOpen
+                ? undefined
+                : [
+                    {
+                      name: 'longpress',
+                      label: t('pages-history:components.content-row.index.show-actions'),
+                    },
+                  ]
+            }
+            onAccessibilityAction={event => {
+              if (
+                event.nativeEvent.actionName === 'longpress' &&
+                !actionsOpen
+              ) {
+                onActionsOpenChange(true);
+              }
+            }}
+            onPress={() => {
+              if (actionsOpen) {
+                onActionsOpenChange(false);
+              } else {
+                onOpen();
+              }
+            }}
+            style={({pressed}) => [
+              styles.content,
+              pressed && styles.contentPressed,
+            ]}>
+            {content}
+          </Pressable>
+        ) : (
+          <View style={styles.content}>{content}</View>
+        )}
+      </SwipeActionRow>
+    </View>
+  );
+}
+
+export default ContentHistoryRow;

@@ -1,0 +1,100 @@
+name: Test
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go core and desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build all Go packages
+        run: go build ./...
+
+      - name: Test Go core, desktop and vectors
+        run: go test ./core/... ./apps/desktop/... ./tests/vectors/... -count=1
+
+  desktop-go:
+    name: Desktop Go (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Test desktop Go packages
+        run: go test ./apps/desktop/... -count=1
+
+  web:
+    name: Core TypeScript and web UIs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck:core-ts
+      - run: pnpm test:core-ts
+      - run: pnpm test:desktop
+      - run: pnpm test:admin
+      - run: pnpm build:desktop
+      - run: pnpm build:admin
+
+  mobile:
+    name: Mobile runtime and UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      # apps/mobile links @necto/core-ts with npm's file: dependency, which
+      # does not install that package's own dependencies. Install them from
+      # the root pnpm workspace so mobile typechecking and Jest can resolve
+      # @noble/*.
+      - name: Install @necto/core-ts dependencies
+        run: pnpm --dir ../.. install --frozen-lockfile --filter @necto/core-ts
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --runInBand

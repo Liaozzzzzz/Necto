@@ -1,0 +1,31 @@
+import {C, createThemedStyleSheet} from '@/constants/theme';
+
+/** Width of one revealed action; each caller sizes its tray from this. */
+export const SWIPE_ACTION_WIDTH = 58;
+
+const styles = createThemedStyleSheet(() => ({
+  actionTray: {
+    height: '100%',
+    flexDirection: 'row',
+    backgroundColor: C.card,
+  },
+  swipeAction: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'column',
+    gap: 4,
+    paddingHorizontal: 2,
+  },
+  swipeActionText: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  disabled: {opacity: 0.45},
+  actionPressed: {opacity: 0.7},
+}));
+
+export default styles;

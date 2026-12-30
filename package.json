@@ -1,0 +1,27 @@
+{
+  "name": "necto",
+  "private": true,
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:admin": "pnpm --filter @necto/admin build",
+    "build:desktop": "node scripts/build-desktop.mjs",
+    "build:desktop:dev": "node scripts/build-desktop.mjs --env dev",
+    "build:mobile": "node scripts/build-android-release.mjs",
+    "build:mobile:dev": "node scripts/build-android-release.mjs --env dev",
+    "build:mobile:debug": "node scripts/build-android-debug.mjs",
+    "build:mobile:debug:prod": "node scripts/build-android-debug.mjs --env prod",
+    "test:core-ts": "pnpm --filter @necto/core-ts test",
+    "test:admin": "pnpm --filter @necto/admin test",
+    "test:desktop": "pnpm --filter @necto/desktop-frontend test",
+    "test:mobile": "pnpm --dir apps/mobile run test",
+    "dev:admin": "pnpm --filter @necto/admin dev",
+    "dev:admin:server": "go run ./cmd/nectod",
+    "dev:desktop": "node scripts/run-wails.mjs dev",
+    "dev:mobile": "npm --prefix apps/mobile run dev -- --host 0.0.0.0 --port 8081",
+    "typecheck:core-ts": "pnpm --filter @necto/core-ts typecheck",
+    "typecheck:mobile": "pnpm --dir apps/mobile run typecheck"
+  }
+}

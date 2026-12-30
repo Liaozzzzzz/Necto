@@ -1,0 +1,183 @@
+{
+  "text_cases": [
+    {
+      "name": "empty",
+      "text": "",
+      "sensitive": false
+    },
+    {
+      "name": "private key block",
+      "text": "-----BEGIN PRIVATE KEY-----\nMIIEow...",
+      "sensitive": true,
+      "rule": "private_key"
+    },
+    {
+      "name": "token prefix",
+      "text": "please use ghp_abcdefghijklmnop here",
+      "sensitive": true,
+      "rule": "token_prefix"
+    },
+    {
+      "name": "short bearer token",
+      "text": "Bearer abcdefgh",
+      "sensitive": true,
+      "rule": "bearer"
+    },
+    {
+      "name": "bearer with a known token prefix keeps rule order",
+      "text": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      "sensitive": true,
+      "rule": "token_prefix"
+    },
+    {
+      "name": "bearer with non-breaking whitespace",
+      "text": "Bearer\u00a0abcdefgh",
+      "sensitive": true,
+      "rule": "bearer"
+    },
+    {
+      "name": "bearer below the minimum token length",
+      "text": "Bearer abcdefg",
+      "sensitive": false
+    },
+    {
+      "name": "password field",
+      "text": "password: hunter2",
+      "sensitive": true,
+      "rule": "password_field"
+    },
+    {
+      "name": "password field with non-breaking whitespace",
+      "text": "password\u00a0:\u00a0hunter2",
+      "sensitive": true,
+      "rule": "password_field"
+    },
+    {
+      "name": "password field without a value",
+      "text": "password: \u00a0",
+      "sensitive": false
+    },
+    {
+      "name": "high-entropy string",
+      "text": "k7Xp9Qm2Zr5Tt8Wv3Lb6Nc1Hf",
+      "sensitive": true,
+      "rule": "high_entropy"
+    },
+    {
+      "name": "ordinary prose",
+      "text": "the quick brown fox jumps over the lazy dog again and again",
+      "sensitive": false
+    },
+    {
+      "name": "sk- token with a key-shaped tail",
+      "text": "config: sk-proj-abcdefghijklmnop",
+      "sensitive": true,
+      "rule": "token_prefix"
+    },
+    {
+      "name": "sk- token at exactly the minimum tail length",
+      "text": "set the value to sk-abcdefghijklmnop before deploy",
+      "sensitive": true,
+      "rule": "token_prefix"
+    },
+    {
+      "name": "sk- token with an anthropic-style dashed tail",
+      "text": "sk-ant-api03-abcdefghijklmnop",
+      "sensitive": true,
+      "rule": "token_prefix"
+    },
+    {
+      "name": "sk- one character below the minimum tail length",
+      "text": "set the value to sk-abcdefghijklmno before deploy",
+      "sensitive": false
+    },
+    {
+      "name": "sk- with a short value is not a token",
+      "text": "config: sk-abc123",
+      "sensitive": false
+    },
+    {
+      "name": "task- word tail is not an sk- token",
+      "text": "task-01 记得同步给小王",
+      "sensitive": false
+    },
+    {
+      "name": "risk- word tail is not an sk- token",
+      "text": "see risk-analysis.md for details",
+      "sensitive": false
+    },
+    {
+      "name": "desk- word tail is not an sk- token",
+      "text": "put it on the desk-3 shelf",
+      "sensitive": false
+    },
+    {
+      "name": "mask- word tail is not an sk- token",
+      "text": "mask-1830 需求已合并",
+      "sensitive": false
+    },
+    {
+      "name": "basket- does not contain an sk- substring",
+      "text": "basket-42 checkout link",
+      "sensitive": false
+    },
+    {
+      "name": "skill without a hyphen after sk is not a token",
+      "text": "a plain sentence about a skill issue",
+      "sensitive": false
+    }
+  ],
+  "clipboard_cases": [
+    {
+      "name": "plain text snapshot",
+      "kind": "text",
+      "text": "Bearer abcdefgh",
+      "html": "",
+      "rtf": "",
+      "sensitive": true,
+      "rule": "bearer"
+    },
+    {
+      "name": "html without plain text strips markup before detection",
+      "kind": "html",
+      "text": "",
+      "html": "<b>password</b>: hunter2",
+      "rtf": "",
+      "sensitive": true,
+      "rule": "password_field"
+    },
+    {
+      "name": "plain text takes precedence over html",
+      "kind": "html",
+      "text": "hello",
+      "html": "<b>password</b>: hunter2",
+      "rtf": "",
+      "sensitive": false
+    },
+    {
+      "name": "whitespace-only plain text still takes precedence over html",
+      "kind": "html",
+      "text": "   ",
+      "html": "<b>password</b>: hunter2",
+      "rtf": "",
+      "sensitive": false
+    },
+    {
+      "name": "rtf payload",
+      "kind": "rtf",
+      "text": "",
+      "html": "",
+      "rtf": "{\\rtf1 password=hunter2}",
+      "sensitive": true,
+      "rule": "password_field"
+    },
+    {
+      "name": "plain text takes precedence over rtf",
+      "kind": "rtf",
+      "text": "ordinary text",
+      "html": "",
+      "rtf": "{\\rtf1 password=hunter2}",
+      "sensitive": false
+    }
+  ]
+}

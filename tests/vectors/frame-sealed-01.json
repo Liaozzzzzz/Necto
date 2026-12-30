@@ -1,0 +1,11 @@
+{
+  "note": "SEALED frame produced by frame.SealPayload with a fixed key, nonce and AAD direction=0x00. wire_hex is identical to frame-sealed-01.bin.",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nonce_hex": "6465666768696a6b6c6d6e6f707172737475767778797a7b",
+  "plaintext_hex": "68656c6c6f207365616c6564",
+  "frame_type": 2,
+  "flags": 2,
+  "direction": 0,
+  "payload_hex": "6465666768696a6b6c6d6e6f707172737475767778797a7b141695dc900efae7e65cf85bab47f9013ccd6b67170077377dea99ca",
+  "wire_hex": "4e43544f0100020002000000346465666768696a6b6c6d6e6f707172737475767778797a7b141695dc900efae7e65cf85bab47f9013ccd6b67170077377dea99ca"
+}

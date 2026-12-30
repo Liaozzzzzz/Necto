@@ -1,0 +1,7 @@
+{
+  "body_hex": "a301182a02f4036e746172676574206f66666c696e65",
+  "note": "RELAY_OPENED frame payload, canonical CBOR {1: stream_id, 2: ok, 3: reason}.",
+  "ok": false,
+  "reason": "target offline",
+  "stream_id": 42
+}

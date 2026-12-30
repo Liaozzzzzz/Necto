@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="necto_clipboard" path="necto-clipboard/" />
+    <external-path name="necto_public_downloads" path="Download/Necto/" />
+    <external-files-path name="necto_private_downloads" path="Download/Necto/" />
+    <files-path name="necto_internal_downloads" path="Download/Necto/" />
+</paths>
