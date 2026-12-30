@@ -29,7 +29,7 @@ usage() {
 
 选项:
   --targets LIST   逗号分隔: windows,macos,android,nas,docker（默认 all）
-  --env ENV        Android 构建环境: dev 或 prod（默认 prod；桌面端/服务器不受影响）
+  --env ENV        客户端构建环境: dev 或 prod（默认 prod；作用于桌面端与 Android，服务器不受影响）
   --out DIR        产物目录（默认 dist/necto-<version>）
   -h, --help       显示帮助
 

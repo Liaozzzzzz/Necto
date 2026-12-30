@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Necto's Android debug APK with LAN Metro access.
 #
-#   scripts/build-android-debug.sh [--host HOST[:PORT]] [--out DIR]
+#   scripts/build-android-debug.sh [--env dev|prod] [--host HOST[:PORT]] [--out DIR]
 #
 # The real, cross-platform implementation lives in build-android-debug.mjs;
 # this wrapper keeps `make android-debug` and old docs working on POSIX hosts.

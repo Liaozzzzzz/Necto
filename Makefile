@@ -12,7 +12,7 @@ DEBUG_ENV ?= dev
 .PHONY: all release windows macos android android-debug nas docker clean help
 .NOTPARALLEL:
 
-# `make` 默认构建四个端，全部产物平铺到 dist/necto-<version>/。
+# `make` 默认构建全部目标，产物平铺到 dist/necto-<version>/。
 all: release
 release:
 	$(BUILD) --targets all --env "$(ENV)" --out "$(OUT)"
