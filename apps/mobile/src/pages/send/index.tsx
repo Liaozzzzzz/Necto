@@ -35,7 +35,6 @@ export function SendPage({
   useAppPreferences();
   const {showToast} = useAppToast();
   const [sending, setSending] = useState(false);
-  const online = snapshot.phase === 'online';
   const hasTarget = snapshot.paired && !snapshot.revoked;
   const canSend =
     hasTarget && snapshot.phase !== 'paused' && snapshot.phase !== 'loading';
@@ -44,7 +43,7 @@ export function SendPage({
     if (!draft.trim() || sending || !canSend) return;
     setSending(true);
     try {
-      const via = await runtime.sendText(draft, {localFirst: true});
+      const via = await runtime.sendText(draft);
       if (via === 'saved-local') {
         showToast(t('common:sensitive-content-saved-locally'), 'info');
         return;
@@ -114,9 +113,7 @@ export function SendPage({
               ? t('pages-send:index.no-devices-can-receive-content-yet-connect-one-from-the-devices')
               : snapshot.phase === 'paused'
               ? t('pages-send:index.sync-paused-resume-to-send')
-              : online
-              ? t('pages-send:index.enter-text-to-send')
-              : t('pages-send:index.will-try-sending-over-lan')
+              : t('pages-send:index.enter-text-to-send')
           }
           placeholderTextColor={C.faint}
           multiline
@@ -134,10 +131,6 @@ export function SendPage({
             label={
               sending
                 ? t('pages-send:index.sending')
-                : snapshot.phase === 'paused'
-                ? t('common:sync-paused')
-                : hasTarget && !online
-                ? t('pages-send:index.lan-sending')
                 : t('common:send')
             }
             color="primary"

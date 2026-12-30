@@ -576,8 +576,8 @@ export const enResources: Record<string, Record<string, string>> = {
       'Search file names or device names…',
     'history-list.send-text-or-sync-the-current-clipboard-clipboard-history-suppor':
       'Send text or sync the current clipboard; clipboard history supports search, filters, and pinning.',
-    'history-list.sync-clipboard': 'Sync clipboard',
-    'history-list.sync-current-clipboard': 'Sync current clipboard',
+    'history-list.sync-clipboard': 'Send current clipboard',
+    'history-list.sync-current-clipboard': 'Send current clipboard',
     'history-list.syncing': 'Syncing…',
     'history-list.tap-share-in-other-apps-and-choose-necto-to-send-files-sent-and':
       'Tap Share in other apps and choose Necto to send files; sent and received files will appear here.',

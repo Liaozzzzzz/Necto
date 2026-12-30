@@ -184,7 +184,7 @@ test('a connected phone gets four tabs with one unified content tab', async () =
   expect(findContentCategory(renderer, 'file')).toBeTruthy();
   expect(visibleText(renderer)).toContain('测试文字');
   expect(visibleText(renderer)).toContain('报告.pdf');
-  expect(findButton(renderer, '同步当前剪贴板')).toBeTruthy();
+  expect(findButton(renderer, '发送当前剪贴板')).toBeTruthy();
 
   await pressContentCategory(renderer, 'text');
   expect(
@@ -886,7 +886,7 @@ test('the overview shows the local sync switch instead of server connectivity', 
   }
 });
 
-test('an offline composer keeps LAN sending and clipboard fill available', async () => {
+test('an offline composer keeps sending and clipboard fill available', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
@@ -903,7 +903,7 @@ test('an offline composer keeps LAN sending and clipboard fill available', async
     node => typeof node.props.onChangeText === 'function',
   )[0];
   expect(input.props.editable).toBe(true);
-  expect(input.props.placeholder).toContain('局域网发送');
+  expect(input.props.placeholder).toContain('输入要发送的文字');
 
   const labels = renderer.root
     .findAll(
@@ -912,7 +912,7 @@ test('an offline composer keeps LAN sending and clipboard fill available', async
         typeof node.props.onPress === 'function',
     )
     .map(node => node.props.accessibilityLabel);
-  expect(labels).toContain('局域网发送');
+  expect(labels).toContain('发送');
   expect(labels).toContain('填入剪贴板文本');
 
   await act(async () => {

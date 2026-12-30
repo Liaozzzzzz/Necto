@@ -552,8 +552,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'history-list.search-file-names-or-device-names': '搜索文件名或设备名称…',
     'history-list.send-text-or-sync-the-current-clipboard-clipboard-history-suppor':
       '发送文字或同步当前剪贴板；剪贴板记录支持搜索、筛选与置顶。',
-    'history-list.sync-clipboard': '同步剪贴板',
-    'history-list.sync-current-clipboard': '同步当前剪贴板',
+    'history-list.sync-clipboard': '发送当前剪贴板',
+    'history-list.sync-current-clipboard': '发送当前剪贴板',
     'history-list.syncing': '同步中…',
     'history-list.tap-share-in-other-apps-and-choose-necto-to-send-files-sent-and':
       '在其他应用里点「分享」，选择 Necto 即可发送文件；收到与发出的文件会出现在这里。',

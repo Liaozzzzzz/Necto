@@ -31,10 +31,11 @@ test('local-first composer send returns after local queueing without network wai
   const peerB = generateIdentity();
   const groupA = encodeBase64(new Uint8Array(16).fill(1));
   const groupB = encodeBase64(new Uint8Array(16).fill(2));
-  const group = (groupId: string, peer: DeviceIdentity): any => ({
-    id: groupId, kind: 'local',
+  const group = (groupId: string, peer: DeviceIdentity, kind: 'local' | 'shared'): any => ({
+    id: groupId, kind,
     binding: {
-      url: 'ws://local-group.invalid:9/ws/v1', deviceId: encodeBase64(peer.deviceId),
+      url: kind === 'local' ? 'ws://local-group.invalid:9/ws/v1' : 'wss://nas.example/ws/v1',
+      deviceId: encodeBase64(peer.deviceId),
       ed25519Public: encodeBase64(peer.ed25519Public), groupId,
     },
     state: {
@@ -43,13 +44,13 @@ test('local-first composer send returns after local queueing without network wai
     } satisfies DeviceSessionState,
   });
   internal.identity = identity;
-  internal.groups = [group(groupA, peerA), group(groupB, peerB)];
+  internal.groups = [group(groupA, peerA, 'local'), group(groupB, peerB, 'shared')];
   internal.primaryGroupId = groupA;
 
   const flush = jest.spyOn(internal, 'flushPendingLocalText').mockResolvedValue(undefined);
   const sendToPeer = jest.spyOn(internal, 'sendClipToPeer').mockRejectedValue(new Error('network should not run synchronously'));
 
-  await expect(runtime.sendText('local-first message', {localFirst: true})).resolves.toBe('queued');
+  await expect(runtime.sendText('local-first message')).resolves.toBe('queued');
 
   const entry = runtime.getSnapshot().history.find(item => item.text === 'local-first message') as any;
   expect(entry).toBeDefined();

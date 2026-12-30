@@ -1218,6 +1218,7 @@ export class MobileRuntime {
    */
   private deferredClipAcks: DeviceClipAck[] = [];
   private flushingLocalText = false;
+  private localTextFlushQueued = false;
   private itemStateFlushPromise: Promise<boolean> | null = null;
   /** Stable item origin for a native pending share across retries/restarts. */
   private shareOrigins: Record<string, string> = {};
@@ -5555,7 +5556,11 @@ export class MobileRuntime {
 
   /** Retry durable LAN-only text copies when a direct peer becomes reachable. */
   private async flushPendingLocalText(): Promise<void> {
-    if (this.flushingLocalText || this.pendingLocalText.length === 0) return;
+    if (this.pendingLocalText.length === 0) return;
+    if (this.flushingLocalText) {
+      this.localTextFlushQueued = true;
+      return;
+    }
     this.flushingLocalText = true;
     let changed = false;
     try {
@@ -5581,17 +5586,50 @@ export class MobileRuntime {
           ? decodeBase64(entry.payloadBase64)
           : new TextEncoder().encode(entry.text);
         if (group.kind === 'shared') {
+          const contentType = contentTypeForClip(clipKind, clipPayload);
+          const groupPeers = this.groupPeers(group);
+          const allowedPeers = groupPeers.filter(peer =>
+            this.peerAllowsSend(toHex(peer.deviceId), contentType));
+          // Older queued entries (and hub-only rosters) may have no local peer
+          // list; preserve the hub broadcast in that case.
+          if (groupPeers.length > 0 && allowedPeers.length === 0) continue;
+          let failedPeers = allowedPeers;
+          if (allowedPeers.length > 0) {
+            try {
+              const sent = entry.payloadBase64
+                ? await this.sendClipToLANPeers(clipKind, clipPayload, {
+                    mime: entry.mime, preview: entry.preview, peers: allowedPeers,
+                    groupId: decodeBase64(entry.groupId), eventId: fromHex(entry.eventId),
+                    originId: fromHex(entry.originId), seq: entry.seq,
+                  })
+                : await this.sendTextToLANPeers(entry.text, allowedPeers, {
+                    groupId: decodeBase64(entry.groupId), eventId: fromHex(entry.eventId),
+                    originId: fromHex(entry.originId), seq: entry.seq,
+                  });
+              failedPeers = sent ? sent.failed : allowedPeers;
+            } catch {
+              failedPeers = allowedPeers;
+            }
+            if (failedPeers.length === 0) {
+              this.pendingLocalText = this.pendingLocalText.filter(candidate => candidate !== entry);
+              changed = true;
+              continue;
+            }
+          }
           if (!(this.session && this.phase === 'online')) continue;
+          const recipients = failedPeers.length > 0
+            ? failedPeers.map(peer => peer.deviceId.slice()) : undefined;
           try {
             const action = {
               groupId: decodeBase64(group.binding.groupId), eventId: fromHex(entry.eventId),
               originId: fromHex(entry.originId), seq: entry.seq,
             };
             if (!entry.kind && !entry.payloadBase64) {
-              await this.sendTextThroughHub(entry.text, undefined, false, action);
+              await this.sendTextThroughHub(entry.text, recipients, false, action);
             } else {
               await this.session.sendClip(clipKind, clipPayload, {
-                mime: entry.mime, preview: entry.preview, timeoutMs: 15_000, ...action,
+                mime: entry.mime, preview: entry.preview, timeoutMs: 15_000,
+                ...action, ...(recipients ? {recipients} : {}),
               });
             }
             this.pendingLocalText = this.pendingLocalText.filter(candidate => candidate !== entry);
@@ -5627,20 +5665,22 @@ export class MobileRuntime {
       if (changed) await this.persistLocalOutbox();
     } finally {
       this.flushingLocalText = false;
+      if (this.localTextFlushQueued) {
+        this.localTextFlushQueued = false;
+        void this.flushPendingLocalText();
+      }
     }
   }
 
   /**
-   * Queue a text for every active local group without waiting for the LAN
-   * round-trip. The pending local outbox owns delivery/retry afterwards, which
+   * Queue a text for every active group without waiting for the network
+   * round-trip. The pending outbox owns delivery/retry afterwards, which
    * mirrors the desktop SendText path: local history is committed first and
    * the caller gets an immediate "queued" result.
    */
-  private async queueTextToLocalGroups(text: string): Promise<'queued' | null> {
+  private async queueTextToActiveGroups(text: string): Promise<'queued' | null> {
     const groups = this.activeGroups();
-    // Shared groups use the hub session's ordered outbox and are kept on the
-    // existing send path. A local-only account can use the fast local queue.
-    if (groups.length === 0 || groups.some(group => group.kind === 'shared')) return null;
+    if (groups.length === 0) return null;
     const payload = new TextEncoder().encode(text);
     const contentType = contentTypeForClip(ClipKind.Text, payload);
     const plans = groups.map(group => ({
@@ -5670,10 +5710,7 @@ export class MobileRuntime {
     return 'queued';
   }
 
-  async sendText(
-    text: string,
-    options?: {localFirst?: boolean},
-  ): Promise<AddressOrigin | 'hub' | 'queued' | 'saved-local'> {
+  async sendText(text: string): Promise<AddressOrigin | 'hub' | 'queued' | 'saved-local'> {
     if (this.paused) throw new Error(t('services:runtime.sync-is-paused-resume-sync-before-sending'));
     if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error(t('services:runtime.pair-first'));
     const detection = detectSensitiveText(text);
@@ -5683,10 +5720,8 @@ export class MobileRuntime {
     }
     const payload = new TextEncoder().encode(text);
     if (payload.length > INLINE_THRESHOLD) return this.sendTextPrimary(text);
-    if (options?.localFirst) {
-      const queued = await this.queueTextToLocalGroups(text);
-      if (queued !== null) return queued;
-    }
+    const queued = await this.queueTextToActiveGroups(text);
+    if (queued !== null) return queued;
     const originalPrimary = this.primaryGroupId;
     const canSend = (group: MobileRuntimeGroup): boolean =>
       this.groupPeers(group).length > 0 ||
@@ -6194,6 +6229,7 @@ export class MobileRuntime {
     const deliveries: {eventId: string; peerId: string; groupId?: string}[] = [];
     const primary = this.primaryGroup();
     const groupKey = action?.groupId ? toHex(action.groupId) : primary ? this.groupHex(primary) : undefined;
+    const fixedEventId = action?.eventId ? toHex(action.eventId) : '';
     let lastError: unknown;
     const payload = new TextEncoder().encode(text);
     const detection = detectSensitiveText(text);
@@ -6205,9 +6241,10 @@ export class MobileRuntime {
           sensitive: detection.sensitive,
           ...action,
         });
-        if (!delivered) delivered = sent;
+        const sentEventId = fixedEventId || sent.eventId;
+        if (!delivered) delivered = fixedEventId ? {...sent, eventId: fixedEventId} : sent;
         deliveries.push({
-          eventId: sent.eventId, peerId: toHex(peer.deviceId),
+          eventId: sentEventId, peerId: toHex(peer.deviceId),
           ...(groupKey ? {groupId: groupKey} : {}),
         });
       } catch (error) {

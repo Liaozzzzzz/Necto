@@ -1186,7 +1186,7 @@ test('a sensitive current-clipboard sync reports that it stayed local', async ()
     .spyOn(runtime, 'sendClipboardRich')
     .mockResolvedValue('saved-local');
   const renderer = await renderHistory();
-  const syncButton = findButton(renderer, '同步当前剪贴板');
+  const syncButton = findButton(renderer, '发送当前剪贴板');
   expect(syncButton).toBeTruthy();
 
   await act(async () => {

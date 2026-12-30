@@ -64,7 +64,7 @@ test('the content composer sends composed text and clears the draft', async () =
     await findButton(view, '发送').props.onPress();
   });
 
-  expect(sendText).toHaveBeenCalledWith('hello phone', {localFirst: true});
+  expect(sendText).toHaveBeenCalledWith('hello phone');
   expect(onDraftChange).toHaveBeenCalledWith('');
   expect(JSON.stringify(view.toJSON())).toContain('已发送给其他设备。');
   await act(async () => {
@@ -96,7 +96,7 @@ test('sensitive composed text stays local and keeps the draft', async () => {
     await findButton(view, '发送').props.onPress();
   });
 
-  expect(sendText).toHaveBeenCalledWith('password: hunter2', {localFirst: true});
+  expect(sendText).toHaveBeenCalledWith('password: hunter2');
   expect(onDraftChange).not.toHaveBeenCalled();
   const serialized = JSON.stringify(view.toJSON());
   expect(serialized).toContain(

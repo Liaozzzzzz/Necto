@@ -150,7 +150,8 @@ test('sending text while the server is offline tries paired LAN peers', async ()
     .spyOn(internal_, 'sendClipToPeer')
     .mockResolvedValue({origin: 'lan', eventId: 'a'.repeat(32)});
 
-  await expect(runtime.sendText('send over the LAN')).resolves.toBe('lan');
+  await expect(runtime.sendText('send over the LAN')).resolves.toBe('queued');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(sendToPeer).toHaveBeenCalledTimes(1);
   expect(sendToPeer.mock.calls[0][0]).toBe(toHex(peer.deviceId));
   expect(sendToPeer.mock.calls[0][1]).toBe(ClipKind.Text);
@@ -192,7 +193,8 @@ test('sending text while online still tries LAN peers before the hub', async () 
     }, 'sendClipToPeer')
     .mockResolvedValue({origin: 'lan', eventId: 'b'.repeat(32)});
 
-  await expect(runtime.sendText('desktop paused its reconnect')).resolves.toBe('lan');
+  await expect(runtime.sendText('desktop paused its reconnect')).resolves.toBe('queued');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(sendToPeer).toHaveBeenCalledTimes(1);
   expect(sendToPeer.mock.calls[0][0]).toBe(toHex(peer.deviceId));
   expect(sendHub).not.toHaveBeenCalled();
@@ -233,11 +235,12 @@ test('an online sender falls back to the hub when no LAN peer answers', async ()
     }, 'sendClipToPeer')
     .mockRejectedValue(new Error('no route'));
 
-  await expect(runtime.sendText('hub fallback')).resolves.toBe('hub');
+  await expect(runtime.sendText('hub fallback')).resolves.toBe('queued');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(sendToPeer).toHaveBeenCalledTimes(1);
-  expect(sendHub).toHaveBeenCalledWith('hub fallback', {
-    timeoutMs: 15_000, recipients: [peer.deviceId.slice()], onQueued: expect.any(Function),
-  });
+  expect(sendHub).toHaveBeenCalledWith('hub fallback', expect.objectContaining({
+    timeoutMs: 15_000, recipients: [peer.deviceId.slice()],
+  }));
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'out',
     kind: 'text',
@@ -293,7 +296,8 @@ test('an online group sends text over LAN to every allowed peer before the hub',
       origin: 'lan', eventId: deviceIdHex,
     }));
 
-  await expect(runtime.sendText('fast LAN broadcast')).resolves.toBe('lan');
+  await expect(runtime.sendText('fast LAN broadcast')).resolves.toBe('queued');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(sendToPeer).toHaveBeenCalledTimes(2);
   expect(sendHub).not.toHaveBeenCalled();
   sendToPeer.mockRestore();
@@ -335,11 +339,12 @@ test('a partial LAN failure falls back to the hub only for the missed peer', asy
       return {origin: 'lan', eventId: 'd'.repeat(32)};
     });
 
-  await expect(runtime.sendText('partial LAN delivery')).resolves.toBe('lan');
+  await expect(runtime.sendText('partial LAN delivery')).resolves.toBe('queued');
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(sendToPeer).toHaveBeenCalledTimes(2);
-  expect(sendHub).toHaveBeenCalledWith('partial LAN delivery', {
+  expect(sendHub).toHaveBeenCalledWith('partial LAN delivery', expect.objectContaining({
     timeoutMs: 15_000, recipients: [missed.deviceId.slice()],
-  });
+  }));
   expect(runtime.getSnapshot().history).toHaveLength(1);
   sendToPeer.mockRestore();
 });
