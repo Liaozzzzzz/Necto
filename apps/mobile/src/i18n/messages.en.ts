@@ -720,6 +720,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.lan-sending': 'LAN sending',
     'index.no-devices-can-receive-content-yet-connect-one-from-the-devices':
       'No devices can receive content yet. Connect one from the “Devices” page first.',
+    'index.saved-to-this-devices-history-and-queued-to-send':
+      "Saved to this device's history and queued to send.",
     'index.send-files-from-the-share-menu': 'Send files from the share menu',
     'index.send-send-content': 'SEND · Send content',
     'index.send-text': 'Send text',

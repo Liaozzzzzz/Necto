@@ -83,6 +83,7 @@ const PAIR_REQUEST_LIMIT = 5;
 const PAIR_REQUEST_WINDOW_MS = 60_000;
 const HISTORY_KEY = 'necto.history.v1';
 const ITEM_STATE_KEY = 'necto.itemstate.v1';
+const DEFERRED_CLIP_ACKS_KEY = 'necto.deferredacks.v1';
 /** ItemState copies use the same 7-day TTL as clip copies. */
 const ITEM_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCAL_OUTBOX_KEY = 'necto.localoutbox.v1';
@@ -715,6 +716,60 @@ function pendingDeliveryPeers(peerIds: string[], groupKey?: string): DeliveryPee
   return Object.fromEntries(peerIds.map(peerId => [peerId, groupKey
     ? {state: 'pending' as const, copies: {[groupKey]: {state: 'pending' as const}}}
     : {state: 'pending' as const}]));
+}
+
+type DeferredClipAckJSON = {
+  sender: string;
+  eventId: string;
+  groupId?: string;
+  seq: string;
+  result: number;
+  reason?: string;
+  appliedAtMs: number;
+};
+
+function deferredClipAckKey(record: DeviceClipAck): string {
+  return [
+    toHex(record.eventId), toHex(record.sender),
+    record.groupId ? toHex(record.groupId) : '', String(record.seq),
+    String(record.result), record.reason ?? '',
+  ].join(':');
+}
+
+function deferredClipAckToJSON(record: DeviceClipAck): DeferredClipAckJSON {
+  return {
+    sender: toHex(record.sender), eventId: toHex(record.eventId),
+    ...(record.groupId && record.groupId.length > 0 ? {groupId: toHex(record.groupId)} : {}),
+    seq: String(record.seq), result: record.result,
+    ...(record.reason !== undefined ? {reason: record.reason} : {}),
+    appliedAtMs: record.appliedAtMs,
+  };
+}
+
+function deferredClipAckFromJSON(value: unknown): DeviceClipAck | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const hexBytes = (input: unknown): Uint8Array | null =>
+    typeof input === 'string' && /^[0-9a-f]{32}$/i.test(input) ? fromHex(input) : null;
+  const sender = hexBytes(raw.sender);
+  const eventId = hexBytes(raw.eventId);
+  if (!sender || !eventId || typeof raw.result !== 'number' || typeof raw.appliedAtMs !== 'number') return null;
+  let seq: number | bigint;
+  if (typeof raw.seq === 'string' && /^\d+$/.test(raw.seq)) {
+    const parsed = Number(raw.seq);
+    seq = Number.isSafeInteger(parsed) ? parsed : BigInt(raw.seq);
+  } else if (typeof raw.seq === 'number' && Number.isSafeInteger(raw.seq)) {
+    seq = raw.seq;
+  } else {
+    return null;
+  }
+  const groupId = hexBytes(raw.groupId);
+  return {
+    sender, eventId, seq, result: raw.result,
+    ...(groupId ? {groupId} : {}),
+    ...(typeof raw.reason === 'string' ? {reason: raw.reason} : {}),
+    appliedAtMs: raw.appliedAtMs,
+  };
 }
 
 function errorText(value: unknown): string {
@@ -1725,7 +1780,9 @@ export class MobileRuntime {
       } catch { this.routeMemory = {}; }
       this.batteryIgnored = await nectoNative.isIgnoringBatteryOptimizations().catch(() => null);
       this.notificationListenerEnabled = await nectoNative.isNotificationListenerEnabled().catch(() => null);
+      await this.restoreDeferredClipAcks();
       this.localReady = true;
+      this.flushDeferredClipAcks();
 
       if (this.paused) {
         this.phase = 'paused';
@@ -4751,6 +4808,15 @@ export class MobileRuntime {
             [copyKey]: {state: deliveryState, reason: record.reason, updatedAtMs: Date.now()},
           };
           peerState = {...current, ...aggregateDeliveryStates(Object.values(copies)), copies};
+        } else if (groupKey) {
+          // The peer may exist from a legacy/aggregate-only row before its
+          // per-group copies are registered. Keep the ack in the matching
+          // copy so a later initOutgoingDelivery cannot overwrite it with
+          // the initial pending/sending state.
+          const copies = {
+            [groupKey]: {state: deliveryState, reason: record.reason, updatedAtMs: Date.now()},
+          };
+          peerState = {...current, ...aggregateDeliveryStates(Object.values(copies)), copies};
         } else {
           peerState = {...current, state: deliveryState, reason: record.reason, updatedAtMs: Date.now()};
         }
@@ -4767,6 +4833,23 @@ export class MobileRuntime {
       }
       if (!isPrimary) return entry;
       changed = true;
+      if (groupKey) {
+        // A local history row being sent for the first time (or a legacy
+        // single-recipient row) has no deliveryPeers yet. Seed the matching
+        // peer/copy from this ack so the later initOutgoingDelivery cannot
+        // replace the applied result with the initial sending state.
+        const peers: DeliveryPeerMap = {
+          [sender]: {
+            state: deliveryState, reason: record.reason, updatedAtMs: Date.now(),
+            copies: {[groupKey]: {state: deliveryState, reason: record.reason, updatedAtMs: Date.now()}},
+          },
+        };
+        const aggregate = aggregateDelivery(peers);
+        return {
+          ...entry, deliveryPeers: peers, deliveryState: aggregate.state,
+          deliveryReason: aggregate.reason, deliveryUpdatedAtMs: Date.now(),
+        };
+      }
       return {
         ...entry, deliveryState, deliveryReason: record.reason,
         deliveryUpdatedAtMs: Date.now(),
@@ -4780,19 +4863,12 @@ export class MobileRuntime {
   }
 
   private deferClipAck(record: DeviceClipAck): void {
-    const key = [
-      toHex(record.eventId), toHex(record.sender),
-      record.groupId ? toHex(record.groupId) : '', String(record.seq),
-      String(record.result), record.reason ?? '',
-    ].join(':');
-    const known = this.deferredClipAcks.some(candidate => [
-      toHex(candidate.eventId), toHex(candidate.sender),
-      candidate.groupId ? toHex(candidate.groupId) : '', String(candidate.seq),
-      String(candidate.result), candidate.reason ?? '',
-    ].join(':') === key);
+    const key = deferredClipAckKey(record);
+    const known = this.deferredClipAcks.some(candidate => deferredClipAckKey(candidate) === key);
     if (known) return;
     this.deferredClipAcks.push(record);
     if (this.deferredClipAcks.length > 64) this.deferredClipAcks.shift();
+    void this.persistDeferredClipAcks();
   }
 
   private flushDeferredClipAcks(): void {
@@ -4800,6 +4876,40 @@ export class MobileRuntime {
     const records = this.deferredClipAcks;
     this.deferredClipAcks = [];
     for (const record of records) this.handleRemoteClipAck(record);
+    void this.persistDeferredClipAcks();
+  }
+
+  private persistDeferredClipAcks(): Promise<void> {
+    const write = this.deferredClipAcks.length === 0
+      ? AsyncStorage.removeItem(DEFERRED_CLIP_ACKS_KEY)
+      : AsyncStorage.setItem(
+          DEFERRED_CLIP_ACKS_KEY,
+          JSON.stringify(this.deferredClipAcks.map(deferredClipAckToJSON)),
+        );
+    return write.catch(() => undefined);
+  }
+
+  private async restoreDeferredClipAcks(): Promise<void> {
+    try {
+      const raw = JSON.parse(await AsyncStorage.getItem(DEFERRED_CLIP_ACKS_KEY) ?? '[]') as unknown;
+      if (!Array.isArray(raw)) {
+        this.deferredClipAcks = [];
+        return;
+      }
+      const seen = new Set<string>();
+      const records: DeviceClipAck[] = [];
+      for (const value of raw) {
+        const record = deferredClipAckFromJSON(value);
+        if (!record) continue;
+        const key = deferredClipAckKey(record);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        records.push(record);
+      }
+      this.deferredClipAcks = records.slice(-64);
+    } catch {
+      this.deferredClipAcks = [];
+    }
   }
 
   private async handleIncomingClip(record: DeviceClipRecord): Promise<void> {
@@ -5520,7 +5630,50 @@ export class MobileRuntime {
     }
   }
 
-  async sendText(text: string): Promise<AddressOrigin | 'hub' | 'queued' | 'saved-local'> {
+  /**
+   * Queue a text for every active local group without waiting for the LAN
+   * round-trip. The pending local outbox owns delivery/retry afterwards, which
+   * mirrors the desktop SendText path: local history is committed first and
+   * the caller gets an immediate "queued" result.
+   */
+  private async queueTextToLocalGroups(text: string): Promise<'queued' | null> {
+    const groups = this.activeGroups();
+    // Shared groups use the hub session's ordered outbox and are kept on the
+    // existing send path. A local-only account can use the fast local queue.
+    if (groups.length === 0 || groups.some(group => group.kind === 'shared')) return null;
+    const payload = new TextEncoder().encode(text);
+    const contentType = contentTypeForClip(ClipKind.Text, payload);
+    const plans = groups.map(group => ({
+      group,
+      peers: this.groupPeers(group).filter(peer =>
+        this.peerAllowsSend(toHex(peer.deviceId), contentType)),
+    })).filter(plan => plan.peers.length > 0);
+    if (plans.length === 0) return null;
+
+    const eventId = toHex(secureRandomBytes(16));
+    const self = toHex(this.identity!.deviceId);
+    this.appendHistory({
+      id: eventId, direction: 'out', kind: 'text', text, atMs: Date.now(), deliveryState: 'pending',
+    });
+    for (const {group, peers} of plans) {
+      const seq = group.state.nextSeq;
+      group.state.nextSeq = Math.max(group.state.nextSeq, seq + 1);
+      await this.queueLocalText(group, text, eventId, eventId, seq, peers);
+      const row = this.history.find(item => item.id === eventId);
+      if (row) row.groupIds = [...new Set([...(row.groupIds ?? []), this.groupHex(group)])];
+      this.ensureItemState(self, eventId, undefined, this.groupHex(group));
+    }
+    await this.persistGroups();
+    await this.persistHistory();
+    this.emit();
+    void this.flushPendingLocalText();
+    return 'queued';
+  }
+
+  async sendText(
+    text: string,
+    options?: {localFirst?: boolean},
+  ): Promise<AddressOrigin | 'hub' | 'queued' | 'saved-local'> {
     if (this.paused) throw new Error(t('services:runtime.sync-is-paused-resume-sync-before-sending'));
     if (!this.binding || !this.hasActiveGroup() || !this.identity || !this.state) throw new Error(t('services:runtime.pair-first'));
     const detection = detectSensitiveText(text);
@@ -5530,6 +5683,10 @@ export class MobileRuntime {
     }
     const payload = new TextEncoder().encode(text);
     if (payload.length > INLINE_THRESHOLD) return this.sendTextPrimary(text);
+    if (options?.localFirst) {
+      const queued = await this.queueTextToLocalGroups(text);
+      if (queued !== null) return queued;
+    }
     const originalPrimary = this.primaryGroupId;
     const canSend = (group: MobileRuntimeGroup): boolean =>
       this.groupPeers(group).length > 0 ||

@@ -44,7 +44,7 @@ export function SendPage({
     if (!draft.trim() || sending || !canSend) return;
     setSending(true);
     try {
-      const via = await runtime.sendText(draft);
+      const via = await runtime.sendText(draft, {localFirst: true});
       if (via === 'saved-local') {
         showToast(t('common:sensitive-content-saved-locally'), 'info');
         return;
@@ -58,7 +58,7 @@ export function SendPage({
           : via === 'relay'
           ? t('pages-send:index.sent-over-the-fallback-route')
           : via === 'queued'
-          ? t('pages-send:index.the-device-is-temporarily-offline-your-content-is-saved-and-will')
+          ? t('pages-send:index.saved-to-this-devices-history-and-queued-to-send')
           : t('pages-send:index.sent-via-direct-connection'),
       );
     } catch (caught) {

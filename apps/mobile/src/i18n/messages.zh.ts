@@ -689,6 +689,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.lan-sending': '局域网发送',
     'index.no-devices-can-receive-content-yet-connect-one-from-the-devices':
       '还没有可接收内容的设备，请先到“设备”页接入',
+    'index.saved-to-this-devices-history-and-queued-to-send':
+      '已保存到本机历史并加入发送队列。',
     'index.send-files-from-the-share-menu': '从分享菜单发送文件',
     'index.send-send-content': 'SEND · 发送内容',
     'index.send-text': '发送文字',

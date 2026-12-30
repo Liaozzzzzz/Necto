@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {MobileRuntime} from '@/services/runtime';
 
 function hexBytes(hex: string): Uint8Array {
@@ -156,6 +157,100 @@ test('an extra-group ack that beats its delivery registration is replayed after 
   const entry = runtime.getSnapshot().history[0] as any;
   expect(entry.deliveryPeers[peerB].state).toBe('delivered');
   expect(entry.deliveryPeers[peerB].copies[groupB].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
+});
+
+test('a group ack creates its copy when a peer has only an aggregate state', () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    history: any[];
+    handleRemoteClipAck(record: any): void;
+    initOutgoingDelivery(historyId: string, deliveries: {
+      eventId: string; peerId: string; groupId?: string;
+    }[], initialState?: 'pending' | 'sending'): void;
+  };
+  const primary = 'aa'.repeat(16);
+  const peer = '22'.repeat(16);
+  const group = 'd3'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'legacy peer', atMs: Date.now(),
+    deliveryState: 'pending',
+    // An aggregate-only row from an older send path has no per-group copies.
+    deliveryPeers: {[peer]: {state: 'pending'}},
+  }];
+
+  internal.handleRemoteClipAck({...ack(peer, primary, 0), groupId: hexBytes(group)});
+  let entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peer].copies[group].state).toBe('delivered');
+  expect(entry.deliveryPeers[peer].state).toBe('delivered');
+
+  // Registering the delivery afterwards must preserve the received ack.
+  internal.initOutgoingDelivery(primary, [
+    {eventId: primary, peerId: peer, groupId: group},
+  ], 'sending');
+  entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peer].copies[group].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
+});
+
+test('an ack for a history row without deliveryPeers survives later registration', () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    history: any[];
+    handleRemoteClipAck(record: any): void;
+    initOutgoingDelivery(historyId: string, deliveries: {
+      eventId: string; peerId: string; groupId?: string;
+    }[], initialState?: 'pending' | 'sending'): void;
+  };
+  const primary = 'aa'.repeat(16);
+  const peer = '22'.repeat(16);
+  const group = 'd5'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'locally stored', atMs: Date.now(),
+    deliveryState: 'pending',
+  }];
+
+  internal.handleRemoteClipAck({...ack(peer, primary, 0), groupId: hexBytes(group)});
+  let entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peer].copies[group].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
+
+  internal.initOutgoingDelivery(primary, [
+    {eventId: primary, peerId: peer, groupId: group},
+  ], 'sending');
+  entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peer].copies[group].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
+});
+
+test('early ClipAcks survive a runtime reload', async () => {
+  await AsyncStorage.clear();
+  const primary = 'aa'.repeat(16);
+  const peer = '22'.repeat(16);
+  const group = 'd4'.repeat(16);
+
+  const first = new MobileRuntime() as unknown as {
+    handleRemoteClipAck(record: any): void;
+    persistDeferredClipAcks(): Promise<void>;
+  };
+  // The send has not appended the history row yet, so the ack is deferred.
+  first.handleRemoteClipAck({...ack(peer, primary, 0), groupId: hexBytes(group)});
+  await first.persistDeferredClipAcks();
+
+  const second = new MobileRuntime() as unknown as {
+    history: any[];
+    restoreDeferredClipAcks(): Promise<void>;
+    flushDeferredClipAcks(): void;
+  };
+  second.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'after reload', atMs: Date.now(),
+    deliveryState: 'sending',
+    deliveryPeers: {[peer]: {state: 'sending', copies: {[group]: {state: 'sending'}}}},
+  }];
+  await second.restoreDeferredClipAcks();
+  second.flushDeferredClipAcks();
+  const entry = (second as unknown as MobileRuntime).getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peer].copies[group].state).toBe('delivered');
   expect(entry.deliveryState).toBe('delivered');
 });
 
