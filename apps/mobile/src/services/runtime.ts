@@ -4719,6 +4719,7 @@ export class MobileRuntime {
     const groupKey = record.groupId && record.groupId.length === 16
       ? canonicalGroupKey(toHex(record.groupId)) : '';
     let changed = false;
+    let needsDefer = false;
     const deliveryState: HistoryEntry['deliveryState'] =
       record.result === 4 ? 'rejected'
         : record.result === 0 || record.result === 3 ? 'delivered'
@@ -4732,7 +4733,14 @@ export class MobileRuntime {
         const peerKey = mappedPeer ?? sender;
         // Only a peer this event was actually sent to may settle the row.
         if (mappedPeer && mappedPeer !== sender) return entry;
-        if (!Object.prototype.hasOwnProperty.call(entry.deliveryPeers, peerKey)) return entry;
+        if (!Object.prototype.hasOwnProperty.call(entry.deliveryPeers, peerKey)) {
+          // Extra-group fan-out registers its recipients only after the
+          // primary-group send has appended the event. A fast receiver can
+          // ack that copy before initOutgoingDelivery adds this peer/copy, so
+          // keep the ack instead of dropping it; registration flushes it.
+          needsDefer = true;
+          return entry;
+        }
         const current = entry.deliveryPeers[peerKey];
         let peerState: DeliveryPeerEntry;
         if (current.copies && Object.keys(current.copies).length > 0) {
@@ -4764,6 +4772,7 @@ export class MobileRuntime {
         deliveryUpdatedAtMs: Date.now(),
       };
     });
+    if (needsDefer) this.deferClipAck(record);
     if (changed) {
       void this.persistHistory();
       this.emit();

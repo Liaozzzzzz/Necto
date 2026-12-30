@@ -123,6 +123,42 @@ test('outgoing registration creates one in-flight copy per group for a device', 
   expect(entry.deliveryState).toBe('sending');
 });
 
+test('an extra-group ack that beats its delivery registration is replayed after it', () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    history: any[];
+    handleRemoteClipAck(record: any): void;
+    initOutgoingDelivery(historyId: string, deliveries: {
+      eventId: string; peerId: string; groupId?: string;
+    }[], initialState?: 'pending' | 'sending'): void;
+  };
+  const primary = 'aa'.repeat(16);
+  const peerA = '11'.repeat(16);
+  const peerB = '22'.repeat(16);
+  const groupA = 'd1'.repeat(16);
+  const groupB = 'd2'.repeat(16);
+  internal.history = [{
+    id: primary, direction: 'out', kind: 'text', text: 'two groups', atMs: Date.now(),
+    deliveryState: 'sending',
+    deliveryPeers: {
+      [peerA]: {state: 'delivered', copies: {[groupA]: {state: 'delivered'}}},
+    },
+  }];
+
+  // The extra group's ClipAck arrives after the primary-group send appended
+  // the event but before its own recipient/copy was registered.
+  internal.handleRemoteClipAck({...ack(peerB, primary, 0), groupId: hexBytes(groupB)});
+  expect(internal.history[0].deliveryPeers[peerB]).toBeUndefined();
+
+  internal.initOutgoingDelivery(primary, [
+    {eventId: primary, peerId: peerB, groupId: groupB},
+  ], 'sending');
+  const entry = runtime.getSnapshot().history[0] as any;
+  expect(entry.deliveryPeers[peerB].state).toBe('delivered');
+  expect(entry.deliveryPeers[peerB].copies[groupB].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
+});
+
 test('an expired group copy becomes partial_expired when another group delivered', () => {
   const {runtime, internal, peerA, primary, second} = setup();
   const groupA = 'e1'.repeat(16);
