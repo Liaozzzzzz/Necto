@@ -2277,8 +2277,20 @@ export class DeviceSession {
         this.sendClipAck(env, clip, prior.result, prior.reason, prior.appliedAtMs);
         return;
       }
+      // seenMessageIds are merged across DeviceSession instances (hub and
+      // direct LAN sessions, and a reconnected session). Another session may
+      // therefore know this message without having its in-memory outcome.
+      // Do not answer Skipped: that would turn a successful delivery into a
+      // terminal "already handled" on the sender. Reconstruct the outcome the
+      // same way the normal path would have reported it.
       if (!clip.sensitive) {
-        this.sendClipAck(env, clip, ClipAckResult.Skipped, "duplicate or already handled");
+        const stale = this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 &&
+          this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
+        if (stale) {
+          this.sendClipAck(env, clip, ClipAckResult.Stored, "stale clipboard backlog; stored to history only");
+        } else {
+          this.sendClipAck(env, clip, ClipAckResult.Applied);
+        }
         return;
       }
       // Older builds marked sensitive clips as seen while dropping them.

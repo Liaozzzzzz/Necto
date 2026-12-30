@@ -270,6 +270,31 @@ describe("DeviceSession", () => {
     await session.stop();
   });
 
+  it("reports Applied for a previously seen non-sensitive clip that has no stored outcome", async () => {
+    const receiver = generateIdentity();
+    const sender = generateIdentity();
+    const transport = new FakeTransport();
+    const records: any[] = [];
+    const clip = clipEnvelope(sender, "already applied", 1);
+    // The message id can be merged from another session (for example an
+    // inbound LAN session and an outbound hub session to the same peer).
+    // That session knows the id but not the in-memory ClipAck outcome.
+    const session = await baseSession(receiver, transport, {
+      onClip: (record) => { records.push(record); },
+      seenMessageIds: [hexId(clip.header.msgId)],
+      seenEventIds: [hexId(clip.eventId)],
+    });
+    session.start();
+    transport.push(devList([sender]));
+    await waitFor(() => session.devices().length === 1, "DevList for replay");
+    transport.push({ kind: SealedKind.Envelope, payload: encodeEnvelope(clip.env) });
+    await waitFor(() => transport.sentEnvelopes.length === 1, "ClipAck for replay");
+    expect(records).toHaveLength(0);
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
+    await session.stop();
+  });
+
   it("sends a signed text ClipPut and advances seq only after it is queued", async () => {
     const identity = generateIdentity();
     const transport = new FakeTransport();
@@ -1077,6 +1102,8 @@ describe("DeviceSession cross-transport dedupe", () => {
     await waitFor(() => transport.delivered.length === 1, "DeliveredAck for merged seen id");
     await waitFor(() => transport.sentEnvelopes.length === 1, "ClipAck for merged seen id");
     expect(records).toHaveLength(0);
+    expect(openClipAck(decodeEnvelope(transport.sentEnvelopes[0]), k1, receiver.ed25519Public).result)
+      .toBe(ClipAckResult.Applied);
     await session.stop();
   });
 });
