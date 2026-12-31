@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {encodeBase64} from "../src/base64";
 import {
+  aggregateProjectedFileDeliveryTargets,
   aggregateProjectedDeliveryCopies,
   projectFileTransfers,
   projectFileTargetOutcome,
@@ -55,11 +56,45 @@ describe("file transfer projection (shared with desktop)", () => {
     expect(aggregateProjectedDeliveryCopies({
       a: {state: "delivered", updatedAtMs: 1},
       b: {state: "failed", reason: "retry_limit", updatedAtMs: 2},
-    })).toEqual({state: "failed", reason: "retry_limit"});
+    })).toEqual({state: "delivered", reason: ""});
     expect(aggregateProjectedDeliveryCopies({
       a: {state: "delivered", updatedAtMs: 1},
       b: {state: "cancelled", reason: "cancelled", updatedAtMs: 2},
-    })).toEqual({state: "cancelled", reason: "cancelled"});
+    })).toEqual({state: "delivered", reason: ""});
+  });
+
+  it("summarizes outgoing delivery by logical recipient and exposes partial delivery", () => {
+    expect(aggregateProjectedFileDeliveryTargets([
+      {state: "delivered"},
+      {state: "sending"},
+    ])).toEqual({state: "sending", reason: "", total: 2, delivered: 1});
+    expect(aggregateProjectedFileDeliveryTargets([
+      {state: "delivered"},
+      {state: "failed", reason: "retry_limit"},
+    ])).toEqual({state: "partial_delivered", reason: "", total: 2, delivered: 1});
+    expect(aggregateProjectedFileDeliveryTargets([
+      {state: "delivered"},
+      {state: "delivered"},
+    ])).toEqual({state: "delivered", reason: "", total: 2, delivered: 2});
+    expect(aggregateProjectedFileDeliveryTargets([
+      {state: "pending"},
+      {state: "sending"},
+    ])).toEqual({state: "sending", reason: "", total: 2, delivered: 0});
+  });
+
+  it("does not let a failed duplicate group copy hide a delivered recipient", () => {
+    const rows = [
+      transfer({transferId: id(1), groupId: id(8), updatedAtMs: 10}),
+      transfer({transferId: id(4), groupId: id(5), updatedAtMs: 20}),
+    ];
+    const targets = new Map([
+      [id(1), [target({transferId: id(1), state: "delivered", updatedAtMs: 10})]],
+      [id(4), [target({transferId: id(4), state: "failed", reason: "retry_limit", updatedAtMs: 20})]],
+    ]);
+    const [item] = projectFileTransfers(rows, targets);
+    expect(item.targets).toHaveLength(1);
+    expect(item.targets[0].state).toBe("delivered");
+    expect(item.deliveryState).toBe("delivered");
   });
 
   it("projects incoming receive outcomes from the same transfer rows", () => {

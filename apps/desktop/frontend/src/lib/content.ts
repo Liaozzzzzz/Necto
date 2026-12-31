@@ -107,6 +107,18 @@ export function fileOutcome(item: FileHistoryItem): FileRowOutcome | undefined {
   return item.delivery_state;
 }
 
+/** Mixed outgoing counts for compact list labels. Targets are one per device. */
+export function fileDeliveryCounts(
+  item: FileHistoryItem,
+): {delivered: number; total: number} | undefined {
+  if (item.direction !== "out") return undefined;
+  const targets = item.targets ?? [];
+  if (targets.length <= 1) return undefined;
+  const delivered = targets.filter(target => target.state === "delivered").length;
+  if (delivered === 0 || delivered === targets.length) return undefined;
+  return {delivered, total: targets.length};
+}
+
 /** Reason for the aggregate outcome; outgoing items use the item-level
  * deliveryReason (the representative copy's raw error can belong to another
  * recipient whose state lost the aggregate precedence). */
@@ -197,6 +209,12 @@ export function outcomeMeta(state: FileRowOutcome | undefined): {
         label: t("pages-history-page:partially-expired"),
         hint: t("pages-file-history-page:the-transfer-didnt-complete"),
         className: "bg-danger-soft text-danger",
+      };
+    case "partial_delivered":
+      return {
+        label: t("pages-history-page:outcome-partially-delivered"),
+        hint: t("pages-file-history-page:the-transfer-didnt-complete"),
+        className: "bg-gold-soft text-gold",
       };
     default:
       return {

@@ -105,7 +105,8 @@ export type DeliveryOutcome =
   | "failed"
   | "skipped"
   | "expired"
-  | "partial_expired";
+  | "partial_expired"
+  | "partial_delivered";
 
 export interface DesktopDeliveryCopy {
   state: DeliveryOutcome;

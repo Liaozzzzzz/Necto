@@ -82,6 +82,35 @@ func TestDeliveryCopiesAggregatePerDevice(t *testing.T) {
 	}
 }
 
+func TestFileDeliveryAggregationUsesLogicalRecipients(t *testing.T) {
+	copies := map[string]DesktopDeliveryCopy{
+		"group-a": {State: "delivered"},
+		"group-b": {State: "failed", Reason: "retry_limit"},
+	}
+	if state, reason := aggregateFileDeliveryCopyStates(copies); state != "delivered" || reason != "" {
+		t.Fatalf("delivered duplicate group copy = %q/%q, want delivered", state, reason)
+	}
+	if state, _ := aggregateFileDeliveryCopyStates(map[string]DesktopDeliveryCopy{
+		"group-a": {State: "pending"},
+		"group-b": {State: "sending"},
+	}); state != "sending" {
+		t.Fatalf("pending + sending group copies = %q, want sending", state)
+	}
+	targets := []DesktopFileTarget{
+		{PeerID: "peer-a", State: "delivered"},
+		{PeerID: "peer-b", State: "failed", Reason: "retry_limit"},
+	}
+	if state, reason := aggregateFileDeliveryTargets(targets); state != "partial_delivered" || reason != "" {
+		t.Fatalf("mixed recipients = %q/%q, want partial_delivered", state, reason)
+	}
+	if state, _ := aggregateFileDeliveryTargets([]DesktopFileTarget{
+		{PeerID: "peer-a", State: "delivered"},
+		{PeerID: "peer-b", State: "sending"},
+	}); state != "sending" {
+		t.Fatalf("active recipient summary = %q, want sending", state)
+	}
+}
+
 func TestChooseDeliveryRoutePrefersConnectedLAN(t *testing.T) {
 	route, state := chooseDeliveryRoute([]desktopDeviceRoute{
 		{Transport: "server", State: "connected"},

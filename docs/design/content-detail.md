@@ -60,8 +60,8 @@
 - **已拒收 / 已拒绝**：`FileAccept(false)` 永不显示成“发送失败”；移动端发送方详情只显示状态，不展示具体权限/大小/格式等原因。
 - **失败**：红 danger 色；桌面端展示本地化原因，移动端发送方详情只显示状态与重试次数，不展示原因。桌面端仅 `failed` 收件人提供“重试”，重试只作用于这个收件人，不重发已成功的副本；移动端当前只显示重试次数与自动重试预算。
 - **已取消 / 已过期 / 已跳过**：灰色终态，与失败区分。
-- 以下为两端口径共享的状态语义（不是某个 UI 文件独立计算）：聚合先看 pending/sending，再处理 expired/partial_expired；之后按 failed > declined > cancelled > rejected > all-skipped > delivered > skipped 聚合（文件目标没有 skipped/expired 时按相应子集处理）。
-  聚合原因必须使用与聚合状态匹配的那一条，不能拿代表副本的 `error` 顶替。
+- 以下为两端口径共享的状态语义（不是某个 UI 文件独立计算）。发送侧先按**逻辑收件人**合并 group copy：任意一份已送达即该收件人已送达；否则任意一份 sending 即 sending，否则仍是 pending。再按收件人计算列表摘要：有 sending 为发送中，只有 pending 为待发送，全部 delivered 为已送达，部分已送达且其余终态为 `partial_delivered`（部分送达）；没有已送达时保留 failed > declined > cancelled > rejected > skipped 的终态优先级。列表在有多个收件人时显示 `已送达数/收件人数`，不为每个 group copy 重复计数。
+  接收侧没有收件人计数聚合：每个逻辑内容项只有一个来源和一个本地文件，多个 group copy 只做同源去重。聚合原因必须使用与聚合状态匹配的那一条，不能拿代表副本的 `error` 顶替。
 - 桌面端 `DeliveryAcked` 来自接收方的应用级 `ClipAck(AckApplied)`，`DeliveryStored` 来自
   `ClipAck(AckStored)`，两者都应显示“已送达”；只有 `DeliverySent` 表示“发送中”。
   不能把服务器队列回执当成最终送达，也不能把已确认的 `Acked` 继续显示为发送中。

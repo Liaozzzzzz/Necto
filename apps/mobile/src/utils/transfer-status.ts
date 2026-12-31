@@ -35,13 +35,15 @@ export function transferStatusLabel(
       return t('pages-history:components.content-detail.index.expired');
     case 'partial_expired':
       return t('pages-history:components.content-detail.index.partially-expired');
+    case 'partial_delivered':
+      return t('pages-history:components.content-detail.index.partially-delivered');
   }
 }
 
 /** Shared colors for the same outgoing delivery statuses in both views. */
 export function transferStatusColor(state: TransferStatus | undefined): string {
   if (state === 'delivered') return C.accent;
-  if (state === 'pending' || state === 'sending') return C.gold;
+  if (state === 'pending' || state === 'sending' || state === 'partial_delivered') return C.gold;
   if (
     state === 'rejected' ||
     state === 'declined' ||

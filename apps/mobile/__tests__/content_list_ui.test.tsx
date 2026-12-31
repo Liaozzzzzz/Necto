@@ -335,6 +335,58 @@ test('one content tab mixes clipboard types and files with three-column rows', a
   });
 });
 
+test('outgoing file rows show compact aggregate counts without aggregating incoming rows', async () => {
+  const renderer = await renderHistory([
+    {
+      id: 'file-partial',
+      direction: 'out',
+      kind: 'file',
+      name: '部分送达.bin',
+      size: 100,
+      atMs: NOW,
+      deliveryState: 'partial_delivered',
+      deliveryPeers: {
+        [DEVICE_A_HEX]: {state: 'delivered'},
+        [DEVICE_B_HEX]: {state: 'failed', reason: 'retry_limit'},
+      },
+    },
+    {
+      id: 'file-active',
+      direction: 'out',
+      kind: 'file',
+      name: '发送中.bin',
+      size: 100,
+      atMs: NOW - 1000,
+      deliveryState: 'sending',
+      deliveryPeers: {
+        [DEVICE_A_HEX]: {state: 'delivered'},
+        [DEVICE_B_HEX]: {state: 'sending'},
+      },
+    },
+    {
+      id: 'file-incoming',
+      direction: 'in',
+      kind: 'file',
+      name: '接收.bin',
+      size: 100,
+      atMs: NOW - 2000,
+      receiveState: 'received',
+    },
+  ]);
+
+  expect(visibleText(renderer)).toContain('部分送达 1/2');
+  expect(visibleText(renderer)).toContain('发送中 1/2');
+  expect(
+    renderer.root.findAll(
+      node => node.props.testID === 'content-file-status-file-incoming',
+    ),
+  ).toHaveLength(0);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
 test('pinned rows keep chronological order and pinned-only filter isolates them', async () => {
   const renderer = await renderHistory();
   const rowIds = renderer.root

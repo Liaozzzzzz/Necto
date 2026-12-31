@@ -40,6 +40,7 @@ function taskStateClass(state: DesktopSyncTask["state"]): string {
     case "pending":
     case "sending":
     case "receiving":
+    case "partial_delivered":
       return "bg-gold-soft text-gold";
     case "failed":
     case "rejected":

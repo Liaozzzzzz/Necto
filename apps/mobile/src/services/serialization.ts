@@ -79,7 +79,8 @@ export type DeliveryOutcome =
   | 'failed'
   | 'skipped'
   | 'expired'
-  | 'partial_expired';
+  | 'partial_expired'
+  | 'partial_delivered';
 
 /** The single receiving-side terminal vocabulary shared by clips and files. */
 export type TransferReceiveState =
@@ -97,6 +98,7 @@ export const TERMINAL_DELIVERY_STATES: ReadonlySet<DeliveryOutcome> = new Set([
   'skipped',
   'expired',
   'partial_expired',
+  'partial_delivered',
 ]);
 
 export function isTerminalDeliveryState(

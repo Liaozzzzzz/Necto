@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { desktop, errorText } from "../../lib/bridge";
 import { cn } from "../../lib/cn";
 import {
+  fileDeliveryCounts,
   fileIsInFlight,
   fileOutcome,
   outcomeMeta,
@@ -999,6 +1000,19 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                       ? tr("pages-file-history-page:waiting-for-confirmation")
                       : outcomeMeta(fileStatus).label
                     : "";
+                  const fileCounts = row.type === "file" ? fileDeliveryCounts(row.item) : undefined;
+                  const fileCountText = fileCounts
+                    ? `${fileCounts.delivered}/${fileCounts.total}`
+                    : "";
+                  const fileStatusAriaLabel = fileCounts
+                    ? fileStatus === "partial_delivered"
+                      ? tr("pages-file-history-page:delivered-count", {
+                          0: fileCounts.delivered, 1: fileCounts.total,
+                        })
+                      : `${fileStatusLabel}，${tr("pages-file-history-page:delivered-count", {
+                          0: fileCounts.delivered, 1: fileCounts.total,
+                        })}`
+                    : fileStatusLabel;
                   return (
                     <li
                       key={row.key}
@@ -1059,10 +1073,12 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                     "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
                                     outcomeMeta(fileStatus).className,
                                   )}
+                                  aria-label={fileStatusAriaLabel}
                                   data-testid={`content-file-status-${row.key}`}
                                 >
                                   <span className={cn("size-1.5 rounded-full bg-current", fileIsInFlight(row.item) && "animate-pulse-dot")} />
                                   {fileStatusLabel}
+                                  {fileCountText ? <span className="tabular-nums">{fileCountText}</span> : null}
                                 </span>
                               )}
                             </span>

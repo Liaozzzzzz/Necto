@@ -442,6 +442,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.declined': '已拒绝',
     'components.content-detail.index.receiver-declined': '已拒收',
     'components.content-detail.index.delivered': '已送达',
+    'components.content-detail.index.partially-delivered': '部分送达',
     'components.content-detail.index.delivery-expired': '投递已过期。',
     'components.content-detail.index.delivery-records': '传送记录',
     'components.content-detail.index.all-devices': '全部设备',

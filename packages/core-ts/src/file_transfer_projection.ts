@@ -18,7 +18,8 @@ export type ProjectedDeliveryOutcome =
   | "failed"
   | "skipped"
   | "expired"
-  | "partial_expired";
+  | "partial_expired"
+  | "partial_delivered";
 
 export type ProjectedReceiveState = "received" | "declined" | "cancelled" | "failed";
 
@@ -128,14 +129,15 @@ export function aggregateProjectedDeliveryCopies(
 ): {state: ProjectedDeliveryOutcome; reason: string} {
   const values = Object.keys(copies).sort().map(key => copies[key]);
   if (values.length === 0) return {state: "skipped", reason: ""};
-  let sending = false, failed = false, declined = false, cancelled = false;
-  let rejected = false, skipped = false, delivered = false, expired = 0;
+  let pending = false, sending = false, delivered = false, failed = false, declined = false, cancelled = false;
+  let rejected = false, skipped = false, expired = 0;
   let failedReason = "", declinedReason = "", cancelledReason = "", rejectedReason = "";
   for (const copy of values) {
     switch (copy.state) {
       case "" as ProjectedDeliveryOutcome:
       case "pending":
-        return {state: "pending", reason: ""};
+        pending = true;
+        break;
       case "sending":
         sending = true;
         break;
@@ -168,9 +170,19 @@ export function aggregateProjectedDeliveryCopies(
         // A sibling copy was partially expired; keep the aggregate conservative.
         sending = true;
         break;
+      case "partial_delivered":
+        // This state is produced only at item level. Treat it as delivered
+        // when a peer's copies are unexpectedly fed back into this helper.
+        delivered = true;
+        break;
     }
   }
+  // A logical recipient can have copies in more than one group. Those copies
+  // are redundant transport paths, so any successful copy means the recipient
+  // already has the file; a failed fallback path must not erase that success.
+  if (delivered) return {state: "delivered", reason: ""};
   if (sending) return {state: "sending", reason: ""};
+  if (pending) return {state: "pending", reason: ""};
   if (expired > 0 && expired < values.length) return {state: "partial_expired", reason: "partial_expired"};
   if (expired > 0) return {state: "expired", reason: "delivery_expired"};
   if (failed) return {state: "failed", reason: failedReason};
@@ -178,8 +190,45 @@ export function aggregateProjectedDeliveryCopies(
   if (cancelled) return {state: "cancelled", reason: cancelledReason};
   if (rejected) return {state: "rejected", reason: rejectedReason};
   if (skipped && !delivered) return {state: "skipped", reason: ""};
-  if (delivered) return {state: "delivered", reason: ""};
   return {state: "skipped", reason: ""};
+}
+
+export interface ProjectedDeliverySummary {
+  state: ProjectedDeliveryOutcome;
+  reason: string;
+  /** Number of logical recipients. Group copies never increase this count. */
+  total: number;
+  delivered: number;
+}
+
+/**
+ * Item-level outgoing summary. Targets must already be aggregated to one row
+ * per logical recipient across group copies. In-progress work hides no
+ * already-delivered recipients from the count, and a mixed terminal result is
+ * partial_delivered instead of being overwritten by the worst failed copy.
+ */
+export function aggregateProjectedFileDeliveryTargets(
+  targets: Array<Pick<ProjectedFileTarget, "state" | "reason">>,
+): ProjectedDeliverySummary {
+  const total = targets.length;
+  if (total === 0) return {state: "skipped", reason: "", total: 0, delivered: 0};
+  let pending = 0, sending = 0, delivered = 0;
+  const copies: Record<string, ProjectedDeliveryCopy> = {};
+  targets.forEach((target, index) => {
+    if (target.state === "pending") pending += 1;
+    if (target.state === "sending") sending += 1;
+    if (target.state === "delivered") delivered += 1;
+    copies[String(index)] = {
+      state: target.state,
+      ...(target.reason ? {reason: target.reason} : {}),
+      updatedAtMs: 0,
+    };
+  });
+  if (sending > 0) return {state: "sending", reason: "", total, delivered};
+  if (pending > 0) return {state: "pending", reason: "", total, delivered};
+  if (delivered === total) return {state: "delivered", reason: "", total, delivered};
+  if (delivered > 0) return {state: "partial_delivered", reason: "", total, delivered};
+  return {...aggregateProjectedDeliveryCopies(copies), total, delivered};
 }
 
 export function aggregateProjectedDeliveryPeers(
@@ -364,8 +413,8 @@ export function projectFileTransferGroup(
     }
   }
 
-  const delivery = aggregateProjectedDeliveryPeers(deliveryPeers);
   let sortedTargets = [...targetViews.values()].sort((a, b) => a.peerId.localeCompare(b.peerId));
+  const delivery = aggregateProjectedFileDeliveryTargets(sortedTargets);
 
   let receiveState: ProjectedReceiveState | undefined;
   let receiveReason: string | undefined;

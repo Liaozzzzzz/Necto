@@ -15,6 +15,10 @@ import {
   type SwipeAction,
 } from '@/components';
 import {ContentVisual} from '@/pages/history/components/content-visual';
+import {
+  transferStatusColor,
+  transferStatusLabel,
+} from '@/utils/transfer-status';
 import styles from './styles';
 
 import '@/i18n';
@@ -76,6 +80,17 @@ export function ContentHistoryRow({
   const deleteBusy = busy === `delete:${entry.id}`;
   const pinBusy = busy === `pin:${entry.id}`;
   const category = contentCategoryOf(entry);
+  const deliveryPeers = entry.kind === 'file' && entry.direction === 'out'
+    ? Object.values(entry.deliveryPeers ?? {})
+    : [];
+  const deliveredPeers = deliveryPeers.filter(peer => peer.state === 'delivered').length;
+  const fileStatusText = entry.kind === 'file' && entry.direction === 'out' && entry.deliveryState
+    ? `${transferStatusLabel(t, entry.deliveryState, entry.deliveryReason)}${
+        deliveryPeers.length > 1 && deliveredPeers > 0 && entry.deliveryState !== 'delivered'
+          ? ` ${deliveredPeers}/${deliveryPeers.length}`
+          : ''
+      }`
+    : '';
 
   const title = isFile
     ? entry.name || t('common:unnamed-file')
@@ -199,6 +214,20 @@ export function ContentHistoryRow({
         </View>
         <View style={styles.statusRow}>
           <Text style={styles.time}>{formatWhen(entry.atMs)}</Text>
+          {fileStatusText ? (
+            <>
+              <Text style={styles.dot}>·</Text>
+              <Text
+                testID={`content-file-status-${entry.id}`}
+                style={[
+                  styles.transferStatus,
+                  {color: transferStatusColor(entry.deliveryState)},
+                ]}
+                numberOfLines={1}>
+                {fileStatusText}
+              </Text>
+            </>
+          ) : null}
           {entry.direction === 'in' && source ? (
             <>
               <Text style={styles.dot}>·</Text>

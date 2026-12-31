@@ -64,6 +64,13 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     includeFontPadding: false,
   },
+  transferStatus: {
+    flexShrink: 0,
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
   detailsColumn: {
     width: 30,
     alignSelf: 'stretch',

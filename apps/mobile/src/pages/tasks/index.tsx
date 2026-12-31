@@ -91,6 +91,7 @@ function taskStatusTone(task: SyncTask): TagTone {
     case 'pending':
     case 'sending':
     case 'receiving':
+    case 'partial_delivered':
       return 'gold';
     case 'failed':
     case 'rejected':

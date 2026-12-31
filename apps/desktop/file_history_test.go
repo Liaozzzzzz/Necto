@@ -348,8 +348,8 @@ func TestFileHistoryAggregateReasonAndProgressAcrossCopies(t *testing.T) {
 		t.Fatalf("history = %+v, %v", history, err)
 	}
 	item := history.Items[0]
-	if item.DeliveryState != "declined" || item.DeliveryReason != "recipient_declined" {
-		t.Fatalf("delivery state/reason = %q/%q, want declined/recipient_declined", item.DeliveryState, item.DeliveryReason)
+	if item.DeliveryState != "partial_delivered" || item.DeliveryReason != "" {
+		t.Fatalf("delivery state/reason = %q/%q, want partial_delivered", item.DeliveryState, item.DeliveryReason)
 	}
 }
 

@@ -204,6 +204,38 @@ describe("ContentPage", () => {
     expect(actions.parentElement).toBe(titleLine.closest("li"));
   });
 
+  it("shows compact recipient counts in the outgoing file status pill", async () => {
+    installContentBridge([
+      makeFileItem({
+        transfer_id: "partial-file",
+        name: "部分送达.bin",
+        direction: "out",
+        delivery_state: "partial_delivered",
+        targets: [
+          {
+            peer_id: "peer-a",
+            peer_name: "手机",
+            state: "delivered",
+            updated_at_ms: 1,
+          },
+          {
+            peer_id: "peer-b",
+            peer_name: "电脑",
+            state: "failed",
+            reason: "retry_limit",
+            updated_at_ms: 2,
+          },
+        ],
+      }),
+    ]);
+    renderPage();
+
+    const status = await screen.findByTestId("content-file-status-file:partial-file");
+    expect(status).toHaveTextContent("部分送达");
+    expect(status).toHaveTextContent("1/2");
+    expect(status).toHaveAttribute("aria-label", "已送达 1/2");
+  });
+
   it("filters the merged timeline by the shared content categories", async () => {
     installContentBridge([makeFileItem({ name: "季度报告.pdf" })]);
     const user = userEvent.setup();

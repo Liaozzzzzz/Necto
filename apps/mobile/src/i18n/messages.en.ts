@@ -463,6 +463,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.declined': 'Declined',
     'components.content-detail.index.receiver-declined': 'Declined by recipient',
     'components.content-detail.index.delivered': 'Delivered',
+    'components.content-detail.index.partially-delivered': 'Partially delivered',
     'components.content-detail.index.delivery-expired': 'Delivery expired.',
     'components.content-detail.index.delivery-records': 'Delivery history',
     'components.content-detail.index.all-devices': 'All devices',

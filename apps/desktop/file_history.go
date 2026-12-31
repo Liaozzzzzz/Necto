@@ -240,7 +240,7 @@ func (a *DesktopApp) buildFileHistoryItem(ctx context.Context, rows []localstore
 		}
 	}
 	for peerKey, entry := range deliveryPeers {
-		entry = finishDeliveryPeerAggregate(entry)
+		entry = finishFileDeliveryPeerAggregate(entry)
 		deliveryPeers[peerKey] = entry
 		if targetView := targetsByPeer[peerKey]; targetView != nil {
 			targetView.State = entry.State
@@ -257,7 +257,7 @@ func (a *DesktopApp) buildFileHistoryItem(ctx context.Context, rows []localstore
 		targets = append(targets, *targetView)
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].PeerID < targets[j].PeerID })
-	deliveryState, deliveryReason := aggregateDeliveryPeersState(deliveryPeers)
+	deliveryState, deliveryReason := aggregateFileDeliveryTargets(targets)
 	receiveState := ""
 	receiveReason := ""
 	if rep.Direction == localstore.TransferIn {

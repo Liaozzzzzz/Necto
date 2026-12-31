@@ -199,6 +199,84 @@ func finishDeliveryPeerAggregate(peer DesktopDeliveryPeer) DesktopDeliveryPeer {
 	return peer
 }
 
+// aggregateFileDeliveryCopyStates applies the file-specific recipient rule:
+// copies in different groups are redundant fallback routes, not independent
+// deliverables. Any delivered copy wins; otherwise active work stays active.
+func aggregateFileDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string, string) {
+	if len(copies) == 0 {
+		return "skipped", ""
+	}
+	keys := make([]string, 0, len(copies))
+	for key := range copies {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	sending := false
+	for _, key := range keys {
+		switch copies[key].State {
+		case "delivered":
+			return "delivered", ""
+		case "sending":
+			sending = true
+		}
+	}
+	if sending {
+		return "sending", ""
+	}
+	return aggregateDeliveryCopyStates(copies)
+}
+
+func finishFileDeliveryPeerAggregate(peer DesktopDeliveryPeer) DesktopDeliveryPeer {
+	peer.State, peer.Reason = aggregateFileDeliveryCopyStates(peer.Copies)
+	for _, copyState := range peer.Copies {
+		if copyState.RetryCount > peer.RetryCount {
+			peer.RetryCount = copyState.RetryCount
+		}
+		if copyState.UpdatedAtMs > peer.UpdatedAtMs {
+			peer.UpdatedAtMs = copyState.UpdatedAtMs
+		}
+	}
+	return peer
+}
+
+// aggregateFileDeliveryTargets is the item-level outgoing summary. Targets
+// are already one per logical recipient (never one per group copy).
+func aggregateFileDeliveryTargets(targets []DesktopFileTarget) (string, string) {
+	if len(targets) == 0 {
+		return "", ""
+	}
+	copies := make(map[string]DesktopDeliveryCopy, len(targets))
+	delivered, sending, pending := 0, 0, 0
+	for index, target := range targets {
+		key := target.PeerID
+		if key == "" {
+			key = hex.EncodeToString([]byte{byte(index)})
+		}
+		copies[key] = DesktopDeliveryCopy{State: target.State, Reason: target.Reason}
+		switch target.State {
+		case "delivered":
+			delivered++
+		case "sending":
+			sending++
+		case "pending":
+			pending++
+		}
+	}
+	if sending > 0 {
+		return "sending", ""
+	}
+	if pending > 0 {
+		return "pending", ""
+	}
+	if delivered == len(targets) {
+		return "delivered", ""
+	}
+	if delivered > 0 {
+		return "partial_delivered", ""
+	}
+	return aggregateDeliveryCopyStates(copies)
+}
+
 // aggregateDeliveryPeersState mirrors the mobile app's aggregateDelivery:
 // flatten every peer's group copies, then apply the shared precedence.
 func aggregateDeliveryPeersState(peers map[string]DesktopDeliveryPeer) (string, string) {
