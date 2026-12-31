@@ -362,12 +362,13 @@ describe("Necto desktop App", () => {
     await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
     expect(await screen.findByText("hello world")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /hello world/ }));
-    expect(await screen.findByRole("heading", { name: "文本" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "hello world" })).toBeInTheDocument();
     expect(await screen.findByText("hello world", { selector: "pre" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /放回剪贴板/ }));
     await waitFor(() => expect(bindings.ApplyEvent).toHaveBeenCalledWith("019b3dc0-0000-7000-8000-000000000001"));
-    expect((await screen.findAllByText(/已放回系统剪贴板/)).length).toBeGreaterThan(0);
+    // No "put back" confirmation note is shown after the action.
+    expect(screen.queryByText(/已放回系统剪贴板/)).not.toBeInTheDocument();
   });
 
   it("searches history and updates settings through the bound methods", async () => {
@@ -458,7 +459,7 @@ describe("Necto desktop App", () => {
 		// 文件记录与剪贴板记录同列；点开行后右侧内嵌显示文件详情，不再跳转独立页面。
 		await user.click(await screen.findByRole("button", { name: /季度报告/ }));
 		expect(await screen.findByTestId("file-detail")).toBeInTheDocument();
-		expect(screen.getByText("文件类型")).toBeInTheDocument();
+		expect(screen.getByText("类型")).toBeInTheDocument();
 		expect(screen.queryByText("更改保存位置")).not.toBeInTheDocument();
 
 		await user.click(within(nav).getByRole("button", { name: /设置/ }));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { desktop, errorText } from "../../lib/bridge";
 import { cn } from "../../lib/cn";
 import {
@@ -20,6 +20,7 @@ import type {
 } from "../../lib/types";
 import { buttonGhost, buttonPrimary, buttonSecondary, inputClass, panel } from "../../lib/ui";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { ModalShell } from "../../components/ModalShell";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
 import { ClampedTitle } from "../../components/ClampedTitle";
@@ -33,12 +34,19 @@ import {
   type TaskCategory,
 } from "../../lib/tasks";
 import { Select, type SelectOption } from "../../components/Select";
-import { ClipDetailPanel } from "./ClipDetailPanel";
-import { FileDetailPanel } from "./FileDetailPanel";
+import { ContentDetailPanel } from "./ContentDetailPanel";
 import { t } from "../../i18n";
 import { useTranslation } from "react-i18next";
 
 const FILES_PAGE_SIZE = 50;
+
+/** The list column keeps at least this width, or the detail moves into a side sheet. */
+const CONTENT_LIST_MIN_WIDTH = 520;
+/** Inline detail column width: wide enough for the delivery table to stay readable. */
+const CONTENT_DETAIL_WIDTH = 640;
+const CONTENT_DETAIL_GAP = 16;
+const INLINE_DETAIL_MIN_WIDTH = CONTENT_LIST_MIN_WIDTH + CONTENT_DETAIL_WIDTH + CONTENT_DETAIL_GAP;
+const DETAIL_DRAWER_TITLE_ID = "content-detail-drawer-title";
 
 function timeFilterOptions(labels: {
   all: string;
@@ -144,6 +152,21 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
   const fileSequence = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const layoutRef = useRef<HTMLDivElement | null>(null);
+  // Measured list/detail container width; null until the browser can measure it
+  // (tests and the first render treat the page as wide enough for inline detail).
+  const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const node = layoutRef.current;
+    if (!node) return;
+    const measure = () => setLayoutWidth(node.clientWidth > 0 ? node.clientWidth : null);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const canSend = status.paired;
   // Origin/recipient filters only narrow clipboard records; transfers hide.
@@ -675,6 +698,71 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
     }),
   ];
 
+  const detailOpen = showClipDetail || selectedFile !== null;
+  // When the measured layout cannot fit the list minimum plus the wide detail
+  // column, the detail becomes a right-side sheet instead of squeezing both.
+  const detailInline = detailOpen && (layoutWidth === null || layoutWidth >= INLINE_DETAIL_MIN_WIDTH);
+  const detailDrawer = detailOpen && !detailInline;
+
+  function closeDetail() {
+    if (showClipDetail) history.onCloseDetail?.();
+    else setSelectedFileId(null);
+  }
+
+  function renderDetailPanel(embedded: boolean, titleId?: string) {
+    if (showClipDetail) {
+      return (
+        <ContentDetailPanel
+          kind="clip"
+          embedded={embedded}
+          titleId={titleId}
+          detail={history.detail}
+          detailLoading={history.detailLoading}
+          deliveries={history.deliveries}
+          busy={history.busy}
+          localDeviceId={history.localDeviceId}
+          originLabels={history.originLabels}
+          onClose={() => history.onCloseDetail?.()}
+          onApply={history.onApply}
+          onShare={history.onShare}
+          onTogglePin={history.onTogglePin}
+          onDelete={history.onDelete}
+          onRetryDelivery={history.onRetryDelivery}
+          onFilterRecipient={history.onFilterRecipient}
+        />
+      );
+    }
+    if (selectedFile) {
+      return (
+        <ContentDetailPanel
+          kind="file"
+          embedded={embedded}
+          titleId={titleId}
+          item={selectedFile}
+          cancelling={fileBusy === `cancel:${selectedFile.transfer_id}`}
+          cancellingTarget={fileBusy?.startsWith("target:") ? fileBusy.slice(7) : null}
+          pinning={fileBusy === `pin:${selectedFile.transfer_id}`}
+          deleting={deletingFile && pendingFileDelete?.transfer_id === selectedFile.transfer_id}
+          retryingTarget={fileBusy?.startsWith("retry:") ? fileBusy.slice(6) : null}
+          openingFile={fileBusy === `open:${selectedFile.transfer_id}`}
+          revealingFile={fileBusy === `reveal:${selectedFile.transfer_id}`}
+          preview={selectedFilePreview}
+          previewLoading={filePreviewLoading}
+          onClose={() => setSelectedFileId(null)}
+          onCancel={(item) => void cancelFile(item)}
+          onCancelTarget={(item, target) => void cancelFileTarget(item, target)}
+          onRetryTarget={(item, target) => void retryFileTarget(item, target)}
+          onCopyPath={(item) => void copyFilePath(item)}
+          onOpenFile={(item) => void openFile(item)}
+          onRevealFile={(item) => void revealFile(item)}
+          onTogglePin={(item) => void toggleFilePin(item)}
+          onDelete={(item) => setPendingFileDelete(item)}
+        />
+      );
+    }
+    return null;
+  }
+
   return (
     <div
       className="animate-fade-up"
@@ -804,8 +892,11 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
         className={cn(panel, "mb-3 p-3.5")}
         aria-label={tr("pages-content-page:filters")}
       >
-        <div className="flex flex-wrap items-start gap-2.5">
-          <label className="relative w-full shrink-0 min-[640px]:w-[320px] min-[1280px]:w-[360px] min-[1400px]:w-[430px]">
+        {/* One row at every desktop width: the search field takes what is left
+            and the filter controls shrink (their labels truncate) instead of
+            wrapping the search bar onto a second line. */}
+        <div className="flex flex-nowrap items-center gap-2.5">
+          <label className="relative min-w-[140px] flex-[1_1_200px] max-w-[430px]">
             <span className="sr-only">{tr("pages-content-page:search-content")}</span>
             <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
             <input
@@ -839,7 +930,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
               </kbd>
             )}
           </label>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <div className="flex min-w-0 flex-auto flex-nowrap items-center gap-2.5">
             {history.onTimeFilterChange && (
               <Select
                 label={tr("pages-history-page:filter-by-time")}
@@ -851,7 +942,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                   month: tr("common:last-30-days"),
                 })}
                 onChange={history.onTimeFilterChange}
-                className="w-[128px]"
+                className="min-w-0 flex-[0_1_128px]"
               />
             )}
             {history.onOriginFilterChange && (history.originOptions?.length ?? 0) > 0 && (
@@ -860,11 +951,11 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                 value={history.originFilter ?? ""}
                 options={originSelectOptions}
                 onChange={history.onOriginFilterChange}
-                className="w-[196px]"
+                className="min-w-0 flex-[0_1_196px]"
               />
             )}
             {history.onExcludeSensitiveChange && (
-              <label className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11.5px] text-muted">
+              <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11.5px] text-muted">
                 <input
                   type="checkbox"
                   checked={Boolean(history.excludeSensitive)}
@@ -925,7 +1016,13 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
         </div>
       </section>
 
-      <div className={cn("grid items-start gap-4", (showClipDetail || selectedFile) && "lg:grid-cols-[minmax(0,1fr)_380px] min-[1300px]:grid-cols-[minmax(0,1fr)_450px]")}>
+      <div
+        ref={layoutRef}
+        className={cn(
+          "grid items-start gap-4",
+          detailInline && "grid-cols-[minmax(520px,1fr)_640px]",
+        )}
+      >
       <section className={cn(panel, "min-h-[480px] overflow-hidden")} aria-label={tr("pages-content-page:timeline")}>
           <div className="flex min-h-[67px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -1251,47 +1348,19 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
           )}
       </section>
 
-      {showClipDetail && (
-        <ClipDetailPanel
-          detail={history.detail}
-          detailLoading={history.detailLoading}
-          deliveries={history.deliveries}
-          busy={history.busy}
-          localDeviceId={history.localDeviceId}
-          originLabels={history.originLabels}
-          onClose={() => history.onCloseDetail?.()}
-          onApply={history.onApply}
-          onShare={history.onShare}
-          onTogglePin={history.onTogglePin}
-          onDelete={history.onDelete}
-          onRetryDelivery={history.onRetryDelivery}
-          onFilterRecipient={history.onFilterRecipient}
-        />
-      )}
-      {!showClipDetail && selectedFile && (
-        <FileDetailPanel
-          item={selectedFile}
-          cancelling={fileBusy === `cancel:${selectedFile.transfer_id}`}
-          cancellingTarget={fileBusy?.startsWith("target:") ? fileBusy.slice(7) : null}
-          pinning={fileBusy === `pin:${selectedFile.transfer_id}`}
-          deleting={deletingFile && pendingFileDelete?.transfer_id === selectedFile.transfer_id}
-          retryingTarget={fileBusy?.startsWith("retry:") ? fileBusy.slice(6) : null}
-          openingFile={fileBusy === `open:${selectedFile.transfer_id}`}
-          revealingFile={fileBusy === `reveal:${selectedFile.transfer_id}`}
-          preview={selectedFilePreview}
-          previewLoading={filePreviewLoading}
-          onClose={() => setSelectedFileId(null)}
-          onCancel={(item) => void cancelFile(item)}
-          onCancelTarget={(item, target) => void cancelFileTarget(item, target)}
-          onRetryTarget={(item, target) => void retryFileTarget(item, target)}
-          onCopyPath={(item) => void copyFilePath(item)}
-          onOpenFile={(item) => void openFile(item)}
-          onRevealFile={(item) => void revealFile(item)}
-          onTogglePin={(item) => void toggleFilePin(item)}
-          onDelete={(item) => setPendingFileDelete(item)}
-        />
-      )}
+      {detailInline ? renderDetailPanel(false) : null}
       </div>
+
+      {detailDrawer ? (
+        <ModalShell
+          open
+          placement="right"
+          labelledBy={DETAIL_DRAWER_TITLE_ID}
+          onDismiss={closeDetail}
+        >
+          {renderDetailPanel(true, DETAIL_DRAWER_TITLE_ID)}
+        </ModalShell>
+      ) : null}
 
       <ConfirmDialog
         open={confirmClear}

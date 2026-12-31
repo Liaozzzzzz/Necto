@@ -845,20 +845,18 @@ describe("ContentPage", () => {
     expect((input as HTMLInputElement).value).toBe("");
   });
 
-  it("keeps the search field width stable and clears it from the reserved trailing slot", async () => {
+  it("keeps the search field and filters on one fluid row and clears from the reserved trailing slot", async () => {
     installContentBridge();
     const user = userEvent.setup();
     renderPage({}, [makeEvent({ id: "clip-search-clear", preview: "可以搜索的内容" })]);
     await screen.findByText("可以搜索的内容");
 
     const input = screen.getByRole("searchbox", { name: "搜索内容" });
-    expect(input.closest("label")).toHaveClass(
-      "w-full",
-      "shrink-0",
-      "min-[640px]:w-[320px]",
-      "min-[1280px]:w-[360px]",
-      "min-[1400px]:w-[430px]",
-    );
+    const searchField = input.closest("label");
+    // The search field shrinks with the row instead of jumping to its own line.
+    expect(searchField).toHaveClass("flex-[1_1_200px]", "min-w-[140px]", "max-w-[430px]");
+    expect(searchField?.parentElement).toHaveClass("flex-nowrap");
+    expect(searchField?.nextElementSibling).toHaveClass("flex-nowrap");
     expect(screen.queryByRole("button", { name: "清除搜索" })).not.toBeInTheDocument();
 
     await user.type(input, "可以搜索");
@@ -870,22 +868,58 @@ describe("ContentPage", () => {
     expect(screen.queryByRole("button", { name: "清除搜索" })).not.toBeInTheDocument();
   });
 
-  it("renders the filters and details inline without sticky or modal", async () => {
+  it("renders the details inline in a wide layout with a minimum list width", async () => {
+    const widthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
     installContentBridge();
     const event = makeEvent({ id: "clip-scroll", preview: "长列表里的内容" });
     renderPage({}, [event], {
       history: { selectedId: event.id, detail: makeDetail(event) },
     });
-    await screen.findByText("长列表里的内容");
+    const detail = await screen.findByTestId("clip-detail");
+    expect(within(detail).getByRole("heading", { name: "长列表里的内容" })).toBeInTheDocument();
 
     const filters = screen.getByRole("region", { name: "筛选" });
     const timeline = screen.getByRole("region", { name: "内容流" });
     expect(filters).not.toHaveClass("lg:sticky");
     expect(within(timeline).queryByTestId("content-timeline-scroll")).not.toBeInTheDocument();
 
-    const detail = screen.getByTestId("clip-detail");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(detail.parentElement).toBe(timeline.parentElement);
+    // 520px minimum list column + 640px detail column.
+    expect(timeline.parentElement).toHaveClass("grid-cols-[minmax(520px,1fr)_640px]");
+    widthSpy.mockRestore();
+  });
+
+  it("turns the detail into a right-side sheet when the list minimum and wide detail no longer fit", async () => {
+    const widthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    installContentBridge([
+      makeFileItem({
+        transfer_id: "file-drawer",
+        direction: "in",
+        receive_state: "received",
+        name: "设计稿.zip",
+        local_path: "/Users/me/Downloads/设计稿.zip",
+      }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /设计稿.zip/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const detail = within(dialog).getByTestId("file-detail");
+    expect(within(detail).getByRole("heading", { name: "设计稿.zip" })).toBeInTheDocument();
+
+    // The list keeps the full width: no inline two-column grid while the sheet is open.
+    const timeline = screen.getByRole("region", { name: "内容流" });
+    expect(timeline.parentElement).not.toHaveClass("grid-cols-[minmax(520px,1fr)_640px]");
+    expect(timeline.contains(detail)).toBe(false);
+    // Focus moves into the sheet and Escape closes it.
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("file-detail")).not.toBeInTheDocument();
+    widthSpy.mockRestore();
   });
 
   it("closes the inline file detail panel with Escape", async () => {

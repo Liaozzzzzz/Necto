@@ -254,7 +254,6 @@ export function useHistoryData({
         current && current.id === id ? { ...current, ...updated, text: current.text } : current,
       );
       setHistory((items) => items.map((item) => (item.id === id ? updated : item)));
-      showToast(t("hooks:use-history-data.put-back-on-the-system-clipboard-switch-to-another-app-and-paste"), "success");
     } catch (caught) {
       showToast(errorText(caught), "danger");
     } finally {

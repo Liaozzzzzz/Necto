@@ -401,7 +401,14 @@ export default function App() {
           onScroll={(event) => setShowScrollTop(event.currentTarget.scrollTop > 320)}
           className="min-h-0 flex-1 overflow-y-auto px-10 py-8 [scrollbar-gutter:stable]"
         >
-          <div className="mx-auto w-full max-w-[1120px]">
+          <div
+            className={cn(
+              "mx-auto w-full",
+              // The content page uses the room for a list beside a wide detail
+              // column; every other page keeps the reading-width container.
+              page === "content" ? "max-w-[1600px]" : "max-w-[1120px]",
+            )}
+          >
             {globalError && (
               <div
                 role="alert"

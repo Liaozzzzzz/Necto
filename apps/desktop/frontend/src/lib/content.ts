@@ -119,6 +119,26 @@ export function fileDeliveryCounts(
   return {delivered, total: targets.length};
 }
 
+/** Aggregate already-deduplicated per-recipient delivery states for detail summaries. */
+export function summarizeDeliveryOutcomes(
+  states: DeliveryOutcome[],
+): {state: DeliveryOutcome; delivered: number; total: number} | undefined {
+  if (states.length === 0) return undefined;
+  const total = states.length;
+  const delivered = states.filter((state) => state === "delivered").length;
+  if (states.some((state) => state === "sending")) return {state: "sending", delivered, total};
+  if (states.some((state) => state === "pending")) return {state: "pending", delivered, total};
+  if (delivered === total) return {state: "delivered", delivered, total};
+  if (delivered > 0) return {state: "partial_delivered", delivered, total};
+  const priority: DeliveryOutcome[] = [
+    "partial_expired", "expired", "failed", "declined", "cancelled", "rejected", "skipped",
+  ];
+  for (const state of priority) {
+    if (states.includes(state)) return {state, delivered, total};
+  }
+  return {state: "skipped", delivered, total};
+}
+
 /** Reason for the aggregate outcome; outgoing items use the item-level
  * deliveryReason (the representative copy's raw error can belong to another
  * recipient whose state lost the aggregate precedence). */

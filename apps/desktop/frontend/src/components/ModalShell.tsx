@@ -10,6 +10,8 @@ interface ModalShellProps {
   onDismiss: () => void;
   /** Override the default 410px / p-6 panel size (for wider task dialogs). */
   panelClassName?: string;
+  /** "right" turns the modal into a full-height side sheet (used by narrow content pages). */
+  placement?: "center" | "right";
   children: ReactNode;
 }
 
@@ -35,10 +37,12 @@ export function ModalShell({
   dismissible = true,
   onDismiss,
   panelClassName,
+  placement = "center",
   children,
 }: ModalShellProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   const entryRef = useRef<symbol | null>(null);
+  const isRight = placement === "right";
 
   // Nested dialogs (for example a delete confirmation inside the detail
   // drawer) share the window key listener. Only the topmost dialog may react
@@ -147,7 +151,10 @@ export function ModalShell({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] grid place-items-center bg-pine-950/35 px-6 backdrop-blur-[2px]"
+      className={cn(
+        "fixed inset-0 z-[60] bg-pine-950/35 backdrop-blur-[2px]",
+        isRight ? "flex justify-end" : "grid place-items-center px-6",
+      )}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissible) onDismiss();
       }}
@@ -160,8 +167,10 @@ export function ModalShell({
         aria-describedby={describedBy}
         tabIndex={-1}
         className={cn(
-          "w-full animate-fade-up rounded-[16px] border border-line bg-paper-raised shadow-float outline-none",
-          panelClassName ?? "max-w-[410px] p-6",
+          "w-full border border-line bg-paper-raised shadow-float outline-none",
+          isRight
+            ? "flex h-full max-w-[680px] flex-col overflow-hidden rounded-l-[24px] border-y-0 border-r-0"
+            : cn("animate-fade-up rounded-[16px]", panelClassName ?? "max-w-[410px] p-6"),
         )}
       >
         {children}

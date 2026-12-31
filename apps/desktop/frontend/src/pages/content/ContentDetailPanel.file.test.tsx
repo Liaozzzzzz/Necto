@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FileDetailPanel } from "./FileDetailPanel";
+import { ContentDetailPanel } from "./ContentDetailPanel";
 import { makeFileItem } from "../../test/fixtures";
 import type { DesktopFileTarget, FileHistoryItem } from "../../lib/types";
+import { formatDateTime } from "../../lib/format";
 
 function renderPanel(
   item: FileHistoryItem,
@@ -30,7 +31,8 @@ function renderPanel(
     onDelete: opts.onDelete ?? (() => undefined),
   };
   const view = render(
-    <FileDetailPanel
+    <ContentDetailPanel
+      kind="file"
       item={item}
       cancelling={false}
       cancellingTarget={null}
@@ -56,8 +58,8 @@ afterEach(() => {
   Reflect.deleteProperty(window, "runtime");
 });
 
-describe("FileDetailPanel", () => {
-  it("shows received files saved paths and failure reasons", () => {
+describe("ContentDetailPanel file details", () => {
+  it("shows received files saved paths without a separate failure-reason card", () => {
     const failed = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000100",
       direction: "in",
@@ -71,8 +73,8 @@ describe("FileDetailPanel", () => {
     });
     renderPanel(failed);
     expect(screen.getByText("合同.docx")).toBeInTheDocument();
-    expect(screen.getByText("失败原因")).toBeInTheDocument();
-    expect(screen.getByText(/disk full/)).toBeInTheDocument();
+    expect(screen.queryByText("失败原因")).not.toBeInTheDocument();
+    expect(screen.queryByText(/disk full/)).not.toBeInTheDocument();
     expect(screen.getByText("来自 设计室 Mac")).toBeInTheDocument();
 
     const received = makeFileItem({
@@ -100,7 +102,7 @@ describe("FileDetailPanel", () => {
     });
     const onCancelTarget = vi.fn();
     renderPanel(item, { onCancelTarget });
-    const table = screen.getByRole("list", { name: "按收件人查看状态" });
+    const table = screen.getByRole("table", { name: "投递状态" });
     expect(within(table).getByText("客厅电脑")).toBeInTheDocument();
     expect(within(table).getByText("书房手机")).toBeInTheDocument();
     await user.click(within(table).getByRole("button", { name: /取消发给 客厅电脑/ }));
@@ -147,7 +149,7 @@ describe("FileDetailPanel", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("shows localized cancellation and rejection reasons without raw protocol tokens", () => {
+  it("shows terminal states without raw protocol tokens or reason notes", () => {
     const failedCancel = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000108",
       direction: "in",
@@ -156,7 +158,8 @@ describe("FileDetailPanel", () => {
       error: "checksum_mismatch",
     });
     renderPanel(failedCancel);
-    expect(screen.getByText(/文件完整性校验失败/)).toBeInTheDocument();
+    expect(screen.getByText("已取消")).toBeInTheDocument();
+    expect(screen.queryByText(/文件完整性校验失败/)).not.toBeInTheDocument();
     expect(screen.queryByText(/checksum_mismatch/)).not.toBeInTheDocument();
 
     const declined = makeFileItem({
@@ -167,11 +170,12 @@ describe("FileDetailPanel", () => {
       error: "recipient_declined",
     });
     renderPanel(declined);
-    expect(screen.getAllByText("接收方拒绝了文件").length).toBeGreaterThan(0);
+    expect(screen.getByText("已拒收")).toBeInTheDocument();
+    expect(screen.queryByText("接收方拒绝了文件")).not.toBeInTheDocument();
     expect(screen.queryByText(/recipient_declined/)).not.toBeInTheDocument();
   });
 
-  it("uses the aggregate delivery reason instead of another copy's raw error", () => {
+  it("keeps terminal recipients free of reason prose and raw protocol tokens", () => {
     const item = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-00000000010b",
       direction: "out",
@@ -184,8 +188,11 @@ describe("FileDetailPanel", () => {
       ],
     });
     renderPanel(item);
-    expect(screen.getAllByText(/接收方拒绝了文件/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/接收方拒绝了文件/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/recipient_declined/)).not.toBeInTheDocument();
     expect(screen.queryByText(/cancelled/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("已拒收").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("已取消")).toBeInTheDocument();
   });
 
   it("labels a completed incoming file as received instead of delivered", () => {
@@ -197,8 +204,46 @@ describe("FileDetailPanel", () => {
       name: "收到的文件.zip",
     });
     renderPanel(item);
-    expect(screen.getByText("已接收")).toBeInTheDocument();
+    const summary = screen.getByTestId("content-detail-summary");
+    expect(within(summary).getByText("接收")).toBeInTheDocument();
+    expect(within(summary).getByText("已接收")).toBeInTheDocument();
     expect(screen.queryByText("已送达")).not.toBeInTheDocument();
+  });
+
+  it("shows 本机 as the outgoing file source and 文件 as its type, not the recipient list or mime", () => {
+    const item = makeFileItem({
+      direction: "out",
+      delivery_state: "sending",
+      name: "方案.pdf",
+      mime: "application/pdf",
+    });
+    renderPanel(item);
+    const basicInfo = screen.getByRole("region", { name: "基础信息" });
+    expect(within(basicInfo).getByText("来源")).toBeInTheDocument();
+    expect(within(basicInfo).getByText("本机")).toBeInTheDocument();
+    expect(within(basicInfo).getByText("类型")).toBeInTheDocument();
+    expect(within(basicInfo).getByText("文件")).toBeInTheDocument();
+    expect(within(basicInfo).queryByText("application/pdf")).not.toBeInTheDocument();
+    expect(within(basicInfo).queryByText("发送给其他设备")).not.toBeInTheDocument();
+  });
+
+  it("leads with Basic info before Preview in the detail body", () => {
+    renderPanel(
+      makeFileItem({
+        direction: "in",
+        receive_state: "received",
+        name: "截图.png",
+        mime: "image/png",
+        local_path: "/Users/me/Downloads/截图.png",
+      }),
+      { preview: "data:image/png;base64,AAAA" },
+    );
+    const panel = screen.getByTestId("file-detail");
+    const body = panel.querySelector("header")?.nextElementSibling;
+    const basicInfo = screen.getByRole("region", { name: "基础信息" });
+    expect(body?.firstElementChild).toBe(basicInfo);
+    const preview = screen.getByRole("region", { name: "内容预览" });
+    expect(basicInfo.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows outgoing upload progress only inside the active recipient row", () => {
@@ -269,7 +314,6 @@ describe("FileDetailPanel", () => {
     });
     renderPanel(active);
     expect(screen.getByText("等待确认")).toBeInTheDocument();
-    expect(screen.getByText("文件已上传，正在等待对方确认接收。")).toBeInTheDocument();
   });
 
   it("does not offer delete for an in-flight file but still allows pinning", () => {
@@ -301,7 +345,7 @@ describe("FileDetailPanel", () => {
     expect(onDelete).toHaveBeenCalledWith(received);
   });
 
-  it("offers copy, open and reveal actions for a received file", async () => {
+  it("offers open and reveal as primary actions, and copy on the saved-path card", async () => {
     const user = userEvent.setup();
     const received = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000110",
@@ -314,10 +358,11 @@ describe("FileDetailPanel", () => {
     const onOpenFile = vi.fn();
     const onRevealFile = vi.fn();
     renderPanel(received, { onCopyPath, onOpenFile, onRevealFile });
+    const rail = screen.getByTestId("content-detail-actions");
+    await user.click(within(rail).getByRole("button", { name: "打开文件" }));
+    await user.click(within(rail).getByRole("button", { name: "在文件夹中显示" }));
     const pathCard = screen.getByTestId("file-detail-saved-path");
     await user.click(within(pathCard).getByRole("button", { name: "复制路径" }));
-    await user.click(within(pathCard).getByRole("button", { name: "打开文件" }));
-    await user.click(within(pathCard).getByRole("button", { name: "在文件夹中显示" }));
     expect(onCopyPath).toHaveBeenCalledWith(received);
     expect(onOpenFile).toHaveBeenCalledWith(received);
     expect(onRevealFile).toHaveBeenCalledWith(received);
@@ -331,7 +376,7 @@ describe("FileDetailPanel", () => {
       state: "failed",
       reason: "checksum_mismatch",
       retry_count: 2,
-      updated_at_ms: 0,
+      updated_at_ms: 1_766_000_002_000,
       transfer_ids: ["019b3dc0-0000-7000-8000-000000000121", "019b3dc0-0000-7000-8000-000000000122"],
     };
     const item = makeFileItem({
@@ -341,7 +386,7 @@ describe("FileDetailPanel", () => {
       delivery_reason: "checksum_mismatch",
       targets: [
         failedTarget,
-        { peer_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", peer_name: "书房手机", state: "delivered", updated_at_ms: 0 },
+        { peer_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", peer_name: "书房手机", state: "delivered", updated_at_ms: 1_766_000_003_000 },
       ],
     });
     const onRetryTarget = vi.fn();
@@ -352,6 +397,29 @@ describe("FileDetailPanel", () => {
     expect(onRetryTarget).toHaveBeenCalledWith(item, failedTarget);
     const deliveredRow = screen.getByTestId("file-detail-target-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     expect(within(deliveredRow).queryByRole("button", { name: /重试发给/ })).not.toBeInTheDocument();
+    // Time column records the last change; a row without an action shows a dash.
+    expect(within(failedRow).getByText(formatDateTime(1_766_000_002_000))).toBeInTheDocument();
+    expect(within(deliveredRow).getByText(formatDateTime(1_766_000_003_000))).toBeInTheDocument();
+    expect(within(deliveredRow).getByText("-")).toBeInTheDocument();
+    expect(screen.getByText("时间")).toBeInTheDocument();
+    expect(screen.getByText("操作")).toBeInTheDocument();
+  });
+
+  it("summarizes delivery with a per-recipient track and exact counts", () => {
+    const item = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-000000000124",
+      direction: "out",
+      delivery_state: "partial_delivered",
+      targets: [
+        { peer_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", peer_name: "客厅电脑", state: "delivered", updated_at_ms: 0 },
+        { peer_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", peer_name: "书房手机", state: "failed", updated_at_ms: 0 },
+      ],
+    });
+    renderPanel(item);
+    const track = screen.getByTestId("delivery-track");
+    expect(track).toHaveAttribute("aria-label", "已送达 1/2 位收件人");
+    expect(track.children).toHaveLength(2);
+    expect(screen.getByText("已送达 1/2 位收件人")).toBeInTheDocument();
   });
 
   it("shows an image preview and hides it when loading fails", () => {
