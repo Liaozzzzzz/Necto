@@ -16,6 +16,9 @@ describe("desktop formatting helpers", () => {
     expect(formatBytes(999)).toBe("999 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(2 * 1024 * 1024)).toBe("2.0 MB");
+    expect(formatBytes(10 * 1024)).toBe("10 KB");
+    expect(formatBytes(1024 ** 3)).toBe("1.0 GB");
+    expect(formatBytes(1024 ** 4)).toBe("1.0 TB");
   });
 
   it("formats relative times without future or invalid dates", () => {

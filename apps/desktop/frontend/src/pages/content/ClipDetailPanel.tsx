@@ -4,6 +4,7 @@ import { formatHtmlSource } from "../../lib/html";
 import { rejectionReasonText } from "../../lib/content";
 import {
   formatDateTime,
+  formatBytes,
   formatRelativeTime,
   kindLabel,
   shortDeviceId,
@@ -262,7 +263,7 @@ export function ClipDetailPanel({
                 <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 text-[12.5px]">
                   <span className="min-w-0 truncate text-ink-soft">{file.name}</span>
                   <span className="shrink-0 text-[11px] text-faint">
-                    {file.size} {tr("pages-history-page:bytes-2")}{" "}{file.available ? tr("pages-history-page:downloaded-you-can-put-it-back-on-the-clipboard") : tr("pages-history-page:file-not-downloaded-yet")}
+                    {formatBytes(file.size)}{" "}{file.available ? tr("pages-history-page:downloaded-you-can-put-it-back-on-the-clipboard") : tr("pages-history-page:file-not-downloaded-yet")}
                   </span>
                 </li>
               ))}
@@ -282,7 +283,7 @@ export function ClipDetailPanel({
             </div>
             <div>
               <dt className="text-[11px] text-faint">{tr("common:size")}</dt>
-              <dd className="mt-0.5 text-ink-soft">{detail.size_bytes} {tr("pages-history-page:bytes")}</dd>
+              <dd className="mt-0.5 text-ink-soft">{formatBytes(detail.size_bytes)}</dd>
             </div>
             <div>
               <dt className="text-[11px] text-faint">{tr("pages-history-page:source")}</dt>

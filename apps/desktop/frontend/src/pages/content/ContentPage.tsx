@@ -1107,7 +1107,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                             >
                               <span>{tr(TASK_CATEGORY_LABEL_KEYS[rowCategory])}</span>
                               <span className="size-0.5 rounded-full bg-faint/70" />
-                              <span>{row.type === "clip" ? `${row.event.size_bytes} ${tr("pages-history-page:bytes")}` : formatBytes(row.item.size_bytes)}</span>
+                              <span>{formatBytes(row.type === "clip" ? row.event.size_bytes : row.item.size_bytes)}</span>
                               <span className="size-0.5 rounded-full bg-faint/70" />
                               <span>{formatRelativeTime(row.ts)}</span>
                               <span className="size-0.5 rounded-full bg-faint/70" />
