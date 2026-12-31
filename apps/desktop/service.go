@@ -214,6 +214,10 @@ type DesktopApp struct {
 	lanMu          sync.RWMutex
 	lanAddresses   map[string]string
 	lanLastSuccess map[string]int64
+	// One in-flight on-demand mDNS resolve per peer when a file send needs a
+	// LAN address the resident discovery cache has already pruned.
+	lanResolveMu   sync.Mutex
+	lanResolving   map[string]bool
 	lanCancel      context.CancelFunc
 	lanDone        chan struct{}
 	lanPeerCancel  context.CancelFunc

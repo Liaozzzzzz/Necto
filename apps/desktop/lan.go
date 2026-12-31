@@ -31,6 +31,10 @@ import (
 
 const lanLastSuccessMeta = "lan.last_success"
 
+// Resolving one peer on demand covers the gap between the resident mDNS
+// browse's entries expiring and its next refresh (or a missed announcement).
+var lanResolveService = discovery.ResolveService
+
 // errLanPeerDiscarded is returned by sendLanEnvelope when the direct peer
 // answered with a DeliveredAck (instead of EnvelopeAck) for our message: it
 // cannot use the envelope, so retrying the same envelope over LAN is pointless.
@@ -1129,7 +1133,53 @@ func (a *DesktopApp) hasLANFileEndpoint(peerID []byte) string {
 	if !enabled || !a.hasSelectedLAN() {
 		return ""
 	}
-	return a.lanAddress(hexID(peerID))
+	id := strings.ToLower(hexID(peerID))
+	if address := a.lanAddress(id); address != "" {
+		return address
+	}
+	// The device may still be advertising even when the long-lived browse's
+	// cache has expired (for example after the phone restarted). Resolve it
+	// on demand in the background; the file target is scheduled for retry,
+	// so it will pick up the address as soon as this succeeds.
+	a.requestLANResolve(id)
+	return ""
+}
+
+func (a *DesktopApp) requestLANResolve(deviceID string) {
+	a.lanResolveMu.Lock()
+	if a.lanResolving == nil {
+		a.lanResolving = make(map[string]bool)
+	}
+	if a.lanResolving[deviceID] {
+		a.lanResolveMu.Unlock()
+		return
+	}
+	a.lanResolving[deviceID] = true
+	a.lanResolveMu.Unlock()
+	go func() {
+		defer func() {
+			a.lanResolveMu.Lock()
+			delete(a.lanResolving, deviceID)
+			a.lanResolveMu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		entry, err := lanResolveService(ctx, deviceID, a.cfg.Network.MDNSName, 900*time.Millisecond)
+		if err != nil || strings.TrimSpace(entry.Address) == "" {
+			return
+		}
+		if !lanDiscoveredAddressAllowed(a, entry.Address) {
+			return
+		}
+		a.lanMu.Lock()
+		next := make(map[string]string, len(a.lanAddresses)+1)
+		for id, address := range a.lanAddresses {
+			next[id] = address
+		}
+		next[strings.ToLower(deviceID)] = entry.Address
+		a.lanMu.Unlock()
+		a.setLanAddresses(next)
+	}()
 }
 
 func (a *DesktopApp) fileTransferAllowed(ctx context.Context, peerID []byte) bool {
