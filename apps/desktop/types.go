@@ -82,6 +82,9 @@ type DayCount struct {
 type LanCandidate struct {
 	DeviceID string `json:"device_id"`
 	Address  string `json:"address"`
+	// Name is the peer's mDNS display-name hint. It is only used for nearby
+	// devices that are not paired yet; paired rows show the trusted peer name.
+	Name string `json:"name,omitempty"`
 }
 
 // HistoryEvent is the list-view form of a local clipboard capture.

@@ -103,6 +103,8 @@ export function RevokeDevice(arg1:string):Promise<number>;
 
 export function RotateKey():Promise<number>;
 
+export function ScanLanDevices():Promise<void>;
+
 export function SendFiles(arg1:Array<string>):Promise<Array<main.desktopTransferResult>>;
 
 export function SendText(arg1:string):Promise<main.HistoryEvent>;

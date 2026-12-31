@@ -62,6 +62,7 @@ export type ServerAccessState = "none" | "disabled" | "connecting" | "online" | 
 export interface DesktopLanDevice {
   device_id: string;
   address: string;
+  name?: string;
 }
 
 export interface HistoryEvent {

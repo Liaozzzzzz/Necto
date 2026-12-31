@@ -285,6 +285,8 @@ export interface PeerListProps {
   onHideOfflineChange: (value: boolean) => void;
   lanProbing: string | null;
   onProbeLan: (device: DesktopDevice) => void;
+  lanScanning: boolean;
+  onRescanLan: () => void;
   onEditPermissions: (device: DesktopDevice) => void;
   onAskRevoke: (device: DesktopDevice) => void;
   onUnpairLocal: (device: DesktopDevice) => void;
@@ -306,6 +308,8 @@ export function PeerList({
   onHideOfflineChange,
   lanProbing,
   onProbeLan,
+  lanScanning,
+  onRescanLan,
   onEditPermissions,
   onAskRevoke,
   onUnpairLocal,
@@ -332,9 +336,22 @@ export function PeerList({
             <h2 id="lan-devices-title" className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
               {t("pages-devices:peer-list.lan-pairing")}</h2>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[11px] text-muted">
-            <Icon name="devices" size={12} />
-            {t("pages-devices:peer-list.discovered")}{" "}{lanDevices.length} {t("common:unit-devices")}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={buttonSecondary}
+              disabled={lanScanning}
+              onClick={onRescanLan}
+            >
+              <Icon name="refresh" size={13} className={lanScanning ? "animate-spin" : ""} />
+              {lanScanning
+                ? t("pages-devices:peer-list.scanning")
+                : t("pages-devices:peer-list.scan-again")}
+            </button>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[11px] text-muted">
+              <Icon name="devices" size={12} />
+              {t("pages-devices:peer-list.discovered")}{" "}{lanDevices.length} {t("common:unit-devices")}</span>
+          </div>
         </div>
         <div className="px-5 py-5">
           <p className="max-w-[760px] text-[12px] leading-relaxed text-muted">
@@ -363,7 +380,7 @@ export function PeerList({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="truncate text-[13px] font-semibold text-ink-soft">
-                          {existing?.name || t("pages-devices:peer-list.nearby-devices")}
+                          {existing?.name || lan.name?.trim() || t("pages-devices:peer-list.nearby-devices")}
                         </p>
                         <span
                           className={cn(

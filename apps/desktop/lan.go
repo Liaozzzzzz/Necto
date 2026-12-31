@@ -253,6 +253,7 @@ func (a *DesktopApp) stopLanPeerServer() {
 func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	type knownAddress struct {
 		address string
+		name    string
 		seen    time.Time
 	}
 	selfID := ""
@@ -272,19 +273,24 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	var publishMu sync.Mutex
 	known := make(map[string]knownAddress)
 	seededAt := time.Now()
+	seededNames := a.lanNameSnapshot()
 	for id, address := range a.lanAddressSnapshot() {
-		known[id] = knownAddress{address: address, seen: seededAt}
+		known[id] = knownAddress{address: address, name: seededNames[id], seen: seededAt}
 	}
 	publish := func() {
 		publishMu.Lock()
 		defer publishMu.Unlock()
 		stateMu.Lock()
 		next := make(map[string]string, len(known))
+		names := make(map[string]string, len(known))
 		for id, entry := range known {
 			next[id] = entry.address
+			if entry.name != "" {
+				names[id] = entry.name
+			}
 		}
 		stateMu.Unlock()
-		a.setLanAddresses(next)
+		a.setLanDiscovery(next, names)
 	}
 	observe := func(entry discovery.Entry) {
 		if ctx.Err() != nil {
@@ -297,8 +303,14 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 		if !lanDiscoveredAddressAllowed(a, entry.Address) {
 			return
 		}
+		name := sanitizeDesktopPairName(entry.Name)
 		stateMu.Lock()
-		known[id] = knownAddress{address: entry.Address, seen: time.Now()}
+		// Discovery results can arrive from several interfaces. A bare
+		// announcement must not erase the name another record just supplied.
+		if name == "" {
+			name = known[id].name
+		}
+		known[id] = knownAddress{address: entry.Address, name: name, seen: time.Now()}
 		stateMu.Unlock()
 		// New announcements have to reach the device list immediately, not wait
 		// for the next 60-second refresh.
@@ -378,10 +390,23 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	}
 	pruneTicker := time.NewTicker(pruneEvery)
 	defer pruneTicker.Stop()
+	var scanWaiters []chan struct{}
+	defer func() {
+		for _, waiter := range scanWaiters {
+			close(waiter)
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case waiter := <-a.lanScanRequests:
+			scanWaiters = append(scanWaiters, waiter)
+			if refreshing {
+				continue
+			}
+			refreshing = true
+			go refresh()
 		case <-refreshTicker.C:
 			if refreshing {
 				continue
@@ -390,6 +415,10 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 			go refresh()
 		case <-refreshDone:
 			refreshing = false
+			for _, waiter := range scanWaiters {
+				close(waiter)
+			}
+			scanWaiters = nil
 		case <-pruneTicker.C:
 			now := time.Now()
 			removed := false
@@ -408,9 +437,63 @@ func (a *DesktopApp) runLanDiscovery(ctx context.Context) {
 	}
 }
 
+// ScanLanDevices asks the running LAN discovery loop for an immediate mDNS
+// refresh and waits for that browse window to finish. It mirrors the mobile
+// app's "scan again" action without replacing the resident listener.
+func (a *DesktopApp) ScanLanDevices() error {
+	a.mu.RLock()
+	enabled := a.cfg.Network.MDNS
+	paused := a.paused
+	parent := a.wailsCtx
+	a.mu.RUnlock()
+	if paused || !enabled || !a.hasSelectedLAN() {
+		return errors.New("当前未开启局域网发现，请先在局域网设置中选择网络。")
+	}
+	if a.lanScanRequests == nil {
+		return errors.New("本地网络扫描不可用。")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	a.startLanDiscovery(parent)
+	done := make(chan struct{})
+	timeout := time.NewTimer(lanScanWindow + 2*time.Second)
+	defer timeout.Stop()
+	select {
+	case a.lanScanRequests <- done:
+	case <-timeout.C:
+		return errors.New("本地网络扫描启动超时，请稍后重试。")
+	}
+	select {
+	case <-done:
+		return nil
+	case <-timeout.C:
+		return errors.New("本地网络扫描超时，请稍后重试。")
+	}
+}
+
 func (a *DesktopApp) setLanAddresses(next map[string]string) {
+	a.setLanDiscovery(next, nil)
+}
+
+// setLanDiscovery publishes the LAN device hints as one snapshot. A nil names
+// map keeps the names already known for the surviving addresses; explicit
+// discovery results always replace the name set with what was advertised.
+func (a *DesktopApp) setLanDiscovery(next map[string]string, names map[string]string) {
 	a.lanMu.Lock()
-	if equalLANAddresses(a.lanAddresses, next) {
+	nextNames := make(map[string]string, len(next))
+	for id := range next {
+		var name string
+		if names == nil {
+			name = a.lanNames[id]
+		} else {
+			name = names[id]
+		}
+		if name = sanitizeDesktopPairName(name); name != "" {
+			nextNames[id] = name
+		}
+	}
+	if equalLANMap(a.lanAddresses, next) && equalLANMap(a.lanNames, nextNames) {
 		a.lanMu.Unlock()
 		return
 	}
@@ -430,6 +513,7 @@ func (a *DesktopApp) setLanAddresses(next map[string]string) {
 		}
 	}
 	a.lanAddresses = next
+	a.lanNames = nextNames
 	a.lanMu.Unlock()
 	manager := a.lanSessionMgr()
 	for id, address := range changed {
@@ -468,7 +552,7 @@ func (a *DesktopApp) lanCandidates() []LanCandidate {
 	out := make([]LanCandidate, 0, len(a.lanAddresses))
 	for id, address := range a.lanAddresses {
 		if len(id) == 32 && strings.TrimSpace(address) != "" {
-			out = append(out, LanCandidate{DeviceID: id, Address: address})
+			out = append(out, LanCandidate{DeviceID: id, Address: address, Name: a.lanNames[id]})
 		}
 	}
 	a.lanMu.RUnlock()
@@ -537,12 +621,12 @@ func (a *DesktopApp) persistLanLastSuccess() {
 	_ = a.store.SetMeta(context.Background(), lanLastSuccessMeta, string(raw))
 }
 
-func equalLANAddresses(a, b map[string]string) bool {
+func equalLANMap(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for id, address := range a {
-		if b[id] != address {
+	for id, value := range a {
+		if b[id] != value {
 			return false
 		}
 	}
@@ -1100,6 +1184,16 @@ func (a *DesktopApp) lanAddressSnapshot() map[string]string {
 	out := make(map[string]string, len(a.lanAddresses))
 	for id, address := range a.lanAddresses {
 		out[id] = address
+	}
+	return out
+}
+
+func (a *DesktopApp) lanNameSnapshot() map[string]string {
+	a.lanMu.RLock()
+	defer a.lanMu.RUnlock()
+	out := make(map[string]string, len(a.lanNames))
+	for id, name := range a.lanNames {
+		out[id] = name
 	}
 	return out
 }

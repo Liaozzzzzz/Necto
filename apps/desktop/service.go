@@ -213,6 +213,7 @@ type DesktopApp struct {
 	// LAN discovery cache: device_id (lowercase hex) -> mDNS QUIC address.
 	lanMu          sync.RWMutex
 	lanAddresses   map[string]string
+	lanNames       map[string]string
 	lanLastSuccess map[string]int64
 	// One in-flight on-demand mDNS resolve per peer when a file send needs a
 	// LAN address the resident discovery cache has already pruned.
@@ -236,6 +237,7 @@ type DesktopApp struct {
 	lanFallbackDone   chan struct{}
 	lanFallbackKick   chan struct{}
 	lanPresenceKick   chan struct{}
+	lanScanRequests   chan chan struct{}
 	lanSessionsOnce   sync.Once
 	lanSessions       *lanSessionManager
 
@@ -302,6 +304,7 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		now:             time.Now,
 		cfg:             cfg,
 		lanPresenceKick: make(chan struct{}, 1),
+		lanScanRequests: make(chan chan struct{}),
 	}
 	// abortRelease tears down a half-built app: stop sync, close necto.db,
 	// free the instance lock.

@@ -64,6 +64,7 @@ export function DevicesPage({
     }
   });
   const [lanProbing, setLanProbing] = useState<string | null>(null);
+  const [lanScanning, setLanScanning] = useState(false);
   const [permissionDeviceID, setPermissionDeviceID] = useState<string | null>(null);
   const [permissionBusyKey, setPermissionBusyKey] = useState("");
   const [activeTab, setActiveTab] = useState<"devices" | "network">("devices");
@@ -158,6 +159,20 @@ export function DevicesPage({
       setLanProbing(null);
     }
   }, [onToast]);
+
+  async function rescanLan() {
+    if (lanScanning) return;
+    setLanScanning(true);
+    try {
+      await desktop.scanLanDevices();
+      await loadDevices();
+      await onRefreshStatus();
+    } catch (caught) {
+      onToast(errorText(caught), "danger");
+    } finally {
+      setLanScanning(false);
+    }
+  }
 
   useEffect(() => {
     const offDevices = desktop.onDevicesChanged(() => {
@@ -561,6 +576,8 @@ export function DevicesPage({
         onHideOfflineChange={setHideOffline}
         lanProbing={lanProbing}
         onProbeLan={(device) => void probeLan(device)}
+        lanScanning={lanScanning}
+        onRescanLan={() => void rescanLan()}
         onEditPermissions={(target) =>
           setPermissionDeviceID((current) => (current === target.device_id ? null : target.device_id))
         }

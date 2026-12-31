@@ -430,6 +430,8 @@ export const enResources: Record<string, Record<string, string>> = {
     "peer-list.remove-lan-pairing-with": "Remove LAN pairing with {0}",
     "peer-list.remove-server-access": "Remove server access",
     "peer-list.remove-server-access-for": "Remove server access for {0}",
+    "peer-list.scan-again": "Scan again",
+    "peer-list.scanning": "Scanning…",
     "peer-list.send-to-it": "Send to it",
     "peer-list.sending-requires-both-sides-to-allow-it-if-receiving-is-turned-o": "Sending requires both sides to allow it. If receiving is turned off, the other device won't upload this content, and items not synced in time are rejected before download.",
     "peer-list.show-offline-devices": "Show offline devices",

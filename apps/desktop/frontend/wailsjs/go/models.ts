@@ -361,6 +361,7 @@ export namespace main {
 	export class LanCandidate {
 	    device_id: string;
 	    address: string;
+	    name?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new LanCandidate(source);
@@ -370,6 +371,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.device_id = source["device_id"];
 	        this.address = source["address"];
+	        this.name = source["name"];
 	    }
 	}
 	export class DesktopStatus {

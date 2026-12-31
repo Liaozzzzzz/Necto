@@ -430,6 +430,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     "peer-list.remove-lan-pairing-with": "解除与 {0} 的局域网配对",
     "peer-list.remove-server-access": "移除服务器访问",
     "peer-list.remove-server-access-for": "移除 {0} 的服务器访问",
+    "peer-list.scan-again": "重新扫描",
+    "peer-list.scanning": "扫描中…",
     "peer-list.send-to-it": "向它发送",
     "peer-list.sending-requires-both-sides-to-allow-it-if-receiving-is-turned-o": "发送需要两边都允许；关闭接收后，对方不会上传这类内容，未及时同步时也会在下载前被拒绝。",
     "peer-list.show-offline-devices": "显示离线设备",

@@ -28,17 +28,18 @@ function installBindings(overrides: Record<string, unknown> = {}) {
   const RemoveServerAccess = vi.fn(async (_deviceID: string) => 3);
   const UnpairLocalDevice = vi.fn(async (_deviceID: string) => undefined);
   const ProbeLanPeer = vi.fn(async (_deviceID: string) => true);
+  const ScanLanDevices = vi.fn(async () => undefined);
   const SetPeerPermissions = vi.fn(async () => ({}));
   const bindings = {
     GetDevices, JoinHub, CreatePairingInvitation, CreateLocalPairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
-    RotateKey, RevokeDevice, RemoveServerAccess, UnpairLocalDevice, ProbeLanPeer, SetPeerPermissions, ...overrides,
+    RotateKey, RevokeDevice, RemoveServerAccess, UnpairLocalDevice, ProbeLanPeer, ScanLanDevices, SetPeerPermissions, ...overrides,
   };
   const EventsOn = vi.fn(() => vi.fn());
   Object.defineProperty(window, "go", { configurable: true, value: { main: { DesktopApp: { ...bindings, ...overrides } } } });
   Object.defineProperty(window, "runtime", { configurable: true, value: { EventsOn } });
   return {
     GetDevices, JoinHub, CreatePairingInvitation, CreateLocalPairingInvitation, PendingPairings, SendFiles, ChooseFilesToSend,
-    RotateKey, RevokeDevice, RemoveServerAccess, UnpairLocalDevice, ProbeLanPeer, SetPeerPermissions, EventsOn,
+    RotateKey, RevokeDevice, RemoveServerAccess, UnpairLocalDevice, ProbeLanPeer, ScanLanDevices, SetPeerPermissions, EventsOn,
   };
 }
 
@@ -330,6 +331,7 @@ describe("DevicesPage", () => {
   it("lists every nearby LAN device without exposing its IP address", async () => {
     installBindings();
     const unpairedId = "f".repeat(32);
+    const unnamedId = "e".repeat(32);
     render(
       <DevicesPage
         status={makeStatus({
@@ -337,7 +339,8 @@ describe("DevicesPage", () => {
           online: true,
           lan_devices: [
             { device_id: "remote-id", address: "192.0.2.44:4433" },
-            { device_id: unpairedId, address: "192.0.2.55:51000" },
+            { device_id: unpairedId, address: "192.0.2.55:51000", name: "Pixel 9" },
+            { device_id: unnamedId, address: "192.0.2.56:51000" },
           ],
         })}
         onRefreshStatus={vi.fn(async () => undefined)}
@@ -349,11 +352,42 @@ describe("DevicesPage", () => {
     const section = heading.closest("section");
     expect(section).not.toBeNull();
     const lanList = within(section!);
-    expect(lanList.getByText("发现 2 台")).toBeInTheDocument();
+    expect(lanList.getByText("发现 3 台")).toBeInTheDocument();
     expect(lanList.queryByText("192.0.2.44:4433")).not.toBeInTheDocument();
     expect(lanList.queryByText("192.0.2.55:51000")).not.toBeInTheDocument();
+    expect(lanList.getByText("Pixel 9")).toBeInTheDocument();
     expect(lanList.getByText("附近设备")).toBeInTheDocument();
     expect(await lanList.findByText("客厅电脑")).toBeInTheDocument();
+  });
+
+  it("rescans nearby LAN devices on demand", async () => {
+    const user = userEvent.setup();
+    let finishScan!: () => void;
+    const ScanLanDevices = vi.fn(
+      () => new Promise<void>((resolve) => { finishScan = resolve; }),
+    );
+    installBindings({ ScanLanDevices });
+    const refresh = vi.fn(async () => undefined);
+    render(
+      <DevicesPage
+        status={makeStatus({ paired: true, online: true })}
+        onRefreshStatus={refresh}
+        onToast={vi.fn()}
+      />,
+    );
+
+    const scan = await screen.findByRole("button", { name: "重新扫描" });
+    await user.click(scan);
+    expect(ScanLanDevices).toHaveBeenCalledTimes(1);
+    const scanning = await screen.findByRole("button", { name: "扫描中…" });
+    expect(scanning).toBeDisabled();
+
+    await act(async () => {
+      finishScan();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "重新扫描" })).not.toBeDisabled());
+    expect(refresh).toHaveBeenCalled();
   });
 
   it("clears and explains an invitation after the phone loses or cancels the pairing", async () => {

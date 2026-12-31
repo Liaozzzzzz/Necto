@@ -64,6 +64,7 @@ export interface WailsDesktopBindings {
   SetSyncPermissions(sendMask: number, receiveMask: number): Promise<DesktopSyncPermissions>;
   GetLanSettings(): Promise<DesktopLanSettings>;
   UpdateLanSettings(input: DesktopLanSettingsUpdate): Promise<DesktopLanSettings>;
+  ScanLanDevices(): Promise<void>;
   JoinHub(uri: string): Promise<DesktopPairingView>;
   CreateLocalGroup(): Promise<DesktopStatus>;
   PairLANDiscovered(deviceID: string): Promise<DesktopPairingView>;
@@ -273,6 +274,9 @@ export const desktop = {
   },
   updateLanSettings(input: DesktopLanSettingsUpdate): Promise<DesktopLanSettings> {
     return bindings().UpdateLanSettings(input);
+  },
+  scanLanDevices(): Promise<void> {
+    return bindings().ScanLanDevices();
   },
   joinHub(uri: string): Promise<DesktopPairingView> {
     return bindings().JoinHub(uri);

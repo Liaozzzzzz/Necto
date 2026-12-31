@@ -202,6 +202,10 @@ export function RotateKey() {
   return window['go']['main']['DesktopApp']['RotateKey']();
 }
 
+export function ScanLanDevices() {
+  return window['go']['main']['DesktopApp']['ScanLanDevices']();
+}
+
 export function SendFiles(arg1) {
   return window['go']['main']['DesktopApp']['SendFiles'](arg1);
 }

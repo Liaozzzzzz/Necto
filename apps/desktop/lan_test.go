@@ -51,7 +51,7 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	lanBrowse = func(_ context.Context, callback func(discovery.Entry), _ discovery.BrowseOptions) error {
 		go callback(discovery.Entry{
 			Instance: "necto-phone", Address: "192.0.2.44:4433", Port: 4433,
-			DeviceID: peerHex, Version: "1",
+			DeviceID: peerHex, Version: "1", Name: "书房手机",
 		})
 		return nil
 	}
@@ -68,6 +68,10 @@ func TestLanDiscoveryFeedsDeviceListCandidate(t *testing.T) {
 	}
 	if got := env.app.lanAddress(peerHex); got != "192.0.2.44:4433" {
 		t.Fatalf("LAN candidate = %q, want 192.0.2.44:4433", got)
+	}
+	candidates := env.app.lanCandidates()
+	if len(candidates) != 1 || candidates[0].Name != "书房手机" {
+		t.Fatalf("LAN candidate name = %+v, want 书房手机", candidates)
 	}
 	devices, err := env.app.GetDevices()
 	if err != nil {
@@ -140,6 +144,34 @@ func TestStatusExposesSortedLanCandidateIDs(t *testing.T) {
 	}
 	if len(status.LanDevices) != 0 {
 		t.Fatalf("LAN devices after clearing = %v", status.LanDevices)
+	}
+}
+
+func TestLanDiscoveryPublishesAdvertisedDisplayName(t *testing.T) {
+	env := newAppTestEnv(t)
+	id := strings.Repeat("c3", 16)
+	env.app.setLanDiscovery(
+		map[string]string{id: "192.0.2.44:4433"},
+		map[string]string{id: " 书房手机\x00 "},
+	)
+	status, err := env.app.GetStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status.LanDevices) != 1 || status.LanDevices[0].Name != "书房手机" {
+		t.Fatalf("LAN devices = %+v, want mDNS name 书房手机", status.LanDevices)
+	}
+
+	// The name is cached beside the address, so an address-only refresh keeps
+	// the human-readable hint for the devices page.
+	env.app.setLanAddresses(map[string]string{id: "192.0.2.45:4433"})
+	if got := env.app.lanCandidates(); len(got) != 1 || got[0].Name != "书房手机" {
+		t.Fatalf("LAN candidates after address refresh = %+v", got)
+	}
+
+	env.app.setLanAddresses(map[string]string{})
+	if got := env.app.lanCandidates(); len(got) != 0 {
+		t.Fatalf("LAN candidates after clearing = %+v", got)
 	}
 }
 
@@ -535,6 +567,65 @@ func TestLanDiscoveryClearsStaleAddressesWhenBrowseKeepsFailing(t *testing.T) {
 	}
 	if got := env.app.lanAddress(peerHex); got != "" {
 		t.Fatalf("LAN address kept after browse failed past the grace window: %q", got)
+	}
+}
+
+func TestScanLanDevicesRefreshesBeforeScheduledInterval(t *testing.T) {
+	env := newAppTestEnv(t)
+	peerHex := strings.Repeat("d4", 16)
+
+	oldBrowse, oldWindow, oldInterval := lanBrowse, lanScanWindow, lanScanInterval
+	oldAllowed := lanDiscoveredAddressAllowed
+	t.Cleanup(func() {
+		lanBrowse, lanScanWindow, lanScanInterval = oldBrowse, oldWindow, oldInterval
+		lanDiscoveredAddressAllowed = oldAllowed
+	})
+	lanDiscoveredAddressAllowed = func(*DesktopApp, string) bool { return true }
+	lanScanWindow = 50 * time.Millisecond
+	lanScanInterval = time.Hour
+
+	firstCallback := make(chan func(discovery.Entry), 1)
+	var calls atomic.Int32
+	lanBrowse = func(_ context.Context, callback func(discovery.Entry), _ discovery.BrowseOptions) error {
+		if calls.Add(1) == 1 {
+			firstCallback <- callback
+			return nil
+		}
+		go callback(discovery.Entry{
+			Instance: "necto-phone", Address: "192.0.2.144:4433", Port: 4433,
+			DeviceID: peerHex, Version: "1", Name: "书房手机",
+		})
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.app.startLanDiscovery(ctx)
+	defer env.app.stopLanDiscovery()
+	select {
+	case <-firstCallback:
+	case <-time.After(time.Second):
+		t.Fatal("resident LAN browse was not started")
+	}
+
+	scanDone := make(chan error, 1)
+	go func() { scanDone <- env.app.ScanLanDevices() }()
+	select {
+	case err := <-scanDone:
+		if err != nil {
+			t.Fatalf("manual LAN scan failed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("manual LAN scan did not finish")
+	}
+	if calls.Load() < 2 {
+		t.Fatalf("browse calls = %d, want an immediate refresh", calls.Load())
+	}
+	if got := env.app.lanAddress(peerHex); got != "192.0.2.144:4433" {
+		t.Fatalf("manual LAN scan address = %q", got)
+	}
+	if got := env.app.lanCandidates(); len(got) != 1 || got[0].Name != "书房手机" {
+		t.Fatalf("manual LAN scan candidates = %+v", got)
 	}
 }
 
