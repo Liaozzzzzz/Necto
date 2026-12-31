@@ -471,8 +471,11 @@ export interface DeviceSessionConfig {
   onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
   /** Receiver-side content consent check. Absent means all categories allowed. */
   receiveAllowed?: (senderHex: string, contentType: number) => boolean | Promise<boolean>;
-  /** True when this exact file content was explicitly declined before. */
-  fileContentDeclined?: (contentId: Uint8Array) => boolean | Promise<boolean>;
+  /**
+   * True when this exact transfer was explicitly declined before. A new send
+   * of the same content gets a new transfer_id and must be offered normally.
+   */
+  fileTransferDeclined?: (transferId: Uint8Array) => boolean | Promise<boolean>;
   /** Reconnect catch-up preference; false rejects pre-connection backlog. */
   catchUpEnabled?: boolean;
   onError?: (error: Error) => void;
@@ -773,7 +776,7 @@ export class DeviceSession {
   private readonly onStopped?: () => void;
   private readonly onPeerPolicy?: (sender: Uint8Array, snapshot: PeerPolicySnapshot) => void | Promise<void>;
   private readonly receiveAllowed?: (senderHex: string, contentType: number) => boolean | Promise<boolean>;
-  private readonly fileContentDeclined?: (contentId: Uint8Array) => boolean | Promise<boolean>;
+  private readonly fileTransferDeclined?: (transferId: Uint8Array) => boolean | Promise<boolean>;
   private catchUpEnabled: boolean;
 
   private readonly keys = new Map<number, Uint8Array>();
@@ -863,7 +866,7 @@ export class DeviceSession {
     this.onLocalGroupLeave = config.onLocalGroupLeave;
     this.onPeerPolicy = config.onPeerPolicy;
     this.receiveAllowed = config.receiveAllowed;
-    this.fileContentDeclined = config.fileContentDeclined;
+    this.fileTransferDeclined = config.fileTransferDeclined;
     this.catchUpEnabled = config.catchUpEnabled ?? true;
     this.onError = config.onError;
     this.onStopped = config.onStopped;
@@ -3086,11 +3089,7 @@ export class DeviceSession {
       await this.rejectIncoming(state, "unsupported");
       return;
     }
-    if (
-      offer.contentId?.length === 32 &&
-      this.fileContentDeclined &&
-      await this.fileContentDeclined(offer.contentId)
-    ) {
+    if (this.fileTransferDeclined && await this.fileTransferDeclined(offer.transferId)) {
       await this.rejectIncoming(state, "recipient_declined");
       return;
     }

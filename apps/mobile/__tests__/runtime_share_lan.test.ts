@@ -562,6 +562,27 @@ test('offline file permission blocks are reported instead of claiming LAN is una
 
 
 
+test('a declined incoming file is remembered by transfer, not by content', async () => {
+  const runtime = runtimeWithOfflinePeer(generateIdentity());
+  const transferId = 'a'.repeat(32);
+  const declineIncomingFile = jest.fn(async () => true);
+  const internal = runtime as unknown as {
+    session: unknown;
+    declinedFileTransferIds: Set<string>;
+    policyReceiverOption(): {
+      fileTransferDeclined(transferId: Uint8Array): boolean;
+    };
+  };
+  internal.session = {declineIncomingFile};
+
+  await expect(runtime.declineIncomingTransfer(transferId)).resolves.toBe(true);
+
+  expect(declineIncomingFile).toHaveBeenCalledWith(fromHex(transferId));
+  expect(internal.declinedFileTransferIds).toEqual(new Set([transferId]));
+  expect(internal.policyReceiverOption().fileTransferDeclined(fromHex(transferId))).toBe(true);
+  expect(internal.policyReceiverOption().fileTransferDeclined(fromHex('b'.repeat(32)))).toBe(false);
+});
+
 function runtimeIdentity(runtime: MobileRuntime): DeviceIdentity {
   return (runtime as unknown as {identity: DeviceIdentity}).identity;
 }

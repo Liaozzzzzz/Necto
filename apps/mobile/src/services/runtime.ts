@@ -112,7 +112,8 @@ const ITEM_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCAL_OUTBOX_KEY = 'necto.localoutbox.v1';
 const SHARE_ORIGIN_KEY = 'necto.shareorigins.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
-const DECLINED_FILE_CONTENTS_KEY = 'necto.declinedFileContents.v1';
+const DECLINED_FILE_TRANSFERS_KEY = 'necto.declinedFileTransfers.v1';
+const LEGACY_DECLINED_FILE_CONTENTS_KEY = 'necto.declinedFileContents.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
 const REVOKED_KEY = 'necto.revoked.v1';
 const PENDING_ADMITS_KEY = 'necto.pendingAdmits.v1';
@@ -1363,8 +1364,7 @@ export class MobileRuntime {
   private spoolReport: SpoolReportRow | null = null;
   private spoolMaintenanceTimer: ReturnType<typeof setInterval> | null = null;
   private ledgerRetryTimer: ReturnType<typeof setInterval> | null = null;
-  private declinedFileContentIds = new Set<string>();
-  private incomingFileContentIds = new Map<string, string>();
+  private declinedFileTransferIds = new Set<string>();
   private readonly incomingFileLimiter = new IncomingFileLimiter(DEFAULT_MAX_CONCURRENT_INCOMING);
   private readonly outgoingFileLimiter = new OutgoingFileLimiter(DEFAULT_MAX_CONCURRENT_OUTGOING);
   private pendingLedgerTargets = new Map<string, Set<string>>();
@@ -2101,17 +2101,23 @@ export class MobileRuntime {
       const storedSettings = parseSettings(
         await AsyncStorage.getItem(SETTINGS_KEY),
       );
+      // The old cache keyed by content_id blocked every later send of the
+      // same file, even after the user explicitly selected it again.
+      await AsyncStorage.removeItem(LEGACY_DECLINED_FILE_CONTENTS_KEY).catch(() => undefined);
       try {
-        const storedDeclined = JSON.parse(
-          (await AsyncStorage.getItem(DECLINED_FILE_CONTENTS_KEY)) ?? '[]',
+        const storedDeclinedTransfers = JSON.parse(
+          (await AsyncStorage.getItem(DECLINED_FILE_TRANSFERS_KEY)) ?? '[]',
         );
-        if (Array.isArray(storedDeclined)) {
-          this.declinedFileContentIds = new Set(
-            storedDeclined.filter((value): value is string => typeof value === 'string'),
+        if (Array.isArray(storedDeclinedTransfers)) {
+          this.declinedFileTransferIds = new Set(
+            storedDeclinedTransfers
+              .filter((value): value is string =>
+                typeof value === 'string' && /^[0-9a-f]{32}$/i.test(value))
+              .map(value => value.toLowerCase()),
           );
         }
       } catch {
-        this.declinedFileContentIds = new Set();
+        this.declinedFileTransferIds = new Set();
       }
       if (storedSettings) {
         const deviceName = migrateGeneratedDeviceName(
@@ -4754,9 +4760,6 @@ export class MobileRuntime {
   /** Persist an accepted incoming transfer before its FileAccept (with Have). */
   private async persistIncomingFilePlan(event: IncomingFilePlannedEvent): Promise<void> {
     const transferId = encodeBase64(event.transferId);
-    if (event.offer.contentId?.length === 32) {
-      this.incomingFileContentIds.set(toHex(event.transferId), toHex(event.offer.contentId));
-    }
     const ledger = this.transferLedger;
     if (!ledger?.available) return;
     if (await ledger.getTransfer(transferId)) return;
@@ -5641,8 +5644,8 @@ export class MobileRuntime {
         this.handleRemotePeerPolicy(sender, snapshot),
       receiveAllowed: (senderHex: string, contentType: number) =>
         this.peerAllowsReceive(senderHex, contentType),
-      fileContentDeclined: (contentId: Uint8Array) =>
-        this.declinedFileContentIds.has(toHex(contentId)),
+      fileTransferDeclined: (transferId: Uint8Array) =>
+        this.declinedFileTransferIds.has(toHex(transferId)),
       catchUpEnabled: this.settings.catchUpEnabled,
       incomingFileLimiter: this.incomingFileLimiter,
       maxIncomingFileBytes: this.settings.maxFileBytes,
@@ -8935,20 +8938,16 @@ export class MobileRuntime {
     for (const session of sessions) {
       try {
         if (await session.declineIncomingFile(transferId)) {
-          const contentId = this.incomingFileContentIds.get(id) ??
-            this.history.find(entry => entry.id === id)?.contentId;
-          if (contentId) {
-            this.declinedFileContentIds.add(contentId.toLowerCase());
-            if (this.declinedFileContentIds.size > 500) {
-              this.declinedFileContentIds = new Set(
-                [...this.declinedFileContentIds].slice(-500),
-              );
-            }
-            await AsyncStorage.setItem(
-              DECLINED_FILE_CONTENTS_KEY,
-              JSON.stringify([...this.declinedFileContentIds]),
-            ).catch(() => undefined);
+          this.declinedFileTransferIds.add(id);
+          if (this.declinedFileTransferIds.size > 500) {
+            this.declinedFileTransferIds = new Set(
+              [...this.declinedFileTransferIds].slice(-500),
+            );
           }
+          await AsyncStorage.setItem(
+            DECLINED_FILE_TRANSFERS_KEY,
+            JSON.stringify([...this.declinedFileTransferIds]),
+          ).catch(() => undefined);
           return true;
         }
       } catch (error) {

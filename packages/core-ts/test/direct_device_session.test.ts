@@ -757,6 +757,53 @@ describe("DeviceSession direct peer mode", () => {
     await b.stop();
   });
 
+  it("rejects a declined transfer but accepts a new send of the same file", async () => {
+    const aId = generateIdentity(counterRandom(6));
+    const bId = generateIdentity(counterRandom(162));
+    const groupId = new Uint8Array(16).fill(0x28);
+    const key = new Uint8Array(32).fill(10);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const declinedTransfers = new Set<string>();
+    const received: Uint8Array[] = [];
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(46), nowMs: () => 1_766_000_000_300, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(76), nowMs: () => 1_766_000_000_300, capabilities: 41,
+      fileTransferDeclined: (transferId) => declinedTransfers.has(hex(transferId)),
+      onFileReceived: (record) => { received.push(record.data); },
+    });
+    a.start();
+    b.start();
+    const data = new Uint8Array(64 << 10).fill(0x51);
+    const declinedTransferId = new Uint8Array(16).fill(0x61);
+    declinedTransfers.add(hex(declinedTransferId));
+
+    const refused = await a.sendFile(data, "same-content.bin", {
+      transferId: declinedTransferId, timeoutMs: 1000, directRetries: 0,
+    }).catch((error) => error);
+    expect(String(refused)).toMatch(/recipient_declined/);
+    expect(received).toHaveLength(0);
+
+    // The user selected the same file again: a new transfer_id must be
+    // offered normally even though content_id is identical.
+    const sent = await a.sendFile(data, "same-content.bin", {
+      timeoutMs: 1000, directRetries: 0,
+    });
+    expect(sent.size).toBe(data.length);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toEqual(data);
+    await a.stop();
+    await b.stop();
+  });
+
 
   it("retries direct chunks after a FileDone timeout", async () => {
     const aId = generateIdentity(counterRandom(201));
