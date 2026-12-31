@@ -23,6 +23,7 @@ extern int nectoQuicExportKeyingMaterial(uint64_t conn, char *label, int length,
 extern int nectoQuicClose(uint64_t handle);
 extern void nectoQuicCloseAll(void);
 extern void nectoQuicFreeString(char *value);
+extern int nectoFileHash(char *path, uint64_t *outSize, char **outHash, char **errOut);
 extern int nectoFileOpen(char *path, char *fileKeyB64, char *contentIDB64, char *transferIDB64,
                          uint64_t *outHandle, uint64_t *outSize, char **errOut);
 extern int nectoFileNext(uint64_t handle, char **outJSON, char **errOut);
@@ -295,6 +296,32 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeCloseAll(
   (void)env;
   (void)clazz;
   nectoQuicCloseAll();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileHash(
+    JNIEnv *env, jclass clazz, jstring pathValue) {
+  (void)clazz;
+  char *path = bridgeCopyJString(env, pathValue);
+  uint64_t size = 0;
+  char *hash = NULL;
+  char *err = NULL;
+  int rc = -1;
+  if (path != NULL) {
+    rc = nectoFileHash(path, &size, &hash, &err);
+  } else {
+    bridgeThrow(env, "quicbridge: file hash requires a path", NULL);
+  }
+  free(path);
+  if (rc != 0) {
+    bridgeThrow(env, "quicbridge: file hash failed", err);
+    return NULL;
+  }
+  char buffer[128];
+  snprintf(buffer, sizeof(buffer), "%s\n%llu", hash, (unsigned long long)size);
+  jstring out = (*env)->NewStringUTF(env, buffer);
+  nectoQuicFreeString(hash);
+  return out;
 }
 
 JNIEXPORT jstring JNICALL

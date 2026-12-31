@@ -358,3 +358,31 @@ test('native manifest preparation avoids pulling frame bodies through JS', async
   );
   expect(native.closePreparedFile).toHaveBeenCalledWith(7);
 });
+
+test('shared-file content_id uses native BLAKE3 instead of moving the file through JS', async () => {
+  const data = new Uint8Array(1_000_000);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 17) & 0xff;
+  const item = {
+    id: 'native-hash', kind: 'file' as const, name: 'large.mp4', mime: 'video/mp4', size: data.length,
+  };
+  const nativeModule = nectoNative as unknown as {
+    hashSharedFile?: jest.Mock;
+  };
+  nativeModule.hashSharedFile = jest.fn(async () => ({
+    contentId: encodeBase64(blobId(data)),
+    size: data.length,
+  }));
+  try {
+    const runtime = new MobileRuntime();
+    const contentId = await (runtime as unknown as {
+      sharedFileContentId(item: {
+        id: string; kind: 'file'; name: string; mime: string; size: number;
+      }): Promise<Uint8Array>;
+    }).sharedFileContentId(item);
+    expect(contentId).toEqual(blobId(data));
+    expect(nativeModule.hashSharedFile).toHaveBeenCalledWith(item.id);
+    expect(native.readSharedFileChunk).not.toHaveBeenCalled();
+  } finally {
+    delete nativeModule.hashSharedFile;
+  }
+});

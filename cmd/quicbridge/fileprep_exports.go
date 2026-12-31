@@ -6,7 +6,26 @@ package main
 */
 import "C"
 
-import "errors"
+import (
+	"encoding/base64"
+	"errors"
+)
+
+//export nectoFileHash
+func nectoFileHash(path *C.char, outSize *C.uint64_t, outHash **C.char, errOut **C.char) C.int {
+	if path == nil || outSize == nil || outHash == nil {
+		setCError(errOut, errors.New("quicbridge: file hash requires path and outputs"))
+		return -1
+	}
+	hash, size, err := hashFileContentID(C.GoString(path))
+	if err != nil {
+		setCError(errOut, err)
+		return -1
+	}
+	*outSize = C.uint64_t(size)
+	*outHash = C.CString(base64.StdEncoding.EncodeToString(hash))
+	return 0
+}
 
 //export nectoFileOpen
 func nectoFileOpen(path, fileKeyB64, contentIDB64, transferIDB64 *C.char, outHandle *C.uint64_t, outSize *C.uint64_t, errOut **C.char) C.int {

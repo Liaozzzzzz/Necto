@@ -15,6 +15,7 @@ import (
 
 	"github.com/liaozzzzzz/necto/core/chunk"
 	"github.com/liaozzzzzz/necto/core/frame"
+	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/transfer"
 )
@@ -28,6 +29,27 @@ type receivedPreparedFrame struct {
 type preparedFrameResult struct {
 	frames []receivedPreparedFrame
 	err    error
+}
+
+func TestFileHashMatchesContentID(t *testing.T) {
+	data := make([]byte, 1_500_000)
+	for i := range data {
+		data[i] = byte((i*29 + i/251) & 0xff)
+	}
+	path := filepath.Join(t.TempDir(), "hash.bin")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hash, size, err := hashFileContentID(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size != uint64(len(data)) {
+		t.Fatalf("size = %d, want %d", size, len(data))
+	}
+	if want := ids.BlobID(data); !bytes.Equal(hash, want) {
+		t.Fatalf("hash = %x, want content_id %x", hash, want)
+	}
 }
 
 func TestFilePreparationSealsChunksAndBuildsManifest(t *testing.T) {

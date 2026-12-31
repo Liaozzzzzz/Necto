@@ -68,6 +68,8 @@ export interface NectoNativeModule {
   readSharedFile(id: string): Promise<string>;
   /** Bounded read used by large-file streaming; absent in older builds. */
   readSharedFileChunk?(id: string, offset: number, length: number): Promise<string>;
+  /** Native BLAKE3 of the shared plaintext, without copying it through JS. */
+  hashSharedFile?(id: string): Promise<{contentId: string; size: number}>;
   /** Native Go-core FastCDC + convergent chunk sealing; absent in older builds. */
   prepareSharedFile?(
     id: string, fileKeyBase64: string, contentIdBase64: string, transferIDBase64: string,

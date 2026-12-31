@@ -287,6 +287,23 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     /**
+     * Compute the full-plaintext BLAKE3 content id in the Go core. Doing this
+     * in JS requires moving the whole file across the bridge and hashing it in
+     * Hermes, which takes tens of seconds for a 100 MB shared video.
+     */
+    @ReactMethod
+    fun hashSharedFile(id: String, promise: Promise) = onIo(promise) {
+        val file = ShareInbox.fileFor(reactApplicationContext, id)
+        if (!file.exists()) throw IllegalStateException("shared file no longer exists")
+        val result = QuicBridgeNative.nativeFileHash(file.absolutePath)
+        val parts = result.split("\n", limit = 2)
+        Arguments.createMap().apply {
+            putString("contentId", parts[0])
+            putDouble("size", parts.getOrElse(1) { "0" }.toDouble())
+        }
+    }
+
+    /**
      * Prepare already-sealed file chunks in the Go core. Chunk scanning and
      * XChaCha20 encryption stay off the React Native JS thread; only sealed
      * ChunkFrame JSON crosses the bridge one chunk at a time.

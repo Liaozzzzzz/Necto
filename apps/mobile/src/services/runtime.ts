@@ -9005,6 +9005,16 @@ export class MobileRuntime {
   }
 
   private async sharedFileContentId(item: PendingShare): Promise<Uint8Array> {
+    if (typeof nectoNative?.hashSharedFile === 'function') {
+      const result = await nectoNative.hashSharedFile(item.id);
+      const contentId = decodeBase64(result.contentId);
+      if (contentId.length !== 32 || result.size !== item.size) {
+        throw new Error(t('services:runtime.the-shared-files-content-has-changed-share-it-again'));
+      }
+      return contentId;
+    }
+    // Compatibility with older Android builds: bounded reads + JS BLAKE3.
+    // This is slow for large videos (about 43s per 100MB on Hermes).
     const hasher = blobIdHasher();
     for await (const chunk of this.readSharedFileChunks(item)) hasher.update(chunk);
     return hasher.digest();

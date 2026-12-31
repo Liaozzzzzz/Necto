@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"lukechampine.com/blake3"
+
 	"github.com/liaozzzzzz/necto/core/chunk"
 	"github.com/liaozzzzzz/necto/core/crypto"
 	"github.com/liaozzzzzz/necto/core/frame"
@@ -52,6 +54,33 @@ type filePreparationRegistry struct {
 }
 
 var filePreparations = &filePreparationRegistry{items: make(map[uint64]*filePreparation)}
+
+// hashFileContentID computes the stable full-plaintext content_id without
+// sealing the file into chunks. Large shared files use this native pass
+// instead of pulling every chunk through JS just to run BLAKE3 in Hermes.
+func hashFileContentID(path string) ([]byte, uint64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, 0, fmt.Errorf("quicbridge: open shared file: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		if err == nil {
+			err = errors.New("not a regular file")
+		}
+		return nil, 0, fmt.Errorf("quicbridge: stat shared file: %w", err)
+	}
+	hash := blake3.New(32, nil)
+	written, err := io.Copy(hash, file)
+	if err != nil {
+		return nil, 0, fmt.Errorf("quicbridge: hash shared file: %w", err)
+	}
+	if written != info.Size() {
+		return nil, 0, fmt.Errorf("quicbridge: shared file changed while hashing: read %d of %d bytes", written, info.Size())
+	}
+	return hash.Sum(nil), uint64(written), nil
+}
 
 func (r *filePreparationRegistry) add(item *filePreparation) uint64 {
 	r.mu.Lock()
