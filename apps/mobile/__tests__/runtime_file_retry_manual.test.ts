@@ -78,3 +78,55 @@ test('manual retry resets a failed target into a fresh pending attempt due now',
   await ledger.setTargetState(transferId, peerId, 'delivered', '', now);
   expect(await runtime.retryFileTarget(ORIGIN_HEX, PEER_HEX)).toBe(false);
 });
+
+test('direct reconnect resumes fresh LAN work without bypassing backoff', async () => {
+  const {runtime, ledger, now} = await seed();
+  const row = await ledger.getTransfer(transferId);
+  await ledger.saveTransfer({
+    ...row!,
+    offer: encodeBase64(new Uint8Array([1])),
+    manifest: encodeBase64(new Uint8Array([1])),
+  });
+  let [target] = await ledger.listTargets(transferId);
+  await ledger.setTargetRoute({
+    ...target, route: 'lan', routeEpoch: 2, nextTryMs: 0, updatedAtMs: now,
+  });
+  const internal = runtime as unknown as {
+    resumeLedgerOutgoingTransfers(
+      session: null, dueOnly?: boolean, freshLANOnly?: boolean,
+    ): Promise<void>;
+    loadStoredFileKey(transferId: string): Promise<Uint8Array | null>;
+    fileState: {pendingFiles: Map<string, unknown>};
+  };
+  const loadKey = jest.spyOn(internal, 'loadStoredFileKey').mockResolvedValue(null);
+  const transferHex = Buffer.from(transferId, 'base64').toString('hex');
+
+  // A process killed before its attempt settles leaves next_try_ms at zero.
+  await internal.resumeLedgerOutgoingTransfers(null, false, true);
+  expect(loadKey).toHaveBeenCalledTimes(1);
+  expect(loadKey).toHaveBeenCalledWith(transferHex);
+
+  // Hub targets and normal retry backoff stay under their own schedulers.
+  [target] = await ledger.listTargets(transferId);
+  await ledger.setTargetRoute({
+    ...target, route: 'hub', routeEpoch: 3, nextTryMs: 0, updatedAtMs: now,
+  });
+  await internal.resumeLedgerOutgoingTransfers(null, false, true);
+  expect(loadKey).toHaveBeenCalledTimes(1);
+  [target] = await ledger.listTargets(transferId);
+  await ledger.setTargetRoute({
+    ...target, route: 'lan', routeEpoch: 4, nextTryMs: now + 60_000, updatedAtMs: now,
+  });
+  await internal.resumeLedgerOutgoingTransfers(null, false, true);
+  expect(loadKey).toHaveBeenCalledTimes(1);
+
+  // The same row can still be fresh, but a live in-memory attempt owns it.
+  [target] = await ledger.listTargets(transferId);
+  await ledger.setTargetRoute({
+    ...target, route: 'lan', routeEpoch: 5, nextTryMs: 0, updatedAtMs: now,
+  });
+  internal.fileState.pendingFiles.set(transferHex, {});
+  await internal.resumeLedgerOutgoingTransfers(null, false, true);
+  expect(loadKey).toHaveBeenCalledTimes(1);
+  loadKey.mockRestore();
+});

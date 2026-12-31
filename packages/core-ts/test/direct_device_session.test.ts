@@ -79,6 +79,57 @@ function peerRecord(id: DeviceIdentity): DevicePeerRecord {
   };
 }
 
+function preparedFileSource(data: Uint8Array): {
+  open: (context: PreparedFileContext) => Promise<PreparedFileChunks>;
+  uploadCalls: {value: number};
+} {
+  const uploadCalls = {value: 0};
+  return {
+    uploadCalls,
+    open: async (context) => {
+      const parts = fastCdcSplit(data);
+      let offset = 0;
+      const frames = parts.map((part, index) => {
+        const sealed = sealChunk(context.fileKey, context.contentId, index, offset, part);
+        const frame = encodeChunkFrame({
+          transferId: context.transferId, index, offset,
+          chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
+        });
+        const ref = {
+          offset, len: part.length, chunkId: sealed.chunkId,
+          plainLen: part.length, cid: sealed.cid,
+        };
+        offset += part.length;
+        return {frame, plainLen: part.length, ref};
+      });
+      const manifestFor = (meta: {name: string; mime?: string; epoch: number; createdAtMs: number}) => ({
+        manifest: encodeManifest({
+          version: 1, name: meta.name, size: data.length, chunker: CHUNKER_FASTCDC,
+          epoch: meta.epoch, chunks: frames.map(frame => frame.ref),
+          mime: meta.mime, createdAtMs: meta.createdAtMs, compress: COMPRESS_NONE,
+        }),
+        chunkCount: frames.length,
+        size: data.length,
+      });
+      return {
+        size: data.length,
+        async nextFrame() { throw new Error("direct prepared send must not pull frames through JS"); },
+        async prepareManifest(meta) { return manifestFor(meta); },
+        async uploadDirect(transport) {
+          uploadCalls.value += 1;
+          for (const frame of frames) {
+            const pending = transport.sendChunkFrame?.(frame.frame);
+            if (pending) await pending;
+          }
+          return {chunkCount: frames.length, uploadedBytes: data.length};
+        },
+        async finish(meta) { return manifestFor(meta); },
+        close() { /* nothing to release in the in-memory test source */ },
+      };
+    },
+  };
+}
+
 describe("DeviceSession direct peer mode", () => {
   it("carries text over a direct transport and returns a peer EnvelopeAck", async () => {
     const aId = generateIdentity(counterRandom(1));
@@ -335,6 +386,134 @@ describe("DeviceSession direct peer mode", () => {
     expect(uploadCalls).toBe(1);
     await a.stop();
     await b.stop();
+  });
+
+  it("bounds a missing direct FileOffer EnvelopeAck by the accept timeout", async () => {
+    const aId = generateIdentity(counterRandom(11));
+    const bId = generateIdentity(counterRandom(111));
+    const groupId = new Uint8Array(16).fill(0x2b);
+    const key = new Uint8Array(32).fill(12);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    let dropOffer = false;
+    const sendEnvelope = aTransport.sendEnvelope.bind(aTransport);
+    aTransport.sendEnvelope = (bytes: Uint8Array) => {
+      if (!dropOffer) sendEnvelope(bytes);
+    };
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(51), nowMs: () => 1_766_000_000_500, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(81), nowMs: () => 1_766_000_000_500, capabilities: 41,
+    });
+    a.start();
+    b.start();
+    const data = new Uint8Array(64 << 10).fill(0x61);
+    const source = preparedFileSource(data);
+    const sending = a.sendPreparedFile(source.open, "lost-ack.bin", {
+      contentId: blobId(data), timeoutMs: 600_000, directAcceptTimeoutMs: 30,
+      onFilePlanned: () => { dropOffer = true; },
+    });
+    const outcome = await Promise.race([
+      sending.then(() => null, (error) => error),
+      new Promise((resolve) => setTimeout(() => resolve("still-waiting"), 1000)),
+    ]);
+    await a.stop();
+    await b.stop();
+    expect(outcome).toBeInstanceOf(Error);
+    expect(String(outcome)).toMatch(/EnvelopeAck/);
+    expect(source.uploadCalls.value).toBe(0);
+  });
+
+  it("does not offer a file on a direct session stopped while its plan is persisted", async () => {
+    const aId = generateIdentity(counterRandom(12));
+    const bId = generateIdentity(counterRandom(112));
+    const groupId = new Uint8Array(16).fill(0x2d);
+    const key = new Uint8Array(32).fill(13);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(52), nowMs: () => 1_766_000_000_600, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(82), nowMs: () => 1_766_000_000_600, capabilities: 41,
+    });
+    a.start();
+    b.start();
+    const data = new Uint8Array(64 << 10).fill(0x62);
+    const source = preparedFileSource(data);
+    const sending = a.sendPreparedFile(source.open, "stopped-plan.bin", {
+      contentId: blobId(data), timeoutMs: 600_000, directAcceptTimeoutMs: 30,
+      onFilePlanned: async () => { await a.stop(); },
+    });
+    const outcome = await Promise.race([
+      sending.then(() => null, (error) => error),
+      new Promise((resolve) => setTimeout(() => resolve("still-waiting"), 1000)),
+    ]);
+    await b.stop();
+    expect(outcome).toBeInstanceOf(Error);
+    expect(String(outcome)).toMatch(/session is closed|session is stopped/);
+    expect(source.uploadCalls.value).toBe(0);
+  });
+
+  it("aborts a native-prepared direct upload when the session stops", async () => {
+    const aId = generateIdentity(counterRandom(13));
+    const bId = generateIdentity(counterRandom(113));
+    const groupId = new Uint8Array(16).fill(0x2e);
+    const key = new Uint8Array(32).fill(14);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    let a!: DeviceSession;
+    a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(53), nowMs: () => 1_766_000_000_700, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(83), nowMs: () => 1_766_000_000_700, capabilities: 41,
+    });
+    a.start();
+    b.start();
+    const data = new Uint8Array(64 << 10).fill(0x63);
+    const source = preparedFileSource(data);
+    const open = async (context: PreparedFileContext): Promise<PreparedFileChunks> => {
+      const prepared = await source.open(context);
+      return {
+        ...prepared,
+        uploadDirect: (_transport, uploadContext) => new Promise((_resolve, reject) => {
+          uploadContext.signal?.addEventListener("abort", () => {
+            reject(new Error("upload saw session stop"));
+          }, { once: true });
+          setTimeout(() => { void a.stop(); }, 0);
+        }),
+      };
+    };
+    const sending = a.sendPreparedFile(open, "stopped-upload.bin", {
+      contentId: blobId(data), timeoutMs: 600_000, directAcceptTimeoutMs: 30,
+    });
+    const outcome = await Promise.race([
+      sending.then(() => null, (error) => error),
+      new Promise((resolve) => setTimeout(() => resolve("still-waiting"), 1000)),
+    ]);
+    await b.stop();
+    expect(outcome).toBeInstanceOf(Error);
+    expect(String(outcome)).toMatch(/session stop|upload saw/);
   });
 
   it("hands direct incoming file bytes to a native receive session only as progress", async () => {

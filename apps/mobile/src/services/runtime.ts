@@ -3825,6 +3825,11 @@ export class MobileRuntime {
     this.announcePeerPolicyTo(session, transport.result.peerDeviceId);
     void this.flushPendingLocalText();
     void this.flushItemStateOutbox();
+    // A local-pair send has no hub reconnect hook. Once a verified direct
+    // session is live, pick up fresh LAN rows even when a previous app process
+    // was killed before it could write a retry deadline (next_try_ms is still
+    // 0). Do not bypass scheduled backoff or wake hub targets here.
+    void this.resumeLedgerOutgoingTransfers(this.session, false, true).catch(() => undefined);
     return session;
   }
 
@@ -4799,6 +4804,7 @@ export class MobileRuntime {
   private async resumeLedgerOutgoingTransfers(
     session: DeviceSession | null,
     dueOnly = false,
+    freshLANOnly = false,
   ): Promise<void> {
     if (this.resumeLedgerInFlight) return;
     const ledger = this.transferLedger;
@@ -4809,6 +4815,10 @@ export class MobileRuntime {
       for (const row of rows) {
         if (row.direction !== 'out' || (row.state !== 'offer' && row.state !== 'active') ||
             !row.manifest || !row.offer) continue;
+        // The live attempt owns its pending entry until it settles. A direct
+        // reconnect or timer tick must not start a second offer for the same
+        // transfer while that attempt is still in flight.
+        if (this.fileState.pendingFiles.has(toHex(decodeBase64(row.transferId)))) continue;
         const allTargets = await ledger.listTargets(row.transferId);
         if (row.originId) {
           const originHex = toHex(decodeBase64(row.originId));
@@ -4825,6 +4835,7 @@ export class MobileRuntime {
         const now = Date.now();
         const pendingTargets = allTargets.filter(target => {
           if (['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) return false;
+          if (freshLANOnly && (target.nextTryMs !== 0 || target.route === 'hub')) return false;
           if (dueOnly) return target.nextTryMs > 0 && target.nextTryMs <= now;
           return target.nextTryMs === 0 || target.nextTryMs <= now;
         });

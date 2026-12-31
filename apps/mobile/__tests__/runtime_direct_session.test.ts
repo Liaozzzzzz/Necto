@@ -89,6 +89,27 @@ test('an actual direct session failure still shows a readable error', async () =
   await session.stop();
 });
 
+test('a live direct session resumes local-pair files with no saved retry deadline', async () => {
+  const peer = generateIdentity();
+  const {runtime, attach} = runtimeWithDirectPeer(peer);
+  const internal = runtime as unknown as {
+    resumeLedgerOutgoingTransfers(
+      session: DeviceSession | null, dueOnly?: boolean, freshLANOnly?: boolean,
+    ): Promise<void>;
+  };
+  const resume = jest
+    .spyOn(internal, 'resumeLedgerOutgoingTransfers')
+    .mockResolvedValue(undefined);
+
+  const session = await attach(
+    directTransport(peer, new PeerClosedError('quic: peer closed the session')),
+  );
+
+  expect(resume).toHaveBeenCalledWith(null, false, true);
+  await session.stop();
+  resume.mockRestore();
+});
+
 test('a direct handshake refreshes stale peer capabilities', async () => {
   const peer = generateIdentity();
   const {runtime, attach} = runtimeWithDirectPeer(peer);

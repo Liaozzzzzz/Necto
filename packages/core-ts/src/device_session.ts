@@ -573,6 +573,8 @@ interface PendingFile {
   peer?: Uint8Array;
   /** Stop an in-flight direct upload when the receiver cancels/declines it. */
   onRemoteCancel?: (error: Error) => void;
+  /** Abort transport/native work that cannot observe the session itself. */
+  onStop?: () => void;
 }
 
 interface IncomingFile {
@@ -1485,6 +1487,12 @@ export class DeviceSession {
 
   private waitForAck(msgId: Uint8Array, timeoutMs?: number): Promise<void> {
     const key = hexBytes(msgId);
+    if (this.closed) {
+      return Promise.reject(new DeviceSessionError("device: session is closed"));
+    }
+    if (!this.running) {
+      return Promise.reject(new DeviceSessionError("device: session is stopped"));
+    }
     return new Promise<void>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = () => {
@@ -1640,6 +1648,7 @@ export class DeviceSession {
         ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
       route: this.directPeer ? "lan" : "hub", uploadPolicy: lazy ? "lazy" : "eager",
     });
+    this.ensureRunning();
     if (this.incomingChunkSpool) {
       for (let i = 0; i < frames.length; i++) {
         const frame = decodeChunkFrame(frames[i]);
@@ -1689,16 +1698,19 @@ export class DeviceSession {
     let transferFinished = false;
     let transferFailureReason: string | undefined;
     try {
-      const ack = this.waitForAck(msgId, options.timeoutMs);
+      const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
+      const acceptTimeoutMs = options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
+        ? options.directAcceptTimeoutMs : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
+      const stallTimeoutMs = options.directStallTimeoutMs && options.directStallTimeoutMs > 0
+        ? options.directStallTimeoutMs : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
+      // A direct peer must acknowledge the offer promptly. Waiting for the
+      // whole multi-minute send timeout here leaves a stale LAN session at
+      // "sending" without ever scheduling the target's retry.
+      const ack = this.waitForAck(msgId, this.directPeer ? acceptTimeoutMs : options.timeoutMs);
       this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await ack;
       let done: FileDone;
       if (this.directPeer) {
-        const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
-        const acceptTimeoutMs = options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
-          ? options.directAcceptTimeoutMs : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
-        const stallTimeoutMs = options.directStallTimeoutMs && options.directStallTimeoutMs > 0
-          ? options.directStallTimeoutMs : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
         let accept = await withTimeout(accepted!, acceptTimeoutMs, "FileAccept");
         if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
         const retries = Math.max(0, Math.min(5, options.directRetries ?? 2));
@@ -1853,11 +1865,15 @@ export class DeviceSession {
         backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
-      const ack = this.waitForAck(msgId, options.timeoutMs);
+      const resumeTimeoutMs = options.timeoutMs ?? 30_000;
+      const acceptTimeoutMs = this.directPeer
+        ? Math.min(DIRECT_ACCEPT_TIMEOUT_MS, resumeTimeoutMs) : resumeTimeoutMs;
+      const ackTimeoutMs = this.directPeer ? acceptTimeoutMs : options.timeoutMs;
+      const ack = this.waitForAck(msgId, ackTimeoutMs);
       this.sendReliable("file", encodeEnvelope(env), msgId,
         this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
-      let accept = await withTimeout(accepted, options.timeoutMs ?? 30_000, "FileAccept");
+      let accept = await withTimeout(accepted, acceptTimeoutMs, "FileAccept");
       if (!accept.accept) {
         throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
       }
@@ -1882,11 +1898,11 @@ export class DeviceSession {
         const followEnv = sealEnvelopeCBOR({
           ...header, msgId: followId, sentAtMs: followNow, ttlMs: 0,
         }, groupKey, this.identity.ed25519Seed, followBody);
-        const followAck = this.waitForAck(followId, options.timeoutMs);
+        const followAck = this.waitForAck(followId, ackTimeoutMs);
         this.sendReliable("file", encodeEnvelope(followEnv), followId,
           this.fileOutboxMeta(options, followId));
         await withAbort(followAck, options.signal);
-        accept = await withTimeout(retryAccept, options.timeoutMs ?? 30_000, "FileAccept");
+        accept = await withTimeout(retryAccept, acceptTimeoutMs, "FileAccept");
         if (!accept.accept) {
           throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
         }
@@ -1907,7 +1923,7 @@ export class DeviceSession {
         const pending = this.transport.sendChunkFrame(frame);
         if (pending) await withAbort(pending, options.signal);
       }
-      const done = await withTimeout(outcome, options.timeoutMs ?? 30_000, "FileDone");
+      const done = await withTimeout(outcome, resumeTimeoutMs, "FileDone");
       if (!done.ok) {
         throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
       }
@@ -2022,6 +2038,7 @@ export class DeviceSession {
           ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
         route: "hub", uploadPolicy: "eager",
       });
+      this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
         groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
@@ -2193,6 +2210,7 @@ export class DeviceSession {
           ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
         route: "hub", uploadPolicy: "eager",
       });
+      this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
         groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
@@ -2298,6 +2316,7 @@ export class DeviceSession {
       remoteCancelError = error;
       uploadAbort.abort();
     };
+    this.pendingFiles.get(transferKey)!.onStop = () => uploadAbort.abort();
     let prepared: PreparedFileChunks | undefined;
     let transferFinished = false;
     let transferFailureReason: string | undefined;
@@ -2339,6 +2358,7 @@ export class DeviceSession {
           ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
         route: "lan", uploadPolicy: "lazy",
       });
+      this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
         groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
@@ -2352,7 +2372,9 @@ export class DeviceSession {
         ? options.directAcceptTimeoutMs : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
       const stallTimeoutMs = options.directStallTimeoutMs && options.directStallTimeoutMs > 0
         ? options.directStallTimeoutMs : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
-      const ack = this.waitForAck(msgId, options.timeoutMs);
+      // FileAccept is the direct sender's real deadline. Do not let a lost
+      // transport-level EnvelopeAck swallow the whole file timeout.
+      const ack = this.waitForAck(msgId, acceptTimeoutMs);
       this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await ack;
       const accept = await withTimeout(accepted, acceptTimeoutMs, "FileAccept");
@@ -3805,6 +3827,8 @@ export class DeviceSession {
     for (const [key, pending] of [...this.pendingFiles]) {
       if (pending.owner !== this) continue;
       pending.reject(stopped());
+      pending.rejectAccept?.(stopped());
+      try { pending.onStop?.(); } catch { /* best effort */ }
       this.pendingFiles.delete(key);
     }
     for (const waiter of [...this.pongWaiters.values()]) {
