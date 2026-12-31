@@ -335,7 +335,7 @@ test('one content tab mixes clipboard types and files with three-column rows', a
   });
 });
 
-test('outgoing file rows show compact aggregate counts without aggregating incoming rows', async () => {
+test('outgoing file rows show compact aggregate counts while received files keep one state', async () => {
   const renderer = await renderHistory([
     {
       id: 'file-partial',
@@ -376,11 +376,48 @@ test('outgoing file rows show compact aggregate counts without aggregating incom
 
   expect(visibleText(renderer)).toContain('部分送达 1/2');
   expect(visibleText(renderer)).toContain('发送中 1/2');
-  expect(
-    renderer.root.findAll(
-      node => node.props.testID === 'content-file-status-file-incoming',
-    ),
-  ).toHaveLength(0);
+  const incomingStatus = renderer.root.findAll(
+    node => node.props.testID === 'content-row-status-file-incoming',
+  );
+  expect(incomingStatus.length).toBeGreaterThan(0);
+  expect(incomingStatus[0].props.children).toBe('已接收');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('clipboard rows show the same aggregate status and received state', async () => {
+  const renderer = await renderHistory([
+    {
+      id: 'clip-out',
+      direction: 'out',
+      kind: 'text',
+      text: '群发剪贴板内容',
+      atMs: NOW,
+      deliveryState: 'partial_delivered',
+      deliveryPeers: {
+        [DEVICE_A_HEX]: {state: 'delivered'},
+        [DEVICE_B_HEX]: {state: 'failed', reason: 'retry_limit'},
+      },
+    },
+    {
+      id: 'clip-in',
+      direction: 'in',
+      kind: 'text',
+      text: '收到的剪贴板内容',
+      from: DEVICE_B_HEX.slice(0, 8),
+      atMs: NOW - 1000,
+      receiveState: 'received',
+    },
+  ]);
+
+  expect(visibleText(renderer)).toContain('部分送达 1/2');
+  const incomingStatus = renderer.root.findAll(
+    node => node.props.testID === 'content-row-status-clip-in',
+  );
+  expect(incomingStatus.length).toBeGreaterThan(0);
+  expect(incomingStatus[0].props.children).toBe('已接收');
 
   await act(async () => {
     renderer.unmount();

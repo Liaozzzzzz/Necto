@@ -193,7 +193,7 @@ describe("ContentPage", () => {
     renderPage();
 
     const titleLine = await screen.findByTestId("content-title-line-file:layout-file");
-    const status = screen.getByTestId("content-file-status-file:layout-file");
+    const status = screen.getByTestId("content-row-status-file:layout-file");
     const metaLine = screen.getByTestId("content-meta-line-file:layout-file");
     const actions = screen.getByTestId("content-row-actions-file:layout-file");
 
@@ -230,7 +230,7 @@ describe("ContentPage", () => {
     ]);
     renderPage();
 
-    const status = await screen.findByTestId("content-file-status-file:partial-file");
+    const status = await screen.findByTestId("content-row-status-file:partial-file");
     expect(status).toHaveTextContent("部分送达");
     expect(status).toHaveTextContent("1/2");
     expect(status).toHaveAttribute("aria-label", "已送达 1/2");
@@ -496,6 +496,36 @@ describe("ContentPage", () => {
     expect(within(incomingFile).getByText("来自 书房电脑")).toBeInTheDocument();
     const outgoingFile = screen.getByRole("button", { name: /发出的文件\.txt/ });
     expect(within(outgoingFile).getByText("发送")).toBeInTheDocument();
+  });
+
+  it("shows aggregate status on clipboard rows and a receive state on received content", async () => {
+    installContentBridge();
+    renderPage({}, [
+      makeEvent({
+        id: "clip-partial",
+        preview: "群发剪贴板内容",
+        origin: "local-device",
+        sent_to_device: true,
+        delivery_state: "partial_delivered",
+        delivery_total: 2,
+        delivery_delivered: 1,
+        received_at_ms: 1_766_000_002_000,
+      }),
+      makeEvent({
+        id: "clip-received",
+        preview: "手机发来的文字",
+        origin: "phone-device",
+        received_at_ms: 1_766_000_001_000,
+      }),
+    ], {
+      history: {localDeviceId: "local-device", originLabels: {"phone-device": "Pixel 9"}},
+    });
+
+    const partial = await screen.findByTestId("content-row-status-clip:clip-partial");
+    expect(partial).toHaveTextContent("部分送达");
+    expect(partial).toHaveTextContent("1/2");
+    const received = screen.getByTestId("content-row-status-clip:clip-received");
+    expect(received).toHaveTextContent("已接收");
   });
 
   it("opens the task manager with per-recipient tasks and status filters", async () => {

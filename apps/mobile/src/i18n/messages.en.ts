@@ -476,6 +476,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.retry-count-value': 'Retried {0} times',
     'components.content-detail.index.receive-state': 'Receiving status',
     'components.content-detail.index.received': 'Received',
+    'components.content-detail.index.receiving': 'Receiving',
     'components.content-detail.index.recipient-declined-reason':
       'The recipient declined this file.',
     'components.content-detail.index.you-declined-reason':

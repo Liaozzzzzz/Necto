@@ -41,8 +41,7 @@ test('per-recipient acks do not overwrite each other or accept unknown senders',
   // A LAN fan-out recipient has its own event id; a rejection is not lost.
   internal.handleRemoteClipAck(ack(peerB, second, 4, 'receive_disabled:image'));
   entry = runtime.getSnapshot().history[0];
-  expect(entry.deliveryState).toBe('rejected');
-  expect(entry.deliveryReason).toBe('receive_disabled:image');
+  expect(entry.deliveryState).toBe('partial_delivered');
   expect((entry as any).deliveryPeers[peerB].state).toBe('rejected');
 
   // An unrelated group member cannot settle another recipient's row.
@@ -62,7 +61,7 @@ test('one rejected recipient keeps the device pending while another copy is outs
   expect(entry.deliveryState).toBe('pending');
 });
 
-test('group copies for the same device settle independently before aggregating', () => {
+test('a delivered group copy wins over pending and rejected copies for the same device', () => {
   const {runtime, internal, peerA, primary, second} = setup();
   const groupA = 'c1'.repeat(16);
   const groupB = 'c2'.repeat(16);
@@ -86,7 +85,7 @@ test('group copies for the same device settle independently before aggregating',
   let entry = runtime.getSnapshot().history[0];
   expect((entry as any).deliveryPeers[peerA].copies[groupA].state).toBe('delivered');
   expect((entry as any).deliveryPeers[peerA].copies[groupB].state).toBe('pending');
-  expect(entry.deliveryState).toBe('pending');
+  expect(entry.deliveryState).toBe('delivered');
 
   internal.handleRemoteClipAck({
     ...ack(peerA, second, 4, 'receive_disabled:text'),
@@ -95,8 +94,8 @@ test('group copies for the same device settle independently before aggregating',
   entry = runtime.getSnapshot().history[0];
   expect((entry as any).deliveryPeers[peerA].copies[groupA].state).toBe('delivered');
   expect((entry as any).deliveryPeers[peerA].copies[groupB].state).toBe('rejected');
-  expect((entry as any).deliveryPeers[peerA].state).toBe('rejected');
-  expect(entry.deliveryState).toBe('rejected');
+  expect((entry as any).deliveryPeers[peerA].state).toBe('delivered');
+  expect(entry.deliveryState).toBe('delivered');
 });
 
 test('outgoing registration creates one in-flight copy per group for a device', () => {
@@ -254,7 +253,7 @@ test('early ClipAcks survive a runtime reload', async () => {
   expect(entry.deliveryState).toBe('delivered');
 });
 
-test('an expired group copy becomes partial_expired when another group delivered', () => {
+test('an expired group copy does not hide another group that delivered', () => {
   const {runtime, internal, peerA, primary, second} = setup();
   const groupA = 'e1'.repeat(16);
   const groupB = 'e2'.repeat(16);
@@ -283,13 +282,13 @@ test('an expired group copy becomes partial_expired when another group delivered
   internal.handleRemoteClipAck({...ack(peerA, second, 0), groupId: hexBytes(groupB)});
   let entry = runtime.getSnapshot().history[0] as any;
   expect(entry.deliveryPeers[peerA].copies[groupB].state).toBe('delivered');
-  expect(entry.deliveryState).toBe('pending');
+  expect(entry.deliveryState).toBe('delivered');
 
   privateRuntime.expirePendingLocalOutbox(Date.now());
   entry = runtime.getSnapshot().history[0] as any;
   expect(entry.deliveryPeers[peerA].copies[groupA].state).toBe('expired');
   expect(entry.deliveryPeers[peerA].copies[groupB].state).toBe('delivered');
-  expect(entry.deliveryState).toBe('partial_expired');
+  expect(entry.deliveryState).toBe('delivered');
   expect(privateRuntime.pendingLocalText).toHaveLength(1);
 });
 

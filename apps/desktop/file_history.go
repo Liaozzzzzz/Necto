@@ -240,7 +240,7 @@ func (a *DesktopApp) buildFileHistoryItem(ctx context.Context, rows []localstore
 		}
 	}
 	for peerKey, entry := range deliveryPeers {
-		entry = finishFileDeliveryPeerAggregate(entry)
+		entry = finishDeliveryPeerAggregate(entry)
 		deliveryPeers[peerKey] = entry
 		if targetView := targetsByPeer[peerKey]; targetView != nil {
 			targetView.State = entry.State

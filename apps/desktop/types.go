@@ -110,6 +110,12 @@ type HistoryEvent struct {
 	// SentToDevice is true when this event has a device delivery row, whether
 	// it was sent explicitly or by automatic clipboard sync.
 	SentToDevice bool `json:"sent_to_device,omitempty"`
+	// DeliveryState is the outgoing clipboard item summary. Counts are over
+	// logical recipients, never per group copy.
+	DeliveryState     string `json:"delivery_state,omitempty"`
+	DeliveryReason    string `json:"delivery_reason,omitempty"`
+	DeliveryTotal     int    `json:"delivery_total,omitempty"`
+	DeliveryDelivered int    `json:"delivery_delivered,omitempty"`
 }
 
 // HistoryDetail is returned on demand so list queries never ship full text for

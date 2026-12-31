@@ -11,6 +11,7 @@ import {
   NativeTransferBridge,
   MemoryTransferLedger,
   applyTargetEvent,
+  aggregateProjectedFileDeliveryTargets,
   defaultTargetPolicy,
   nextRetryDelayMs,
   projectFileTransfers,
@@ -733,16 +734,19 @@ function aggregateDeliveryStates(states: DeliveryCopyState[]): {
   state: DeliveryOutcome;
   reason?: string;
 } {
-  // A device is terminal only when every copy is terminal (appendix A.3).
-  // One rejected copy must not hide another group copy that is still in
-  // flight or waiting for its LAN grant.
-  if (states.some(item => item.state === undefined || item.state === 'pending')) {
-    return {state: 'pending'};
-  }
-  if (states.some(item => item.state === 'sending')) {
-    return {state: 'sending'};
-  }
+  // Copies for one logical recipient are redundant routes. A successful copy
+  // wins, otherwise active work (sending, then pending) wins over terminal
+  // siblings, so one fallback failure cannot hide delivery to that device.
+  let pending = false, sending = false, delivered = false;
   const expired = states.filter(item => item.state === 'expired');
+  for (const item of states) {
+    if (item.state === undefined || item.state === 'pending') pending = true;
+    else if (item.state === 'sending') sending = true;
+    else if (item.state === 'delivered' || item.state === 'partial_delivered') delivered = true;
+  }
+  if (delivered) return {state: 'delivered'};
+  if (sending) return {state: 'sending'};
+  if (pending) return {state: 'pending'};
   if (expired.length > 0 && expired.length < states.length) {
     return {state: 'partial_expired', reason: 'partial_expired'};
   }
@@ -758,13 +762,16 @@ function aggregateDeliveryStates(states: DeliveryCopyState[]): {
   const rejected = states.find(item => item.state === 'rejected');
   if (rejected) return {state: 'rejected', reason: rejected.reason};
   if (states.every(item => item.state === 'skipped')) return {state: 'skipped'};
-  if (states.some(item => item.state === 'delivered')) return {state: 'delivered'};
   return {state: 'skipped'};
 }
 
-function aggregateDelivery(peers: DeliveryPeerMap): {state: DeliveryOutcome; reason?: string} {
-  return aggregateDeliveryStates(Object.values(peers).flatMap(peer =>
-    peer.copies && Object.keys(peer.copies).length > 0 ? Object.values(peer.copies) : [peer]));
+function aggregateDelivery(peers: DeliveryPeerMap) {
+  return aggregateProjectedFileDeliveryTargets(Object.values(peers).map(peer => {
+    const copies = peer.copies ? Object.values(peer.copies) : [];
+    const state: DeliveryOutcome = peer.state ??
+      (copies.length > 0 ? aggregateDeliveryStates(copies).state : 'pending');
+    return {state, ...(peer.reason ? {reason: peer.reason} : {})};
+  }));
 }
 
 function pendingDeliveryPeers(peerIds: string[], groupKey?: string): DeliveryPeerMap {

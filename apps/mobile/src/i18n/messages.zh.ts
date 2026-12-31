@@ -455,6 +455,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.retry-count-value': '已重试 {0} 次',
     'components.content-detail.index.receive-state': '接收状态',
     'components.content-detail.index.received': '已接收',
+    'components.content-detail.index.receiving': '接收中',
     'components.content-detail.index.recipient-declined-reason':
       '接收方已拒收该文件。',
     'components.content-detail.index.you-declined-reason':

@@ -15,6 +15,8 @@ import {
 } from '@/components';
 import {ContentVisual} from '@/pages/history/components/content-visual';
 import {
+  transferReceiveStatusColor,
+  transferReceiveStatusLabel,
   transferStatusColor,
   transferStatusLabel,
 } from '@/utils/transfer-status';
@@ -79,17 +81,26 @@ export function ContentHistoryRow({
   const deleteBusy = busy === `delete:${entry.id}`;
   const pinBusy = busy === `pin:${entry.id}`;
   const category = contentCategoryOf(entry);
-  const deliveryPeers = entry.kind === 'file' && entry.direction === 'out'
+  const deliveryPeers = entry.direction === 'out'
     ? Object.values(entry.deliveryPeers ?? {})
     : [];
   const deliveredPeers = deliveryPeers.filter(peer => peer.state === 'delivered').length;
-  const fileStatusText = entry.kind === 'file' && entry.direction === 'out' && entry.deliveryState
+  const outgoingStatusText = entry.direction === 'out' && entry.deliveryState
     ? `${transferStatusLabel(t, entry.deliveryState, entry.deliveryReason)}${
         deliveryPeers.length > 1 && deliveredPeers > 0 && entry.deliveryState !== 'delivered'
           ? ` ${deliveredPeers}/${deliveryPeers.length}`
           : ''
       }`
     : '';
+  const incomingState = entry.direction === 'in'
+    ? entry.receiveState ?? (entry.kind === 'file' ? undefined : 'received')
+    : undefined;
+  const rowStatusText = entry.direction === 'in'
+    ? transferReceiveStatusLabel(t, incomingState)
+    : outgoingStatusText;
+  const rowStatusColor = entry.direction === 'in'
+    ? transferReceiveStatusColor(incomingState)
+    : transferStatusColor(entry.deliveryState);
 
   const title = isFile
     ? entry.name || t('common:unnamed-file')
@@ -222,17 +233,17 @@ export function ContentHistoryRow({
           <Text style={styles.source} numberOfLines={1}>
             {directionLabel}
           </Text>
-          {fileStatusText ? (
+          {rowStatusText ? (
             <>
               <Text style={styles.dot}>·</Text>
               <Text
-                testID={`content-file-status-${entry.id}`}
+                testID={`content-row-status-${entry.id}`}
                 style={[
                   styles.transferStatus,
-                  {color: transferStatusColor(entry.deliveryState)},
+                  {color: rowStatusColor},
                 ]}
                 numberOfLines={1}>
-                {fileStatusText}
+                {rowStatusText}
               </Text>
             </>
           ) : null}

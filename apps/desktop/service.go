@@ -844,11 +844,7 @@ func (a *DesktopApp) GetHistory(query HistoryQuery) ([]HistoryEvent, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HistoryEvent, 0, len(events))
-	for _, ev := range events {
-		out = append(out, toHistoryEvent(ev))
-	}
-	return out, nil
+	return a.historyEventViews(context.Background(), events), nil
 }
 
 func toHistoryEvent(ev localstore.Event) HistoryEvent {

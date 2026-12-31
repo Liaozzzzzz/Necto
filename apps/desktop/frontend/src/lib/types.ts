@@ -82,6 +82,11 @@ export interface HistoryEvent {
   sent_by_user?: boolean;
   /** True when at least one device delivery exists for this clipboard event. */
   sent_to_device?: boolean;
+  /** Outgoing clipboard item summary across logical recipients. */
+  delivery_state?: DeliveryOutcome;
+  delivery_reason?: string;
+  delivery_total?: number;
+  delivery_delivered?: number;
   sensitive?: boolean;
   sensitive_rule?: string;
   degraded_from?: number;

@@ -57,6 +57,31 @@ export function transferStatusColor(state: TransferStatus | undefined): string {
   return C.muted;
 }
 
+/** Labels for the receiver side. The receiver has one file state, not counts. */
+export function transferReceiveStatusLabel(
+  t: Translate,
+  state: HistoryEntry['receiveState'],
+): string {
+  switch (state) {
+    case 'received':
+      return t('pages-history:components.content-detail.index.received');
+    case 'declined':
+      return t('pages-history:components.content-detail.index.receiver-declined');
+    case 'cancelled':
+      return t('pages-history:components.content-detail.index.cancelled');
+    case 'failed':
+      return t('pages-history:components.content-detail.index.send-failed');
+    default:
+      return t('pages-history:components.content-detail.index.receiving');
+  }
+}
+
+export function transferReceiveStatusColor(state: HistoryEntry['receiveState']): string {
+  if (state === 'received') return C.accent;
+  if (state === 'declined' || state === 'cancelled' || state === 'failed') return C.danger;
+  return C.gold;
+}
+
 export function deliveryReasonText(
   t: (key: string) => string,
   reason?: string,

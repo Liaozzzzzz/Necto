@@ -106,6 +106,60 @@ func (a *DesktopApp) GetEventDeliveries(eventID string) ([]desktopDelivery, erro
 	return out, nil
 }
 
+// clipboardDeliverySummary computes the list-view summary for one clipboard
+// event without shipping its full per-peer ledger. The same logical-recipient
+// rules are used by the Android projection.
+func (a *DesktopApp) clipboardDeliverySummary(
+	ctx context.Context,
+	eventID string,
+) (deliveryListSummary, bool) {
+	u, err := uuid.Parse(eventID)
+	if err != nil {
+		return deliveryListSummary{}, false
+	}
+	rows, err := a.store.DeliveriesForEvent(ctx, u[:])
+	if err != nil || len(rows) == 0 {
+		return deliveryListSummary{}, false
+	}
+	byPeer := make(map[string][]localstore.Delivery)
+	for _, row := range rows {
+		key := string(row.PeerID)
+		byPeer[key] = append(byPeer[key], row)
+	}
+	peers := make(map[string]DesktopDeliveryPeer, len(byPeer))
+	for key, group := range byPeer {
+		peer := aggregateDeliveryCopies(hexID(group[0].PeerID), "", group)
+		peers[key] = DesktopDeliveryPeer{
+			State: peer.State, Reason: peer.Reason,
+			UpdatedAtMs: peer.UpdatedAtMs, RetryCount: peer.RetryCount,
+			Copies: peer.Copies,
+		}
+	}
+	return aggregateDeliveryPeerSummary(peers), true
+}
+
+// historyEventViews adds the lightweight list-view delivery summary to
+// clipboard events. Only events with delivery rows pay for an extra query.
+func (a *DesktopApp) historyEventViews(
+	ctx context.Context,
+	events []localstore.Event,
+) []HistoryEvent {
+	out := make([]HistoryEvent, 0, len(events))
+	for _, event := range events {
+		view := toHistoryEvent(event)
+		if event.SentToDevice {
+			if summary, ok := a.clipboardDeliverySummary(ctx, event.ID); ok {
+				view.DeliveryState = summary.State
+				view.DeliveryReason = summary.Reason
+				view.DeliveryTotal = summary.Total
+				view.DeliveryDelivered = summary.Delivered
+			}
+		}
+		out = append(out, view)
+	}
+	return out
+}
+
 // chooseDeliveryRoute exposes the best currently-known route for a recipient.
 // Connected LAN is preferred over connected server relay, then LAN discovery.
 func chooseDeliveryRoute(routes []desktopDeviceRoute) (string, string) {
@@ -219,9 +273,5 @@ func (a *DesktopApp) GetHistorySentTo(peerID string, limit int) ([]HistoryEvent,
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HistoryEvent, 0, len(events))
-	for _, event := range events {
-		out = append(out, toHistoryEvent(event))
-	}
-	return out, nil
+	return a.historyEventViews(context.Background(), events), nil
 }

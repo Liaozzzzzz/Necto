@@ -62,6 +62,7 @@
 - **已取消 / 已过期 / 已跳过**：灰色终态，与失败区分。
 - 以下为两端口径共享的状态语义（不是某个 UI 文件独立计算）。发送侧先按**逻辑收件人**合并 group copy：任意一份已送达即该收件人已送达；否则任意一份 sending 即 sending，否则仍是 pending。再按收件人计算列表摘要：有 sending 为发送中，只有 pending 为待发送，全部 delivered 为已送达，部分已送达且其余终态为 `partial_delivered`（部分送达）；没有已送达时保留 failed > declined > cancelled > rejected > skipped 的终态优先级。列表在有多个收件人时显示 `已送达数/收件人数`，不为每个 group copy 重复计数。
   接收侧没有收件人计数聚合：每个逻辑内容项只有一个来源和一个本地文件，多个 group copy 只做同源去重。聚合原因必须使用与聚合状态匹配的那一条，不能拿代表副本的 `error` 顶替。
+  这套发送摘要和接收单状态同时用于文件与剪贴板等非文件内容；列表只在有多个逻辑收件人且已产生送达结果时显示 `x/y`。
 - 桌面端 `DeliveryAcked` 来自接收方的应用级 `ClipAck(AckApplied)`，`DeliveryStored` 来自
   `ClipAck(AckStored)`，两者都应显示“已送达”；只有 `DeliverySent` 表示“发送中”。
   不能把服务器队列回执当成最终送达，也不能把已确认的 `Acked` 继续显示为发送中。

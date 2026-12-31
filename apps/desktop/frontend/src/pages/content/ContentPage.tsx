@@ -1011,24 +1011,41 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                   const rowColor =
                     rowCategory === "color" && row.type === "clip" ? row.event.preview.trim() : "";
                   const fileStatus = row.type === "file" ? fileOutcome(row.item) : undefined;
-                  const fileStatusLabel = row.type === "file" && fileStatus
-                    ? awaitingConfirmation(row.item)
+                  const rowStatus = row.type === "file"
+                    ? fileStatus
+                    : direction === "received"
+                      ? "received"
+                      : direction === "sent"
+                        ? row.event.delivery_state
+                        : undefined;
+                  const rowStatusLabel = rowStatus
+                    ? row.type === "file" && awaitingConfirmation(row.item)
                       ? tr("pages-file-history-page:waiting-for-confirmation")
-                      : outcomeMeta(fileStatus).label
+                      : outcomeMeta(rowStatus).label
                     : "";
                   const fileCounts = row.type === "file" ? fileDeliveryCounts(row.item) : undefined;
-                  const fileCountText = fileCounts
-                    ? `${fileCounts.delivered}/${fileCounts.total}`
+                  const clipCounts = row.type === "clip" && direction === "sent" &&
+                    (row.event.delivery_total ?? 0) > 1 &&
+                    (row.event.delivery_delivered ?? 0) > 0 &&
+                    (row.event.delivery_delivered ?? 0) < (row.event.delivery_total ?? 0)
+                    ? {delivered: row.event.delivery_delivered ?? 0, total: row.event.delivery_total ?? 0}
+                    : undefined;
+                  const rowCounts = row.type === "file" ? fileCounts : clipCounts;
+                  const rowCountText = rowCounts
+                    ? `${rowCounts.delivered}/${rowCounts.total}`
                     : "";
-                  const fileStatusAriaLabel = fileCounts
-                    ? fileStatus === "partial_delivered"
+                  const rowStatusAriaLabel = rowCounts
+                    ? rowStatus === "partial_delivered"
                       ? tr("pages-file-history-page:delivered-count", {
-                          0: fileCounts.delivered, 1: fileCounts.total,
+                          0: rowCounts.delivered, 1: rowCounts.total,
                         })
-                      : `${fileStatusLabel}，${tr("pages-file-history-page:delivered-count", {
-                          0: fileCounts.delivered, 1: fileCounts.total,
+                      : `${rowStatusLabel}，${tr("pages-file-history-page:delivered-count", {
+                          0: rowCounts.delivered, 1: rowCounts.total,
                         })}`
-                    : fileStatusLabel;
+                    : rowStatusLabel;
+                  const rowStatusInFlight = row.type === "file"
+                    ? fileIsInFlight(row.item)
+                    : rowStatus === "pending" || rowStatus === "sending";
                   return (
                     <li
                       key={row.key}
@@ -1082,18 +1099,18 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                   textClassName="text-[13px] leading-[21px] text-ink-soft"
                                 />
                               </span>
-                              {row.type === "file" && fileStatus && (
+                              {rowStatus && (
                                 <span
                                   className={cn(
                                     "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                                    outcomeMeta(fileStatus).className,
+                                    outcomeMeta(rowStatus).className,
                                   )}
-                                  aria-label={fileStatusAriaLabel}
-                                  data-testid={`content-file-status-${row.key}`}
+                                  aria-label={rowStatusAriaLabel}
+                                  data-testid={`content-row-status-${row.key}`}
                                 >
-                                  <span className={cn("size-1.5 rounded-full bg-current", fileIsInFlight(row.item) && "animate-pulse-dot")} />
-                                  {fileStatusLabel}
-                                  {fileCountText ? <span className="tabular-nums">{fileCountText}</span> : null}
+                                  <span className={cn("size-1.5 rounded-full bg-current", rowStatusInFlight && "animate-pulse-dot")} />
+                                  {rowStatusLabel}
+                                  {rowCountText ? <span className="tabular-nums">{rowCountText}</span> : null}
                                 </span>
                               )}
                             </span>

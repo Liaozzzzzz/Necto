@@ -18,6 +18,10 @@ export namespace main {
 	    degraded_from?: number;
 	    sent_by_user?: boolean;
 	    sent_to_device?: boolean;
+	    delivery_state?: string;
+	    delivery_reason?: string;
+	    delivery_total?: number;
+	    delivery_delivered?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoryEvent(source);
@@ -42,6 +46,10 @@ export namespace main {
 	        this.degraded_from = source["degraded_from"];
 	        this.sent_by_user = source["sent_by_user"];
 	        this.sent_to_device = source["sent_to_device"];
+	        this.delivery_state = source["delivery_state"];
+	        this.delivery_reason = source["delivery_reason"];
+	        this.delivery_total = source["delivery_total"];
+	        this.delivery_delivered = source["delivery_delivered"];
 	    }
 	}
 	export class CaptureResult {
@@ -664,6 +672,10 @@ export namespace main {
 	    degraded_from?: number;
 	    sent_by_user?: boolean;
 	    sent_to_device?: boolean;
+	    delivery_state?: string;
+	    delivery_reason?: string;
+	    delivery_total?: number;
+	    delivery_delivered?: number;
 	    text: string;
 	    content_base64?: string;
 	    files?: HistoryFile[];
@@ -692,6 +704,10 @@ export namespace main {
 	        this.degraded_from = source["degraded_from"];
 	        this.sent_by_user = source["sent_by_user"];
 	        this.sent_to_device = source["sent_to_device"];
+	        this.delivery_state = source["delivery_state"];
+	        this.delivery_reason = source["delivery_reason"];
+	        this.delivery_total = source["delivery_total"];
+	        this.delivery_delivered = source["delivery_delivered"];
 	        this.text = source["text"];
 	        this.content_base64 = source["content_base64"];
 	        this.files = this.convertValues(source["files"], HistoryFile);

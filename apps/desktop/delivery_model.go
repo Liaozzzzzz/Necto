@@ -118,13 +118,13 @@ func aggregateDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string,
 	for _, key := range keys {
 		states = append(states, copies[key])
 	}
-	var sending, failed, declined, cancelled, rejected, skipped, delivered bool
+	var pending, sending, failed, declined, cancelled, rejected, skipped, delivered bool
 	expired := 0
 	var failedReason, declinedReason, cancelledReason, rejectedReason string
 	for _, copy := range states {
 		switch copy.State {
 		case "", "pending":
-			return "pending", ""
+			pending = true
 		case "sending":
 			sending = true
 		case "expired":
@@ -153,10 +153,21 @@ func aggregateDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string,
 			skipped = true
 		case "delivered":
 			delivered = true
+		case "partial_delivered":
+			delivered = true
 		}
+	}
+	// Group copies are redundant fallback routes for one recipient. A success
+	// on any copy means that recipient already has the content; it must not be
+	// hidden by a failed/expired copy from another group.
+	if delivered {
+		return "delivered", ""
 	}
 	if sending {
 		return "sending", ""
+	}
+	if pending {
+		return "pending", ""
 	}
 	if expired > 0 && expired < len(states) {
 		return "partial_expired", "partial_expired"
@@ -176,11 +187,8 @@ func aggregateDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string,
 	if rejected {
 		return "rejected", rejectedReason
 	}
-	if skipped && !delivered {
+	if skipped {
 		return "skipped", ""
-	}
-	if delivered {
-		return "delivered", ""
 	}
 	return "skipped", ""
 }
@@ -188,46 +196,6 @@ func aggregateDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string,
 func finishDeliveryPeerAggregate(peer DesktopDeliveryPeer) DesktopDeliveryPeer {
 	state, reason := aggregateDeliveryCopyStates(peer.Copies)
 	peer.State, peer.Reason = state, reason
-	for _, copyState := range peer.Copies {
-		if copyState.RetryCount > peer.RetryCount {
-			peer.RetryCount = copyState.RetryCount
-		}
-		if copyState.UpdatedAtMs > peer.UpdatedAtMs {
-			peer.UpdatedAtMs = copyState.UpdatedAtMs
-		}
-	}
-	return peer
-}
-
-// aggregateFileDeliveryCopyStates applies the file-specific recipient rule:
-// copies in different groups are redundant fallback routes, not independent
-// deliverables. Any delivered copy wins; otherwise active work stays active.
-func aggregateFileDeliveryCopyStates(copies map[string]DesktopDeliveryCopy) (string, string) {
-	if len(copies) == 0 {
-		return "skipped", ""
-	}
-	keys := make([]string, 0, len(copies))
-	for key := range copies {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	sending := false
-	for _, key := range keys {
-		switch copies[key].State {
-		case "delivered":
-			return "delivered", ""
-		case "sending":
-			sending = true
-		}
-	}
-	if sending {
-		return "sending", ""
-	}
-	return aggregateDeliveryCopyStates(copies)
-}
-
-func finishFileDeliveryPeerAggregate(peer DesktopDeliveryPeer) DesktopDeliveryPeer {
-	peer.State, peer.Reason = aggregateFileDeliveryCopyStates(peer.Copies)
 	for _, copyState := range peer.Copies {
 		if copyState.RetryCount > peer.RetryCount {
 			peer.RetryCount = copyState.RetryCount
@@ -277,26 +245,41 @@ func aggregateFileDeliveryTargets(targets []DesktopFileTarget) (string, string) 
 	return aggregateDeliveryCopyStates(copies)
 }
 
-// aggregateDeliveryPeersState mirrors the mobile app's aggregateDelivery:
-// flatten every peer's group copies, then apply the shared precedence.
-func aggregateDeliveryPeersState(peers map[string]DesktopDeliveryPeer) (string, string) {
+type deliveryListSummary struct {
+	State     string
+	Reason    string
+	Delivered int
+	Total     int
+}
+
+// aggregateDeliveryPeerSummary mirrors the mobile app's logical-recipient
+// content summary: one peer counts once, regardless of how many groups carry
+// the same clipboard event.
+func aggregateDeliveryPeerSummary(peers map[string]DesktopDeliveryPeer) deliveryListSummary {
 	if len(peers) == 0 {
-		return "", ""
+		return deliveryListSummary{}
 	}
-	flattened := make(map[string]DesktopDeliveryCopy)
+	targets := make([]DesktopFileTarget, 0, len(peers))
 	for peerKey, peer := range peers {
-		if len(peer.Copies) > 0 {
-			for groupKey, copyState := range peer.Copies {
-				flattened[peerKey+":"+groupKey] = copyState
-			}
-		} else {
-			flattened[peerKey] = DesktopDeliveryCopy{
-				State: peer.State, Reason: peer.Reason,
-				UpdatedAtMs: peer.UpdatedAtMs, RetryCount: peer.RetryCount,
-			}
+		state, reason := peer.State, peer.Reason
+		if state == "" && len(peer.Copies) > 0 {
+			state, reason = aggregateDeliveryCopyStates(peer.Copies)
+		}
+		targets = append(targets, DesktopFileTarget{PeerID: peerKey, State: state, Reason: reason})
+	}
+	state, reason := aggregateFileDeliveryTargets(targets)
+	delivered := 0
+	for _, target := range targets {
+		if target.State == "delivered" {
+			delivered++
 		}
 	}
-	return aggregateDeliveryCopyStates(flattened)
+	return deliveryListSummary{State: state, Reason: reason, Delivered: delivered, Total: len(targets)}
+}
+
+func aggregateDeliveryPeersState(peers map[string]DesktopDeliveryPeer) (string, string) {
+	summary := aggregateDeliveryPeerSummary(peers)
+	return summary.State, summary.Reason
 }
 
 func deliveryPeerViewFromRows(rows []localstore.Delivery) map[string]DesktopDeliveryPeer {
