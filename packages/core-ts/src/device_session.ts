@@ -421,6 +421,11 @@ export interface DeviceSessionConfig {
   onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   /** Live receiver progress for an accepted incoming file. */
   onFileProgress?: (progress: DeviceFileProgress) => void;
+  /**
+   * Shared active file-transfer state for every session in one runtime.
+   * Defaults to a state private to this session (standalone/test sessions).
+   */
+  fileState?: DeviceFileTransferState;
   /** Optional native chunk opener (decrypt + CID verification). */
   openIncomingChunk?: (input: IncomingFileChunkInput) => Promise<Uint8Array>;
   /** Optional native direct-peer receiving session (decrypt + write + hash). */
@@ -557,6 +562,8 @@ interface PendingAck {
 interface PendingFile {
   transferId: Uint8Array;
   groupId?: Uint8Array;
+  /** Session that owns this transfer's transport and promises. */
+  owner: DeviceSession;
   resolve: (done: FileDone) => void;
   reject: (err: Error) => void;
   /** Direct-peer transfers wait for FileAccept before streaming chunks. */
@@ -571,6 +578,8 @@ interface PendingFile {
 interface IncomingFile {
   transferId: Uint8Array;
   groupId?: Uint8Array;
+  /** Session that owns this transfer's transport and callbacks. */
+  owner: DeviceSession;
   sender: Uint8Array;
   offer: FileOffer;
   manifest?: Manifest;
@@ -588,6 +597,21 @@ interface IncomingFile {
     receivedChunks: number;
     receivedIndices?: Set<number>;
   };
+}
+
+/**
+ * Process-wide active file transfer state, shared by every DeviceSession in
+ * one MobileRuntime. The desktop Service keeps the same maps at service
+ * scope: a FileAccept/FileDone/FileCancel is looked up by transfer_id and is
+ * valid no matter which authenticated connection delivered it. The hub and
+ * direct DeviceSessions must therefore all reference the same instance,
+ * exactly like the desktop's single outgoingFiles/incomingFiles map.
+ */
+export class DeviceFileTransferState {
+  readonly pendingFiles = new Map<string, PendingFile>();
+  readonly incomingFiles = new Map<string, IncomingFile>();
+  /** FIFO queue shared by all sessions for the shared incoming limiter. */
+  readonly incomingQueue: string[] = [];
 }
 
 const DEFAULT_MAX_INCOMING_FILE_BYTES = 128 * 1024 * 1024;
@@ -714,6 +738,7 @@ export class DeviceSession {
   private readonly onFileReceived?: (record: DeviceFileRecord) => void | Promise<void>;
   private readonly onFileProgress?: (progress: DeviceFileProgress) => void;
   private readonly openIncomingChunk?: (input: IncomingFileChunkInput) => Promise<Uint8Array>;
+  private readonly incomingLimiterUnsubscribe: () => void;
   private readonly openIncomingFile?: (
     manifest: Uint8Array,
     groupKey: Uint8Array,
@@ -730,7 +755,7 @@ export class DeviceSession {
   private readonly autoAcceptFiles: boolean;
   private readonly incomingFileLimiter: IncomingFileLimiter;
   private autoApplyMaxAgeMs: number;
-  private readonly incomingQueue: string[] = [];
+  private readonly fileState: DeviceFileTransferState;
   private readonly incomingChunkSpool?: DeviceIncomingChunkSpool;
   private readonly onIncomingFilePlanned?: (event: IncomingFilePlannedEvent) => void | Promise<void>;
   private readonly onFileTargetDelivered?: (event: FileTargetDeliveredEvent) => void | Promise<void>;
@@ -765,8 +790,9 @@ export class DeviceSession {
   private seenMessages: string[];
   private seenEvents: string[];
   private readonly pendingAcks = new Map<string, PendingAck>();
-  private readonly pendingFiles = new Map<string, PendingFile>();
-  private readonly incomingFiles = new Map<string, IncomingFile>();
+  private get pendingFiles(): Map<string, PendingFile> { return this.fileState.pendingFiles; }
+  private get incomingFiles(): Map<string, IncomingFile> { return this.fileState.incomingFiles; }
+  private get incomingQueue(): string[] { return this.fileState.incomingQueue; }
   /** Outstanding application-level Ping nonces waiting for their Pong. */
   private readonly pongWaiters = new Map<string, {
     resolve: () => void;
@@ -817,9 +843,10 @@ export class DeviceSession {
     // Concurrency is process-wide (one shared limiter for every hub/direct
     // session); the config number only seeds a standalone limiter for tests.
     const incomingLimit = Number(config.maxConcurrentIncomingFiles ?? 0);
+    this.fileState = config.fileState ?? new DeviceFileTransferState();
     this.incomingFileLimiter = config.incomingFileLimiter ??
       new IncomingFileLimiter(Number.isFinite(incomingLimit) && incomingLimit > 0 ? Math.floor(incomingLimit) : 0);
-    this.incomingFileLimiter.subscribe(() => this.pumpIncomingFiles());
+    this.incomingLimiterUnsubscribe = this.incomingFileLimiter.subscribe(() => this.pumpIncomingFiles());
     const maxAge = Number(config.autoApplyMaxAgeMs ?? 0);
     this.autoApplyMaxAgeMs = Number.isFinite(maxAge) && maxAge > 0 ? Math.floor(maxAge) : 0;
     this.incomingChunkSpool = config.incomingChunkSpool;
@@ -1570,9 +1597,6 @@ export class DeviceSession {
         throw new DeviceSessionError("device: direct peer does not advertise FILE_DROP");
       }
     }
-    if (this.pendingFiles.size > 0) {
-      throw new DeviceSessionError("device: another file transfer is in progress");
-    }
     const now = options.fileCreatedAtMs ?? this.now();
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
@@ -1657,6 +1681,7 @@ export class DeviceSession {
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
       resolveAccept, rejectAccept, peer: this.directPeer ? this.hub.deviceId.slice() : undefined,
+      owner: this,
     });
     const ensureNotAborted = (): void => {
       if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
@@ -1698,6 +1723,9 @@ export class DeviceSession {
             completed = await withTimeout(outcome, stallTimeoutMs, "FileDone");
             break;
           } catch (err) {
+            // A remote decline/cancel is terminal; never re-offer the file
+            // just because the receiver deliberately ended the transfer.
+            if (err instanceof DeviceSessionError && err.terminal) throw err;
             if (attempt >= retries) throw err;
             // Ask the receiver for a fresh FileAccept.have. The receiver
             // keeps already-open chunks for the same transfer_id and manifest.
@@ -1777,9 +1805,6 @@ export class DeviceSession {
     if (typeof this.transport.sendChunkFrame !== "function") {
       throw new DeviceSessionError("device: transport cannot upload chunks");
     }
-    if (this.pendingFiles.size > 0) {
-      throw new DeviceSessionError("device: another file transfer is in progress");
-    }
     const manifest = decodeManifest(manifestBytes);
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
@@ -1816,7 +1841,7 @@ export class DeviceSession {
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), groupId: groupId.slice(),
       resolve: resolveOutcome, reject: rejectOutcome,
-      resolveAccept, rejectAccept,
+      resolveAccept, rejectAccept, owner: this,
     });
     try {
       const offerBody = encodeFileOffer(offer);
@@ -1915,9 +1940,6 @@ export class DeviceSession {
     if (this.directPeer || (options.uploadPolicy ?? this.defaultUploadPolicy) === "lazy") {
       throw new DeviceSessionError("device: streaming file send requires an eager hub upload");
     }
-    if (this.pendingFiles.size > 0) {
-      throw new DeviceSessionError("device: another file transfer is in progress");
-    }
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new DeviceSessionError("device: invalid file size");
     }
@@ -1940,6 +1962,7 @@ export class DeviceSession {
     outcome.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+      owner: this,
     });
     const refs: ChunkRef[] = [];
     let offset = 0;
@@ -2056,9 +2079,6 @@ export class DeviceSession {
     if (this.directPeer) {
       return this.sendPreparedFileDirect(open, name, options);
     }
-    if (this.pendingFiles.size > 0) {
-      throw new DeviceSessionError("device: another file transfer is in progress");
-    }
     const now = options.fileCreatedAtMs ?? this.now();
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
@@ -2078,6 +2098,7 @@ export class DeviceSession {
     outcome.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+      owner: this,
     });
     let prepared: PreparedFileChunks | undefined;
     let uploadedBytes = 0;
@@ -2232,9 +2253,6 @@ export class DeviceSession {
     if (peer && (Number(peer.capabilities) & DeviceCapabilities.FileDrop) === 0) {
       throw new DeviceSessionError("device: direct peer does not advertise FILE_DROP");
     }
-    if (this.pendingFiles.size > 0) {
-      throw new DeviceSessionError("device: another file transfer is in progress");
-    }
     // Retries reuse the same transfer id; the manifest timestamp must stay
     // fixed too or its digest changes and the receiver rejects the resumed
     // offer as different immutable metadata.
@@ -2269,7 +2287,7 @@ export class DeviceSession {
     this.pendingFiles.set(transferKey, {
       transferId: transferId.slice(), groupId: groupId.slice(),
       resolve: resolveOutcome, reject: rejectOutcome,
-      resolveAccept, rejectAccept, peer: this.hub.deviceId.slice(),
+      resolveAccept, rejectAccept, peer: this.hub.deviceId.slice(), owner: this,
     });
     let remoteCancelError: Error | undefined;
     const uploadAbort = new AbortController();
@@ -2442,6 +2460,7 @@ export class DeviceSession {
   cancelFile(transferId: Uint8Array): boolean {
     const key = hexBytes(transferId);
     const pending = this.pendingFiles.get(key);
+    if (pending && pending.owner !== this) return pending.owner.cancelFile(transferId);
     if (pending) {
       const peer = pending.peer ?? this.hub.deviceId;
       this.pendingFiles.delete(key);
@@ -2454,6 +2473,7 @@ export class DeviceSession {
       return true;
     }
     const incoming = this.incomingFiles.get(key);
+    if (incoming && incoming.owner !== this) return incoming.owner.cancelFile(transferId);
     if (incoming) {
       this.forgetIncoming(key);
       this.pumpIncomingFiles();
@@ -2470,7 +2490,13 @@ export class DeviceSession {
   async declineIncomingFile(transferId: Uint8Array): Promise<boolean> {
     const key = hexBytes(transferId);
     const incoming = this.incomingFiles.get(key);
-    if (!incoming || incoming.finalizing) return false;
+    if (!incoming) return false;
+    // The shared state lets the UI find the transfer from any session, but
+    // the peer reply must go over the owning connection. Delegating here
+    // keeps the PC-style global lookup without sending FileCancel on an
+    // unrelated transport.
+    if (incoming.owner !== this) return incoming.owner.declineIncomingFile(transferId);
+    if (incoming.finalizing) return false;
     await this.failIncoming(incoming, CancelReason.Rejected, "declined");
     return true;
   }
@@ -2609,7 +2635,7 @@ export class DeviceSession {
         this.handleFileDone(opened.msgBytes, env.sender);
         return;
       case MessageTypes.FileCancel:
-        this.handleFileCancel(opened.msgBytes);
+        this.handleFileCancel(opened.msgBytes, env.sender);
         return;
       case MessageTypes.ItemState: {
         const state = decodeItemState(opened.msgBytes);
@@ -2934,6 +2960,10 @@ export class DeviceSession {
   /** Remove an incoming transfer from the map and wait queue (caller pumps slots). */
   private forgetIncoming(keyHex: string): void {
     const state = this.incomingFiles.get(keyHex);
+    if (state && state.owner !== this) {
+      state.owner.forgetIncoming(keyHex);
+      return;
+    }
     if (state?.started) this.incomingFileLimiter?.release(state);
     this.incomingFiles.delete(keyHex);
     const queued = this.incomingQueue.indexOf(keyHex);
@@ -2948,6 +2978,10 @@ export class DeviceSession {
     phase: DeviceFileProgress["phase"],
     reason?: string,
   ): void {
+    if (state.owner !== this) {
+      state.owner.emitFileProgress(state, phase, reason);
+      return;
+    }
     if (!this.onFileProgress) return;
     let receivedBytes = state.native?.receivedBytes ?? 0;
     let receivedChunks = state.native?.receivedChunks ?? 0;
@@ -3017,11 +3051,14 @@ export class DeviceSession {
       if (!this.groupKeyMap(env.groupId)?.has(env.epoch)) return;
       state = {
         transferId: offer.transferId.slice(), groupId: env.groupId.slice(), sender: env.sender.slice(), offer,
-        chunks: new Map(), finalizing: false,
+        chunks: new Map(), finalizing: false, owner: this,
       };
       this.incomingFiles.set(keyHex, state);
     } else {
       state.offer = offer;
+      // A retry can arrive on a fresh connection. The state is shared, so
+      // move ownership to the connection that can still answer this peer.
+      state.owner = this;
     }
     if (offer.mode === 0 && (!offer.fileKey || !offer.contentId)) {
       await this.rejectIncoming(state, "unsupported");
@@ -3249,7 +3286,7 @@ export class DeviceSession {
         const state = this.incomingFiles.get(key);
         if (!state || state.started || !state.manifest) continue;
         next = state;
-        if (!this.incomingFileLimiter.tryAcquire(next)) {
+        if (!next.owner.incomingFileLimiter.tryAcquire(next)) {
           this.incomingQueue.unshift(key);
           return;
         }
@@ -3259,9 +3296,9 @@ export class DeviceSession {
       next.started = true;
       if (next.pendingDirectAccept) {
         next.pendingDirectAccept = false;
-        void this.acceptQueuedDirect(next);
-      } else if (!this.directPeer) {
-        this.sendMissingChunkRequests(next);
+        void next.owner.acceptQueuedDirect(next);
+      } else if (!next.owner.directPeer) {
+        next.owner.sendMissingChunkRequests(next);
       }
     }
   }
@@ -3510,10 +3547,22 @@ export class DeviceSession {
     })).catch(err => this.noteError(err));
   }
 
-  private handleFileCancel(msgBytes: Uint8Array): void {
+  private handleFileCancel(msgBytes: Uint8Array, sender: Uint8Array): void {
     const cancel: FileCancel = decodeFileCancel(msgBytes);
-    const pending = this.pendingFiles.get(hexBytes(cancel.transferId));
+    this.applyFileCancel(cancel, sender);
+  }
+
+  /**
+   * Apply an authenticated peer's FileCancel to the shared active transfer
+   * state. The transfer may have been started on another connection; looking
+   * it up by transfer_id matches the desktop Service's global maps.
+   */
+  applyFileCancel(cancel: FileCancel, sender?: Uint8Array): boolean {
+    let handled = false;
+    const key = hexBytes(cancel.transferId);
+    const pending = this.pendingFiles.get(key);
     if (pending) {
+      handled = true;
       // Name the receiver-reported failure in the message too: hosts persist
       // the string reason and must not turn checksum/storage/timeout cancels
       // into a user cancellation.
@@ -3531,13 +3580,14 @@ export class DeviceSession {
       pending.rejectAccept?.(error);
       pending.onRemoteCancel?.(error);
     }
-    const key = hexBytes(cancel.transferId);
     const incoming = this.incomingFiles.get(key);
-    if (incoming) {
+    if (incoming && (!sender || equalBytes(incoming.sender, sender))) {
+      handled = true;
       this.emitFileProgress(incoming, "cancelled", "sender_cancelled");
       this.forgetIncoming(key);
       this.pumpIncomingFiles();
     }
+    return handled;
   }
 
   private async handleNotificationPut(env: Envelope, msgBytes: Uint8Array): Promise<void> {
@@ -3747,12 +3797,16 @@ export class DeviceSession {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.flushTimer = null;
     this.pingTimer = null;
+    this.incomingLimiterUnsubscribe();
     try { this.transport.close(); } catch { /* best effort */ }
     const stopped = () => new DeviceSessionError("device: session stopped");
     for (const waiter of [...this.pendingAcks.values()]) waiter.reject(stopped());
     this.pendingAcks.clear();
-    for (const pending of [...this.pendingFiles.values()]) pending.reject(stopped());
-    this.pendingFiles.clear();
+    for (const [key, pending] of [...this.pendingFiles]) {
+      if (pending.owner !== this) continue;
+      pending.reject(stopped());
+      this.pendingFiles.delete(key);
+    }
     for (const waiter of [...this.pongWaiters.values()]) {
       clearTimeout(waiter.timer);
       waiter.reject(stopped());
@@ -3761,13 +3815,22 @@ export class DeviceSession {
     if (this.loopPromise) {
       try { await this.loopPromise; } catch { /* already reported */ }
     }
-    for (const state of this.incomingFiles.values()) {
+    for (const [key, state] of [...this.incomingFiles]) {
+      if (state.owner !== this) continue;
       this.emitFileProgress(state, "cancelled");
+      if (state.started) this.incomingFileLimiter.release(state);
       if (state.native && this.closeIncomingFile) {
         void this.closeIncomingFile(state.native.handle).catch(() => undefined);
       }
+      this.incomingFiles.delete(key);
     }
-    this.incomingFiles.clear();
+    // Drop queue entries for this session's removed transfers; other
+    // sessions' entries stay in the shared queue.
+    for (let index = this.incomingQueue.length - 1; index >= 0; index -= 1) {
+      if (!this.incomingFiles.has(this.incomingQueue[index])) {
+        this.incomingQueue.splice(index, 1);
+      }
+    }
     for (const key of this.keys.values()) key.fill(0);
     this.keys.clear();
     this.keyReceivedAt.clear();

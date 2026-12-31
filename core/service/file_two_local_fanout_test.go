@@ -184,3 +184,67 @@ func TestFileFanOutHonorsMaxConcurrentOutgoing(t *testing.T) {
 		t.Fatalf("peak concurrent outgoing dispatches = %d, want 1", peak.Load())
 	}
 }
+
+func TestLocalFileWithoutLANAddressSchedulesRetry(t *testing.T) {
+	h := newTestHub(t)
+	ctx := context.Background()
+	aID, bID := newIdentity(t), newIdentity(t)
+	sharedKey := bytes.Repeat([]byte{0x7a}, 32)
+	var endpoint atomic.Value
+	endpoint.Store("")
+	a := newDevice(t, h, aID, nil, sharedKey, func(o *Options) {
+		o.FileRetryInterval = 10 * time.Millisecond
+		o.LANFileEndpoint = func(peerID []byte) string {
+			if bytes.Equal(peerID, bID.DeviceID) {
+				return endpoint.Load().(string)
+			}
+			return ""
+		}
+	})
+	localGroup := bytes.Repeat([]byte{0x7b}, 16)
+	localKey := bytes.Repeat([]byte{0x7c}, 32)
+	addPairGroup(t, a.ls, localGroup, localKey, aID, bID)
+	a.svc.keys = GroupKeyRing{
+		hex.EncodeToString(h.rt.GroupID()): {h.rt.Epoch(): sharedKey},
+		hex.EncodeToString(localGroup):     {1: localKey},
+	}
+	if err := a.svc.refreshGroups(ctx); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "wait-lan.bin")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("wait"), 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dialed := make(chan struct{}, 1)
+	oldDial := dialLANFileClient
+	t.Cleanup(func() { dialLANFileClient = oldDial })
+	dialLANFileClient = func(context.Context, *identity.Identity, localstore.Peer, string) (lanFileClient, error) {
+		select {
+		case dialed <- struct{}{}:
+		default:
+		}
+		return nil, errors.New("test dial failure")
+	}
+
+	tid, err := a.svc.SendFile(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := a.ls.GetFileTarget(ctx, tid, bID.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.State != localstore.FileTargetPending || target.NextTryMs <= 0 || target.RetryCount != 0 {
+		// Before the fix the row was left with next_try_ms=0 and the due-only
+		// periodic retry never looked at it again.
+		t.Fatalf("local target without a LAN address was not scheduled: %+v", target)
+	}
+	endpoint.Store("192.0.2.55:4433")
+	time.Sleep(20 * time.Millisecond)
+	a.svc.retryDuePreparedFileTargets(ctx, true)
+	select {
+	case <-dialed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduled local target did not retry after a LAN address appeared")
+	}
+}

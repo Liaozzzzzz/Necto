@@ -218,8 +218,22 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 				remaining = s.tryPreparedFileLAN(ctx, keyID, tg, out, remaining)
 				if tg.Kind != localstore.GroupShared {
 					// A local-pair copy has no hub route. Targets without a LAN
-					// endpoint or with a recoverable LAN failure stay pending for
-					// the next reconnect/attempt.
+					// endpoint stay pending but must be scheduled: the due-only
+					// ticker skips rows with next_try_ms=0 forever. Recoverable
+					// failures already carry their own backoff deadline.
+					nowMs := s.now().UnixMilli()
+					scheduled := false
+					for _, peerID := range remaining {
+						target, targetErr := s.store.GetFileTarget(ctx, tid, peerID)
+						if targetErr != nil || target.State != localstore.FileTargetPending ||
+							target.Route != "" || target.NextTryMs != 0 {
+							continue
+						}
+						scheduled = s.scheduleLocalLANWait(ctx, target, nowMs) || scheduled
+					}
+					if scheduled && s.onTransferChanged != nil {
+						s.onTransferChanged()
+					}
 					return
 				}
 			}

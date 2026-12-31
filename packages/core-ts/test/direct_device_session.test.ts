@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHUNKER_FASTCDC, COMPRESS_NONE, CancelReason, DeviceSession, DeviceSessionError, SealedKind, blobId, decodeChunkFrame,
+  CHUNKER_FASTCDC, COMPRESS_NONE, CancelReason, DeviceFileTransferState, DeviceSession, DeviceSessionError, SealedKind, blobId, decodeChunkFrame,
   decodeEnvelope, decodeFileOffer, decodeManifest, encodeChunkFrame, encodeControl,
-  encodeManifest, fastCdcSplit, openChunk, openEnvelope, sealChunk,
+  encodeFileCancel, encodeManifest, fastCdcSplit, openChunk, openEnvelope, sealChunk,
   type DeviceClipRecord, type DeviceFileRecord, type DeviceIncomingChunkSpool, type DevicePeerRecord,
   type MemberTransport, type PreparedFileChunks, type PreparedFileContext,
   type SealedMessage,
@@ -832,5 +832,221 @@ describe("DeviceSession direct peer mode", () => {
     });
     await a.stop();
     await b.stop();
+  });
+
+  it("shares one active file state across separate DeviceSessions", async () => {
+    const aId = generateIdentity(counterRandom(101));
+    const bId = generateIdentity(counterRandom(111));
+    const cId = generateIdentity(counterRandom(121));
+    const groupId = new Uint8Array(16).fill(0x2c);
+    const key = new Uint8Array(32).fill(19);
+    const sharedState = new DeviceFileTransferState();
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(112), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      fileState: sharedState,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(122), nowMs: () => 1_766_000_600_000, capabilities: 41,
+    });
+    // A second session for the same device (like the hub session beside a LAN
+    // session in MobileRuntime) must see the exact same pending transfer.
+    const otherTransport = new MemoryTransport(cId.deviceId, cId.ed25519Public);
+    const other = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: cId.deviceId, ed25519Public: cId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(cId)], transport: otherTransport,
+      directPeer: true, random: counterRandom(132), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      fileState: sharedState,
+    });
+    a.start();
+    b.start();
+    aTransport.dropChunkFrames = 1000;
+    let transferId: Uint8Array | undefined;
+    const sending = a.sendFile(new Uint8Array(300 << 10), "shared-state.bin", {
+      timeoutMs: 3000,
+      onFilePlanned: (plan) => { transferId = plan.transferId.slice(); },
+    });
+    const deadline = Date.now() + 1000;
+    while ((!transferId || !a.isSendingFile) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(transferId).toBeDefined();
+    expect(other.isSendingFile).toBe(true);
+    (other as unknown as {
+      handleFileCancel(msgBytes: Uint8Array, sender: Uint8Array): void;
+    }).handleFileCancel(
+      encodeFileCancel({transferId: transferId!, reason: CancelReason.Rejected}),
+      bId.deviceId,
+    );
+    let caught: unknown;
+    try {
+      await sending;
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DeviceSessionError);
+    expect(caught).toMatchObject({terminal: true, cancelReason: CancelReason.Rejected});
+    await a.stop();
+    await other.stop();
+    await b.stop();
+  });
+
+  it("applies a forwarded FileCancel to a pending direct send", async () => {
+    const aId = generateIdentity(counterRandom(141));
+    const bId = generateIdentity(counterRandom(151));
+    const groupId = new Uint8Array(16).fill(0x2d);
+    const key = new Uint8Array(32).fill(20);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(152), nowMs: () => 1_766_000_600_000, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(162), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      onFileReceived: () => undefined,
+    });
+    a.start();
+    b.start();
+    aTransport.dropChunkFrames = 1000;
+    let transferId: Uint8Array | undefined;
+    const sending = a.sendFile(new Uint8Array(300 << 10), "forwarded-cancel.bin", {
+      timeoutMs: 3000,
+      onFilePlanned: (plan) => { transferId = plan.transferId.slice(); },
+    });
+    const deadline = Date.now() + 1000;
+    while ((!transferId || !a.isSendingFile) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(transferId).toBeDefined();
+    expect(a.applyFileCancel({transferId: transferId!, reason: CancelReason.Rejected}, bId.deviceId)).toBe(true);
+    let caught: unknown;
+    try {
+      await sending;
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DeviceSessionError);
+    expect(caught).toMatchObject({terminal: true, cancelReason: CancelReason.Rejected});
+    await a.stop();
+    await b.stop();
+  });
+
+  it("applies a forwarded FileCancel to an incoming direct transfer", async () => {
+    const aId = generateIdentity(counterRandom(171));
+    const bId = generateIdentity(counterRandom(181));
+    const groupId = new Uint8Array(16).fill(0x2e);
+    const key = new Uint8Array(32).fill(21);
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(182), nowMs: () => 1_766_000_600_000, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(192), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      onFileReceived: () => undefined,
+    });
+    a.start();
+    b.start();
+    aTransport.dropChunkFrames = 1000;
+    const sending = a.sendFile(new Uint8Array(300 << 10), "forwarded-incoming-cancel.bin", {
+      timeoutMs: 3000,
+    });
+    const incoming = (b as unknown as {
+      incomingFiles: Map<string, {transferId: Uint8Array}>;
+    }).incomingFiles;
+    const deadline = Date.now() + 1000;
+    while (incoming.size === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    const state = incoming.values().next().value;
+    if (!state) throw new Error("receiver never accepted the file offer");
+    expect(b.applyFileCancel({
+      transferId: state.transferId, reason: CancelReason.Cancelled,
+    }, aId.deviceId)).toBe(true);
+    expect(incoming.size).toBe(0);
+
+    a.cancelFile(state.transferId);
+    await sending.catch(() => undefined);
+    await a.stop();
+    await b.stop();
+  });
+
+  it("sends FileCancel on the owning session when decline is invoked from a sibling session", async () => {
+    const aId = generateIdentity(counterRandom(201));
+    const bId = generateIdentity(counterRandom(211));
+    const cId = generateIdentity(counterRandom(221));
+    const groupId = new Uint8Array(16).fill(0x2f);
+    const key = new Uint8Array(32).fill(22);
+    const shared = new DeviceFileTransferState();
+    const aTransport = new MemoryTransport(bId.deviceId, bId.ed25519Public);
+    const bTransport = new MemoryTransport(aId.deviceId, aId.ed25519Public);
+    aTransport.peer = bTransport;
+    bTransport.peer = aTransport;
+    const a = await DeviceSession.connect({
+      identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
+      directPeer: true, random: counterRandom(212), nowMs: () => 1_766_000_600_000, capabilities: 41,
+    });
+    const b = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
+      directPeer: true, random: counterRandom(222), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      onFileReceived: () => undefined, fileState: shared,
+    });
+    // Another DeviceSession for the same phone, like the UI enumerating all
+    // sessions when it asks to decline.
+    const other = await DeviceSession.connect({
+      identity: bId, hub: { url: "", deviceId: cId.deviceId, ed25519Public: cId.ed25519Public, groupId },
+      keys: [{ epoch: 1, key }], peers: [peerRecord(cId)],
+      transport: new MemoryTransport(cId.deviceId, cId.ed25519Public),
+      directPeer: true, random: counterRandom(232), nowMs: () => 1_766_000_600_000, capabilities: 41,
+      fileState: shared,
+    });
+    a.start();
+    b.start();
+    aTransport.dropChunkFrames = 1000;
+    const sending = a.sendFile(new Uint8Array(300 << 10), "decline-via-sibling.bin", {
+      timeoutMs: 3000,
+    });
+    const deadline = Date.now() + 1000;
+    while (shared.incomingFiles.size === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    const incoming = shared.incomingFiles.values().next().value;
+    if (!incoming) throw new Error("receiver never accepted the file offer");
+
+    expect(await other.declineIncomingFile(incoming.transferId)).toBe(true);
+    let caught: unknown;
+    try {
+      await sending;
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DeviceSessionError);
+    expect(caught).toMatchObject({terminal: true, cancelReason: CancelReason.Rejected});
+    expect(shared.incomingFiles.size).toBe(0);
+
+    await a.stop();
+    await b.stop();
+    await other.stop();
   });
 });

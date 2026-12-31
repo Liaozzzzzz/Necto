@@ -7,6 +7,7 @@ import {
   DeviceCapabilities,
   DeviceSession,
   DeviceSessionError,
+  DeviceFileTransferState,
   NativeTransferBridge,
   MemoryTransferLedger,
   applyTargetEvent,
@@ -1376,6 +1377,13 @@ export class MobileRuntime {
     this.persistIncomingFilePlan(event);
   private readonly onFileTargetDelivered = (event: FileTargetDeliveredEvent): Promise<void> =>
     this.recordFileTargetDelivered(event);
+  /**
+   * One service-wide active file state for every hub/direct DeviceSession,
+   * matching the desktop Service's outgoingFiles/incomingFiles maps. File
+   * control replies are therefore valid regardless of which authenticated
+   * connection delivered them.
+   */
+  private readonly fileState = new DeviceFileTransferState();
   private readonly spoolCanAdmit = async (required: number): Promise<boolean> => {
     const report = await this.maintainTransferSpool();
     return !report || report.used_bytes + required <= report.max_bytes;
@@ -3740,6 +3748,7 @@ export class MobileRuntime {
       onClipAck: (record) => this.handleRemoteClipAck(record),
       onFileReceived: (record) => this.handleIncomingFile(record),
       onFileProgress: (progress) => this.handleIncomingFileProgress(progress),
+      fileState: this.fileState,
       openIncomingChunk: quicBridge?.openPreparedChunk
         ? input => quicBridge!.openPreparedChunk!(
             input.fileKey,
@@ -3996,6 +4005,7 @@ export class MobileRuntime {
         onNotificationReply: (record: DeviceNotificationReply) => this.handleNotificationReply(record),
         onFileReceived: (record: DeviceFileRecord) => this.handleIncomingFile(record),
         onFileProgress: (progress) => this.handleIncomingFileProgress(progress),
+        fileState: this.fileState,
         openIncomingChunk: quicBridge?.openPreparedChunk
           ? input => quicBridge!.openPreparedChunk!(
               input.fileKey,

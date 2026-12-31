@@ -24,6 +24,19 @@ const (
 	lanAttemptDone
 )
 
+// scheduleLocalLANWait wakes a local-pair target again when discovery has no
+// LAN address yet. Local groups have no hub route; without a positive
+// next_try_ms the due-only ticker would skip the pending row forever.
+func (s *Service) scheduleLocalLANWait(ctx context.Context, target localstore.FileTarget, nowMs int64) bool {
+	interval := s.fileRetry.Milliseconds()
+	if interval <= 0 {
+		interval = 2000
+	}
+	_, _ = s.store.SetFileTargetRoute(ctx, target.TransferID, target.PeerID, target.Route,
+		target.RouteEpoch+1, nowMs+interval, "lan_candidate_missing", nowMs)
+	return true
+}
+
 // tryPreparedFileLAN tries the identity-pinned direct route for each target
 // that currently has a discovered LAN candidate. Only targets that still
 // need the hub are returned.
@@ -443,8 +456,16 @@ func (s *Service) retryDuePreparedFileTargets(ctx context.Context, dueOnly bool)
 					target.RouteEpoch++
 				} else {
 					// Local groups wait for a direct LAN candidate. No hub.
+					changed = s.scheduleLocalLANWait(ctx, target, nowMs) || changed
 					return
 				}
+			}
+			if route == "" && !shared {
+				// No LAN discovery candidate for this local-pair recipient yet.
+				// Keep it pending but due soon so the next tick can use the
+				// address once discovery catches up.
+				changed = s.scheduleLocalLANWait(ctx, target, nowMs) || changed
+				return
 			}
 			if target.Route != "hub" || !shared {
 				return
