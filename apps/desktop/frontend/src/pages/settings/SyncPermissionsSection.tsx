@@ -63,27 +63,27 @@ export function SyncPermissionsSection({
     <section
       className="rounded-[16px] border border-line bg-paper-raised p-6 shadow-card"
       aria-labelledby="sync-permissions-title">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted">
+      <p className="text-caption font-semibold uppercase tracking-[0.22em] text-muted">
         {t("pages-settings:sync-permissions-section.content-permissions")}
       </p>
       <h2
         id="sync-permissions-title"
-        className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+        className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
         {t("pages-settings:sync-permissions-section.global-content-permissions")}
       </h2>
-      <p className="mt-2 text-[12px] leading-relaxed text-muted">
+      <p className="mt-2 text-caption leading-relaxed text-muted">
         {t("pages-settings:sync-permissions-section.defaults-for-every-device-changing-a-switch-resets-per-dev")}
       </p>
       {error && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] text-danger">
+          className="mt-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-caption text-danger">
           <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       <div className="mt-4 overflow-hidden rounded-xl border border-line/70">
-        <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 bg-paper-deep px-3 py-2 text-[11px] font-semibold text-muted">
+        <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 bg-paper-deep px-3 py-2 text-caption font-semibold text-muted">
           <span>{t("pages-devices:peer-list.content-type")}</span>
           <span>{t("pages-settings:sync-permissions-section.allow-sending")}</span>
           <span>{t("pages-settings:sync-permissions-section.allow-receiving")}</span>
@@ -93,14 +93,14 @@ export function SyncPermissionsSection({
           const receive = maskAllows(receiveMask, item.mask);
           const switchClass = (checked: boolean) =>
             cn(
-              "rounded-full px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50",
+              "rounded-full px-2.5 py-1 text-caption font-semibold transition disabled:opacity-50",
               checked ? "bg-moss-soft text-moss" : "bg-paper-deep text-muted",
             );
           return (
             <div
               key={item.key}
               className="grid grid-cols-[1fr_7rem_7rem] items-center gap-2 border-t border-line/60 px-3 py-2.5">
-              <p className="text-[12.5px] font-medium text-ink-soft">{t(item.label)}</p>
+              <p className="text-body font-medium text-ink-soft">{t(item.label)}</p>
               <button
                 type="button"
                 role="switch"
@@ -125,7 +125,7 @@ export function SyncPermissionsSection({
           );
         })}
       </div>
-      <p className="mt-3 text-[11px] leading-relaxed text-faint">
+      <p className="mt-3 text-caption leading-relaxed text-faint">
         {saved
           ? t("pages-settings:sync-permissions-section.saved")
           : t("pages-settings:sync-permissions-section.per-device-direction-switches-stay-in-place")}

@@ -138,7 +138,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                 onClose();
               }
             }}
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-faint"
           />
           <button
             type="button"
@@ -154,8 +154,8 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
 
         {filtered.length === 0 ? (
           <div className="px-5 py-12 text-center">
-            <p className="text-[13px] font-medium text-ink-soft">{t("command-palette:no-results")}</p>
-            <p className="mt-1 text-[11.5px] text-faint">{t("command-palette:no-results-hint")}</p>
+            <p className="text-body font-medium text-ink-soft">{t("command-palette:no-results")}</p>
+            <p className="mt-1 text-caption text-faint">{t("command-palette:no-results-hint")}</p>
           </div>
         ) : (
           <div
@@ -167,7 +167,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           >
             {groups.map((group) => (
               <div key={group.label} className="pb-1 last:pb-0">
-                <p className="px-3 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-faint">
+                <p className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.16em] text-faint">
                   {group.label}
                 </p>
                 {group.items.map(({ command, index }) => {
@@ -193,9 +193,9 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                         <Icon name={command.icon} size={15} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{command.label}</span>
+                        <span className="block truncate text-body font-medium">{command.label}</span>
                         {command.hint && (
-                          <span className="mt-0.5 block truncate text-[11px] text-muted">{command.hint}</span>
+                          <span className="mt-0.5 block truncate text-caption text-muted">{command.hint}</span>
                         )}
                       </span>
                       {selected && <Icon name="arrowRight" size={13} className="shrink-0" />}
@@ -207,9 +207,9 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 border-t border-line bg-paper px-5 py-2.5 text-[10.5px] text-faint">
+        <div className="flex items-center justify-between gap-3 border-t border-line bg-paper px-5 py-2.5 text-caption text-faint">
           <span>{t("command-palette:footer-hint")}</span>
-          <kbd className="rounded-md border border-line bg-paper-raised px-1.5 py-0.5 font-mono text-[10px] leading-none">
+          <kbd className="rounded-md border border-line bg-paper-raised px-1.5 py-0.5 font-mono text-caption leading-none">
             Esc
           </kbd>
         </div>

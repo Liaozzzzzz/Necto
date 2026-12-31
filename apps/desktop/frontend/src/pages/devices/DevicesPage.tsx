@@ -497,7 +497,7 @@ export function DevicesPage({
 
   const tabClass = (active: boolean) =>
     cn(
-      "inline-flex h-9 items-center gap-2 rounded-full px-4 text-[12.5px] font-medium transition-colors",
+      "inline-flex h-9 items-center gap-2 rounded-full px-4 text-body font-medium transition-colors",
       active
         ? "bg-vermilion-soft text-vermilion-dark shadow-[inset_0_0_0_1px_var(--n-vermilion)]"
         : "text-muted hover:bg-paper hover:text-ink",
@@ -537,7 +537,7 @@ export function DevicesPage({
           >
             <Icon name="devices" size={14} />
             {t("pages-devices-page:tabs.devices")}
-            <span className="rounded-full bg-paper-raised/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+            <span className="rounded-full bg-paper-raised/80 px-1.5 py-0.5 text-caption font-semibold tabular-nums">
               {remoteDevices.length}
             </span>
           </button>

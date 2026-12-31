@@ -41,8 +41,8 @@ function FullScreenState({
         <span className="mx-auto grid size-12 place-items-center rounded-[12px] bg-vermilion-soft text-vermilion-dark">
           <Icon name="alert" size={22} />
         </span>
-        <h1 className="mt-5 font-display text-[26px] font-semibold tracking-[-0.03em] text-ink">{title}</h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-muted">{description}</p>
+        <h1 className="mt-5 font-display text-display font-semibold tracking-[-0.03em] text-ink">{title}</h1>
+        <p className="mt-2 text-body leading-relaxed text-muted">{description}</p>
         <button type="button" className={cn(buttonPrimary, "mt-6")} onClick={action.onClick}>
           {action.label}
         </button>
@@ -180,8 +180,8 @@ export default function App() {
         <WindowChromeOverlay />
         <div className="flex flex-col items-center text-center">
           <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-          <p className="mt-4 font-display text-[22px] font-semibold text-ink">{t("app:loading")}</p>
-          <p className="mt-1 text-[12.5px] text-muted">{t("app:reading-local-status")}</p>
+          <p className="mt-4 font-display text-heading font-semibold text-ink">{t("app:loading")}</p>
+          <p className="mt-1 text-body text-muted">{t("app:reading-local-status")}</p>
         </div>
       </div>
     );
@@ -412,7 +412,7 @@ export default function App() {
             {globalError && (
               <div
                 role="alert"
-                className="mb-5 flex items-start justify-between gap-4 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger"
+                className="mb-5 flex items-start justify-between gap-4 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-body text-danger"
               >
                 <div className="flex items-start gap-2.5">
                   <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
@@ -420,7 +420,7 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  className="shrink-0 rounded-lg px-2 py-1 text-[11.5px] font-semibold transition hover:bg-danger/10"
+                  className="shrink-0 rounded-lg px-2 py-1 text-caption font-semibold transition hover:bg-danger/10"
                   onClick={handleRefresh}
                 >
                   {t("common:retry")}</button>
@@ -431,16 +431,16 @@ export default function App() {
             ) : fatalError ? (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="alert" size={24} className="text-danger" />
-                <p className="mt-4 font-display text-[20px] font-semibold text-ink">{t("app:failed-to-load")}</p>
-                <p className="mt-1 max-w-[540px] text-[12.5px] leading-relaxed text-muted">{fatalError}</p>
+                <p className="mt-4 font-display text-title font-semibold text-ink">{t("app:failed-to-load")}</p>
+                <p className="mt-1 max-w-[540px] text-body leading-relaxed text-muted">{fatalError}</p>
                 <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={handleRefresh}>
                   {t("common:retry")}</button>
               </div>
             ) : (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-                <p className="mt-4 font-display text-[22px] font-semibold text-ink">{t("app:loading")}</p>
-                <p className="mt-1 text-[12.5px] text-muted">{t("app:read-this-devices-clipboard-history-and-settings")}</p>
+                <p className="mt-4 font-display text-heading font-semibold text-ink">{t("app:loading")}</p>
+                <p className="mt-1 text-body text-muted">{t("app:read-this-devices-clipboard-history-and-settings")}</p>
               </div>
             )}
           </div>

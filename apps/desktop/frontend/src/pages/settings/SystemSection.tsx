@@ -25,7 +25,7 @@ export function SystemSection({
   return (
     <section className={cn(panel, "p-6")}>
       <p className={eyebrow}>{t("pages-settings:system-section.system-system-integration")}</p>
-      <h2 className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">{t("pages-settings:system-section.startup-background")}</h2>
+      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">{t("pages-settings:system-section.startup-background")}</h2>
       <div className="mt-4">
         <SettingRow
           title={t("pages-settings:system-section.launch-at-login")}
@@ -44,10 +44,10 @@ export function SystemSection({
         </SettingRow>
       </div>
       {trayAvailable ? (
-        <p className="mt-2 text-[11px] leading-relaxed text-faint">
+        <p className="mt-2 text-caption leading-relaxed text-faint">
           {t("pages-settings:system-section.when-you-close-the-main-window-necto-stays-in-the-tray-and-keeps")}</p>
       ) : (
-        <p className="mt-2 rounded-xl border border-gold/20 bg-gold-soft/60 px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
+        <p className="mt-2 rounded-xl border border-gold/20 bg-gold-soft/60 px-3 py-2.5 text-caption leading-relaxed text-ink-soft">
           {t("pages-settings:system-section.the-system-tray-isnt-available-in-this-environment-closing-the-m")}</p>
       )}
     </section>

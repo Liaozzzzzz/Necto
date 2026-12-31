@@ -243,7 +243,7 @@ export function SettingsPage({
                   onClick={() => setTab(item.key)}
                   onKeyDown={onTabKeyDown}
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-left text-[12.5px] font-medium transition-colors lg:w-full",
+                    "flex h-10 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-left text-body font-medium transition-colors lg:w-full",
                     active
                       ? "bg-vermilion-soft text-vermilion-dark"
                       : "text-ink-soft hover:bg-paper hover:text-ink",
@@ -262,7 +262,7 @@ export function SettingsPage({
             })}
           </div>
           {dirty && (
-            <p className="mt-3 hidden rounded-[14px] border border-vermilion/15 bg-vermilion-soft/70 px-3 py-2.5 text-[11px] leading-relaxed text-vermilion-dark lg:block">
+            <p className="mt-3 hidden rounded-[14px] border border-vermilion/15 bg-vermilion-soft/70 px-3 py-2.5 text-caption leading-relaxed text-vermilion-dark lg:block">
               {t("pages-settings-page:you-have-unsaved-changes-saving-applies-them-immediately-device")}
             </p>
           )}
@@ -275,7 +275,7 @@ export function SettingsPage({
           className="min-w-0"
         >
           {formError && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-[14px] border border-danger/15 bg-danger-soft px-4 py-3 text-[12.5px] text-danger" role="alert">
+            <div className="mb-4 flex items-start gap-2.5 rounded-[14px] border border-danger/15 bg-danger-soft px-4 py-3 text-body text-danger" role="alert">
               <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
               <span>{formError}</span>
             </div>
@@ -291,7 +291,7 @@ export function SettingsPage({
                 onResumeReconnect={onResumeReconnect}
               />
             ) : (
-              <p className="rounded-[20px] border border-line bg-paper-raised p-6 text-[12.5px] text-muted">
+              <p className="rounded-[20px] border border-line bg-paper-raised p-6 text-body text-muted">
                 {t("pages-settings-page:tabs.needs-status")}
               </p>
             )
@@ -332,7 +332,7 @@ export function SettingsPage({
                 className="mt-5 flex items-center justify-end gap-2 rounded-[20px] border border-line-strong/70 bg-paper-raised px-4 py-3"
                 data-testid="settings-save-bar"
               >
-                <span className="mr-auto text-[11.5px] text-faint">
+                <span className="mr-auto text-caption text-faint">
                   {dirty ? t("pages-settings-page:unsaved-changes") : t("pages-settings-page:all-settings-saved")}
                 </span>
                 <button type="button" className={buttonSecondary} disabled={!dirty || saving} onClick={reset}>

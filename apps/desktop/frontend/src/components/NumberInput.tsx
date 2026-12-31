@@ -155,7 +155,7 @@ export function NumberInput({
         onBlur={commit}
         onKeyDown={handleKeyDown}
         className={cn(
-          "h-full w-14 min-w-0 border-x border-line/70 bg-transparent p-0 text-center text-[13px] font-medium tabular-nums text-ink outline-none",
+          "h-full w-14 min-w-0 border-x border-line/70 bg-transparent p-0 text-center text-body font-medium tabular-nums text-ink outline-none",
           "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
         )}
       />

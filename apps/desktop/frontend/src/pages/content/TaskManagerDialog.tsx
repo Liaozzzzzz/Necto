@@ -115,18 +115,18 @@ function TaskRow({ task, retryLimitLabel }: { task: DesktopSyncTask; retryLimitL
                   size="sm"
                 />
               }
-              textClassName="text-[13px] font-semibold leading-[21px] text-ink"
+              textClassName="text-body font-semibold leading-[21px] text-ink"
             />
             <span
               className={cn(
-                "mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                "mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-caption font-semibold",
                 taskStateClass(task.state),
               )}
             >
               {stateLabel}
             </span>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted">
             <span>{kind}</span>
             {task.size !== undefined && (
               <>
@@ -138,7 +138,7 @@ function TaskRow({ task, retryLimitLabel }: { task: DesktopSyncTask; retryLimitL
             <span>{peerLabel}</span>
           </div>
           {reason && (
-            <p className="mt-2 rounded-[10px] bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed text-danger">
+            <p className="mt-2 rounded-[10px] bg-danger-soft px-2.5 py-1.5 text-caption leading-relaxed text-danger">
               {reason}
             </p>
           )}
@@ -150,7 +150,7 @@ function TaskRow({ task, retryLimitLabel }: { task: DesktopSyncTask; retryLimitL
                   style={{ width: `${Math.max(2, percent ?? 0)}%` }}
                 />
               </div>
-              <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-faint">
+              <div className="mt-1.5 flex items-center justify-between gap-3 text-caption text-faint">
                 <span>
                   {t("pages-content-page:task-progress", {
                     0: formatBytes(task.transferredBytes ?? 0),
@@ -161,13 +161,13 @@ function TaskRow({ task, retryLimitLabel }: { task: DesktopSyncTask; retryLimitL
               </div>
             </>
           )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-faint">
             <span>{t("pages-content-page:task-last-sent", { 0: lastText })}</span>
             {nextText && (
               <span>{t("pages-content-page:task-next-send", { 0: nextText })}</span>
             )}
           </div>
-          {retryText ? <p className="mt-1 text-[11px] text-faint">{retryText}</p> : null}
+          {retryText ? <p className="mt-1 text-caption text-faint">{retryText}</p> : null}
         </div>
       </div>
     </li>
@@ -286,10 +286,10 @@ export function TaskManagerDialog({
       <div className="flex items-start justify-between gap-4 border-b border-line/70 px-6 py-5">
         <div className="min-w-0">
           <p className={eyebrow}>{t("pages-content-page:task-eyebrow")}</p>
-          <h2 id={titleId} className="mt-1 font-display text-[22px] font-semibold tracking-[-0.025em] text-ink">
+          <h2 id={titleId} className="mt-1 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
             {t("pages-content-page:task-manager")}
           </h2>
-          <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+          <p className="mt-1.5 text-caption leading-relaxed text-muted">
             {t("pages-content-page:task-description")}
           </p>
         </div>
@@ -305,7 +305,7 @@ export function TaskManagerDialog({
       </div>
 
       <div className="border-b border-line/60 px-6 py-4">
-        <p className="mb-2 text-[10.5px] font-semibold tracking-[0.12em] text-faint">
+        <p className="mb-2 text-caption font-semibold tracking-[0.12em] text-faint">
           {t("pages-content-page:task-status-filter")}
         </p>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("pages-content-page:task-status-filter")}>
@@ -318,7 +318,7 @@ export function TaskManagerDialog({
                 aria-pressed={active}
                 onClick={() => toggle(bucket)}
                 className={cn(
-                  "rounded-full border px-3 py-1.5 text-[11.5px] font-semibold transition",
+                  "rounded-full border px-3 py-1.5 text-caption font-semibold transition",
                   active
                     ? "border-vermilion/45 bg-vermilion-soft text-vermilion-dark"
                     : "border-line bg-paper text-muted hover:text-ink",
@@ -329,28 +329,28 @@ export function TaskManagerDialog({
             );
           })}
         </div>
-        <p className="mt-3 text-[11px] text-faint">
+        <p className="mt-3 text-caption text-faint">
           {t("pages-content-page:task-visible-summary", { 0: visible.length, 1: tasks.length })}
         </p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {error ? (
-          <div className="mb-3 flex items-start gap-2 rounded-[12px] border border-danger/20 bg-danger-soft px-3 py-2 text-[11.5px] text-danger" role="alert">
+          <div className="mb-3 flex items-start gap-2 rounded-[12px] border border-danger/20 bg-danger-soft px-3 py-2 text-caption text-danger" role="alert">
             <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
             <span className="break-words">{error}</span>
           </div>
         ) : null}
         {loading && tasks.length === 0 ? (
-          <p className="flex items-center justify-center gap-2 py-10 text-[12px] text-faint">
+          <p className="flex items-center justify-center gap-2 py-10 text-caption text-faint">
             <Icon name="spinner" size={16} className="animate-spin" />
             {t("pages-content-page:task-loading")}
           </p>
         ) : visible.length === 0 ? (
           <div className="grid place-items-center rounded-[16px] border border-dashed border-line px-5 py-10 text-center">
             <Icon name="sync" size={22} className="text-faint" />
-            <p className="mt-3 text-[13px] font-semibold text-ink">{t("pages-content-page:task-no-tasks")}</p>
-            <p className="mt-1 text-[11.5px] text-muted">
+            <p className="mt-3 text-body font-semibold text-ink">{t("pages-content-page:task-no-tasks")}</p>
+            <p className="mt-1 text-caption text-muted">
               {t("pages-content-page:task-no-tasks-description")}
             </p>
           </div>

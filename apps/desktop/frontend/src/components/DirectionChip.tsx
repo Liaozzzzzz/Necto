@@ -21,7 +21,7 @@ export function DirectionChip({
     <span
       className={cn(
         "inline-flex shrink-0 items-center rounded-full font-semibold",
-        large ? "gap-1.5 px-2.5 py-0.5 text-[12.5px]" : "gap-1 px-2 py-0.5 text-[11px]",
+        large ? "gap-1.5 px-2.5 py-0.5 text-body" : "gap-1 px-2 py-0.5 text-caption",
         direction === "received"
           ? "bg-info-soft text-info"
           : direction === "sent"

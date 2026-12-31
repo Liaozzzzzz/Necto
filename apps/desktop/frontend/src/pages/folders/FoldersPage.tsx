@@ -139,7 +139,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
       />
 
       {error && (
-        <div role="alert" className="mb-5 rounded-2xl border border-danger/15 bg-danger-soft px-4 py-3 text-[12.5px] text-danger">
+        <div role="alert" className="mb-5 rounded-2xl border border-danger/15 bg-danger-soft px-4 py-3 text-body text-danger">
           {error}
         </div>
       )}
@@ -150,21 +150,21 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
             <Icon name="folder" size={20} />
           </span>
           <div className="min-w-0">
-            <h2 className="font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="font-display text-title font-semibold tracking-[-0.02em] text-ink">
               {t("pages-folders-page:empty-title")}
             </h2>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
+            <p className="mt-1.5 text-body leading-relaxed text-muted">
               {t("pages-folders-page:no-folders-configured-yet-in")}{" "}
-              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-[11.5px] text-ink-soft">necto.toml</code>{" "}
+              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">necto.toml</code>{" "}
               {t("pages-folders-page:add")}{" "}
-              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-[11.5px] text-ink-soft">[[folders]]</code>{" "}
+              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">[[folders]]</code>{" "}
               {t("pages-folders-page:entries")}{" "}
               {t("pages-folders-page:including")}{" "}
-              <code className="font-mono text-[11.5px] text-ink-soft">name</code>、<code className="font-mono text-[11.5px] text-ink-soft">path</code>{" "}
+              <code className="font-mono text-caption text-ink-soft">name</code>、<code className="font-mono text-caption text-ink-soft">path</code>{" "}
               {t("pages-folders-page:and")}{" "}
-              <code className="font-mono text-[11.5px] text-ink-soft">mode</code>
+              <code className="font-mono text-caption text-ink-soft">mode</code>
               {t("pages-folders-page:backup-mode-also-requires-setting")}{" "}
-              <code className="font-mono text-[11.5px] text-ink-soft">role</code>
+              <code className="font-mono text-caption text-ink-soft">role</code>
               {t("pages-folders-page:restart-necto-to-view-the-status-versions-and-trash-here")}
             </p>
           </div>
@@ -179,13 +179,13 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-[19px] font-semibold tracking-[-0.02em] text-ink">{folder.name}</h2>
-                    <span className="rounded-full bg-pine-100 px-2 py-0.5 text-[11px] font-medium text-pine-700">
+                    <h2 className="font-display text-title font-semibold tracking-[-0.02em] text-ink">{folder.name}</h2>
+                    <span className="rounded-full bg-pine-100 px-2 py-0.5 text-caption font-medium text-pine-700">
                       {modeLabel(folder)}
                     </span>
                   </div>
-                  <p className="mt-1.5 break-all font-mono text-[11.5px] text-muted">{folder.path}</p>
-                  <p className="mt-2 text-[12px] text-muted">
+                  <p className="mt-1.5 break-all font-mono text-caption text-muted">{folder.path}</p>
+                  <p className="mt-2 text-caption text-muted">
                     {t("pages-folders-page:in-sync")}{" "}{folder.file_count} {t("pages-folders-page:files")}{" "}{formatBytes(folder.sync_bytes)}
                     {folder.peer_count > 0 ? t("pages-folders-page:limited-to-devices", {count: folder.peer_count, 0: folder.peer_count}) : t("pages-folders-page:auto-syncs-to-devices-that-support-this-folder")}
                   </p>
@@ -217,7 +217,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
               {isActive && (
                 <div className="mt-5 border-t border-line pt-4">
                   <div className="mb-2 flex items-center justify-between gap-3">
-                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-muted">
+                    <p className="text-caption font-semibold uppercase tracking-[0.16em] text-muted">
                       {trash ? t("pages-folders-page:trash-auto-cleared-on-expiry") : t("pages-folders-page:local-version-history")}
                     </p>
                     <button
@@ -230,13 +230,13 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                     </button>
                   </div>
                   {versions.length === 0 ? (
-                    <p className="py-3 text-[12.5px] text-muted">
+                    <p className="py-3 text-body text-muted">
                       {trash ? t("pages-folders-page:the-trash-is-empty") : t("pages-folders-page:no-archived-versions-yet-they-appear-here-after-a-file-is-first")}
                     </p>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[680px] text-left text-[12px]">
-                        <thead className="text-[11px] uppercase tracking-[0.12em] text-faint">
+                      <table className="w-full min-w-[680px] text-left text-caption">
+                        <thead className="text-caption uppercase tracking-[0.12em] text-faint">
                           <tr>
                             <th className="pb-2 pr-3 font-medium">{t("pages-folders-page:path")}</th>
                             <th className="pb-2 pr-3 font-medium">{t("pages-folders-page:reason")}</th>
@@ -249,7 +249,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                         <tbody>
                           {versions.map((v) => (
                             <tr key={v.id} className="border-t border-line/70 align-top text-ink">
-                              <td className="max-w-[280px] break-all py-2 pr-3 font-mono text-[11px]">{v.path}</td>
+                              <td className="max-w-[280px] break-all py-2 pr-3 font-mono text-caption">{v.path}</td>
                               <td className="whitespace-nowrap py-2 pr-3">{reasonLabel(v.reason)}</td>
                               <td className="whitespace-nowrap py-2 pr-3">{formatBytes(v.size_bytes)}</td>
                               <td className="whitespace-nowrap py-2 pr-3">{formatDateTime(v.created_at_ms)}</td>

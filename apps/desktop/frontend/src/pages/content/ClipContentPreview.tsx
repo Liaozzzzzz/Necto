@@ -61,9 +61,9 @@ export function ClipContentPreview({detail}: {detail: HistoryDetail}) {
           scrolling="auto"
           className="mt-4 block h-[320px] max-h-[320px] w-full overflow-y-auto rounded-[16px] border border-line/70 bg-white"
         />
-        <details className="mt-2 text-[12.5px] text-muted">
+        <details className="mt-2 text-body text-muted">
           <summary className="cursor-pointer">{tr("pages-history-page:view-page-source")}</summary>
-          <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-[12px]">
+          <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-caption">
             {htmlSource}
           </pre>
         </details>
@@ -79,10 +79,10 @@ export function ClipContentPreview({detail}: {detail: HistoryDetail}) {
         {detail.files.map((file, index) => (
           <li
             key={`${file.name}-${index}`}
-            className="flex items-center justify-between gap-3 text-[13.5px]"
+            className="flex items-center justify-between gap-3 text-body"
           >
             <span className="min-w-0 truncate text-ink-soft">{file.name}</span>
-            <span className="shrink-0 text-[12px] text-faint">
+            <span className="shrink-0 text-caption text-faint">
               {formatBytes(file.size)}{" "}
               {file.available
                 ? tr("pages-history-page:downloaded-you-can-put-it-back-on-the-clipboard")
@@ -94,7 +94,7 @@ export function ClipContentPreview({detail}: {detail: HistoryDetail}) {
     );
   }
   return (
-    <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-[16px] border border-line/70 bg-paper p-4 font-sans text-[14.5px] leading-[1.8] text-ink-soft">
+    <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-[16px] border border-line/70 bg-paper p-4 font-sans text-body leading-[1.8] text-ink-soft">
       {detail.kind === 2 && rtfContent
         ? rtfContent
         : detail.text || detail.preview ||

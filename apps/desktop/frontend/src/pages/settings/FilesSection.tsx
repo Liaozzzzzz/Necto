@@ -63,7 +63,7 @@ export function FilesSection({
   return (
     <section className={cn(panel, "p-6")}>
       <p className={eyebrow}>{t("pages-settings:files-section.files-file-receiving")}</p>
-      <h2 className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
         {t("pages-settings:files-section.file-receiving-save-location")}</h2>
       <div className="mt-4">
         <SettingRow
@@ -169,9 +169,9 @@ export function FilesSection({
         </div>
       </div>
       <div className="mt-4 border-b border-line/60 pb-5">
-        <label htmlFor="download-dir" className="text-[13px] font-medium text-ink-soft">
+        <label htmlFor="download-dir" className="text-body font-medium text-ink-soft">
           {t("pages-settings:files-section.save-received-files-to")}</label>
-        <p className="mt-1 max-w-[620px] text-[12px] leading-relaxed text-muted">
+        <p className="mt-1 max-w-[620px] text-caption leading-relaxed text-muted">
           {t("pages-settings:files-section.uses-the-system-downloads-folder-by-default-already-received-fil")}</p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
@@ -182,7 +182,7 @@ export function FilesSection({
             onChange={(event) =>
               setDraft((current) => ({ ...current, download_dir: event.target.value }))
             }
-            className={cn(inputClass, "min-w-0 flex-1 font-mono text-[11.5px]")}
+            className={cn(inputClass, "min-w-0 flex-1 font-mono text-caption")}
             spellCheck={false}
             autoComplete="off"
           />
@@ -205,7 +205,7 @@ export function FilesSection({
         {draft.download_dir !== settings.default_download_dir && (
           <button
             type="button"
-            className="mt-2 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-muted transition hover:text-vermilion-dark"
+            className="mt-2 inline-flex items-center gap-1.5 text-caption font-medium text-muted transition hover:text-vermilion-dark"
             onClick={() =>
               setDraft((current) => ({
                 ...current,
@@ -220,10 +220,10 @@ export function FilesSection({
       <div className="mt-4 border-t border-line/60 pt-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-[13px] font-semibold text-ink-soft">
+            <h3 className="text-body font-semibold text-ink-soft">
               {t("pages-settings:files-section.storage-management")}
             </h3>
-            <p className="mt-1 max-w-[620px] text-[12px] leading-relaxed text-muted">
+            <p className="mt-1 max-w-[620px] text-caption leading-relaxed text-muted">
               {t("pages-settings:files-section.storage-management-description")}
             </p>
           </div>
@@ -236,23 +236,23 @@ export function FilesSection({
         </div>
         <div className="mt-3 grid gap-3 rounded-[14px] border border-line bg-paper-deep/40 p-4 sm:grid-cols-3">
           <div>
-            <p className="text-[11px] text-muted">{t("pages-settings:files-section.spool-usage")}</p>
-            <p className="mt-1 text-[13px] font-semibold tabular-nums text-ink">
+            <p className="text-caption text-muted">{t("pages-settings:files-section.spool-usage")}</p>
+            <p className="mt-1 text-body font-semibold tabular-nums text-ink">
               {formatBytes(spool.usedBytes)} / {formatBytes(spool.maxBytes)}
             </p>
             {spool.overLimit && (
-              <p className="mt-1 text-[11px] text-danger">{t("pages-settings:files-section.spool-over-limit")}</p>
+              <p className="mt-1 text-caption text-danger">{t("pages-settings:files-section.spool-over-limit")}</p>
             )}
           </div>
           <div>
-            <p className="text-[11px] text-muted">{t("pages-settings:files-section.spool-reclaimable")}</p>
-            <p className="mt-1 text-[13px] font-semibold tabular-nums text-ink">
+            <p className="text-caption text-muted">{t("pages-settings:files-section.spool-reclaimable")}</p>
+            <p className="mt-1 text-body font-semibold tabular-nums text-ink">
               {formatBytes(spool.reclaimableBytes)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-muted">{t("pages-settings:files-section.spool-last-cleanup")}</p>
-            <p className="mt-1 text-[13px] font-semibold tabular-nums text-ink">
+            <p className="text-caption text-muted">{t("pages-settings:files-section.spool-last-cleanup")}</p>
+            <p className="mt-1 text-body font-semibold tabular-nums text-ink">
               {spool.lastCleanupMs > 0
                 ? new Date(spool.lastCleanupMs).toLocaleString()
                 : t("pages-settings:files-section.never-cleaned")}
@@ -284,9 +284,9 @@ export function FilesSection({
             onChange={(value) => setDraft((current) => ({ ...current, spool_ttl_hours: value }))}
           />
         </SettingRow>
-        {cleanupError && <p role="alert" className="mt-2 text-[11.5px] text-danger">{cleanupError}</p>}
+        {cleanupError && <p role="alert" className="mt-2 text-caption text-danger">{cleanupError}</p>}
       </div>
-      <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-faint">
+      <p className="mt-4 flex items-start gap-2 text-caption leading-relaxed text-faint">
         <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
         {t("pages-settings:files-section.file-contents-are-always-transferred-end-to-end-encrypted-this-l")}</p>
     </section>

@@ -29,7 +29,7 @@ export function Toast({ toast, onClose }: ToastProps) {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed bottom-6 right-7 z-[70] flex max-w-[390px] animate-fade-up items-start gap-2.5 rounded-2xl border px-4 py-3 text-[12.5px] font-medium shadow-float ${toneClasses[toast.tone]}`}
+      className={`fixed bottom-6 right-7 z-[70] flex max-w-[390px] animate-fade-up items-start gap-2.5 rounded-2xl border px-4 py-3 text-body font-medium shadow-float ${toneClasses[toast.tone]}`}
     >
       <span className={dark ? "mt-0.5 text-moss-soft" : "mt-0.5"}>
         <Icon name={toast.tone === "danger" ? "alert" : "check"} size={16} />

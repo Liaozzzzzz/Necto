@@ -26,7 +26,7 @@ function StatusChip({
   tone?: "on" | "idle";
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11px] text-muted">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-caption text-muted">
       <span className={cn("size-1.5 rounded-full", tone === "on" ? "bg-moss" : "bg-faint")} />
       {label}
       <span className="font-semibold tabular-nums text-ink-soft">{value}</span>
@@ -53,12 +53,12 @@ export function LocalDeviceCard({
         <div className="min-w-0">
           <p className={eyebrow}>{t("pages-devices:local-device-card.this-device-this-device")}</p>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <h2 className="font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
+            <h2 className="font-display text-title font-semibold tracking-[-0.02em] text-ink">
               {status.device_name || t("common:this-device-2")}
             </h2>
-            <span className="text-[11.5px] text-muted">
+            <span className="text-caption text-muted">
               {devicePlatform(localDevice?.platform ?? 0)} {t("pages-devices:local-device-card.desktop")}</span>
-            <span className="break-all font-mono text-[11px] text-faint" title={status.device_id}>
+            <span className="break-all font-mono text-caption text-faint" title={status.device_id}>
               {t("common:device-id")}{" "}{shortDeviceId(status.device_id)}
             </span>
           </div>

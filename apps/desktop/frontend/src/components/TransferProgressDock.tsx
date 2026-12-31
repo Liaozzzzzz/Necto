@@ -57,10 +57,10 @@ function DockItem({
       <div className="flex items-start gap-2">
         <DirectionChip direction={incoming ? "received" : "sent"} />
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 text-[12.5px] font-semibold leading-relaxed text-ink-soft">
+          <p className="line-clamp-2 text-body font-semibold leading-relaxed text-ink-soft">
             {item.name || t("pages-file-history-page:unnamed-file")}
           </p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted">
             <span className="min-w-0 truncate">{peerLabel}</span>
             <span aria-hidden="true">·</span>
             <span>{stateLabel}</span>
@@ -73,7 +73,7 @@ function DockItem({
           style={{ width: `${Math.max(percent > 0 ? 2 : 0, percent)}%` }}
         />
       </div>
-      <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-faint">
+      <div className="mt-1.5 flex items-center justify-between gap-3 text-caption text-faint">
         <span>
           {formatBytes(item.bytes_done)} / {formatBytes(item.size_bytes)} · {percent}%
         </span>
@@ -81,7 +81,7 @@ function DockItem({
           type="button"
           disabled={busy}
           onClick={() => (target && onCancelTarget ? onCancelTarget(item, target) : onCancel(item))}
-          className="shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-muted transition hover:bg-paper-deep hover:text-ink disabled:opacity-50"
+          className="shrink-0 rounded-lg px-2 py-0.5 text-caption font-semibold text-muted transition hover:bg-paper-deep hover:text-ink disabled:opacity-50"
         >
           {incoming
             ? t("pages-file-history-page:decline-transfer")
@@ -93,7 +93,7 @@ function DockItem({
           {targets.map((target) => (
             <li
               key={target.peer_id}
-              className="rounded-full bg-paper-deep px-2 py-0.5 text-[10.5px] text-muted"
+              className="rounded-full bg-paper-deep px-2 py-0.5 text-caption text-muted"
             >
               {target.peer_name || shortDeviceId(target.peer_id)} ·{" "}
               {outcomeMeta(target.state).label}
@@ -206,11 +206,11 @@ export function TransferProgressDock({
         onClick={() => setCollapsed(false)}
         aria-label={t("pages-content-page:transfer-progress-expand")}
         title={t("pages-content-page:transfer-progress-expand")}
-        className="fixed bottom-24 right-7 z-[60] inline-flex items-center gap-2 rounded-full border border-line bg-paper-raised px-4 py-2 text-[12px] font-semibold text-ink shadow-float transition hover:bg-paper"
+        className="fixed bottom-24 right-7 z-[60] inline-flex items-center gap-2 rounded-full border border-line bg-paper-raised px-4 py-2 text-caption font-semibold text-ink shadow-float transition hover:bg-paper"
       >
         <Icon name="upload" size={14} className="text-vermilion" />
         {t("pages-content-page:transfer-progress")}
-        <span className="grid min-w-5 place-items-center rounded-full bg-vermilion-soft px-1.5 py-0.5 text-[10.5px] font-bold text-vermilion-dark">
+        <span className="grid min-w-5 place-items-center rounded-full bg-vermilion-soft px-1.5 py-0.5 text-caption font-bold text-vermilion-dark">
           {rows.length}
         </span>
       </button>
@@ -228,10 +228,10 @@ export function TransferProgressDock({
             <Icon name="upload" size={15} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-semibold text-ink">
+            <p className="text-body font-semibold text-ink">
               {t("pages-content-page:transfer-progress")}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted">
+            <p className="mt-0.5 text-caption text-muted">
               {t("pages-content-page:transfer-progress-summary", { 0: rows.length })}
             </p>
           </div>

@@ -43,7 +43,7 @@ export function TopBar({ status, pauseBusy, refreshing, onTogglePause, onRefresh
         desktop.toggleMaximiseWindow();
       }}
     >
-      <div className="flex min-w-0 shrink-0 items-center gap-2.5 text-[12px]">
+      <div className="flex min-w-0 shrink-0 items-center gap-2.5 text-caption">
         <span className="grid size-7 shrink-0 place-items-center rounded-[10px] bg-paper-deep text-ink-soft">
           <Icon name="monitor" size={14} />
         </span>
@@ -51,7 +51,7 @@ export function TopBar({ status, pauseBusy, refreshing, onTogglePause, onRefresh
           {status?.device_name || "Necto"}
         </span>
         <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-[11px] font-medium text-ink-soft">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-caption font-medium text-ink-soft">
           <span
             className={cn(
               "size-1.5 rounded-full",
@@ -70,13 +70,13 @@ export function TopBar({ status, pauseBusy, refreshing, onTogglePause, onRefresh
           aria-label={t("components:top-bar.open-command-palette")}
           aria-keyshortcuts="Meta+K Control+K"
           title={t("components:top-bar.open-command-palette")}
-          className="no-drag group flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-full border border-line bg-paper px-3.5 text-left text-[12px] text-muted transition hover:border-line-strong hover:bg-paper-raised hover:text-ink-soft"
+          className="no-drag group flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-full border border-line bg-paper px-3.5 text-left text-caption text-muted transition hover:border-line-strong hover:bg-paper-raised hover:text-ink-soft"
         >
           <Icon name="search" size={14} className="shrink-0 text-faint" />
           <span className="min-w-0 flex-1 truncate">
             {t("components:top-bar.search-or-run-a-command")}
           </span>
-          <kbd className="shrink-0 rounded-md border border-line bg-paper-raised px-1.5 py-0.5 font-mono text-[10px] leading-none text-faint">
+          <kbd className="shrink-0 rounded-md border border-line bg-paper-raised px-1.5 py-0.5 font-mono text-caption leading-none text-faint">
             {commandKey}
           </kbd>
         </button>

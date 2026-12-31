@@ -44,26 +44,26 @@ function DeviceRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate text-[13px] font-semibold text-ink-soft">{device.name || t("common:unnamed-device")}</p>
+          <p className="truncate text-body font-semibold text-ink-soft">{device.name || t("common:unnamed-device")}</p>
           {device.local && (
-            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[10px] font-medium text-muted">{t("common:this-device")}</span>
+            <span className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-caption font-medium text-muted">{t("common:this-device")}</span>
           )}
           {!device.local && accessKinds.has("server") && (
             <span
-              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[10px] font-medium text-muted"
+              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-caption font-medium text-muted"
               title={t("pages-devices:peer-list.connected-via-the-server-device-network-still-prefers-a-direct-c")}
             >
               {t("common:server-remote-access")}</span>
           )}
           {!device.local && accessKinds.has("local") && (
             <span
-              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-[10px] font-medium text-muted"
+              className="rounded-full border border-line bg-paper-raised px-2 py-0.5 text-caption font-medium text-muted"
               title={t("pages-devices:peer-list.lan-pairing-with-this-device-is-complete")}
             >
               {t("pages-devices:peer-list.lan-pairing")}</span>
           )}
         </div>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-faint">
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-caption text-faint">
           <span title={device.device_id}>{shortDeviceId(device.device_id)}</span>
           <span>·</span>
           <span>{devicePlatform(device.platform)}</span>
@@ -92,7 +92,7 @@ function DeviceRow({
       </div>
       <span
         className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold",
+          "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-semibold",
           !device.local && summary.tone === "on"
             ? "bg-moss-soft text-moss"
             : !device.local && summary.tone === "hint"
@@ -110,7 +110,7 @@ function DeviceRow({
         <>
           <button
             type="button"
-            className="shrink-0 rounded-lg border border-line px-2 py-1 text-[11px] font-medium text-ink-soft transition hover:bg-paper-deep"
+            className="shrink-0 rounded-lg border border-line px-2 py-1 text-caption font-medium text-ink-soft transition hover:bg-paper-deep"
             onClick={() => onEditPermissions(device)}
             aria-label={t("pages-devices:peer-list.manage-content-permissions-for", {0: device.name || t("common:unnamed-device")})}
           >
@@ -118,7 +118,7 @@ function DeviceRow({
           {hasLocal && (
             <button
               type="button"
-              className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger-soft"
+              className="shrink-0 rounded-lg px-2 py-1 text-caption font-medium text-danger transition hover:bg-danger-soft"
               onClick={() => onUnpairLocal(device)}
               aria-label={t("pages-devices:peer-list.remove-lan-pairing-with", {0: device.name || t("common:unnamed-device")})}
             >
@@ -127,7 +127,7 @@ function DeviceRow({
           {hasServer && (
             <button
               type="button"
-              className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger-soft"
+              className="shrink-0 rounded-lg px-2 py-1 text-caption font-medium text-danger transition hover:bg-danger-soft"
               onClick={() => onAskRevoke(device)}
               aria-label={t("pages-devices:peer-list.remove-server-access-for", {0: device.name || t("common:unnamed-device")})}
             >
@@ -160,7 +160,7 @@ function PermissionSwitch({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "rounded-full px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50",
+        "rounded-full px-2.5 py-1 text-caption font-semibold transition disabled:opacity-50",
         checked ? "bg-moss-soft text-moss" : "bg-paper-deep text-muted",
       )}
     >
@@ -202,10 +202,10 @@ function ContentPermissionPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className={eyebrow}>{t("pages-devices:peer-list.content-permissions-permissions")}</p>
-          <h3 id={titleId} className="mt-1 font-display text-[20px] font-semibold text-ink">
+          <h3 id={titleId} className="mt-1 font-display text-title font-semibold text-ink">
             {device.name || t("common:unnamed-device")}
           </h3>
-          <p className="mt-1.5 max-w-[700px] text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-1.5 max-w-[700px] text-caption leading-relaxed text-muted">
             {t("pages-devices:peer-list.sending-requires-both-sides-to-allow-it-if-receiving-is-turned-o")}</p>
         </div>
         <button
@@ -219,7 +219,7 @@ function ContentPermissionPanel({
         </button>
       </div>
       <div className="mt-4 grid grid-cols-[1fr_7rem_7rem] items-center gap-2 rounded-xl border border-line/70 bg-paper-deep px-3 py-2.5">
-        <p className="text-[11.5px] leading-relaxed text-muted">
+        <p className="text-caption leading-relaxed text-muted">
           {t("pages-devices:peer-list.direction-master-switches-turn-a-whole-direction-off-without-losing-the-ca")}</p>
         <PermissionSwitch
           label={t("pages-devices:peer-list.allow-sending-to-this-device-master")}
@@ -235,7 +235,7 @@ function ContentPermissionPanel({
         />
       </div>
       <div className="mt-4 overflow-hidden rounded-xl border border-line/70">
-        <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 bg-paper-deep px-3 py-2 text-[11px] font-semibold text-muted">
+        <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 bg-paper-deep px-3 py-2 text-caption font-semibold text-muted">
           <span>{t("pages-devices:peer-list.content-type")}</span>
           <span>{t("pages-devices:peer-list.send-to-it")}</span>
           <span>{t("pages-devices:peer-list.let-it-send")}</span>
@@ -250,9 +250,9 @@ function ContentPermissionPanel({
               className="grid grid-cols-[1fr_7rem_7rem] items-center gap-2 border-t border-line/60 px-3 py-2.5"
             >
               <div>
-                <p className="text-[12.5px] font-medium text-ink-soft">{t(item.label)}</p>
+                <p className="text-body font-medium text-ink-soft">{t(item.label)}</p>
                 {send && !remoteAllowsSend && (
-                  <p className="mt-0.5 text-[11px] text-danger">{t("pages-devices:peer-list.the-other-device-isnt-allowing-this-content-yet")}{t(item.label)}</p>
+                  <p className="mt-0.5 text-caption text-danger">{t("pages-devices:peer-list.the-other-device-isnt-allowing-this-content-yet")}{t(item.label)}</p>
                 )}
               </div>
               <PermissionSwitch
@@ -271,7 +271,7 @@ function ContentPermissionPanel({
           );
         })}
       </div>
-      <p className="mt-3 text-[11px] leading-relaxed text-faint">
+      <p className="mt-3 text-caption leading-relaxed text-faint">
         {t("pages-devices:peer-list.the-other-devices-most-recently-declared-receive-scope")}{contentLabels(remoteRecv) || t("pages-devices:peer-list.none")}{t("pages-devices:peer-list.allowed-to-send-to-this-device")}{contentLabels(remoteSend) || t("pages-devices:peer-list.none")}{t("pages-devices:peer-list.content-already-delivered-is-not-withdrawn-when-permissions-are")}</p>
     </ModalShell>
   );
@@ -333,7 +333,7 @@ export function PeerList({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
           <div>
             <p className={eyebrow}>{t("pages-devices:peer-list.local-lan")}</p>
-            <h2 id="lan-devices-title" className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+            <h2 id="lan-devices-title" className="mt-1 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
               {t("pages-devices:peer-list.lan-pairing")}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -348,18 +348,18 @@ export function PeerList({
                 ? t("pages-devices:peer-list.scanning")
                 : t("pages-devices:peer-list.scan-again")}
             </button>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[11px] text-muted">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-caption text-muted">
               <Icon name="devices" size={12} />
               {t("pages-devices:peer-list.discovered")}{" "}{lanDevices.length} {t("common:unit-devices")}</span>
           </div>
         </div>
         <div className="px-5 py-5">
-          <p className="max-w-[760px] text-[12px] leading-relaxed text-muted">
+          <p className="max-w-[760px] text-caption leading-relaxed text-muted">
             {t("pages-devices:peer-list.nearby-devices-on-the-same-wi-fi-with-necto-open-are-listed-here")}</p>
           {lanDevices.length === 0 ? (
             <div className="mt-4 rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-6 text-center">
               <p className="font-semibold text-ink-soft">{t("pages-devices:peer-list.no-lan-devices-found")}</p>
-              <p className="mx-auto mt-1.5 max-w-[520px] text-[11.5px] leading-relaxed text-muted">
+              <p className="mx-auto mt-1.5 max-w-[520px] text-caption leading-relaxed text-muted">
                 {t("pages-devices:peer-list.make-sure-the-other-device-has-necto-open-and-is-on-the-same-wi")}</p>
             </div>
           ) : (
@@ -379,12 +379,12 @@ export function PeerList({
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-[13px] font-semibold text-ink-soft">
+                        <p className="truncate text-body font-semibold text-ink-soft">
                           {existing?.name || lan.name?.trim() || t("pages-devices:peer-list.nearby-devices")}
                         </p>
                         <span
                           className={cn(
-                            "rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                            "rounded-full border px-2 py-0.5 text-caption font-medium",
                             paired
                               ? "border-moss/20 bg-moss-soft/60 text-moss"
                               : "border-line bg-paper-raised text-muted",
@@ -393,7 +393,7 @@ export function PeerList({
                           {accessLabel}
                         </span>
                       </div>
-                      <p className="mt-1 font-mono text-[11px] text-faint">
+                      <p className="mt-1 font-mono text-caption text-faint">
                         {existing ? `${devicePlatform(existing.platform)} · ` : ""}
                         {shortDeviceId(lan.device_id)}
                       </p>
@@ -401,7 +401,7 @@ export function PeerList({
                     {!hasLocal && (
                       <button
                         type="button"
-                        className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-medium text-ink-soft transition hover:bg-paper-deep disabled:opacity-50"
+                        className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-caption font-medium text-ink-soft transition hover:bg-paper-deep disabled:opacity-50"
                         disabled={pairingLAN !== null}
                         onClick={() => onPairLan(lan)}
                         aria-label={t("pages-devices:peer-list.pair-with-device-over-the-lan", {0: shortDeviceId(lan.device_id)})}
@@ -414,7 +414,7 @@ export function PeerList({
               })}
             </ul>
           )}
-          <p className="mt-3 text-[11px] leading-relaxed text-faint">
+          <p className="mt-3 text-caption leading-relaxed text-faint">
             {t("pages-devices:peer-list.the-list-updates-automatically-with-lan-discovery-on-the-current")}</p>
         </div>
       </section>
@@ -423,7 +423,7 @@ export function PeerList({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-5">
           <div>
             <p className={eyebrow}>{t("pages-devices:peer-list.peers-device-list")}</p>
-            <h2 className="mt-1 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+            <h2 className="mt-1 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
               {remoteDevices.length > 0
                 ? hideOffline
                   ? t("pages-devices:peer-list.showing-of-devices", {count: remoteDevices.length, 0: visibleDevices.length, 1: remoteDevices.length})
@@ -432,11 +432,11 @@ export function PeerList({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[11px] text-muted">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-caption text-muted">
               <Icon name="shield" size={12} />
               {remoteDevices.length > 0 ? t("pages-devices:peer-list.end-to-end-encrypted") : t("pages-devices:peer-list.available-after-you-connect-a-device")}
             </span>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[11px] text-muted">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-caption text-muted">
               <input
                 type="checkbox"
                 checked={hideOffline}
@@ -446,19 +446,19 @@ export function PeerList({
           </div>
         </div>
         <div className="px-5 py-5">
-          <p className="mb-4 max-w-[760px] text-[12px] leading-relaxed text-muted">
+          <p className="mb-4 max-w-[760px] text-caption leading-relaxed text-muted">
             {t("pages-devices:peer-list.the-badge-beside-each-device-shows-its")}<strong className="font-semibold text-ink-soft">{t("pages-devices:peer-list.connection-source")}</strong>{t("pages-devices:peer-list.lan-pairing-or-server-remote-access-each-device-below-shows-its")}</p>
           {remoteDevices.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
               <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted"><Icon name="devices" size={25} /></span>
-              <p className="mt-4 font-display text-[20px] font-semibold text-ink">{t("pages-devices:peer-list.no-other-devices-yet")}</p>
-              <p className="mt-1.5 max-w-[400px] text-[12px] leading-relaxed text-muted">
+              <p className="mt-4 font-display text-title font-semibold text-ink">{t("pages-devices:peer-list.no-other-devices-yet")}</p>
+              <p className="mt-1.5 max-w-[400px] text-caption leading-relaxed text-muted">
                 {t("pages-devices:peer-list.this-device-is-ready-to-use-to-sync-with-other-devices-pair-a-ne")}</p>
             </div>
           ) : visibleDevices.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
-              <p className="font-display text-[20px] font-semibold text-ink">{t("pages-devices:peer-list.no-other-devices-are-online")}</p>
-              <p className="mt-1.5 text-[12px] text-muted">{t("pages-devices:peer-list.offline-devices-are-still-kept-turn-off-the-filter-to-see-them")}</p>
+              <p className="font-display text-title font-semibold text-ink">{t("pages-devices:peer-list.no-other-devices-are-online")}</p>
+              <p className="mt-1.5 text-caption text-muted">{t("pages-devices:peer-list.offline-devices-are-still-kept-turn-off-the-filter-to-see-them")}</p>
               <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={() => onHideOfflineChange(false)}>
                 {t("pages-devices:peer-list.show-offline-devices")}</button>
             </div>

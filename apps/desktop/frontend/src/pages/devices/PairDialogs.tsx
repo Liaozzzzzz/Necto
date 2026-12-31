@@ -99,16 +99,16 @@ export function PairDialogs({
                     />
                   </div>
                 ) : null}
-                <p className={cn("text-center text-[11px] font-medium", remaining > 0 ? "text-muted" : "text-danger")}>
+                <p className={cn("text-center text-caption font-medium", remaining > 0 ? "text-muted" : "text-danger")}>
                   {remaining > 0 ? t("common:expires-in", {0: remainingMinutes, 1: remainingSeconds.toString().padStart(2, "0")}) : t("pages-devices:pair-dialogs.expired-generate-a-new-one")}
                 </p>
                 {remaining > 0 && (
-                  <p className="mt-2 text-center text-[11.5px] text-muted" role="status">
+                  <p className="mt-2 text-center text-caption text-muted" role="status">
                     {t("pages-devices:pair-dialogs.waiting-for-the-other-device-to-scan-the-code")}</p>
                 )}
               </>
             ) : (
-              <p className="text-center text-[12px] text-muted" role="status">
+              <p className="text-center text-caption text-muted" role="status">
                 {localInviteBusy ? t("pages-devices:pair-dialogs.generating-this-devices-qr-code") : t("pages-devices:pair-dialogs.click-the-button-below-to-generate-this-devices-qr-code")}
               </p>
             )}
@@ -152,8 +152,8 @@ export function PairDialogs({
       >
         {pairRequests[0] && (
           <div className="mt-4 rounded-xl border border-line bg-paper px-3 py-2.5 text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-faint">{t("common:device-id")}</p>
-            <p className="mt-1 break-all font-mono text-[12px] text-ink-soft">{pairRequests[0].device_id}</p>
+            <p className="text-caption font-semibold uppercase tracking-[0.18em] text-faint">{t("common:device-id")}</p>
+            <p className="mt-1 break-all font-mono text-caption text-ink-soft">{pairRequests[0].device_id}</p>
           </div>
         )}
       </MessageDialog>
@@ -171,14 +171,14 @@ export function PairDialogs({
       >
         {activeSas && (
           <div className="mt-5 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-faint">{t("pages-devices:pair-dialogs.one-time-verification-code")}</p>
+            <p className="text-caption font-semibold uppercase tracking-[0.2em] text-faint">{t("pages-devices:pair-dialogs.one-time-verification-code")}</p>
             <p
               aria-label={t("common:n-6-digit-code", {0: activeSas.sas})}
-              className="mt-2 pl-[0.26em] font-mono text-[36px] font-semibold leading-none tracking-[0.26em] text-vermilion"
+              className="mt-2 pl-[0.26em] font-mono text-hero font-semibold leading-none tracking-[0.26em] text-vermilion"
             >
               {activeSas.sas}
             </p>
-            <p className="mt-3 text-[12px] text-muted">{t("pages-devices:pair-dialogs.the-phone-shows-the-same-numbers-if-they-match-select-confirm")}</p>
+            <p className="mt-3 text-caption text-muted">{t("pages-devices:pair-dialogs.the-phone-shows-the-same-numbers-if-they-match-select-confirm")}</p>
           </div>
         )}
       </MessageDialog>

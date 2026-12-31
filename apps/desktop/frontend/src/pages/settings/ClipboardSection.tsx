@@ -29,7 +29,7 @@ export function ClipboardSection({
   return (
     <section className={cn(panel, "p-6")}>
       <p className={eyebrow}>{t("pages-settings:clipboard-section.listen-watching")}</p>
-      <h2 className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">{t("pages-settings:clipboard-section.clipboard-watching")}</h2>
+      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">{t("pages-settings:clipboard-section.clipboard-watching")}</h2>
       <div className="mt-4">
         <SettingRow
           title={t("pages-settings:clipboard-section.watch-system-clipboard-automatically")}
@@ -69,7 +69,7 @@ export function ClipboardSection({
                 setDraft((current) => ({ ...current, auto_apply_max_age_minutes: value }))
               }
             />
-            <span className="text-[11.5px] text-muted">{t("pages-settings:clipboard-section.min")}</span>
+            <span className="text-caption text-muted">{t("pages-settings:clipboard-section.min")}</span>
           </div>
         </SettingRow>
         <SettingRow
@@ -83,7 +83,7 @@ export function ClipboardSection({
           />
         </SettingRow>
       </div>
-      <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-[11.5px] leading-relaxed text-pine-700">
+      <p className="mt-4 flex items-start gap-2 rounded-xl bg-pine-100/60 px-3.5 py-3 text-caption leading-relaxed text-pine-700">
         <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
         {t("pages-settings:clipboard-section.this-version-supports-text-only-pausing-watching-stops-new-conte")}</p>
     </section>

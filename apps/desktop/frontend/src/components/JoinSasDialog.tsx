@@ -43,10 +43,10 @@ export function JoinSasDialog({
     >
       {sas !== null && (
         <div className="mt-5 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-faint">{t("components:join-sas-dialog.n-6-digit-code")}</p>
+          <p className="text-caption font-semibold uppercase tracking-[0.2em] text-faint">{t("components:join-sas-dialog.n-6-digit-code")}</p>
           <p
             aria-label={t("common:n-6-digit-code", {0: sas})}
-            className="mt-2 pl-[0.26em] font-mono text-[36px] font-semibold leading-none tracking-[0.26em] text-vermilion"
+            className="mt-2 pl-[0.26em] font-mono text-hero font-semibold leading-none tracking-[0.26em] text-vermilion"
           >
             {sas}
           </p>

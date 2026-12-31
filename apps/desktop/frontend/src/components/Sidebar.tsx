@@ -87,7 +87,7 @@ function SidebarItem({
       ) : (
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-[14px] font-medium",
+            "min-w-0 flex-1 truncate text-body font-medium",
             active && "font-semibold",
           )}
         >
@@ -166,7 +166,7 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
       <nav aria-label={t("components:sidebar.main-navigation")} className="relative flex min-h-0 flex-1 flex-col">
         <div className={cn("min-h-0 flex-1 overflow-y-auto pb-4", collapsed ? "px-2" : "px-3.5")}>
           {!collapsed && (
-            <p className="px-3.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-faint">
+            <p className="px-3.5 pb-2 text-caption font-semibold uppercase tracking-[0.18em] text-faint">
               {t("components:sidebar.workspace")}</p>
           )}
           <div className="flex flex-col gap-1">
@@ -202,14 +202,14 @@ export function Sidebar({ page, onNavigate, status }: SidebarProps) {
       {!collapsed && (
         <div className="relative shrink-0 border-t border-line px-5 py-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-soft">
+            <span className="min-w-0 flex-1 truncate text-body font-semibold text-ink-soft">
               {status?.device_name || t("common:this-device-2")}
             </span>
-            <span className="shrink-0 font-mono text-[10.5px] text-faint">
+            <span className="shrink-0 font-mono text-caption text-faint">
               v{status?.version ?? "…"}
             </span>
           </div>
-          <p className="mt-1 text-[11px] text-faint">{t("common:this-device-2")}</p>
+          <p className="mt-1 text-caption text-faint">{t("common:this-device-2")}</p>
         </div>
       )}
     </aside>

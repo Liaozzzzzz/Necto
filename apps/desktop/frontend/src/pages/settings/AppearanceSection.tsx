@@ -62,18 +62,18 @@ export function AppearanceSection() {
       <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
         <h2
           id="appearance-heading"
-          className="font-display text-[21px] font-semibold tracking-[-0.03em] text-ink"
+          className="font-display text-heading font-semibold tracking-[-0.03em] text-ink"
         >
           {t("pages-settings:appearance-section.appearance-language")}
         </h2>
-        <p className="text-[11.5px] text-muted">{t("pages-settings:appearance-section.saved-on-this-device-only-changes-take-effect-immediately")}</p>
+        <p className="text-caption text-muted">{t("pages-settings:appearance-section.saved-on-this-device-only-changes-take-effect-immediately")}</p>
       </div>
 
       <div className="mt-5 flex flex-col gap-6">
         <div>
           <div className="flex items-center gap-2">
             <Icon name="palette" size={15} className="text-vermilion-dark" />
-            <h3 className="text-[12.5px] font-semibold text-ink-soft">{t("pages-settings:appearance-section.theme")}</h3>
+            <h3 className="text-body font-semibold text-ink-soft">{t("pages-settings:appearance-section.theme")}</h3>
           </div>
           <div
             role="radiogroup"
@@ -100,8 +100,8 @@ export function AppearanceSection() {
                 >
                   <ThemeSwatch theme={theme} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[12.5px] font-semibold text-ink">{t(theme.label)}</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-muted">
+                    <span className="block text-body font-semibold text-ink">{t(theme.label)}</span>
+                    <span className="mt-0.5 block truncate text-caption text-muted">
                       {t(THEME_TAGLINES[theme.id])}
                     </span>
                   </span>
@@ -114,13 +114,13 @@ export function AppearanceSection() {
               );
             })}
           </div>
-          <p className="mt-2 text-[11.5px] leading-relaxed text-muted">{t(selectedTheme.description)}</p>
+          <p className="mt-2 text-caption leading-relaxed text-muted">{t(selectedTheme.description)}</p>
         </div>
 
         <div>
           <div className="flex items-center gap-2">
             <Icon name="globe" size={15} className="text-vermilion-dark" />
-            <h3 className="text-[12.5px] font-semibold text-ink-soft">{t("pages-settings:appearance-section.display-language")}</h3>
+            <h3 className="text-body font-semibold text-ink-soft">{t("pages-settings:appearance-section.display-language")}</h3>
           </div>
           <div
             role="radiogroup"
@@ -138,7 +138,7 @@ export function AppearanceSection() {
                   aria-label={locale.label}
                   onClick={() => setLocale(locale.id as Locale)}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[10px] border px-3 py-2.5 text-left text-[12.5px] font-semibold transition",
+                    "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[10px] border px-3 py-2.5 text-left text-body font-semibold transition",
                     selected
                       ? "border-vermilion/60 bg-vermilion-soft/55 text-ink"
                       : "border-line bg-paper-raised text-ink-soft hover:border-line-strong hover:bg-paper",
@@ -150,7 +150,7 @@ export function AppearanceSection() {
               );
             })}
           </div>
-          <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+          <p className="mt-2 text-caption leading-relaxed text-muted">
             {t("pages-settings:appearance-section.the-interface-messages-and-time-format-switch-together-device-na")}
           </p>
         </div>

@@ -803,7 +803,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                 {tr("pages-files-page:choose-files")}
               </button>
             </div>
-            <p className="inline-flex items-center gap-1.5 text-[11px] text-faint">
+            <p className="inline-flex items-center gap-1.5 text-caption text-faint">
               <Icon name="upload" size={12} />
               {tr("pages-content-page:drop-files-anywhere-to-send")}
             </p>
@@ -812,12 +812,12 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
       />
 
       {!canSend ? (
-        <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-[14px] border border-gold/20 bg-gold-soft/70 px-4 py-3 text-[12.5px] text-ink-soft" role="status">
+        <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-[14px] border border-gold/20 bg-gold-soft/70 px-4 py-3 text-body text-ink-soft" role="status">
           <Icon name="alert" size={16} className="mt-0.5 shrink-0 text-gold" />
           <span>{tr("common:no-devices-can-receive-content-yet-connect-a-device-on-the-devic")}</span>
         </div>
       ) : status.paused ? (
-        <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-[14px] border border-line bg-paper-deep/45 px-4 py-3 text-[12.5px] text-ink-soft" role="status">
+        <div className="mb-4 flex shrink-0 items-start gap-2.5 rounded-[14px] border border-line bg-paper-deep/45 px-4 py-3 text-body text-ink-soft" role="status">
           <Icon name="pause" size={15} className="mt-0.5 shrink-0 text-muted" />
           <span>{tr("pages-clipboard-page:clipboard-watching-is-paused-you-can-still-send-content-manually")}</span>
         </div>
@@ -843,13 +843,13 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
             aria-keyshortcuts="Meta+Enter Control+Enter"
           />
           {sendError ? (
-            <p role="alert" className="mt-2.5 rounded-[12px] border border-danger/15 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+            <p role="alert" className="mt-2.5 rounded-[12px] border border-danger/15 bg-danger-soft px-3 py-2 text-caption text-danger">
               {sendError}
             </p>
           ) : null}
           <div className="mt-2.5 flex items-center justify-between gap-3">
-            <p className="text-[11px] text-faint">
-              <kbd className="mr-1 rounded border border-line bg-paper px-1 font-mono text-[10px]">⌘↵</kbd>
+            <p className="text-caption text-faint">
+              <kbd className="mr-1 rounded border border-line bg-paper px-1 font-mono text-caption">⌘↵</kbd>
               {tr("pages-content-page:send")}
             </p>
             <div className="flex items-center gap-2">
@@ -880,8 +880,8 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
           <Icon name="sync" size={16} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-ink">{tr("pages-content-page:task-manager")}</span>
-          <span className="mt-0.5 block text-[11.5px] text-muted">
+          <span className="block text-body font-semibold text-ink">{tr("pages-content-page:task-manager")}</span>
+          <span className="mt-0.5 block text-caption text-muted">
             {tr("pages-content-page:task-manager-entry-description")}
           </span>
         </span>
@@ -907,7 +907,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
               placeholder={tr("pages-content-page:search-clipboard-text-and-file-names")}
               className={cn(
                 inputClass,
-                "h-9 py-0 pl-9 pr-10 text-[12.5px] [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
+                "h-9 py-0 pl-9 pr-10 text-body [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
               )}
               aria-label={tr("pages-content-page:search-content")}
             />
@@ -924,7 +924,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
             ) : (
               <kbd
                 aria-hidden="true"
-                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-paper px-1.5 py-0.5 font-mono text-[10px] leading-none text-faint"
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line bg-paper px-1.5 py-0.5 font-mono text-caption leading-none text-faint"
               >
                 /
               </kbd>
@@ -955,7 +955,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
               />
             )}
             {history.onExcludeSensitiveChange && (
-              <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-paper-raised px-3 py-2 text-[11.5px] text-muted">
+              <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-paper-raised px-3 py-2 text-body text-muted">
                 <input
                   type="checkbox"
                   checked={Boolean(history.excludeSensitive)}
@@ -974,7 +974,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
               onClick={() => setChip(item.key)}
               aria-current={chip === item.key ? "true" : undefined}
               className={cn(
-                "rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition",
+                "rounded-full border px-3 py-1.5 text-caption font-medium transition",
                 chip === item.key
                   ? "border-vermilion/45 bg-vermilion-soft text-vermilion-dark"
                   : "border-line bg-paper text-muted hover:text-ink",
@@ -988,7 +988,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
             aria-pressed={history.pinnedOnly}
             onClick={() => history.onPinnedOnlyChange(!history.pinnedOnly)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition",
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition",
               history.pinnedOnly
                 ? "border-gold/50 bg-gold-soft text-ink"
                 : "border-line bg-paper text-muted hover:text-ink",
@@ -1026,11 +1026,11 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
       <section className={cn(panel, "min-h-[480px] overflow-hidden")} aria-label={tr("pages-content-page:timeline")}>
           <div className="flex min-h-[67px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <h2 className="font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+              <h2 className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
                 {filtering ? tr("common:filter-results") : tr("pages-content-page:recent-content")}
               </h2>
               {history.recipientFilterName && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/30 bg-moss-soft px-2.5 py-1 text-[11px] text-moss">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/30 bg-moss-soft px-2.5 py-1 text-caption text-moss">
                   {tr("pages-history-page:only-sent-to")}{" "}{history.recipientFilterName}
                   <button
                     type="button"
@@ -1041,7 +1041,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                 </span>
               )}
             </div>
-            <span className="shrink-0 whitespace-nowrap text-[11.5px] tabular-nums text-faint">
+            <span className="shrink-0 whitespace-nowrap text-caption tabular-nums text-faint">
               {filtering
                 ? tr("pages-history-page:matches", { count: timeline.length, 0: timeline.length })
                 : tr("pages-content-page:entries-total", { count: timeline.length, 0: timeline.length })}
@@ -1053,10 +1053,10 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
               <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted">
                 <Icon name={filtering ? "search" : "history"} size={21} />
               </span>
-              <p className="mt-4 font-display text-[22px] font-semibold tracking-[-0.02em] text-ink">
+              <p className="mt-4 font-display text-heading font-semibold tracking-[-0.02em] text-ink">
                 {filtering ? tr("pages-history-page:no-matches-found") : tr("pages-content-page:no-content-yet")}
               </p>
-              <p className="mt-2 max-w-[400px] text-[12.5px] leading-relaxed text-muted">
+              <p className="mt-2 max-w-[400px] text-body leading-relaxed text-muted">
                 {filtering
                   ? tr("pages-content-page:try-a-different-category-or-clear-the-filters")
                   : tr("pages-content-page:copied-text-and-file-transfers-appear-here-in-one-timeline")}
@@ -1068,7 +1068,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                 </button>
               )}
               {filesError && (
-                <p className="mt-2 text-[11.5px] text-danger">{tr("pages-content-page:cant-read-file-records")}</p>
+                <p className="mt-2 text-caption text-danger">{tr("pages-content-page:cant-read-file-records")}</p>
               )}
             </div>
           ) : (
@@ -1194,12 +1194,12 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                       ? row.event.preview || tr("common:empty-content")
                                       : row.item.name || tr("pages-file-history-page:unnamed-file")
                                   }
-                                  textClassName="text-[13px] leading-[21px] text-ink-soft"
+                                  textClassName="text-body leading-[21px] text-ink-soft"
                                 />
                               </span>
                             </span>
                             <span
-                              className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint"
+                              className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-faint"
                               data-testid={`content-meta-line-${row.key}`}
                             >
                               <span>{tr(TASK_CATEGORY_LABEL_KEYS[rowCategory])}</span>

@@ -76,16 +76,16 @@ export function MessageDialog({
           <Icon name={styles.icon} size={19} />
         </span>
         <div className="min-w-0">
-          <p className={cn("mb-2 text-[11px] font-semibold uppercase tracking-[0.16em]", styles.eyebrow)}>
+          <p className={cn("mb-2 text-caption font-semibold uppercase tracking-[0.16em]", styles.eyebrow)}>
             {t(styles.label)}
           </p>
-          <h2 id={titleId} className="font-display text-[22px] font-semibold tracking-[-0.025em] text-ink">
+          <h2 id={titleId} className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
             {title}
           </h2>
         </div>
       </div>
       {hasDescription && (
-        <p id={descriptionId} className="mt-3 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted">
+        <p id={descriptionId} className="mt-3 whitespace-pre-wrap break-words text-body leading-relaxed text-muted">
           {description}
         </p>
       )}

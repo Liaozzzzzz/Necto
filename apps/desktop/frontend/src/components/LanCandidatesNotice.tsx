@@ -25,7 +25,7 @@ export function LanCandidatesNotice({ candidates = [], className }: LanCandidate
       role="status"
       aria-live="polite"
       className={cn(
-        "flex items-start gap-3 rounded-2xl border px-4 py-3 text-[12px] leading-relaxed",
+        "flex items-start gap-3 rounded-2xl border px-4 py-3 text-caption leading-relaxed",
         count > 0 ? "border-moss/25 bg-moss-soft/45" : "border-line bg-paper-deep/35",
         className,
       )}
@@ -49,13 +49,13 @@ export function LanCandidatesNotice({ candidates = [], className }: LanCandidate
                 <li
                   key={deviceID}
                   title={deviceID}
-                  className="rounded-full border border-moss/20 bg-paper/80 px-2 py-0.5 font-mono text-[11px] text-muted"
+                  className="rounded-full border border-moss/20 bg-paper/80 px-2 py-0.5 font-mono text-caption text-muted"
                 >
                   {shortDeviceId(deviceID)}
                 </li>
               ))}
               {count > shown.length && (
-                <li className="px-1 py-0.5 text-[11px] text-faint">
+                <li className="px-1 py-0.5 text-caption text-faint">
                   {t("components:lan-candidates-notice.and")}{" "}{count - shown.length} {t("common:unit-devices")}</li>
               )}
             </ul>

@@ -30,8 +30,8 @@ export function Brand({ size = 36, compact = false }: BrandProps) {
       </svg>
       {!compact && (
         <span className="flex flex-col leading-none">
-          <span className="font-display text-[21px] font-semibold tracking-[-0.035em]">Necto</span>
-          <span className="mt-1.5 text-[10px] font-semibold tracking-[0.36em] text-faint">
+          <span className="font-display text-heading font-semibold tracking-[-0.035em]">Necto</span>
+          <span className="mt-1.5 text-caption font-semibold tracking-[0.36em] text-faint">
             {t("components:brand.knot")}
           </span>
         </span>

@@ -18,9 +18,9 @@ export function ProfileSection({
   return (
     <section className={cn(panel, "p-6")}>
       <p className={eyebrow}>{t("pages-settings:profile-section.profile-this-device")}</p>
-      <h2 className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">{t("common:this-device-2")}</h2>
+      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">{t("common:this-device-2")}</h2>
       <label className="mt-5 block">
-        <span className="mb-1.5 block text-[12px] font-medium text-muted">{t("pages-settings:profile-section.device-name")}</span>
+        <span className="mb-1.5 block text-caption font-medium text-muted">{t("pages-settings:profile-section.device-name")}</span>
         <input
           type="text"
           aria-label={t("pages-settings:profile-section.device-name")}
@@ -32,7 +32,7 @@ export function ProfileSection({
           spellCheck={false}
           placeholder={t("pages-settings:profile-section.e-g-study-pc")}
         />
-        <span className="mt-1.5 block text-[11px] text-faint">
+        <span className="mt-1.5 block text-caption text-faint">
           {t("pages-settings:profile-section.used-only-as-a-display-name-not-for-identity-or-security")}</span>
       </label>
     </section>

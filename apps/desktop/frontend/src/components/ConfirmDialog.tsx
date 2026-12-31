@@ -33,12 +33,12 @@ export function ConfirmDialog({
   const titleId = useId();
   return (
     <ModalShell open={open} labelledBy={titleId} dismissible={!busy} onDismiss={onCancel}>
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-vermilion">
+      <p className="mb-2 text-caption font-semibold uppercase tracking-[0.16em] text-vermilion">
         {t("components:confirm-dialog.confirm-confirm")}</p>
-      <h2 id={titleId} className="font-display text-[22px] font-semibold tracking-[-0.025em] text-ink">
+      <h2 id={titleId} className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
         {title}
       </h2>
-      <p className="mt-2 text-[13px] leading-relaxed text-muted">{description}</p>
+      <p className="mt-2 text-body leading-relaxed text-muted">{description}</p>
       <div className="mt-6 flex justify-end gap-2">
         <button type="button" className={buttonGhost} onClick={onCancel} disabled={busy}>
           {cancelLabel}

@@ -105,22 +105,22 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
   return (
     <section className={cn(panel, "p-6")} aria-labelledby="connection-prefs-title">
       <p className={eyebrow}>{t("pages-devices:connection-prefs.connection-preferences-2")}</p>
-      <h2 id="connection-prefs-title" className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+      <h2 id="connection-prefs-title" className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
         {t("pages-devices:connection-prefs.connection-preferences")}</h2>
-      <p className="mt-2 text-[12px] leading-relaxed text-muted">
+      <p className="mt-2 text-caption leading-relaxed text-muted">
         {t("pages-devices:connection-prefs.lan-direct-and-offline-reconnect-preferences-local-use-doesnt-de")}</p>
 
       <div className="mt-4 border-t border-line/60 pt-4">
-        <h3 className="text-[13px] font-semibold text-ink-soft">{t("common:lan-direct")}</h3>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+        <h3 className="text-body font-semibold text-ink-soft">{t("common:lan-direct")}</h3>
+        <p className="mt-1 text-caption leading-relaxed text-muted">
           {t("pages-devices:connection-prefs.when-on-necto-listens-broadcasts-and-accepts-direct-connections")}</p>
         {lanError && (
-          <div className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-[11.5px] text-danger" role="alert">
+          <div className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-caption text-danger" role="alert">
             {lanError}
           </div>
         )}
         {!lanSettings ? (
-          <p className="mt-4 text-[11.5px] text-muted">{t("pages-devices:connection-prefs.reading-lan-settings")}</p>
+          <p className="mt-4 text-caption text-muted">{t("pages-devices:connection-prefs.reading-lan-settings")}</p>
         ) : (
           <>
             <div className="mt-3">
@@ -140,8 +140,8 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
             </div>
             <div className="mt-3 max-h-[300px] overflow-y-auto rounded-[12px] border border-line [&>label:first-of-type]:border-t-0">
               <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-paper-deep px-3.5 py-2">
-                <p className="text-[11.5px] font-semibold text-ink-soft">{t("pages-devices:connection-prefs.allowed-networks")}</p>
-                <p className="text-[11px] text-faint">{lanSettings.port > 0 ? t("pages-devices:connection-prefs.udp-port", {0: lanSettings.port}) : t("pages-devices:connection-prefs.not-listening")}</p>
+                <p className="text-caption font-semibold text-ink-soft">{t("pages-devices:connection-prefs.allowed-networks")}</p>
+                <p className="text-caption text-faint">{lanSettings.port > 0 ? t("pages-devices:connection-prefs.udp-port", {0: lanSettings.port}) : t("pages-devices:connection-prefs.not-listening")}</p>
               </div>
               {lanSettings.networks.map((item) => {
                 const ids = lanSettings.networks.filter((candidate) => candidate.selected).map((candidate) => candidate.id);
@@ -166,12 +166,12 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12.5px] font-semibold text-ink-soft">{item.kind} · {item.name}</span>
-                        <span className="rounded-full bg-paper-deep px-2 py-0.5 text-[10px] text-muted">
+                        <span className="text-body font-semibold text-ink-soft">{item.kind} · {item.name}</span>
+                        <span className="rounded-full bg-paper-deep px-2 py-0.5 text-caption text-muted">
                           {item.up ? t("common:connected") : t("pages-devices:connection-prefs.waiting-for-network")}
                         </span>
                       </span>
-                      <span className="mt-1 block font-mono text-[11px] leading-relaxed text-muted">
+                      <span className="mt-1 block font-mono text-caption leading-relaxed text-muted">
                         {item.addresses.length === 0
                           ? t("pages-devices:connection-prefs.no-address-yet")
                           : item.addresses.map((address) => {
@@ -186,7 +186,7 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                 );
               })}
             </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-faint">
+            <p className="mt-3 text-caption leading-relaxed text-faint">
               {t("pages-devices:connection-prefs.the-port-is-the-actual-quic-udp-port-being-listened-on-listening")}</p>
           </>
         )}
@@ -194,11 +194,11 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
 
       {onPauseReconnect && onResumeReconnect && (
         <div className="mt-5 border-t border-line/60 pt-4">
-          <h3 className="text-[13px] font-semibold text-ink-soft">{t("pages-devices:connection-prefs.offline-reconnect")}</h3>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+          <h3 className="text-body font-semibold text-ink-soft">{t("pages-devices:connection-prefs.offline-reconnect")}</h3>
+          <p className="mt-1 text-caption leading-relaxed text-muted">
             {t("pages-devices:connection-prefs.after-a-disconnect-the-auto-reconnect-interval-starts-at-2-secon")}</p>
           {reconnectPaused ? (
-            <div className="mt-4 rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-[12px]">
+            <div className="mt-4 rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-caption">
               <p className="font-medium text-ink-soft">{t("pages-devices:connection-prefs.automatic-reconnect-paused")}</p>
               <p className="mt-1 text-muted">{t("pages-devices:connection-prefs.to")}{" "}{formatDateTime(reconnectPausedUntil)}{t("pages-devices:connection-prefs.lan-direct-connections-are-unaffected")}</p>
               <button
@@ -230,7 +230,7 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
             </div>
           )}
           {reconnectError && (
-            <p role="alert" className="mt-2 text-[11.5px] text-danger">{reconnectError}</p>
+            <p role="alert" className="mt-2 text-caption text-danger">{reconnectError}</p>
           )}
         </div>
       )}

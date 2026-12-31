@@ -66,7 +66,7 @@ export function ContentDetailFrame({
     >
       <header className="border-b border-line px-5 pb-4 pt-3.5">
         <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 truncate text-[11.5px] font-semibold uppercase tracking-[0.16em] text-faint">
+          <p className="min-w-0 truncate text-caption font-semibold uppercase tracking-[0.16em] text-faint">
             {eyebrowText}
           </p>
           <div className="flex shrink-0 items-center gap-0.5">
@@ -102,7 +102,7 @@ export function ContentDetailFrame({
           )}
           <h2
             id={titleId}
-            className="line-clamp-2 min-w-0 flex-1 break-all font-display text-[22px] font-semibold leading-[1.35] tracking-[-0.02em] text-ink"
+            className="line-clamp-2 min-w-0 flex-1 break-all font-display text-heading font-semibold leading-[1.35] tracking-[-0.02em] text-ink"
             title={title}
           >
             {title}
@@ -155,7 +155,7 @@ export function ContentDetailBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold",
+        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-caption font-semibold",
         toneClassName,
       )}
     >
@@ -230,7 +230,7 @@ export function ContentDetailSection({
       {title || trailing ? (
         <div className="mb-2 flex items-center justify-between gap-2">
           {title ? (
-            <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-faint">{title}</p>
+            <p className="text-caption font-semibold uppercase tracking-[0.16em] text-faint">{title}</p>
           ) : <span />}
           {trailing}
         </div>
@@ -269,10 +269,10 @@ export interface ContentDetailMetaItem {
 /** Quiet secondary metadata: a flat definition grid, visually last. */
 export function ContentDetailMeta({items}: {items: ContentDetailMetaItem[]}) {
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-[16px] border border-line/60 bg-paper px-4 py-3.5 text-[12.5px]">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-[16px] border border-line/60 bg-paper px-4 py-3.5 text-body">
       {items.map((item, index) => (
         <div key={`${item.label}-${index}`} className={cn(item.wide && "col-span-2")}>
-          <dt className="text-[12px] text-faint">{item.label}</dt>
+          <dt className="text-caption text-faint">{item.label}</dt>
           <dd className="mt-0.5 break-all text-ink-soft" title={item.title}>
             {item.value}
           </dd>
@@ -305,7 +305,7 @@ export function ContentDetailNotice({
     <div
       role="note"
       className={cn(
-        "flex items-start gap-2 rounded-[16px] border px-3 py-2 text-[12.5px] leading-relaxed",
+        "flex items-start gap-2 rounded-[16px] border px-3 py-2 text-body leading-relaxed",
         NOTICE_TONES[tone],
         className,
       )}
@@ -390,7 +390,7 @@ export function ContentDetailPeerList({children}: {children: ReactNode}) {
   return (
     <div className="mt-2.5 overflow-hidden rounded-[16px] border border-line/70 bg-paper">
       <table
-        className="w-full table-auto border-collapse text-left text-[12.5px]"
+        className="w-full table-auto border-collapse text-left text-body"
         aria-label={t("content-detail:delivery-status")}
       >
         <colgroup>
@@ -400,7 +400,7 @@ export function ContentDetailPeerList({children}: {children: ReactNode}) {
           <col className="w-[3.75rem]" />
         </colgroup>
         <thead>
-          <tr className="bg-paper-deep text-[11.5px] text-muted">
+          <tr className="bg-paper-deep text-caption text-muted">
             <th scope="col" className="px-3.5 py-1.5 font-semibold">
               {t("content-detail:recipient")}
             </th>
@@ -448,21 +448,21 @@ export function ContentDetailPeerRow({
         <span className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-deep text-[11px] font-semibold text-muted"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-deep text-caption font-semibold text-muted"
           >
             {avatarText}
           </span>
-          <span className="min-w-0 truncate text-[13px] font-medium text-ink-soft" title={nameTitle}>
+          <span className="min-w-0 truncate text-body font-medium text-ink-soft" title={nameTitle}>
             {name}
           </span>
         </span>
       </th>
       <td className="px-1 py-2.5 align-middle">{status}</td>
-      <td className="whitespace-nowrap px-1 py-2.5 align-middle text-[11.5px] tabular-nums leading-snug text-faint">
+      <td className="whitespace-nowrap px-1 py-2.5 align-middle text-caption tabular-nums leading-snug text-faint">
         {time ?? "—"}
       </td>
       <td className="px-1 py-2.5 align-middle">
-        {action ?? <span className="text-[12px] text-faint" aria-hidden="true">-</span>}
+        {action ?? <span className="text-caption text-faint" aria-hidden="true">-</span>}
       </td>
     </tr>
   );

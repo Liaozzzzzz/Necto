@@ -512,7 +512,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
               <ContentDetailSection
                 title={tr("content-detail:delivery-status")}
                 trailing={(
-                  <span className="text-[12px] tabular-nums text-faint">
+                  <span className="text-caption tabular-nums text-faint">
                     {tr("content-detail:delivered-of-recipients", {
                       0: deliverySummary?.delivered ?? 0,
                       1: deliverySummary?.total ?? clip.deliveries.length,
@@ -557,7 +557,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                         action={retryable ? (
                           <button
                             type="button"
-                            className="text-[12px] font-medium text-moss hover:underline disabled:opacity-50"
+                            className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
                             disabled={clip.busy === `retry:${detail.id}:${delivery.peer_id}`}
                             onClick={() => clip.onRetryDelivery(detail.id, delivery.peer_id)}
                           >
@@ -574,7 +574,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
             )}
           </>
         ) : (
-          <div className="py-5 text-center text-[13.5px] text-muted">
+          <div className="py-5 text-center text-body text-muted">
             {tr("pages-history-page:this-record-cant-be-read-right-now")}
           </div>
         )
@@ -603,11 +603,11 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
             <ContentDetailSection ariaLabel={tr("pages-file-history-page:file-transfer-progress")}>
               <ContentDetailCard className="px-4 py-3.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-[13px] font-semibold text-ink-soft">
+                  <p className="text-body font-semibold text-ink-soft">
                     {tr("pages-file-history-page:file-transfer-progress")}
                   </p>
                   {incomingPercent !== null && (
-                    <span className="font-display text-[24px] font-semibold tabular-nums leading-none text-vermilion-dark">
+                    <span className="font-display text-heading font-semibold tabular-nums leading-none text-vermilion-dark">
                       {incomingPercent}%
                     </span>
                   )}
@@ -634,7 +634,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                     />
                   )}
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-muted">
+                <p className="mt-2 text-caption leading-relaxed text-muted">
                   {meta.hint}
                   {item.bytes_done > 0 && item.bytes_done < item.size_bytes && (
                     <span className="ml-1.5 tabular-nums">
@@ -650,7 +650,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
             <ContentDetailSection
               title={tr("content-detail:delivery-status")}
               trailing={(
-                <span className="text-[12px] tabular-nums text-faint">
+                <span className="text-caption tabular-nums text-faint">
                   {tr("content-detail:delivered-of-recipients", {
                     0: deliveredTargets,
                     1: targets.length,
@@ -706,7 +706,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                                   style={{width: `${Math.max(2, targetPercent)}%`}}
                                 />
                               </span>
-                              <span className="shrink-0 text-[11px] tabular-nums leading-none text-faint">
+                              <span className="shrink-0 text-caption tabular-nums leading-none text-faint">
                                 {targetPercent}%
                               </span>
                             </div>
@@ -716,7 +716,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                       action={cancellable ? (
                         <button
                           type="button"
-                          className="text-[12px] font-medium text-danger hover:underline disabled:opacity-50"
+                          className="text-caption font-medium text-danger hover:underline disabled:opacity-50"
                           disabled={file.cancellingTarget === key}
                           onClick={() => file.onCancelTarget(item, target)}
                           aria-label={tr("pages-file-history-page:cancel-this-recipient", {
@@ -730,7 +730,7 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                       ) : target.state === "failed" && file.onRetryTarget ? (
                         <button
                           type="button"
-                          className="text-[12px] font-medium text-moss hover:underline disabled:opacity-50"
+                          className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
                           disabled={retrying}
                           onClick={() => file.onRetryTarget?.(item, target)}
                           aria-label={tr("pages-file-history-page:retry-recipient", {
@@ -754,8 +754,8 @@ export function ContentDetailPanel(props: ContentDetailPanelProps) {
                 <div className="flex items-start gap-2">
                   <Icon name="folder" size={14} className="mt-0.5 shrink-0 text-pine-700" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[12px] text-faint">{tr("pages-file-history-page:saved-to")}</p>
-                    <p className="mt-0.5 break-all font-mono text-[12px] leading-relaxed text-ink-soft">
+                    <p className="text-caption text-faint">{tr("pages-file-history-page:saved-to")}</p>
+                    <p className="mt-0.5 break-all font-mono text-caption leading-relaxed text-ink-soft">
                       {item.local_path}
                     </p>
                   </div>

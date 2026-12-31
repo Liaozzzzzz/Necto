@@ -166,15 +166,15 @@ function StatTile({
   return (
     <div className={cn("flex min-w-0 flex-col rounded-[24px] border p-4 shadow-card", palette.card)}>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 pt-0.5 text-[11.5px] font-semibold leading-snug text-ink-soft">{label}</p>
+        <p className="min-w-0 pt-0.5 text-caption font-semibold leading-snug text-ink-soft">{label}</p>
         <span className={cn("grid size-8 shrink-0 place-items-center rounded-full bg-paper-raised/80", palette.icon)}>
           <Icon name={icon} size={15} />
         </span>
       </div>
-      <p className="mt-3 font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-ink tabular-nums">
+      <p className="mt-3 font-display text-display font-bold leading-none tracking-[-0.03em] text-ink tabular-nums">
         {value}
       </p>
-      <p className="mt-2 text-[11px] leading-snug text-muted">{hint}</p>
+      <p className="mt-2 text-caption leading-snug text-muted">{hint}</p>
     </div>
   );
 }
@@ -193,8 +193,8 @@ function RuntimeRow({
       <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-paper-deep text-ink-soft">
         <Icon name={icon} size={15} />
       </span>
-      <dt className="min-w-0 flex-1 text-[12px] text-muted">{label}</dt>
-      <dd className="max-w-[62%] truncate text-right text-[12px] font-semibold tabular-nums text-ink-soft" title={value}>
+      <dt className="min-w-0 flex-1 text-caption text-muted">{label}</dt>
+      <dd className="max-w-[62%] truncate text-right text-caption font-semibold tabular-nums text-ink-soft" title={value}>
         {value}
       </dd>
     </div>
@@ -243,7 +243,7 @@ export function OverviewPage({
       />
 
       {status.last_error && (
-        <div className="mb-4 flex items-start gap-2.5 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] text-danger">
+        <div className="mb-4 flex items-start gap-2.5 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-body text-danger">
           <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
           <div>
             <span className="font-semibold">{t("pages-overview-page:clipboard-watching-error")}</span>
@@ -262,7 +262,7 @@ export function OverviewPage({
           <div className="relative flex flex-wrap items-center gap-2">
             <span
               className={cn(
-                "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wide",
+                "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-caption font-semibold tracking-wide",
                 badge.shell,
               )}
             >
@@ -271,12 +271,12 @@ export function OverviewPage({
               />
               {badge.label}
             </span>
-            <span className="text-[11px] text-faint">{t("common:this-device")}</span>
+            <span className="text-caption text-faint">{t("common:this-device")}</span>
           </div>
-          <h2 className="relative mt-3 max-w-[560px] font-display text-[30px] font-bold leading-[1.12] tracking-[-0.04em] text-ink">
+          <h2 className="relative mt-3 max-w-[560px] font-display text-display font-bold leading-[1.12] tracking-[-0.04em] text-ink">
             {copy.title}
           </h2>
-          <p className="relative mt-2 max-w-[560px] text-[13px] leading-relaxed text-muted">{copy.note}</p>
+          <p className="relative mt-2 max-w-[560px] text-body leading-relaxed text-muted">{copy.note}</p>
 
           <div className="relative mt-6 flex flex-wrap items-center gap-2">
             <button type="button" onClick={onCompose} className={buttonPrimary}>
@@ -319,16 +319,16 @@ export function OverviewPage({
           <div className="signal-grid pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
           <div className="relative flex h-full flex-col">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
+              <p className="text-caption font-semibold uppercase tracking-[0.16em] text-ink-soft">
                 {t("pages-overview-page:today-captured-today")}
               </p>
-              <span className="rounded-full border border-gold/25 bg-paper-raised/70 px-2.5 py-0.5 text-[11px] text-ink-soft">
+              <span className="rounded-full border border-gold/25 bg-paper-raised/70 px-2.5 py-0.5 text-caption text-ink-soft">
                 {t("common:this-device")}
               </span>
             </div>
-            <p className="mt-3 font-display text-[56px] font-bold leading-none tracking-[-0.05em] tabular-nums">
+            <p className="mt-3 font-display text-metric font-bold leading-none tracking-[-0.05em] tabular-nums">
               {status.today_count}
-              <span className="ml-2 align-[8px] font-sans text-[11.5px] font-medium tracking-normal text-ink-soft">
+              <span className="ml-2 align-[8px] font-sans text-caption font-medium tracking-normal text-ink-soft">
                 {t("common:unit-entries")}
               </span>
             </p>
@@ -339,7 +339,7 @@ export function OverviewPage({
                   {textShare > 0 ? <span className="bg-moss" style={{ width: `${textShare}%` }} /> : null}
                   {otherShare > 0 ? <span className="bg-vermilion" style={{ width: `${otherShare}%` }} /> : null}
                 </div>
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-ink-soft">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-caption text-ink-soft">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="size-1.5 rounded-full bg-moss" /> {t("pages-overview-page:text-2")}{" "}{todayText}
                   </span>
@@ -351,10 +351,10 @@ export function OverviewPage({
             ) : todayText !== undefined ? (
               <div className="mt-4 flex h-2 rounded-full bg-paper-raised/70" aria-hidden="true" />
             ) : (
-              <p className="mt-3 text-[11.5px] text-ink-soft">{t("pages-overview-page:new-local-records-today")}</p>
+              <p className="mt-3 text-caption text-ink-soft">{t("pages-overview-page:new-local-records-today")}</p>
             )}
 
-            <p className="mt-auto pt-3 text-[11px] leading-snug text-ink-soft">{compared}</p>
+            <p className="mt-auto pt-3 text-caption leading-snug text-ink-soft">{compared}</p>
           </div>
         </div>
       </section>
@@ -395,15 +395,15 @@ export function OverviewPage({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className={eyebrow}>{t("pages-overview-page:rhythm-capture-rate")}</p>
-              <h2 id="weekly-overview-title" className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+              <h2 id="weekly-overview-title" className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
                 {t("pages-overview-page:captures-in-the-last-7-days")}</h2>
             </div>
             <div className="text-right">
-              <p className="font-display text-[28px] font-semibold leading-none tracking-[-0.04em] tabular-nums text-ink">
+              <p className="font-display text-display font-semibold leading-none tracking-[-0.04em] tabular-nums text-ink">
                 {weeklyTotal}
-                <span className="ml-1 font-sans text-[11px] font-medium tracking-normal text-muted">{t("common:unit-entries")}</span>
+                <span className="ml-1 font-sans text-caption font-medium tracking-normal text-muted">{t("common:unit-entries")}</span>
               </p>
-              <p className="mt-1.5 text-[11px] text-faint">
+              <p className="mt-1.5 text-caption text-faint">
                 {weeklyTotal === 0 ? t("pages-overview-page:nothing-captured-yet") : t("pages-overview-page:daily-average", {0: Number(dailyAverage.toFixed(1))})}
               </p>
             </div>
@@ -417,7 +417,7 @@ export function OverviewPage({
               const height = day.count > 0 ? Math.max(8, Math.round((day.count / chartMax) * 100)) : 0;
               return (
                 <div key={day.day_start_ms} className="flex h-full min-w-0 flex-col items-center gap-1.5">
-                  <span className={cn("h-4 text-[11px] tabular-nums", day.count > 0 ? "text-muted" : "text-transparent")}>
+                  <span className={cn("h-4 text-caption tabular-nums", day.count > 0 ? "text-muted" : "text-transparent")}>
                     {day.count}
                   </span>
                   <div
@@ -438,7 +438,7 @@ export function OverviewPage({
                       <span className="mb-2 h-px w-3 rounded-full bg-line-strong" aria-hidden="true" />
                     )}
                   </div>
-                  <span className={cn("text-[11px] leading-none", isToday ? "font-semibold text-vermilion-dark" : "text-faint")}>
+                  <span className={cn("text-caption leading-none", isToday ? "font-semibold text-vermilion-dark" : "text-faint")}>
                     {label}
                   </span>
                 </div>
@@ -446,7 +446,7 @@ export function OverviewPage({
             })}
           </div>
           {weeklyTotal === 0 ? (
-            <p className="mt-3 text-center text-[11px] text-faint">{t("pages-overview-page:after-you-copy-content-daily-capture-counts-will-appear-here")}</p>
+            <p className="mt-3 text-center text-caption text-faint">{t("pages-overview-page:after-you-copy-content-daily-capture-counts-will-appear-here")}</p>
           ) : null}
         </section>
 
@@ -454,7 +454,7 @@ export function OverviewPage({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className={eyebrow}>{t("pages-overview-page:runtime-runtime-information")}</p>
-              <h2 id="runtime-detail-title" className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+              <h2 id="runtime-detail-title" className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
                 {t("pages-overview-page:runtime")}</h2>
             </div>
             <button type="button" className={buttonGhost} onClick={() => onNavigate("settings")}>
@@ -481,7 +481,7 @@ export function OverviewPage({
         <div className="flex items-center justify-between gap-4 px-5 pb-1 pt-5">
           <div>
             <p className={eyebrow}>{t("pages-overview-page:recent-recent")}</p>
-            <h2 id="recent-overview-title" className="mt-1.5 font-display text-[21px] font-semibold tracking-[-0.025em] text-ink">
+            <h2 id="recent-overview-title" className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
               {t("common:recently-captured")}</h2>
           </div>
           <button type="button" className={buttonGhost} onClick={() => onNavigate("content")}>
@@ -494,8 +494,8 @@ export function OverviewPage({
             <span className="grid size-12 place-items-center rounded-[12px] bg-paper-deep text-muted">
               <Icon name="history" size={21} />
             </span>
-            <p className="mt-4 font-display text-[19px] font-semibold text-ink">{t("pages-overview-page:no-captures-yet")}</p>
-            <p className="mt-1.5 max-w-[320px] text-[12.5px] leading-relaxed text-muted">
+            <p className="mt-4 font-display text-title font-semibold text-ink">{t("pages-overview-page:no-captures-yet")}</p>
+            <p className="mt-1.5 max-w-[320px] text-body leading-relaxed text-muted">
               {t("pages-overview-page:after-you-copy-some-text-the-entry-appears-here-automatically")}</p>
           </div>
         ) : (
@@ -511,13 +511,13 @@ export function OverviewPage({
                     <span className="grid size-8 place-items-center rounded-[9px] bg-paper-deep text-muted transition group-hover:bg-vermilion-soft group-hover:text-vermilion-dark">
                       <Icon name="copy" size={14} />
                     </span>
-                    <span className="text-[10px] leading-none text-faint">{shortKind(event.kind)}</span>
+                    <span className="text-caption leading-none text-faint">{shortKind(event.kind)}</span>
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-[12.5px] leading-relaxed text-ink-soft">
+                    <span className="line-clamp-2 text-body leading-relaxed text-ink-soft">
                       {event.preview || t("common:empty-content")}
                     </span>
-                    <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                    <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-faint">
                       <span>{formatShortDate(event.received_at_ms)}</span>
                       <span className="size-0.5 rounded-full bg-faint" />
                       <span>{formatBytes(event.size_bytes)}</span>
