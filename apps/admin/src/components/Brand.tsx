@@ -35,8 +35,8 @@ export function Brand({
       </svg>
       {!compact && (
         <span className={cn("flex flex-col leading-none", wordmarkClassName)}>
-          <span className="font-display text-[26px] font-bold tracking-[-0.035em]">Necto</span>
-          <span className="mt-1.5 text-[11px] font-medium tracking-[0.34em] text-gold">结绳</span>
+          <span className="font-display text-display font-bold tracking-[-0.035em]">Necto</span>
+          <span className="mt-1.5 text-caption font-medium tracking-[0.34em] text-gold">结绳</span>
         </span>
       )}
     </span>

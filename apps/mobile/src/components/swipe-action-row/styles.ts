@@ -18,8 +18,8 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 2,
   },
   swipeActionText: {
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '700',
     textAlign: 'center',
     includeFontPadding: false,

@@ -70,8 +70,8 @@ export function EmptyState({ icon, title, description, action, compact = false }
           <Icon name={icon} size={25} />
         </span>
       </div>
-      <h3 className="font-display text-[22px] font-semibold tracking-[-0.02em]">{title}</h3>
-      <p className="mt-2 max-w-[470px] text-[13px] leading-[1.8] text-muted">{description}</p>
+      <h3 className="font-display text-heading font-semibold tracking-[-0.02em]">{title}</h3>
+      <p className="mt-2 max-w-[470px] text-body leading-[1.8] text-muted">{description}</p>
       {action && <div className="mt-[18px]">{action}</div>}
     </div>
   );
@@ -85,7 +85,7 @@ export function InlineError({ message, onRetry }: { message: string; onRetry?: (
     >
       <Icon name="alert" size={20} className="mt-0.5 shrink-0" />
       <div className="flex-1">
-        <strong className="mb-0.5 block text-[13px]">无法加载管理台数据</strong>
+        <strong className="mb-0.5 block text-body">无法加载管理台数据</strong>
         <p className="leading-[1.6]">{message}</p>
       </div>
       {onRetry && (
@@ -109,7 +109,7 @@ export function PanelHeading({
   return (
     <div className={panelHeading}>
       <div>
-        <h2 className="font-display text-[23px] font-semibold leading-[1.25] tracking-[-0.025em] text-ink">
+        <h2 className="font-display text-heading font-semibold leading-[1.25] tracking-[-0.025em] text-ink">
           {title}
         </h2>
         {description && <p className="mt-1 text-xs leading-[1.6] text-muted">{description}</p>}
@@ -151,18 +151,18 @@ export function AuditTable({
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[33%] !px-2")}>
+            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[33%] !px-2")}>
               时间
             </th>
-            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[43%] !px-2")}>
+            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[43%] !px-2")}>
               操作
             </th>
             {detailed && (
-              <th scope="col" className="border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted">
+              <th scope="col" className="border-b border-line px-3 pb-2.5 font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted">
                 对象
               </th>
             )}
-            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[24%] !px-2")}>
+            <th scope="col" className={cn("border-b border-line px-3 pb-2.5 font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted", compact && "w-[24%] !px-2")}>
               结果
             </th>
           </tr>
@@ -185,7 +185,7 @@ export function AuditTable({
                     <div className="flex flex-col items-start">
                       <span className="max-w-[250px] truncate">{entry.target || "—"}</span>
                       {entry.actor && (
-                        <code className="mt-0.5 block text-[10px] leading-[1.5] text-muted" title={entry.actor}>
+                        <code className="mt-0.5 block text-caption leading-[1.5] text-muted" title={entry.actor}>
                           操作者 {shortId(entry.actor, 8)}
                         </code>
                       )}

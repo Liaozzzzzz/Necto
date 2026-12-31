@@ -20,7 +20,7 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
   },
   codeLabel: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.2,
     color: C.faint,
@@ -35,8 +35,8 @@ const styles = createThemedStyleSheet(() => ({
     marginVertical: 6,
   },
   hint: {
-    fontSize: 10.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
     color: C.muted,
     textAlign: 'center',
   },

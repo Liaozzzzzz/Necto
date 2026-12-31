@@ -47,7 +47,7 @@ function FileOperation({
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft">
+        <span className="inline-flex items-center gap-1.5 text-caption font-semibold text-ink-soft">
           <span
             className={cn(
               "grid size-5 place-items-center rounded-full",
@@ -68,7 +68,7 @@ function FileOperation({
         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
       </div>
       {step && at ? (
-        <p className="mt-2 text-[10px] leading-[1.5] text-muted">
+        <p className="mt-2 text-caption leading-[1.5] text-muted">
           {step.acked_at_ms !== null
             ? `确认于 ${formatDateTime(step.acked_at_ms)}`
             : step.delivered_at_ms !== null
@@ -76,7 +76,7 @@ function FileOperation({
               : `入队于 ${formatDateTime(step.sent_at_ms)}`}
         </p>
       ) : (
-        <p className="mt-2 text-[10px] leading-[1.5] text-faint">正在等待接收设备确认。</p>
+        <p className="mt-2 text-caption leading-[1.5] text-faint">正在等待接收设备确认。</p>
       )}
     </div>
   );
@@ -87,7 +87,7 @@ function RecipientRow({ recipient, file }: { recipient: QueueRecipient; file: bo
   return (
     <li className="flex items-start gap-2.5 py-3">
       <span
-        className="inline-grid size-8 flex-none place-items-center rounded-[9px] bg-paper-deep text-[11px] font-semibold text-ink-soft"
+        className="inline-grid size-8 flex-none place-items-center rounded-[9px] bg-paper-deep text-caption font-semibold text-ink-soft"
         aria-hidden="true"
       >
         {recipient.name.trim().slice(0, 1).toUpperCase() || "N"}
@@ -96,7 +96,7 @@ function RecipientRow({ recipient, file }: { recipient: QueueRecipient; file: bo
         <strong className="block truncate text-xs font-semibold leading-[1.35]">
           {recipient.name.trim() || "未命名设备"}
         </strong>
-        <span className="mt-0.5 block text-[10px] leading-[1.5] text-muted">
+        <span className="mt-0.5 block text-caption leading-[1.5] text-muted">
           {platformLabel(recipient.platform)} ·{" "}
           <code title={recipient.device_id}>设备 {shortId(recipient.device_id, 10)}</code>
         </span>
@@ -111,7 +111,7 @@ function RecipientRow({ recipient, file }: { recipient: QueueRecipient; file: bo
             ))}
           </div>
         ) : recipient.steps.length === 0 ? (
-          <p className="mt-1.5 text-[10px] text-muted">暂无该设备的进度。</p>
+          <p className="mt-1.5 text-caption text-muted">暂无该设备的进度。</p>
         ) : (
           <ul className="mt-1.5 flex flex-col gap-1.5">
             {recipient.steps.map((step, index) => {
@@ -119,7 +119,7 @@ function RecipientRow({ recipient, file }: { recipient: QueueRecipient; file: bo
               return (
                 <li
                   key={`${step.envelope_id}-${step.message_type}-${index}`}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-[1.5]"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption leading-[1.5]"
                 >
                   <span className="font-semibold text-ink-soft">
                     {queueEventTypeLabel(step.message_type)}
@@ -213,16 +213,16 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
       >
         <header className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.15em] text-muted">
+            <p className="mb-1.5 font-mono text-caption font-semibold uppercase tracking-[0.15em] text-muted">
               DELIVERY · 投递进度
             </p>
             <h2
               id="queue-progress-title"
-              className="font-display text-[24px] font-semibold leading-[1.25] tracking-[-0.025em] text-ink"
+              className="font-display text-heading font-semibold leading-[1.25] tracking-[-0.025em] text-ink"
             >
               {queueItemLabel(displayed)}
             </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] leading-[1.6] text-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-caption leading-[1.6] text-muted">
               <code title={displayed.msg_id}>{shortId(displayed.msg_id, 18)}</code>
               <span aria-hidden="true">·</span>
               <span>{formatDateTime(displayed.received_at_ms)} 入队</span>
@@ -243,8 +243,8 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
 
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper px-4 py-3">
           <div>
-            <p className="text-[10px] text-muted">投递进度</p>
-            <p className="mt-0.5 font-display text-[20px] font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums text-ink">
+            <p className="text-caption text-muted">投递进度</p>
+            <p className="mt-0.5 font-display text-title font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums text-ink">
               {presentation.received} / {displayed.recipient_count} 已送达
             </p>
           </div>
@@ -323,7 +323,7 @@ export function QueueProgressDialog({ item, onClose }: QueueProgressDialogProps)
                       return (
                         <li
                           key={`${event.kind}-${event.at_ms}-${event.message_type}-${event.device_id ?? ""}-${index}`}
-                          className="flex items-start gap-2.5 text-[11px] leading-[1.6]"
+                          className="flex items-start gap-2.5 text-caption leading-[1.6]"
                         >
                           <time
                             className="w-[118px] shrink-0 tabular-nums text-muted"

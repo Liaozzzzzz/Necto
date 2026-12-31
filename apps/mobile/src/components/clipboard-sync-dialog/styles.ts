@@ -12,7 +12,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 10,
   },
   previewKind: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.2,
     color: C.accent,
@@ -20,8 +20,8 @@ const styles = createThemedStyleSheet(() => ({
   },
   preview: {fontSize: 13, lineHeight: 19, color: C.ink},
   note: {
-    fontSize: 10.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
     color: C.muted,
     marginTop: 8,
   },

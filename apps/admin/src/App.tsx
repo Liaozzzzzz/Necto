@@ -58,7 +58,7 @@ function NotFoundPage({ onHome }: { onHome: () => void }) {
         description="这个地址不属于管理台的任何页面。"
       />
       <section className={cn(panel, "flex min-h-[330px] flex-col items-center justify-center gap-[17px] text-center")}>
-        <p className="font-display text-[104px] font-semibold leading-none tracking-[-0.08em] text-vermilion">404</p>
+        <p className="font-display text-metric font-semibold leading-none tracking-[-0.08em] text-vermilion">404</p>
         <button type="button" className={buttonPrimary} onClick={onHome}>返回总览</button>
       </section>
     </>

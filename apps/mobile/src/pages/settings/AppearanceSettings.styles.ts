@@ -4,7 +4,7 @@ const styles = createThemedStyleSheet(() => ({
   block: {marginBottom: 18},
   blockHeader: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4},
   blockTitle: {fontSize: 15, fontWeight: '700', color: C.ink},
-  blockCopy: {fontSize: 11, lineHeight: 17, color: C.muted, marginBottom: 10},
+  blockCopy: {fontSize: 12, lineHeight: 18, color: C.muted, marginBottom: 10},
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -55,7 +55,7 @@ const styles = createThemedStyleSheet(() => ({
   },
   choiceCopy: {flex: 1, minWidth: 0},
   choiceTitle: {fontSize: 13, fontWeight: '700', color: C.ink},
-  choiceDescription: {fontSize: 10.5, lineHeight: 15, color: C.muted, marginTop: 2},
+  choiceDescription: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2},
   check: {
     width: 22,
     height: 22,
@@ -79,7 +79,7 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
   },
   languageText: {fontSize: 13, fontWeight: '700', color: C.ink},
-  note: {fontSize: 10.5, lineHeight: 16, color: C.faint, marginTop: 2},
+  note: {fontSize: 12, lineHeight: 18, color: C.faint, marginTop: 2},
 }));
 
 export default styles;

@@ -292,7 +292,7 @@ test('the compact title keeps the expanded title typography', () => {
       letterSpacing: number;
     };
     expect(style.fontSize).toBe(30);
-    expect(style.lineHeight).toBe(36);
+    expect(style.lineHeight).toBe(38);
     expect(style.letterSpacing).toBe(-0.5);
   }
 });

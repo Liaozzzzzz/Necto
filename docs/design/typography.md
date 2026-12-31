@@ -1,5 +1,7 @@
 # 桌面端字体规范（Typography）
 
+> 完整 CSS 变量清单与跨端规范见 [design-tokens.md](design-tokens.md)。
+
 > 适用 `apps/desktop/frontend`。参考 [Ant Design 主题字号 token](https://ant.design/docs/react/customize-theme-cn)：
 > `fontSize` 14、`fontSizeSM` 12、`fontSizeLG` 16、`fontSizeXL` 20，
 > `fontSizeHeading1–5` 38 / 30 / 24 / 20 / 16，正文行高 1.5714。

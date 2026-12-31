@@ -2,7 +2,7 @@ import {C, createThemedStyleSheet} from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   filterSection: {marginBottom: 12},
-  filterLabel: {fontSize: 10.5, fontWeight: '700', color: C.muted, marginBottom: 7},
+  filterLabel: {fontSize: 12, fontWeight: '700', color: C.muted, marginBottom: 7},
   filterScroll: {flexGrow: 0},
   filterRow: {flexDirection: 'row', gap: 7, paddingRight: 18},
   filter: {
@@ -14,9 +14,9 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 6,
   },
   filterActive: {backgroundColor: C.accentSoft, borderColor: C.accent},
-  filterText: {fontSize: 11, fontWeight: '600', color: C.muted},
+  filterText: {fontSize: 12, fontWeight: '600', color: C.muted},
   filterTextActive: {color: C.accent},
-  summary: {fontSize: 10.5, color: C.faint, marginBottom: 8},
+  summary: {fontSize: 12, color: C.faint, marginBottom: 8},
   listPanel: {padding: 0, overflow: 'hidden'},
   taskRow: {paddingHorizontal: 14, paddingVertical: 12},
   taskBody: {flexDirection: 'row', alignItems: 'center', gap: 12},
@@ -45,12 +45,12 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     gap: 5,
   },
-  taskMeta: {fontSize: 10.5, color: C.muted},
-  taskMetaDot: {fontSize: 10.5, color: C.faint},
+  taskMeta: {fontSize: 12, color: C.muted},
+  taskMetaDot: {fontSize: 12, color: C.faint},
   taskReason: {
     marginTop: 5,
-    fontSize: 10.5,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 18,
     color: C.danger,
   },
   taskFoot: {
@@ -61,7 +61,7 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
     rowGap: 2,
   },
-  taskDetail: {fontSize: 10.5, color: C.faint, flexShrink: 1},
+  taskDetail: {fontSize: 12, color: C.faint, flexShrink: 1},
   progressTrack: {height: 4, borderRadius: 2, backgroundColor: C.line, overflow: 'hidden', marginTop: 8},
   progressFill: {height: 4, borderRadius: 2, backgroundColor: C.accent},
 }));

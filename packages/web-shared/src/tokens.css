@@ -1,37 +1,47 @@
 /*
- * Necto visual tokens — "First Light" (晨光).
+ * Necto Design Tokens — CSS variables (v2)
+ * ============================================================================
+ * Single source of truth for every web surface (desktop frontend + admin).
+ * The numeric scales are mirrored by apps/mobile/src/constants/design.ts.
  *
- * Light, airy bento surfaces: warm porcelain paper, a white rail instead of a
- * dark sidebar, pastel tinted tiles for categories and one accent for what is
- * live / selected. Pill controls and generous 20–24px card corners.
+ * Naming    --n-<category>-<role>[-<state>]
+ *   color   --n-color-*          (semantic aliases; switch with the theme)
+ *   font    --n-font-*           (family / size / weight / line-height)
+ *   space   --n-space-*          (4px base unit)
+ *   layout  --n-layout-*         (widths, heights, gutters)
+ *   radius  --n-radius-*
+ *   shadow  --n-shadow-*
+ *   motion  --n-motion-*
+ *   icon    --n-icon-*
+ *   z-index --n-z-index-*
  *
- * Presets (selected with data-theme on <html>):
- *   pine  (default) — 晨光 First Light   cream paper + terracotta
- *   blue            — 晴空 Clear sky    cool paper + slate blue
- *   teal            — 薄荷 Mint         green-tinged paper + teal
- *   violet          — 紫藤 Wisteria     lilac paper + violet
- *   cocoa           — 可可 Cocoa        latte paper + caramel
- *   yuzu            — 柚子 Yuzu         citrus cream + olive gold
+ * Layers (mirrors Ant Design's Seed → Map → Alias chain):
+ *   1. Theme seeds     `:root[data-theme="…"]` — raw palette per theme.
+ *                     `:root` defaults to pine (晨光 First Light).
+ *   2. Semantic aliases — stable names components consume. They reference the
+ *      theme seeds with var(), so one attribute switches every surface.
+ *   3. Foundation scales (typography / spacing / radius / elevation / motion)
+ *      — theme independent, identical on every platform.
  *
- * The "pine" scale is the ink scale (950 darkest → 100 light chip tint); the
- * semantic soft colours (vermilion/gold/moss/info) double as the pastel tile
- * palette.
+ * Rules
+ *   - Components use semantic tokens only (`--n-color-text`, …), never hex.
+ *   - `--n-ink` / `--n-vermilion` etc. are legacy low-level names; new code
+ *     should prefer the semantic `--n-color-*` aliases.
+ *   - Typography minimum is 12px (`--n-font-size-caption`).
+ *   - Token values live here; apps must not redefine `--n-*` locally.
+ * ============================================================================
  */
+
+/* ----------------------------------------------------------------------------
+ * 1. Theme seeds
+ *    Existing palette names (--n-paper, --n-ink, --n-vermilion, …) are kept as
+ *    the theme's raw seed tokens. Adding a theme = add one block here.
+ * ------------------------------------------------------------------------- */
+
+/* pine — 晨光 First Light (default) — cream paper, terracotta accent */
 :root,
 :root[data-theme="pine"] {
   color-scheme: light;
-
-  /* One primary UI face per platform: PingFang SC on Apple (its Latin cuts
-     cover mixed text), Source Han Serif SC on Windows — PingFang is absent
-     there, so the stack falls through to 思源宋体. "Noto Serif SC" is the same
-     design under its Google name; Microsoft YaHei keeps machines without the
-     serif installed legible, and Segoe UI / Noto Sans SC cover the rest. */
-  --n-font-sans: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
-    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
-  --n-font-display: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
-    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
-  --n-font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
-
   --n-paper: #f7f4ee;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #f0ebe2;
@@ -41,13 +51,11 @@
   --n-faint: #646c7c;
   --n-line: #e9e3d8;
   --n-line-strong: #d6cec0;
-
   --n-pine-950: #1c1c20;
   --n-pine-900: #27262b;
   --n-pine-800: #35343a;
   --n-pine-700: #4d4a52;
   --n-pine-100: #eae5dd;
-
   --n-vermilion: #b84a2c;
   --n-vermilion-dark: #89321a;
   --n-vermilion-soft: #f9e8df;
@@ -59,33 +67,20 @@
   --n-danger-soft: #fbe8e3;
   --n-info: #2c6b9c;
   --n-info-soft: #e7f2fb;
-
   --n-moss-light: #84d3ad;
   --n-gold-light: #f3d488;
   --n-danger-light: #f0a79d;
-
   --n-atmosphere-warm: rgb(184 74 44 / 7%);
   --n-atmosphere-cool: rgb(255 196 120 / 9%);
   --n-atmosphere-gold: rgb(148 98 0 / 2%);
   --n-focus-ring: rgb(184 74 44 / 55%);
   --n-accent-glow: rgb(184 74 44 / 22%);
   --n-primary-glow: rgb(31 35 44 / 16%);
-
-  --n-radius-sm: 8px;
-  --n-radius-md: 12px;
-  --n-radius-lg: 20px;
-  --n-radius-pill: 999px;
-  --n-shadow-card: 0 1px 2px rgb(31 35 44 / 4%), 0 12px 32px rgb(31 35 44 / 5%);
-  --n-shadow-float: 0 24px 60px rgb(31 35 44 / 22%);
-
-  --n-sidebar-width: 236px;
-  --n-content-max: 1180px;
 }
 
-/* 晴空 Clear sky: cool blue-white paper with a soft slate-blue accent. */
+/* blue — 晴空 Clear sky — cool paper, slate-blue accent */
 :root[data-theme="blue"] {
   color-scheme: light;
-
   --n-paper: #f2f6fb;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #e6eef7;
@@ -95,13 +90,11 @@
   --n-faint: #5a7087;
   --n-line: #dae4ef;
   --n-line-strong: #c3d3e4;
-
   --n-pine-950: #132033;
   --n-pine-900: #1d2e45;
   --n-pine-800: #2b425e;
   --n-pine-700: #445f7e;
   --n-pine-100: #e1eaf5;
-
   --n-vermilion: #3b72a4;
   --n-vermilion-dark: #28547f;
   --n-vermilion-soft: #e4edf7;
@@ -113,11 +106,9 @@
   --n-danger-soft: #fae8e4;
   --n-info: #2a5f9b;
   --n-info-soft: #e4eefb;
-
   --n-moss-light: #89c8ba;
   --n-gold-light: #edd194;
   --n-danger-light: #efb0a7;
-
   --n-atmosphere-warm: rgb(59 114 164 / 7%);
   --n-atmosphere-cool: rgb(255 200 130 / 9%);
   --n-atmosphere-gold: rgb(141 98 14 / 2%);
@@ -126,10 +117,9 @@
   --n-primary-glow: rgb(19 32 51 / 16%);
 }
 
-/* 薄荷 Mint: green-tinged paper with a deep teal accent. */
+/* teal — 薄荷 Mint — green-tinged paper, deep teal accent */
 :root[data-theme="teal"] {
   color-scheme: light;
-
   --n-paper: #f2f7f3;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #e5efe8;
@@ -139,13 +129,11 @@
   --n-faint: #5e766c;
   --n-line: #dbe7df;
   --n-line-strong: #bdd2c7;
-
   --n-pine-950: #12241d;
   --n-pine-900: #1c3129;
   --n-pine-800: #294237;
   --n-pine-700: #3f5e50;
   --n-pine-100: #e5f2ea;
-
   --n-vermilion: #0e8a80;
   --n-vermilion-dark: #0a655e;
   --n-vermilion-soft: #dff3ef;
@@ -157,11 +145,9 @@
   --n-danger-soft: #f9e7e2;
   --n-info: #286679;
   --n-info-soft: #e2f0f3;
-
   --n-moss-light: #89c9b0;
   --n-gold-light: #eed39a;
   --n-danger-light: #efafa5;
-
   --n-atmosphere-warm: rgb(14 138 128 / 7%);
   --n-atmosphere-cool: rgb(255 200 130 / 9%);
   --n-atmosphere-gold: rgb(139 100 20 / 2%);
@@ -170,10 +156,9 @@
   --n-primary-glow: rgb(18 36 29 / 16%);
 }
 
-/* 紫藤 Wisteria: lilac paper with a soft violet accent. */
+/* violet — 紫藤 Wisteria — lilac paper, violet accent */
 :root[data-theme="violet"] {
   color-scheme: light;
-
   --n-paper: #f6f3fb;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #efeaf5;
@@ -183,13 +168,11 @@
   --n-faint: #6a607f;
   --n-line: #e5def0;
   --n-line-strong: #d0c5e2;
-
   --n-pine-950: #1e172b;
   --n-pine-900: #2a213a;
   --n-pine-800: #3a2e52;
   --n-pine-700: #564774;
   --n-pine-100: #ebe5f6;
-
   --n-vermilion: #6d55c0;
   --n-vermilion-dark: #54409c;
   --n-vermilion-soft: #eee9fb;
@@ -201,11 +184,9 @@
   --n-danger-soft: #fbe8e3;
   --n-info: #2c6b9c;
   --n-info-soft: #e7f2fb;
-
   --n-moss-light: #84d3ad;
   --n-gold-light: #f3d488;
   --n-danger-light: #f0a79d;
-
   --n-atmosphere-warm: rgb(109 85 192 / 7%);
   --n-atmosphere-cool: rgb(255 196 120 / 9%);
   --n-atmosphere-gold: rgb(148 98 0 / 2%);
@@ -214,10 +195,9 @@
   --n-primary-glow: rgb(34 29 46 / 16%);
 }
 
-/* 可可 Cocoa: latte paper with a warm caramel accent. */
+/* cocoa — 可可 Cocoa — latte paper, caramel accent */
 :root[data-theme="cocoa"] {
   color-scheme: light;
-
   --n-paper: #f8f2e9;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #efe6d8;
@@ -227,13 +207,11 @@
   --n-faint: #75665a;
   --n-line: #e8dccb;
   --n-line-strong: #d4c4ae;
-
   --n-pine-950: #241b15;
   --n-pine-900: #33261d;
   --n-pine-800: #46352a;
   --n-pine-700: #5e4a3c;
   --n-pine-100: #f0e7dc;
-
   --n-vermilion: #855537;
   --n-vermilion-dark: #683f26;
   --n-vermilion-soft: #f3e6dc;
@@ -245,11 +223,9 @@
   --n-danger-soft: #f8e3dd;
   --n-info: #286679;
   --n-info-soft: #e2f0f3;
-
   --n-moss-light: #89c9b0;
   --n-gold-light: #eed39a;
   --n-danger-light: #efafa5;
-
   --n-atmosphere-warm: rgb(133 85 55 / 8%);
   --n-atmosphere-cool: rgb(255 205 140 / 8%);
   --n-atmosphere-gold: rgb(139 100 20 / 2%);
@@ -258,10 +234,9 @@
   --n-primary-glow: rgb(42 33 27 / 16%);
 }
 
-/* 柚子 Yuzu: citrus-cream paper with an olive-gold accent. */
+/* yuzu — 柚子 Yuzu — citrus cream, olive-gold accent */
 :root[data-theme="yuzu"] {
   color-scheme: light;
-
   --n-paper: #f8f5e8;
   --n-paper-raised: #ffffff;
   --n-paper-deep: #efead8;
@@ -271,13 +246,11 @@
   --n-faint: #706d58;
   --n-line: #e6e2cf;
   --n-line-strong: #d2ceb5;
-
   --n-pine-950: #232216;
   --n-pine-900: #302f1f;
   --n-pine-800: #44412c;
   --n-pine-700: #5a5539;
   --n-pine-100: #f0ecd5;
-
   --n-vermilion: #71651b;
   --n-vermilion-dark: #564b0f;
   --n-vermilion-soft: #f1edd3;
@@ -289,15 +262,248 @@
   --n-danger-soft: #f8e3dd;
   --n-info: #286679;
   --n-info-soft: #e2f0f3;
-
   --n-moss-light: #89c9b0;
   --n-gold-light: #eed39a;
   --n-danger-light: #efafa5;
-
   --n-atmosphere-warm: rgb(113 101 27 / 8%);
   --n-atmosphere-cool: rgb(255 210 120 / 9%);
   --n-atmosphere-gold: rgb(139 100 20 / 2%);
   --n-focus-ring: rgb(113 101 27 / 55%);
   --n-accent-glow: rgb(113 101 27 / 22%);
   --n-primary-glow: rgb(38 38 28 / 16%);
+}
+
+/* ----------------------------------------------------------------------------
+ * 2. Semantic color aliases (theme-aware — they reference the seeds above)
+ *    Mirrors Ant Design colorText / colorBgContainer / colorBorder / colorFill.
+ * ------------------------------------------------------------------------- */
+:root {
+  /* Brand & feedback */
+  --n-color-primary: var(--n-vermilion);
+  --n-color-primary-hover: var(--n-vermilion-dark);
+  --n-color-primary-active: var(--n-vermilion-dark);
+  --n-color-primary-soft: var(--n-vermilion-soft);
+  --n-color-primary-text: var(--n-vermilion-dark);
+  --n-color-primary-border: color-mix(in srgb, var(--n-vermilion) 35%, transparent);
+  --n-color-success: var(--n-moss);
+  --n-color-success-soft: var(--n-moss-soft);
+  --n-color-success-border: color-mix(in srgb, var(--n-moss) 25%, transparent);
+  --n-color-warning: var(--n-gold);
+  --n-color-warning-soft: var(--n-gold-soft);
+  --n-color-warning-border: color-mix(in srgb, var(--n-gold) 25%, transparent);
+  --n-color-error: var(--n-danger);
+  --n-color-error-soft: var(--n-danger-soft);
+  --n-color-error-border: color-mix(in srgb, var(--n-danger) 20%, transparent);
+  --n-color-info: var(--n-info);
+  --n-color-info-soft: var(--n-info-soft);
+  --n-color-info-border: color-mix(in srgb, var(--n-info) 25%, transparent);
+  --n-color-link: var(--n-vermilion);
+  --n-color-link-hover: var(--n-vermilion-dark);
+
+  /* Text — four levels (AA ≥ 4.5:1 on --n-paper in every theme) */
+  --n-color-text: var(--n-ink);
+  --n-color-text-heading: var(--n-ink);
+  --n-color-text-secondary: var(--n-ink-soft);
+  --n-color-text-tertiary: var(--n-muted);
+  --n-color-text-quaternary: var(--n-faint);
+  --n-color-text-description: var(--n-muted);
+  --n-color-text-placeholder: var(--n-faint);
+  --n-color-text-disabled: var(--n-faint);
+  --n-color-text-inverse: #ffffff;
+
+  /* Backgrounds & surfaces */
+  --n-color-bg-page: var(--n-paper);
+  --n-color-bg-container: var(--n-paper-raised);
+  --n-color-bg-elevated: var(--n-paper-raised);
+  --n-color-bg-sunken: var(--n-paper-deep);
+  --n-color-bg-hover: var(--n-paper);
+  --n-color-bg-spotlight: var(--n-paper-raised);
+  --n-color-bg-mask: color-mix(in srgb, var(--n-pine-950) 35%, transparent);
+
+  /* Borders */
+  --n-color-border: var(--n-line);
+  --n-color-border-secondary: color-mix(in srgb, var(--n-line) 60%, transparent);
+  --n-color-border-strong: var(--n-line-strong);
+  --n-color-border-focus: var(--n-focus-ring);
+
+  /* Neutral fills (Ant colorFill family) */
+  --n-color-fill: var(--n-paper-deep);
+  --n-color-fill-secondary: color-mix(in srgb, var(--n-paper-deep) 65%, transparent);
+  --n-color-fill-tertiary: color-mix(in srgb, var(--n-paper-deep) 40%, transparent);
+  --n-color-fill-quaternary: color-mix(in srgb, var(--n-paper-deep) 20%, transparent);
+
+  /* Accent glows already produced per theme */
+  --n-color-accent-glow: var(--n-accent-glow);
+  --n-color-primary-glow: var(--n-primary-glow);
+}
+
+/* ----------------------------------------------------------------------------
+ * 3. Typography — Ant Design's 12 / 14 / 16 / 20 / 24 / 30 / 38 ladder (+ 48 metric)
+ *    12px (caption) is the hard floor. Families come from the theme seeds
+ *    (--n-font-sans / --n-font-display / --n-font-mono).
+ * ------------------------------------------------------------------------- */
+:root {
+  --n-font-sans: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
+    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
+  --n-font-display: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
+    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
+  --n-font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
+
+  --n-font-size-caption: 12px;
+  --n-line-height-caption: 18px;
+  --n-font-size-body: 14px;
+  --n-line-height-body: 22px;
+  --n-font-size-subheading: 16px;
+  --n-line-height-subheading: 24px;
+  --n-font-size-title: 20px;
+  --n-line-height-title: 28px;
+  --n-font-size-heading: 24px;
+  --n-line-height-heading: 32px;
+  --n-font-size-display: 30px;
+  --n-line-height-display: 38px;
+  --n-font-size-hero: 38px;
+  --n-line-height-hero: 46px;
+  --n-font-size-metric: 48px;
+  --n-line-height-metric: 56px;
+
+  --n-font-weight-regular: 400;
+  --n-font-weight-medium: 500;
+  --n-font-weight-semibold: 600;
+  --n-font-weight-bold: 700;
+
+  --n-letter-spacing-tight: -0.02em;
+  --n-letter-spacing-tightest: -0.035em;
+  --n-letter-spacing-normal: 0em;
+  --n-letter-spacing-caps: 0.16em;
+}
+
+/* ----------------------------------------------------------------------------
+ * 4. Spacing, sizing & layout
+ * ------------------------------------------------------------------------- */
+:root {
+  --n-size-unit: 4px;
+  --n-space-0: 0px;
+  --n-space-1: 4px;
+  --n-space-2: 8px;
+  --n-space-3: 12px;
+  --n-space-4: 16px;
+  --n-space-5: 20px;
+  --n-space-6: 24px;
+  --n-space-8: 32px;
+  --n-space-10: 40px;
+  --n-space-12: 48px;
+  --n-space-16: 64px;
+
+  /* Controls (Ant controlHeight family) */
+  --n-control-height-xs: 24px;
+  --n-control-height-sm: 32px;
+  --n-control-height: 36px;
+  --n-control-height-lg: 44px;
+  --n-control-height-xl: 48px;
+
+  /* Layout: shared by desktop shell and admin shell */
+  --n-layout-sidebar-width: var(--n-sidebar-width);
+  --n-layout-sidebar-collapsed-width: 72px;
+  --n-layout-header-height: 56px;
+  --n-layout-page-gutter: 40px;
+  --n-layout-content-max: var(--n-content-max);
+  --n-layout-content-readable: 1120px;
+  --n-layout-content-wide: 1600px;
+  --n-layout-detail-width: 640px;
+  --n-layout-list-min: 520px;
+  --n-layout-drawer-width: 680px;
+  --n-layout-gap: 16px;
+  --n-layout-section-gap: 24px;
+
+  --n-sidebar-width: 236px;
+  --n-content-max: 1180px;
+
+  /* Breakpoints (documented for JS; CSS media queries cannot read custom props) */
+  --n-breakpoint-xs: 480px;
+  --n-breakpoint-sm: 576px;
+  --n-breakpoint-md: 768px;
+  --n-breakpoint-lg: 992px;
+  --n-breakpoint-xl: 1200px;
+  --n-breakpoint-xxl: 1600px;
+}
+
+/* ----------------------------------------------------------------------------
+ * 5. Radius, border width, elevation
+ * ------------------------------------------------------------------------- */
+:root {
+  --n-radius-xs: 4px;
+  --n-radius-sm: 8px;
+  --n-radius-md: 12px;
+  --n-radius-lg: 16px;
+  --n-radius-xl: 20px;
+  --n-radius-2xl: 24px;
+  --n-radius-pill: 999px;
+
+  --n-line-width: 1px;
+  --n-line-width-bold: 2px;
+
+  /* Elevation is derived from the theme's ink seed, so it follows every theme. */
+  --n-shadow-xs: 0 1px 2px color-mix(in srgb, var(--n-ink) 4%, transparent);
+  --n-shadow-sm: 0 2px 8px color-mix(in srgb, var(--n-ink) 7%, transparent);
+  --n-shadow-md: 0 1px 2px color-mix(in srgb, var(--n-ink) 4%, transparent),
+    0 12px 32px color-mix(in srgb, var(--n-ink) 5%, transparent);
+  --n-shadow-lg: 0 24px 60px color-mix(in srgb, var(--n-ink) 22%, transparent);
+  --n-shadow-focus: 0 0 0 2px var(--n-focus-ring);
+  /* Backwards-compatible aliases */
+  --n-shadow-card: var(--n-shadow-md);
+  --n-shadow-float: var(--n-shadow-lg);
+
+  --n-blur-sm: 2px;
+  --n-blur-md: 8px;
+  --n-blur-lg: 24px;
+}
+
+/* ----------------------------------------------------------------------------
+ * 6. Motion (Ant motionDurationFast / Mid / Slow + easing curves)
+ * ------------------------------------------------------------------------- */
+:root {
+  --n-motion-duration-fast: 100ms;
+  --n-motion-duration-mid: 200ms;
+  --n-motion-duration-slow: 300ms;
+  --n-motion-ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --n-motion-ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --n-motion-ease-in: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --n-motion-ease-sharp: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ----------------------------------------------------------------------------
+ * 7. Icons, stacking, opacity
+ *    Icon geometry: 24×24 viewBox, 1.8 stroke, round caps/joins, currentColor.
+ * ------------------------------------------------------------------------- */
+:root {
+  --n-icon-size-xs: 12px;
+  --n-icon-size-sm: 14px;
+  --n-icon-size-md: 16px;
+  --n-icon-size-lg: 20px;
+  --n-icon-size-xl: 24px;
+  --n-icon-size-xxl: 32px;
+  --n-icon-stroke-width: 1.8;
+
+  --n-z-index-base: 0;
+  --n-z-index-raised: 10;
+  --n-z-index-sticky: 40;
+  --n-z-index-header: 50;
+  --n-z-index-modal: 60;
+  --n-z-index-popover: 120;
+  --n-z-index-toast: 220;
+
+  --n-opacity-disabled: 0.4;
+  --n-opacity-muted: 0.65;
+  --n-opacity-loading: 0.65;
+}
+
+/* ----------------------------------------------------------------------------
+ * 8. Motion accessibility — honor the user's reduced-motion preference.
+ * ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --n-motion-duration-fast: 0.01ms;
+    --n-motion-duration-mid: 0.01ms;
+    --n-motion-duration-slow: 0.01ms;
+  }
 }

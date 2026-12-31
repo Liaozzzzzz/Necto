@@ -93,7 +93,7 @@ const styles = createThemedStyleSheet(() => ({
   optionLabelSelected: {color: C.ink},
   optionHint: {
     marginTop: 2,
-    fontSize: 10.5,
+    fontSize: 12,
     color: C.faint,
   },
 }));

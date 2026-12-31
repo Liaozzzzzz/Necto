@@ -8,32 +8,32 @@
 
   /* Type scale — Ant Design's 12 / 14 / 16 / 20 / 24 / 30 / 38 ladder,
      12px is the hard floor. New UI uses these tokens instead of pixel values. */
-  --text-caption: 12px;
-  --text-caption--line-height: 18px;
-  --text-body: 14px;
-  --text-body--line-height: 22px;
-  --text-subheading: 16px;
-  --text-subheading--line-height: 24px;
-  --text-title: 20px;
-  --text-title--line-height: 28px;
-  --text-heading: 24px;
-  --text-heading--line-height: 32px;
-  --text-display: 30px;
-  --text-display--line-height: 38px;
-  --text-hero: 38px;
-  --text-hero--line-height: 46px;
-  --text-metric: 48px;
-  --text-metric--line-height: 56px;
+  --text-caption: var(--n-font-size-caption);
+  --text-caption--line-height: var(--n-line-height-caption);
+  --text-body: var(--n-font-size-body);
+  --text-body--line-height: var(--n-line-height-body);
+  --text-subheading: var(--n-font-size-subheading);
+  --text-subheading--line-height: var(--n-line-height-subheading);
+  --text-title: var(--n-font-size-title);
+  --text-title--line-height: var(--n-line-height-title);
+  --text-heading: var(--n-font-size-heading);
+  --text-heading--line-height: var(--n-line-height-heading);
+  --text-display: var(--n-font-size-display);
+  --text-display--line-height: var(--n-line-height-display);
+  --text-hero: var(--n-font-size-hero);
+  --text-hero--line-height: var(--n-line-height-hero);
+  --text-metric: var(--n-font-size-metric);
+  --text-metric--line-height: var(--n-line-height-metric);
 
-  --color-paper: var(--n-paper);
-  --color-paper-raised: var(--n-paper-raised);
-  --color-paper-deep: var(--n-paper-deep);
-  --color-ink: var(--n-ink);
-  --color-ink-soft: var(--n-ink-soft);
-  --color-muted: var(--n-muted);
-  --color-faint: var(--n-faint);
-  --color-line: var(--n-line);
-  --color-line-strong: var(--n-line-strong);
+  --color-paper: var(--n-color-bg-page);
+  --color-paper-raised: var(--n-color-bg-container);
+  --color-paper-deep: var(--n-color-bg-sunken);
+  --color-ink: var(--n-color-text);
+  --color-ink-soft: var(--n-color-text-secondary);
+  --color-muted: var(--n-color-text-tertiary);
+  --color-faint: var(--n-color-text-quaternary);
+  --color-line: var(--n-color-border);
+  --color-line-strong: var(--n-color-border-strong);
 
   --color-pine-950: var(--n-pine-950);
   --color-pine-900: var(--n-pine-900);
@@ -41,17 +41,17 @@
   --color-pine-700: var(--n-pine-700);
   --color-pine-100: var(--n-pine-100);
 
-  --color-vermilion: var(--n-vermilion);
-  --color-vermilion-dark: var(--n-vermilion-dark);
-  --color-vermilion-soft: var(--n-vermilion-soft);
-  --color-gold: var(--n-gold);
-  --color-gold-soft: var(--n-gold-soft);
-  --color-moss: var(--n-moss);
-  --color-moss-soft: var(--n-moss-soft);
-  --color-danger: var(--n-danger);
-  --color-danger-soft: var(--n-danger-soft);
-  --color-info: var(--n-info);
-  --color-info-soft: var(--n-info-soft);
+  --color-vermilion: var(--n-color-primary);
+  --color-vermilion-dark: var(--n-color-primary-hover);
+  --color-vermilion-soft: var(--n-color-primary-soft);
+  --color-gold: var(--n-color-warning);
+  --color-gold-soft: var(--n-color-warning-soft);
+  --color-moss: var(--n-color-success);
+  --color-moss-soft: var(--n-color-success-soft);
+  --color-danger: var(--n-color-error);
+  --color-danger-soft: var(--n-color-error-soft);
+  --color-info: var(--n-color-info);
+  --color-info-soft: var(--n-color-info-soft);
   --color-moss-light: var(--n-moss-light);
   --color-gold-light: var(--n-gold-light);
   --color-danger-light: var(--n-danger-light);

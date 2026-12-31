@@ -51,7 +51,7 @@ function updatedLabel(timestamp: number): string {
 }
 
 const navItemBase =
-  "relative flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left text-[13px] font-medium text-paper/65 transition hover:bg-paper/5 hover:text-paper " +
+  "relative flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left text-body font-medium text-paper/65 transition hover:bg-paper/5 hover:text-paper " +
   "max-[960px]:w-[46px] max-[960px]:justify-center max-[960px]:px-0 max-[960px]:py-3 " +
   "max-[760px]:h-9 max-[760px]:min-h-9 max-[760px]:w-[38px] max-[760px]:py-2 max-[390px]:w-[34px]";
 const navItemActive = "border-paper/10 bg-paper/10 font-semibold text-paper";
@@ -76,7 +76,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen max-[760px]:block">
       <a
-        className="fixed left-2 top-2 z-[100] -translate-y-[160%] rounded-lg bg-vermilion px-4 py-2.5 text-[13px] text-white transition focus:translate-y-0"
+        className="fixed left-2 top-2 z-[100] -translate-y-[160%] rounded-lg bg-vermilion px-4 py-2.5 text-body text-white transition focus:translate-y-0"
         href="#main-content"
       >
         跳到主要内容
@@ -107,7 +107,7 @@ export function AppShell({
           >
             <Brand inverted size={38} wordmarkClassName="max-[960px]:hidden" />
           </button>
-          <span className="ml-auto rounded-full border border-paper/15 px-2 py-[3px] text-[9px] tracking-[0.05em] whitespace-nowrap text-paper/50 max-[960px]:hidden">
+          <span className="ml-auto rounded-full border border-paper/15 px-2 py-[3px] text-caption tracking-[0.05em] whitespace-nowrap text-paper/50 max-[960px]:hidden">
             服务器管理台
           </span>
         </div>
@@ -116,7 +116,7 @@ export function AppShell({
           className="relative mt-10 flex flex-col gap-1 max-[960px]:mt-9 max-[960px]:w-full max-[960px]:items-center max-[760px]:m-0 max-[760px]:w-auto max-[760px]:flex-1 max-[760px]:flex-row max-[760px]:justify-center max-[760px]:gap-0.5"
           aria-label="管理台导航"
         >
-          <p className="mx-3 mb-2 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-paper/35 max-[960px]:hidden">
+          <p className="mx-3 mb-2 font-mono text-caption font-semibold uppercase tracking-[0.18em] text-paper/35 max-[960px]:hidden">
             管理
           </p>
           {primaryNav.map((item) => {
@@ -139,7 +139,7 @@ export function AppShell({
               </button>
             );
           })}
-          <p className="mx-3 mb-2 mt-6 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-paper/35 max-[960px]:my-3 max-[960px]:h-px max-[960px]:w-[18px] max-[960px]:bg-paper/15 max-[960px]:text-transparent max-[760px]:hidden">
+          <p className="mx-3 mb-2 mt-6 font-mono text-caption font-semibold uppercase tracking-[0.18em] text-paper/35 max-[960px]:my-3 max-[960px]:h-px max-[960px]:w-[18px] max-[960px]:bg-paper/15 max-[960px]:text-transparent max-[760px]:hidden">
             发送内容
           </p>
           <button
@@ -168,7 +168,7 @@ export function AppShell({
         </nav>
 
         <div className="relative mt-auto max-[960px]:w-full max-[760px]:mt-0 max-[760px]:w-auto">
-          <div className="px-3 pb-3 text-right font-mono text-[9px] text-paper/30 max-[960px]:hidden">
+          <div className="px-3 pb-3 text-right font-mono text-caption text-paper/30 max-[960px]:hidden">
             v{APP_VERSION}
           </div>
           <div className="flex items-center gap-2.5 rounded-[15px] border border-paper/10 bg-paper/5 p-2.5 max-[960px]:w-full max-[960px]:flex-col max-[960px]:gap-2 max-[960px]:border-transparent max-[960px]:bg-transparent max-[960px]:px-1 max-[960px]:py-2 max-[760px]:w-auto max-[760px]:flex-row max-[760px]:gap-1.5 max-[760px]:p-0">
@@ -182,7 +182,7 @@ export function AppShell({
               <strong className="truncate text-xs font-semibold text-paper" title={session.username}>
                 {session.username}
               </strong>
-              <span className="text-[9px] text-paper/45">管理员会话</span>
+              <span className="text-caption text-paper/45">管理员会话</span>
             </div>
             <button
               type="button"
@@ -208,13 +208,13 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex min-h-[62px] items-center justify-between gap-4 border-b border-line/75 bg-paper/85 px-[clamp(20px,3.2vw,46px)] backdrop-blur-xl max-[760px]:top-[52px] max-[760px]:min-h-[51px] max-[760px]:px-4">
           <div className="flex items-center gap-2.5 text-xs text-muted" aria-label="当前位置">
-            <span className="font-mono text-[10px] tracking-[0.1em]">服务器</span>
+            <span className="font-mono text-caption tracking-[0.1em]">服务器</span>
             <i className="not-italic text-faint" aria-hidden="true">/</i>
             <strong className="font-semibold text-ink-soft">{routeLabels[page]}</strong>
           </div>
           <div className="flex items-center gap-3">
             <span
-              className="text-[11px] tabular-nums whitespace-nowrap text-muted max-[960px]:hidden"
+              className="text-caption tabular-nums whitespace-nowrap text-muted max-[960px]:hidden"
               aria-live="polite"
             >
               {updatedLabel(lastUpdated)}
@@ -238,7 +238,7 @@ export function AppShell({
           tabIndex={-1}
         >
           <div className="mx-auto w-full max-w-[1380px] animate-fade-up">{children}</div>
-          <footer className="mx-auto flex max-w-[1380px] justify-between gap-4 px-[clamp(20px,3.2vw,46px)] pb-6 text-[9px] tracking-[0.08em] text-faint max-[760px]:px-4 max-[760px]:pb-5">
+          <footer className="mx-auto flex max-w-[1380px] justify-between gap-4 px-[clamp(20px,3.2vw,46px)] pb-6 text-caption tracking-[0.08em] text-faint max-[760px]:px-4 max-[760px]:pb-5">
             <span>Necto · 结绳</span>
             <span className="max-[760px]:hidden">把设备系成一个结。</span>
           </footer>

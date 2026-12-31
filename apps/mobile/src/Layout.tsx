@@ -62,7 +62,7 @@ const tabBarStyles = createThemedStyleSheet(() => ({
     shadowRadius: 10,
     shadowOffset: {width: 0, height: -3},
   },
-  label: {fontWeight: '600', fontSize: 11},
+  label: {fontWeight: '600', fontSize: 12},
   pill: {
     width: 46,
     height: 30,

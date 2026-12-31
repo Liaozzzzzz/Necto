@@ -3,7 +3,7 @@ import {C, createThemedStyleSheet} from '@/constants/theme';
 const styles = createThemedStyleSheet(() => ({
   group: {marginBottom: 14},
   groupLabel: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.8,
     color: C.muted,
@@ -22,7 +22,7 @@ const styles = createThemedStyleSheet(() => ({
   spoolStat: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10},
   spoolStatLabel: {flexShrink: 1, fontSize: 12, color: C.muted},
   spoolStatValue: {flexShrink: 1, fontSize: 12, fontWeight: '600', color: C.ink, textAlign: 'right'},
-  spoolOverLimit: {fontSize: 11.5, color: C.danger, marginBottom: 8},
+  spoolOverLimit: {fontSize: 12, color: C.danger, marginBottom: 8},
 }));
 
 export default styles;

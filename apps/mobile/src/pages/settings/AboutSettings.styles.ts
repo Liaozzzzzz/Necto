@@ -14,6 +14,6 @@ const styles = createThemedStyleSheet(() => ({
     letterSpacing: 2.2,
     color: C.ink,
   },
-  aboutTagline: {fontSize: 10, color: C.faint, marginTop: 2},
+  aboutTagline: {fontSize: 12, color: C.faint, marginTop: 2},
 }));
 export default styles;

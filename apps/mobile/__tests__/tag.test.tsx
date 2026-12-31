@@ -29,7 +29,7 @@ test('Tag uses one shared box and semantic colors', async () => {
   });
   expect(
     StyleSheet.flatten(hostTag(renderer, 'accent-tag').findByType(Text).props.style),
-  ).toMatchObject({fontSize: 11, lineHeight: 15, color: C.accent});
+  ).toMatchObject({fontSize: 12, lineHeight: 18, color: C.accent});
 
   await act(async () => {
     renderer?.update(

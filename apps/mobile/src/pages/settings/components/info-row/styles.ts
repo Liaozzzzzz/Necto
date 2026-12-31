@@ -12,16 +12,16 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 9,
   },
   infoRowLast: {borderBottomWidth: 0},
-  infoLabel: {fontSize: 11, color: C.faint, paddingTop: 1},
+  infoLabel: {fontSize: 12, color: C.faint, paddingTop: 1},
   infoValue: {
     flex: 1,
     textAlign: 'right',
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: '600',
     color: C.ink,
   },
-  mono: {fontFamily: 'monospace', fontSize: 10.5, lineHeight: 16},
+  mono: {fontFamily: 'monospace', fontSize: 12, lineHeight: 18},
 }));
 
 export default styles;

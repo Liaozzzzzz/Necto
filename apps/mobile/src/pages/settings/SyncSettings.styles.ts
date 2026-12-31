@@ -20,8 +20,8 @@ const styles = createThemedStyleSheet(() => ({
   lanNetworkName: {fontSize: 12, fontWeight: '700', color: C.ink},
   lanNetworkAddresses: {
     fontFamily: 'monospace',
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 18,
     color: C.muted,
     marginTop: 2,
   },

@@ -164,8 +164,8 @@ test('Button supports Ant-style color, fill, size, shape and block options', asy
   );
   expect(textStyle).toMatchObject({
     color: C.danger,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 22,
   });
 
   await act(async () => {

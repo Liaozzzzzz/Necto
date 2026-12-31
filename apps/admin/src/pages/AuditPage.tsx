@@ -66,7 +66,7 @@ export function AuditPage({ data }: { data: DashboardData }) {
           title="操作记录"
           description={`当前显示 ${visible.length} 条，已加载最近 ${entries.length} 条`}
           action={
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.04em] whitespace-nowrap text-muted">
+            <span className="inline-flex items-center gap-1.5 font-mono text-caption tracking-[0.04em] whitespace-nowrap text-muted">
               <Icon name="lock" size={14} /> 只追加
             </span>
           }

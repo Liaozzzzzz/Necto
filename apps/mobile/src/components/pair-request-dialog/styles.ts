@@ -20,8 +20,8 @@ const styles = createThemedStyleSheet(() => ({
     marginBottom: 6,
   },
   deviceId: {
-    fontSize: 10.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
     color: C.muted,
     textAlign: 'center',
     fontFamily: 'monospace',

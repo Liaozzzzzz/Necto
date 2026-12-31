@@ -11,10 +11,10 @@ const styles = createThemedStyleSheet(() => ({
     borderBottomWidth: 1,
     borderBottomColor: C.divider,
   },
-  headLabel: {fontSize: 10, fontWeight: '700', color: C.muted},
+  headLabel: {fontSize: 12, fontWeight: '700', color: C.muted},
   headColumn: {
     width: 66,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '700',
     color: C.muted,
     textAlign: 'center',

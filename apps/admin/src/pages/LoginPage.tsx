@@ -100,7 +100,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
 
         <div className="relative z-10 flex items-center justify-between">
           <Brand inverted size={44} />
-          <span className="rounded-full border border-paper/20 px-2.5 py-1 font-mono text-[10px] tracking-[0.14em] text-paper/65">
+          <span className="rounded-full border border-paper/20 px-2.5 py-1 font-mono text-caption tracking-[0.14em] text-paper/65">
             服务器 / 结绳
           </span>
         </div>
@@ -150,12 +150,12 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
           <p className={eyebrowLight}>把设备系成一个结</p>
           <h1
             id="login-story-title"
-            className="max-w-[12em] font-display text-[clamp(38px,4.2vw,66px)] font-semibold leading-[1.12] tracking-[-0.045em] max-[980px]:text-[clamp(34px,7vw,52px)] max-[560px]:text-[37px]"
+            className="max-w-[12em] font-display text-[clamp(38px,4.2vw,66px)] font-semibold leading-[1.12] tracking-[-0.045em] max-[980px]:text-[clamp(34px,7vw,52px)] max-[560px]:text-hero"
           >
             把设备系成一个结，
             <em className="block not-italic text-[#e98962]">从这里开始。</em>
           </h1>
-          <p className="mt-[22px] max-w-[440px] text-[15px] leading-[1.9] text-paper/65 max-[560px]:text-[13px]">
+          <p className="mt-[22px] max-w-[440px] text-subheading leading-[1.9] text-paper/65 max-[560px]:text-body">
             你的剪贴板与文件，只在你信任的设备之间流动。服务器常驻在线，替离线的人守住队列。
           </p>
         </div>
@@ -171,7 +171,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               </span>
               <span className="flex flex-col gap-0.5">
                 <strong className="text-xs font-semibold">{feature.title}</strong>
-                <small className="text-[10px] leading-[1.5] text-paper/45 max-[1180px]:hidden">
+                <small className="text-caption leading-[1.5] text-paper/45 max-[1180px]:hidden">
                   {feature.detail}
                 </small>
               </span>
@@ -179,7 +179,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
           ))}
         </ul>
 
-        <p className="relative z-10 mt-7 font-mono text-[9px] tracking-[0.18em] text-paper/30 max-[980px]:mt-[26px]">
+        <p className="relative z-10 mt-7 font-mono text-caption tracking-[0.18em] text-paper/30 max-[980px]:mt-[26px]">
           Necto / 自托管信息总线
         </p>
       </section>
@@ -195,10 +195,10 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
         <div className="relative z-10 w-full max-w-[456px]">
           <div className="rounded-[26px] border border-line/85 bg-paper-raised/90 p-10 shadow-float backdrop-blur-xl max-[560px]:rounded-[21px] max-[560px]:px-[22px] max-[560px]:py-7">
             <p className={eyebrow}>管理台</p>
-            <h2 className="font-display text-[36px] font-semibold leading-[1.16] tracking-[-0.035em] text-ink max-[560px]:text-[31px]">
+            <h2 className="font-display text-hero font-semibold leading-[1.16] tracking-[-0.035em] text-ink max-[560px]:text-hero">
               登录管理台
             </h2>
-            <p className="mt-2.5 text-[13px] leading-[1.75] text-muted">
+            <p className="mt-2.5 text-body leading-[1.75] text-muted">
               使用在服务器上创建的账号登录，查看设备、队列与操作记录。
             </p>
 
@@ -281,7 +281,7 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               <span className="inline-grid size-9 flex-none place-items-center rounded-[11px] bg-pine-100 text-pine-700">
                 <Icon name="shield" size={20} />
               </span>
-              <p className="text-[11px] leading-[1.7] text-muted">
+              <p className="text-caption leading-[1.7] text-muted">
                 <strong className="mb-0.5 block text-xs font-semibold text-ink-soft">
                   登录后可查看管理数据。
                 </strong>
@@ -289,14 +289,14 @@ export function LoginPage({ onAuthenticated, notice }: LoginPageProps) {
               </p>
             </div>
 
-            <p className="mt-[17px] text-[11px] leading-[1.7] text-muted">
+            <p className="mt-[17px] text-caption leading-[1.7] text-muted">
               还没有账号？在服务器终端运行
               <code className="ml-1 inline-block whitespace-nowrap rounded-[5px] border border-line bg-paper px-[7px] py-0.5 text-ink-soft">
                 necto admin add &lt;username&gt;
               </code>
             </p>
           </div>
-          <p className="mt-[23px] text-center font-mono text-[9px] tracking-[0.13em] text-faint">
+          <p className="mt-[23px] text-center font-mono text-caption tracking-[0.13em] text-faint">
             Necto {APP_VERSION} · 服务器管理台
           </p>
         </div>

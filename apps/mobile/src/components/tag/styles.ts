@@ -24,8 +24,8 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     includeFontPadding: false,
   },
-  smallText: {fontSize: 10, lineHeight: 14},
-  mediumText: {fontSize: 11, lineHeight: 15},
+  smallText: {fontSize: 12, lineHeight: 18},
+  mediumText: {fontSize: 12, lineHeight: 18},
   large: {
     minHeight: 27,
     borderRadius: 999,

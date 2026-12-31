@@ -49,12 +49,12 @@ export function ConfirmSasDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         className="w-full max-w-[410px] rounded-[22px] border border-line bg-paper-raised p-6 shadow-[0_24px_80px_rgb(23_37_31/0.28)]">
-        <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.15em] text-vermilion">
+        <p className="mb-2 font-mono text-caption font-semibold uppercase tracking-[0.15em] text-vermilion">
           SECURITY · 安全验证
         </p>
         <h2
           id={titleId}
-          className="font-display text-[23px] font-semibold tracking-[-0.025em] text-ink">
+          className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
           核对另一台设备上的验证码
         </h2>
         <p className="mt-2 text-xs leading-[1.8] text-muted">
@@ -63,12 +63,12 @@ export function ConfirmSasDialog({
             : "这个浏览器正在加入设备网络。请确认另一台设备上显示的 6 位验证码与下方完全一致；不一致时请取消。"}
         </p>
         <div className="mt-4 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-faint">
+          <p className="text-caption font-semibold uppercase tracking-[0.2em] text-faint">
             6 位验证码
           </p>
           <p
             aria-label={`6 位验证码 ${prompt.sas}`}
-            className="mt-2 font-mono text-[36px] font-semibold leading-none tracking-[0.26em] text-vermilion">
+            className="mt-2 font-mono text-hero font-semibold leading-none tracking-[0.26em] text-vermilion">
             {prompt.sas}
           </p>
         </div>

@@ -47,7 +47,7 @@ function NumberField({
   return (
     <label htmlFor={id} className="block border-b border-line/60 py-4 first:pt-0 last:border-b-0 last:pb-0">
       <span className={fieldLabel}>{label}</span>
-      <span className="mt-1 block text-[11.5px] leading-relaxed text-muted">{hint}</span>
+      <span className="mt-1 block text-caption leading-relaxed text-muted">{hint}</span>
       <span className={`${inputShell} mt-2.5 max-w-[220px]`}>
         <input
           id={id}
@@ -170,10 +170,10 @@ export function SettingsPage() {
           </section>
 
           <div className="mt-5 flex items-center justify-end gap-3 border-t border-line/70 pt-5">
-            <span className="mr-auto text-[11px] text-faint">{dirty ? "有未保存的更改" : "设置已保存"}</span>
+            <span className="mr-auto text-caption text-faint">{dirty ? "有未保存的更改" : "设置已保存"}</span>
             <button
               type="button"
-              className="inline-flex min-h-10 items-center justify-center rounded-full border border-line px-4 py-2 text-[13px] font-semibold text-ink-soft disabled:opacity-50"
+              className="inline-flex min-h-10 items-center justify-center rounded-full border border-line px-4 py-2 text-body font-semibold text-ink-soft disabled:opacity-50"
               disabled={!dirty || saving}
               onClick={() => settings && setDraft(draftFrom(settings))}
             >

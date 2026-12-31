@@ -7,7 +7,7 @@ const focusRing =
 
 const buttonBase = cn(
   "inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-transparent",
-  "px-4 py-2 text-[13px] font-semibold leading-none transition duration-150",
+  "px-4 py-2 text-body font-semibold leading-none transition duration-150",
   "disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:-translate-y-px",
   focusRing,
 );
@@ -37,7 +37,7 @@ export const panel = "rounded-[20px] border border-line bg-paper-raised p-5 shad
 export const panelHeading =
   "mb-5 flex items-start justify-between gap-4";
 export const eyebrow =
-  "mb-2.5 font-mono text-[11px] font-semibold uppercase leading-[1.4] tracking-[0.15em] text-muted";
+  "mb-2.5 font-mono text-caption font-semibold uppercase leading-[1.4] tracking-[0.15em] text-muted";
 export const eyebrowLight = cn(eyebrow, "text-[#d7b998]");
 
 export const textLink =
@@ -50,7 +50,7 @@ export const inputShell =
 export const inputBase = "h-[50px] w-full bg-transparent px-4 text-ink outline-none placeholder:text-faint";
 
 export const badgeBase =
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-[3px] text-[10px] font-semibold leading-[1.7]";
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-[3px] text-caption font-semibold leading-[1.7]";
 export const badgeTones: Record<Tone, string> = {
   success: "bg-moss-soft text-[#376149]",
   neutral: "bg-paper-deep text-muted",

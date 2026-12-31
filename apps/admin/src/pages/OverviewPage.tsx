@@ -46,20 +46,20 @@ function MetricCard({
         aria-hidden="true"
       />
       <div className="relative flex items-center justify-between gap-3">
-        <span className="text-[11px] font-medium tracking-[0.02em] text-muted">{label}</span>
+        <span className="text-caption font-medium tracking-[0.02em] text-muted">{label}</span>
         <span className={cn("inline-grid size-8 place-items-center rounded-[10px] bg-paper", colors.text)}>
           <Icon name={icon} size={20} />
         </span>
       </div>
-      <p className="relative mt-[13px] font-display text-[clamp(29px,2.8vw,39px)] font-semibold leading-[1.08] tracking-[-0.04em] tabular-nums text-ink max-[560px]:text-[27px]">
+      <p className="relative mt-[13px] font-display text-[clamp(29px,2.8vw,39px)] font-semibold leading-[1.08] tracking-[-0.04em] tabular-nums text-ink max-[560px]:text-display">
         {value}
         {unit && (
-          <span className="ml-1.5 font-sans text-[11px] font-medium tracking-normal text-muted max-[560px]:mt-0.5 max-[560px]:block max-[390px]:ml-[5px] max-[390px]:inline">
+          <span className="ml-1.5 font-sans text-caption font-medium tracking-normal text-muted max-[560px]:mt-0.5 max-[560px]:block max-[390px]:ml-[5px] max-[390px]:inline">
             {unit}
           </span>
         )}
       </p>
-      <p className="relative mt-[11px] text-[10px] leading-[1.55] text-muted max-[560px]:text-[9px]">{hint}</p>
+      <p className="relative mt-[11px] text-caption leading-[1.55] text-muted max-[560px]:text-caption">{hint}</p>
     </article>
   );
 }
@@ -76,7 +76,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
         title="系统运行概览"
         description="服务器自身的队列、存储和设备概况。这里只展示元数据。"
         actions={
-          <div className="flex flex-col items-end gap-1.5 text-[11px] text-muted max-[760px]:flex-row max-[760px]:items-center">
+          <div className="flex flex-col items-end gap-1.5 text-caption text-muted max-[760px]:flex-row max-[760px]:items-center">
             <StatusBadge tone="success">服务运行中</StatusBadge>
             <span>已运行 {formatUptime(status.uptime_ms)}</span>
           </div>
@@ -125,10 +125,10 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
             }
           />
           <div className="mb-[15px] flex items-baseline gap-2">
-            <strong className="font-display text-[34px] font-semibold leading-[1.1] tracking-[-0.035em]">
+            <strong className="font-display text-hero font-semibold leading-[1.1] tracking-[-0.035em]">
               {formatBytes(storage.used_bytes)}
             </strong>
-            <span className="text-[11px] text-muted">共 {formatBytes(storage.quota_bytes)}</span>
+            <span className="text-caption text-muted">共 {formatBytes(storage.quota_bytes)}</span>
           </div>
           <progress
             className="h-[7px]"
@@ -136,7 +136,7 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
             value={storage.quota_bytes > 0 ? storage.used_bytes : 0}
             aria-label={`存储配额使用 ${formatPercentLabel(storage.used_bytes, storage.quota_bytes)}`}
           />
-          <div className="mt-2 flex justify-between gap-2.5 text-[10px] tabular-nums text-muted">
+          <div className="mt-2 flex justify-between gap-2.5 text-caption tabular-nums text-muted">
             <span>{formatPercentLabel(storage.used_bytes, storage.quota_bytes)} 已用</span>
             <span>剩余 {formatBytes(Math.max(0, storage.quota_bytes - storage.used_bytes))}</span>
           </div>
@@ -196,8 +196,8 @@ export function OverviewPage({ data, onNavigate }: OverviewPageProps) {
           <Icon name="shield" size={24} />
         </span>
         <div className="relative z-10 flex-1">
-          <p className={cn(eyebrowLight, "mb-1 text-[8px]")}>两种凭据，各司其职</p>
-          <h2 id="boundary-title" className="font-display text-[22px] font-semibold tracking-[-0.02em] max-[560px]:text-xl">
+          <p className={cn(eyebrowLight, "mb-1 text-caption")}>两种凭据，各司其职</p>
+          <h2 id="boundary-title" className="font-display text-heading font-semibold tracking-[-0.02em] max-[560px]:text-xl">
             查看与发送使用不同权限。
           </h2>
           <p className="mt-1.5 max-w-[680px] text-xs leading-[1.65] text-paper/65 [&_code]:mx-0.5 [&_code]:rounded [&_code]:bg-paper/10 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[#efc59d]">

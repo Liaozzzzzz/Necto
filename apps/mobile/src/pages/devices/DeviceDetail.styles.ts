@@ -21,7 +21,7 @@ const styles = createThemedStyleSheet(() => ({
     marginBottom: 2,
   },
   stat: {width: '50%'},
-  statLabel: {fontSize: 10, color: C.faint},
+  statLabel: {fontSize: 12, color: C.faint},
   statValue: {fontSize: 14, fontWeight: '700', color: C.ink, marginTop: 3},
   statValueAccent: {color: C.accent},
   controlRow: {
@@ -34,7 +34,7 @@ const styles = createThemedStyleSheet(() => ({
     marginTop: 8,
   },
   controlTitle: {fontSize: 12.5, fontWeight: '700', color: C.ink},
-  controlDescription: {fontSize: 10.5, lineHeight: 15, color: C.muted, marginTop: 2},
+  controlDescription: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2},
   matrix: {
     marginTop: 12,
     borderTopWidth: 1,
@@ -48,7 +48,7 @@ const styles = createThemedStyleSheet(() => ({
   matrixHeadText: {
     width: 76,
     textAlign: 'center',
-    fontSize: 9.5,
+    fontSize: 12,
     fontWeight: '700',
     color: C.faint,
   },
@@ -61,7 +61,7 @@ const styles = createThemedStyleSheet(() => ({
   },
   matrixLabel: {flex: 1, minWidth: 0},
   matrixLabelText: {fontSize: 12, fontWeight: '600', color: C.ink},
-  matrixHint: {fontSize: 9.5, color: C.danger, marginTop: 2},
+  matrixHint: {fontSize: 12, color: C.danger, marginTop: 2},
   matrixToggle: {
     width: 72,
     marginLeft: 4,

@@ -39,15 +39,15 @@ function CompositionCard({
           <h2 id={id} className="font-display text-xl font-semibold tracking-[-0.02em]">
             {title}
           </h2>
-          <p className="mt-0.5 text-[11px] text-muted">{description}</p>
+          <p className="mt-0.5 text-caption text-muted">{description}</p>
         </div>
       </div>
-      <p className="mt-[22px] font-display text-[34px] font-semibold leading-[1.1] tracking-[-0.04em] tabular-nums max-[760px]:text-[30px]">
+      <p className="mt-[22px] font-display text-hero font-semibold leading-[1.1] tracking-[-0.04em] tabular-nums max-[760px]:text-display">
         {value}
       </p>
-      <p className="mt-1 text-[11px] text-muted">{meta}</p>
+      <p className="mt-1 text-caption text-muted">{meta}</p>
       {foot && (
-        <div className="mt-[19px] flex items-center gap-1.5 border-t border-line pt-[13px] text-[10px] text-muted">
+        <div className="mt-[19px] flex items-center gap-1.5 border-t border-line pt-[13px] text-caption text-muted">
           {foot}
         </div>
       )}
@@ -92,13 +92,13 @@ export function StoragePage({ data }: { data: DashboardData }) {
           className="pointer-events-none absolute -right-24 top-0 size-72 rounded-full bg-vermilion/5 blur-3xl"
         />
         <div>
-          <p className="mb-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.15em] text-muted">
+          <p className="mb-2.5 font-mono text-caption font-semibold uppercase tracking-[0.15em] text-muted">
             加密占用
           </p>
-          <h2 id="storage-hero-title" className="font-display text-[23px] font-semibold tracking-[-0.025em]">
+          <h2 id="storage-hero-title" className="font-display text-heading font-semibold tracking-[-0.025em]">
             已用存储
           </h2>
-          <p className="mt-0.5 font-display text-[clamp(40px,5vw,62px)] font-semibold leading-[1.08] tracking-[-0.05em] tabular-nums max-[560px]:text-[45px]">
+          <p className="mt-0.5 font-display text-[clamp(40px,5vw,62px)] font-semibold leading-[1.08] tracking-[-0.05em] tabular-nums max-[560px]:text-metric">
             {formatBytes(storage.used_bytes)}
           </p>
           <p className="mt-2 flex flex-wrap gap-1.5 text-xs text-muted">
@@ -165,23 +165,23 @@ export function StoragePage({ data }: { data: DashboardData }) {
         <PanelHeading title="配额与清理规则" description="配额限制与自动清理的说明。" />
         <div className="grid grid-cols-1 gap-[18px] md:grid-cols-2 xl:grid-cols-3 md:gap-6">
           <div className="border-t border-line pt-0.5">
-            <span className="mb-2 mt-[11px] block font-mono text-[10px] tracking-[0.1em] text-vermilion">01</span>
-            <h3 className="text-[13px] font-semibold">数据块先被引用，再写入</h3>
-            <p className="mt-[5px] text-[11px] leading-[1.8] text-muted">
+            <span className="mb-2 mt-[11px] block font-mono text-caption tracking-[0.1em] text-vermilion">01</span>
+            <h3 className="text-body font-semibold">数据块先被引用，再写入</h3>
+            <p className="mt-[5px] text-caption leading-[1.8] text-muted">
               每个数据块都有引用记录。无人引用的数据块会先进入保留期，再由系统自动清理，避免误删正在传输的数据。
             </p>
           </div>
           <div className="border-t border-line pt-0.5">
-            <span className="mb-2 mt-[11px] block font-mono text-[10px] tracking-[0.1em] text-vermilion">02</span>
-            <h3 className="text-[13px] font-semibold">存储不足时，只提醒不删除</h3>
-            <p className="mt-[5px] text-[11px] leading-[1.8] text-muted">
+            <span className="mb-2 mt-[11px] block font-mono text-caption tracking-[0.1em] text-vermilion">02</span>
+            <h3 className="text-body font-semibold">存储不足时，只提醒不删除</h3>
+            <p className="mt-[5px] text-caption leading-[1.8] text-muted">
               剩余空间低于阈值时，服务器只会提醒管理员。是否清理、清理什么，由你决定。
             </p>
           </div>
           <div className="border-t border-line pt-0.5">
-            <span className="mb-2 mt-[11px] block font-mono text-[10px] tracking-[0.1em] text-vermilion">03</span>
-            <h3 className="text-[13px] font-semibold">配额可配置</h3>
-            <p className="mt-[5px] text-[11px] leading-[1.8] text-muted">
+            <span className="mb-2 mt-[11px] block font-mono text-caption tracking-[0.1em] text-vermilion">03</span>
+            <h3 className="text-body font-semibold">配额可配置</h3>
+            <p className="mt-[5px] text-caption leading-[1.8] text-muted">
               在 necto.toml 的{" "}
               <code className="rounded bg-paper-deep px-1 py-0.5 text-ink-soft">[storage] quota_bytes</code>{" "}
               中设置。默认值为 20 GiB。

@@ -42,11 +42,11 @@ function capabilityLabel(capabilities: number): string {
 }
 
 const tableHead =
-  "border-b border-line px-3 pb-2.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted";
+  "border-b border-line px-3 pb-2.5 text-left font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted";
 const tableCell = "border-b border-line/65 px-3 py-3.5 align-middle text-ink-soft";
-const summaryLabel = "whitespace-nowrap text-[10px] text-muted";
+const summaryLabel = "whitespace-nowrap text-caption text-muted";
 const summaryValue =
-  "font-display text-[25px] font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums max-[560px]:text-[22px]";
+  "font-display text-display font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums max-[560px]:text-heading";
 
 export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
   const { devices, status } = data;
@@ -141,7 +141,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                             {device.name || "未命名设备"}
                           </strong>
                           <code
-                            className="mt-0.5 block text-[10px] leading-[1.5] text-muted"
+                            className="mt-0.5 block text-caption leading-[1.5] text-muted"
                             title={device.device_id}
                           >
                             {shortId(device.device_id, 16)}
@@ -154,7 +154,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                       <StatusBadge tone={deviceTone(device)}>{deviceState(device)}</StatusBadge>
                       {device.state === 0 && !device.online && (
                         <span
-                          className="mt-1 block text-[10px] text-muted"
+                          className="mt-1 block text-caption text-muted"
                           title={formatDateTime(device.last_seen_ms)}
                         >
                           最近 {formatRelativeTime(device.last_seen_ms, now)}
@@ -163,7 +163,7 @@ export function DevicesPage({ data, onNavigate }: DevicesPageProps) {
                     </td>
                     <td className={tableCell}>{formatDateTime(device.joined_at_ms)}</td>
                     <td className={tableCell}>
-                      <span className="block max-w-[220px] text-[10.5px] leading-[1.5] text-muted">
+                      <span className="block max-w-[220px] text-caption leading-[1.5] text-muted">
                         {capabilityLabel(device.capabilities)}
                       </span>
                     </td>

@@ -21,7 +21,7 @@ const styles = createThemedStyleSheet(() => ({
     padding: 14,
   },
   pausedTitle: {fontSize: 12.5, fontWeight: '700', color: C.ink},
-  pausedText: {fontSize: 11.5, lineHeight: 17, color: C.muted, marginTop: 4},
+  pausedText: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 4},
   pausedButton: {alignSelf: 'flex-start', marginTop: 12},
   inviteBox: {marginTop: 12, alignItems: 'center'},
   inviteQr: {
@@ -38,8 +38,8 @@ const styles = createThemedStyleSheet(() => ({
     justifyContent: 'space-between',
     marginTop: 6,
   },
-  inviteMeta: {fontSize: 11, fontWeight: '600', color: C.muted},
-  inviteHint: {marginTop: 10, fontSize: 11, color: C.muted},
+  inviteMeta: {fontSize: 12, fontWeight: '600', color: C.muted},
+  inviteHint: {marginTop: 10, fontSize: 12, color: C.muted},
   pendingRow: {
     alignSelf: 'stretch',
     flexDirection: 'row',
@@ -47,10 +47,10 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
     marginTop: 10,
   },
-  pendingText: {flex: 1, fontSize: 11, lineHeight: 16, color: C.muted},
+  pendingText: {flex: 1, fontSize: 12, lineHeight: 18, color: C.muted},
   reviewLink: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '700',
     color: C.accent,
     textDecorationLine: 'underline',

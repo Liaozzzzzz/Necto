@@ -1,42 +1,59 @@
 @import "tailwindcss";
+@import "@necto/web-shared/tokens.css";
 
 @theme {
-  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
-    "Noto Sans SC", sans-serif;
-  --font-display: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC",
-    "Songti SC", "SimSun", serif;
-  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --font-sans: var(--n-font-sans);
+  --font-display: var(--n-font-display);
+  --font-mono: var(--n-font-mono);
 
-  --color-paper: #f4f0e7;
-  --color-paper-raised: #fbf9f4;
-  --color-paper-deep: #e9e3d7;
-  --color-ink: #17251f;
-  --color-ink-soft: #35473f;
-  --color-muted: #69766f;
-  --color-faint: #98a099;
-  --color-line: #dbd5c8;
-  --color-line-strong: #c4bcaa;
+  /* Shared typography scale — mirrors packages/web-shared/src/tokens.css */
+  --text-caption: var(--n-font-size-caption);
+  --text-caption--line-height: var(--n-line-height-caption);
+  --text-body: var(--n-font-size-body);
+  --text-body--line-height: var(--n-line-height-body);
+  --text-subheading: var(--n-font-size-subheading);
+  --text-subheading--line-height: var(--n-line-height-subheading);
+  --text-title: var(--n-font-size-title);
+  --text-title--line-height: var(--n-line-height-title);
+  --text-heading: var(--n-font-size-heading);
+  --text-heading--line-height: var(--n-line-height-heading);
+  --text-display: var(--n-font-size-display);
+  --text-display--line-height: var(--n-line-height-display);
+  --text-hero: var(--n-font-size-hero);
+  --text-hero--line-height: var(--n-line-height-hero);
+  --text-metric: var(--n-font-size-metric);
+  --text-metric--line-height: var(--n-line-height-metric);
 
-  --color-pine-950: #0d201a;
-  --color-pine-900: #122d25;
-  --color-pine-800: #1a3e33;
-  --color-pine-700: #285344;
-  --color-pine-100: #dbe8df;
+  --color-paper: var(--n-color-bg-page);
+  --color-paper-raised: var(--n-color-bg-container);
+  --color-paper-deep: var(--n-color-bg-sunken);
+  --color-ink: var(--n-color-text);
+  --color-ink-soft: var(--n-color-text-secondary);
+  --color-muted: var(--n-color-text-tertiary);
+  --color-faint: var(--n-color-text-quaternary);
+  --color-line: var(--n-color-border);
+  --color-line-strong: var(--n-color-border-strong);
 
-  --color-vermilion: #d65a3a;
-  --color-vermilion-dark: #ab4026;
-  --color-vermilion-soft: #fae5dc;
-  --color-gold: #bc8c3f;
-  --color-gold-soft: #f2e7cf;
-  --color-moss: #52765d;
-  --color-moss-soft: #e2ece4;
-  --color-danger: #a7352f;
-  --color-danger-soft: #f8e3df;
-  --color-info: #38667a;
-  --color-info-soft: #e2edf0;
+  --color-pine-950: var(--n-pine-950);
+  --color-pine-900: var(--n-pine-900);
+  --color-pine-800: var(--n-pine-800);
+  --color-pine-700: var(--n-pine-700);
+  --color-pine-100: var(--n-pine-100);
 
-  --shadow-card: 0 1px 2px rgb(23 37 31 / 5%), 0 14px 36px rgb(23 37 31 / 5%);
-  --shadow-float: 0 24px 70px rgb(13 32 26 / 20%);
+  --color-vermilion: var(--n-color-primary);
+  --color-vermilion-dark: var(--n-color-primary-hover);
+  --color-vermilion-soft: var(--n-color-primary-soft);
+  --color-gold: var(--n-color-warning);
+  --color-gold-soft: var(--n-color-warning-soft);
+  --color-moss: var(--n-color-success);
+  --color-moss-soft: var(--n-color-success-soft);
+  --color-danger: var(--n-color-error);
+  --color-danger-soft: var(--n-color-error-soft);
+  --color-info: var(--n-color-info);
+  --color-info-soft: var(--n-color-info-soft);
+
+  --shadow-card: var(--n-shadow-card);
+  --shadow-float: var(--n-shadow-float);
 
   --animate-fade-up: fade-up 280ms ease both;
   --animate-shimmer: shimmer 1.4s infinite;
@@ -52,7 +69,7 @@
   }
 
   body {
-    @apply m-0 min-h-screen min-w-80 bg-paper font-sans text-[15px] leading-[1.6] text-ink antialiased;
+    @apply m-0 min-h-screen min-w-80 bg-paper font-sans text-body text-ink antialiased;
     text-rendering: optimizeLegibility;
   }
 
@@ -61,8 +78,8 @@
     inset: 0;
     z-index: -1;
     background-image:
-      radial-gradient(circle at 14% 8%, rgb(214 90 58 / 5%) 0, transparent 30%),
-      radial-gradient(circle at 92% 94%, rgb(40 83 68 / 6%) 0, transparent 34%);
+      radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--n-color-primary) 5%, transparent) 0, transparent 30%),
+      radial-gradient(circle at 92% 94%, color-mix(in srgb, var(--n-pine-800) 6%, transparent) 0, transparent 34%);
     content: "";
     pointer-events: none;
   }
@@ -78,7 +95,7 @@
 
   code {
     font-family: var(--font-mono);
-    font-size: 0.85em;
+    font-size: max(12px, 0.92em);
   }
 
   button:not(:disabled) {
@@ -91,11 +108,11 @@
 
   ::selection {
     background: var(--color-vermilion);
-    color: #fffaf3;
+    color: var(--n-color-text-inverse);
   }
 
   :focus-visible {
-    outline: 2px solid rgb(214 90 58 / 45%);
+    outline: 2px solid var(--n-color-border-focus);
     outline-offset: 2px;
   }
 
@@ -110,12 +127,12 @@
 
   progress::-webkit-progress-value {
     border-radius: 999px;
-    background: var(--progress-fill, linear-gradient(90deg, var(--color-vermilion), #e99b70));
+    background: var(--progress-fill, linear-gradient(90deg, var(--n-color-primary), color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))));
   }
 
   progress::-moz-progress-bar {
     border-radius: 999px;
-    background: var(--progress-fill, linear-gradient(90deg, var(--color-vermilion), #e99b70));
+    background: var(--progress-fill, linear-gradient(90deg, var(--n-color-primary), color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))));
   }
 }
 
@@ -138,10 +155,10 @@
 
 @keyframes pulse-dot {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgb(87 143 105 / 35%);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--n-color-success) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px rgb(87 143 105 / 0%);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--n-color-success) 0%, transparent);
   }
 }
 

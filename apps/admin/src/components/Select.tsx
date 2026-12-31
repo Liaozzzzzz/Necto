@@ -43,7 +43,7 @@ export function Select<T extends string | number>({
 
   return (
     <div className={cn("relative", className)}>
-      <span id={labelId} className={hideLabel ? "sr-only" : "mb-1.5 block text-[11.5px] font-medium text-muted"}>
+      <span id={labelId} className={hideLabel ? "sr-only" : "mb-1.5 block text-caption font-medium text-muted"}>
         {label}
       </span>
       <Listbox value={value} onChange={onChange} disabled={disabled}>
@@ -51,7 +51,7 @@ export function Select<T extends string | number>({
           aria-label={label}
           aria-labelledby={labelId}
           className={cn(
-            "group flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-line-strong bg-paper-raised px-3 text-left text-[12.5px] font-medium text-ink-soft shadow-[0_1px_2px_rgb(23_37_31/3%)] outline-none transition",
+            "group flex h-10 w-full items-center justify-between gap-3 rounded-xl border border-line-strong bg-paper-raised px-3 text-left text-body font-medium text-ink-soft shadow-[0_1px_2px_rgb(23_37_31/3%)] outline-none transition",
             "hover:border-pine-700/40 hover:bg-paper focus-visible:border-vermilion/60 focus-visible:ring-2 focus-visible:ring-vermilion/10",
             "data-[open]:border-vermilion/60 data-[open]:ring-2 data-[open]:ring-vermilion/10",
             "disabled:cursor-not-allowed disabled:opacity-45",
@@ -66,7 +66,7 @@ export function Select<T extends string | number>({
         <ListboxOptions
           transition
           className={cn(
-            "absolute top-[calc(100%+7px)] z-[120] max-h-[300px] min-w-full overflow-y-auto rounded-2xl border border-line bg-paper-raised p-1.5 text-[12.5px] shadow-float outline-none",
+            "absolute top-[calc(100%+7px)] z-[120] max-h-[300px] min-w-full overflow-y-auto rounded-2xl border border-line bg-paper-raised p-1.5 text-body shadow-float outline-none",
             "origin-top transition duration-150 ease-out data-[closed]:scale-95 data-[closed]:opacity-0",
             align === "right" ? "right-0 left-auto" : "left-0",
           )}
@@ -98,7 +98,7 @@ export function Select<T extends string | number>({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{option.label}</span>
                     {option.hint && (
-                      <span className="mt-0.5 block truncate text-[10.5px] font-normal text-faint">{option.hint}</span>
+                      <span className="mt-0.5 block truncate text-caption font-normal text-faint">{option.hint}</span>
                     )}
                   </span>
                 </>

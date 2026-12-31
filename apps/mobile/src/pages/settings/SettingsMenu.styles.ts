@@ -4,7 +4,7 @@ import {C, createThemedStyleSheet} from '@/constants/theme';
 const styles = createThemedStyleSheet(() => ({
   group: {marginBottom: 14},
   groupLabel: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.8,
     color: C.muted,

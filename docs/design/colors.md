@@ -1,5 +1,7 @@
 # 桌面端色彩规范（Color）
 
+> 完整 CSS 变量清单与跨端规范见 [design-tokens.md](design-tokens.md)。
+
 > 适用 `apps/desktop/frontend`。参考 [Ant Design 色彩 token](https://ant.design/docs/react/customize-theme-cn)
 > 的语义层级：`colorText` / `colorTextSecondary` / `colorTextTertiary` / `colorTextQuaternary`
 > （默认 light 为 88% / 65% / 45% / 25% 黑）。

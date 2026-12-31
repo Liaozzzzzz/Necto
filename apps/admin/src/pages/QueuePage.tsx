@@ -9,11 +9,11 @@ import { Icon } from "../components/Icon";
 import { QueueProgressDialog } from "./QueueProgressDialog";
 
 const tableHead =
-  "border-b border-line px-3 pb-2.5 text-left font-mono text-[9px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted";
+  "border-b border-line px-3 pb-2.5 text-left font-mono text-caption font-semibold uppercase tracking-[0.1em] whitespace-nowrap text-muted";
 const tableCell = "border-b border-line/65 px-3 py-3.5 align-middle text-ink-soft";
-const summaryLabel = "whitespace-nowrap text-[10px] text-muted";
+const summaryLabel = "whitespace-nowrap text-caption text-muted";
 const summaryValue =
-  "font-display text-[25px] font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums max-[560px]:text-[22px]";
+  "font-display text-display font-semibold leading-[1.2] tracking-[-0.02em] tabular-nums max-[560px]:text-heading";
 const summaryItem =
   "flex min-w-[120px] flex-1 flex-col gap-0.5 border-r border-line px-5 py-[15px] last:border-r-0 max-[560px]:min-w-[104px] max-[560px]:px-[15px] max-[560px]:py-[13px]";
 
@@ -54,7 +54,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
           title="消息队列"
           description={`最近 ${data.queue.length} 条 · 不展示正文、文件名或明文大小`}
         />
-        <div className="mb-3.5 flex items-center gap-2 rounded-[10px] border border-[#d7e0dd] bg-[#eef4f2] px-3 py-2.5 text-[11px] leading-[1.5] text-pine-700">
+        <div className="mb-3.5 flex items-center gap-2 rounded-[10px] border border-[#d7e0dd] bg-[#eef4f2] px-3 py-2.5 text-caption leading-[1.5] text-pine-700">
           <Icon name="lock" size={16} className="shrink-0" />
           <span>这里只显示发件人、类型、状态、密文大小和时间，不显示正文。点击投递进度可查看各设备的送达情况；“已确认”表示设备已应用消息，目前暂未开放。</span>
         </div>
@@ -97,7 +97,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                               {itemLabel}
                             </strong>
                             <code
-                              className="mt-0.5 block text-[10px] leading-[1.5] text-muted"
+                              className="mt-0.5 block text-caption leading-[1.5] text-muted"
                               title={item.msg_id}
                             >
                               {shortId(item.msg_id, 16)}
@@ -110,7 +110,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                           {item.sender_name.trim() || "未命名设备"}
                         </strong>
                         <code
-                          className="mt-0.5 block text-[10px] leading-[1.5] text-muted"
+                          className="mt-0.5 block text-caption leading-[1.5] text-muted"
                           title={item.sender}
                         >
                           设备 {shortId(item.sender, 10)}
@@ -119,7 +119,7 @@ export function QueuePage({ data }: { data: DashboardData }) {
                       <td className={tableCell}>
                         <button
                           type="button"
-                          className="group flex min-w-[135px] cursor-pointer flex-col gap-[5px] rounded-[10px] px-2 py-1.5 text-left text-[10px] text-muted transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/40"
+                          className="group flex min-w-[135px] cursor-pointer flex-col gap-[5px] rounded-[10px] px-2 py-1.5 text-left text-caption text-muted transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/40"
                           aria-label={`查看这条 ${itemLabel} 消息的投递进度和记录`}
                           title="查看各设备投递进度和记录"
                           onClick={() => setSelected(item)}
@@ -134,13 +134,13 @@ export function QueuePage({ data }: { data: DashboardData }) {
                             value={counted ? presentation.received : 0}
                             aria-label={`收件送达进度 ${Math.round(progress)}%`}
                           />
-                          {!counted && <small className="text-[9px] text-faint">无接收成员</small>}
+                          {!counted && <small className="text-caption text-faint">无接收成员</small>}
                           {item.rejected > 0 && (
-                            <small className="text-[9px] text-vermilion-dark">
+                            <small className="text-caption text-vermilion-dark">
                               {item.rejected} 个拒收
                             </small>
                           )}
-                          <small className="text-[9px] font-semibold text-pine-700">
+                          <small className="text-caption font-semibold text-pine-700">
                             查看各设备进度
                           </small>
                         </button>
