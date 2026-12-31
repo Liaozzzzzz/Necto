@@ -8,6 +8,8 @@ import {shareLocalFile} from '@/services/share';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {resolveLocalFileUri} from '@/services/local-file-uri';
 import {SWIPE_ACTION_WIDTH} from '@/components/swipe-action-row';
+import {C} from '@/constants/theme';
+import {transferReceiveStatusColor, transferStatusColor} from '@/utils/transfer-status';
 import {isVisible, visibleText} from '../test-utils/visibility';
 import historyStyles from '@/pages/history/styles';
 
@@ -422,6 +424,16 @@ test('clipboard rows show the same aggregate status and received state', async (
   await act(async () => {
     renderer.unmount();
   });
+});
+
+test('mobile status text colors follow the same outcome semantics as desktop', () => {
+  expect(transferStatusColor('delivered')).toBe(C.moss);
+  expect(transferStatusColor('sending')).toBe(C.gold);
+  expect(transferStatusColor('failed')).toBe(C.danger);
+  expect(transferStatusColor('cancelled')).toBe(C.muted);
+  expect(transferReceiveStatusColor('received')).toBe(C.moss);
+  expect(transferReceiveStatusColor('failed')).toBe(C.danger);
+  expect(transferReceiveStatusColor('cancelled')).toBe(C.muted);
 });
 
 test('pinned rows keep chronological order and pinned-only filter isolates them', async () => {

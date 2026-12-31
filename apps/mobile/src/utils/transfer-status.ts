@@ -42,12 +42,11 @@ export function transferStatusLabel(
 
 /** Shared colors for the same outgoing delivery statuses in both views. */
 export function transferStatusColor(state: TransferStatus | undefined): string {
-  if (state === 'delivered') return C.accent;
+  if (state === 'delivered') return C.moss;
   if (state === 'pending' || state === 'sending' || state === 'partial_delivered') return C.gold;
   if (
     state === 'rejected' ||
     state === 'declined' ||
-    state === 'cancelled' ||
     state === 'failed' ||
     state === 'expired' ||
     state === 'partial_expired'
@@ -77,8 +76,9 @@ export function transferReceiveStatusLabel(
 }
 
 export function transferReceiveStatusColor(state: HistoryEntry['receiveState']): string {
-  if (state === 'received') return C.accent;
-  if (state === 'declined' || state === 'cancelled' || state === 'failed') return C.danger;
+  if (state === 'received') return C.moss;
+  if (state === 'declined' || state === 'failed') return C.danger;
+  if (state === 'cancelled') return C.muted;
   return C.gold;
 }
 

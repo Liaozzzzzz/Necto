@@ -38,6 +38,8 @@ export interface Palette {
   paperRaised: string;
   divider: string;
   success: string;
+  /** Dark success text, aligned with the desktop `--n-moss` token. */
+  moss: string;
   shadow: string;
   /** Sky-blue pastel tile + ink (First Light bento). */
   info: string;
@@ -70,6 +72,7 @@ const pine: Palette = {
   paperRaised: '#ffffff',
   divider: '#f0ece3',
   success: '#9ad8b8',
+  moss: '#287a57',
   shadow: '#1f232c',
   info: '#2c6b9c',
   infoSoft: '#e7f2fb',
@@ -101,6 +104,7 @@ const blue: Palette = {
   paperRaised: '#ffffff',
   divider: '#ebf1f8',
   success: '#9ad4be',
+  moss: '#2a7557',
   shadow: '#172433',
   info: '#2a5f9b',
   infoSoft: '#e4eefb',
@@ -132,6 +136,7 @@ const teal: Palette = {
   paperRaised: '#ffffff',
   divider: '#e8f1ec',
   success: '#99d1bd',
+  moss: '#2b7155',
   shadow: '#12241d',
   info: '#286679',
   infoSoft: '#e2f0f3',
@@ -163,6 +168,7 @@ const violet: Palette = {
   paperRaised: '#ffffff',
   divider: '#eee8f5',
   success: '#9ad8b8',
+  moss: '#287a57',
   shadow: '#221d2e',
   info: '#2c6b9c',
   infoSoft: '#e7f2fb',
@@ -194,6 +200,7 @@ const cocoa: Palette = {
   paperRaised: '#ffffff',
   divider: '#efe5d8',
   success: '#9acfbb',
+  moss: '#2b7155',
   shadow: '#2a211b',
   info: '#286679',
   infoSoft: '#e2f0f3',
@@ -225,6 +232,7 @@ const yuzu: Palette = {
   paperRaised: '#ffffff',
   divider: '#efead7',
   success: '#9acfbb',
+  moss: '#2b7155',
   shadow: '#26261c',
   info: '#286679',
   infoSoft: '#e2f0f3',
