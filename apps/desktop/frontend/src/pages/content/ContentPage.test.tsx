@@ -450,7 +450,7 @@ describe("ContentPage", () => {
     expect(within(outgoing).queryByText(/来自/)).not.toBeInTheDocument();
   });
 
-  it("labels every row with its direction: received, sent, or from this device", async () => {
+  it("shows direction and source in row metadata without title chips", async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: "file-in-1",
@@ -482,7 +482,7 @@ describe("ContentPage", () => {
     });
 
     const incomingClip = await screen.findByRole("button", { name: /手机发来的文字/ });
-    expect(within(incomingClip).getByText("接收")).toBeInTheDocument();
+    expect(within(incomingClip).queryByText("接收")).not.toBeInTheDocument();
     expect(within(incomingClip).getByText("来自 Pixel 9")).toBeInTheDocument();
     const localClip = screen.getByRole("button", { name: /本机复制的文字/ });
     expect(within(localClip).getByText("本机")).toBeInTheDocument();
@@ -492,7 +492,8 @@ describe("ContentPage", () => {
     expect(within(localOnlyClip).getByText("本机")).toBeInTheDocument();
 
     const incomingFile = screen.getByRole("button", { name: /收到的文件\.txt/ });
-    expect(within(incomingFile).getByText("接收")).toBeInTheDocument();
+    expect(within(incomingFile).queryByText("接收")).not.toBeInTheDocument();
+    expect(within(incomingFile).getByText("来自 书房电脑")).toBeInTheDocument();
     const outgoingFile = screen.getByRole("button", { name: /发出的文件\.txt/ });
     expect(within(outgoingFile).getByText("发送")).toBeInTheDocument();
   });

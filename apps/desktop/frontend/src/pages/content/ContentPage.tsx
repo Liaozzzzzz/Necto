@@ -21,7 +21,6 @@ import { buttonGhost, buttonPrimary, buttonSecondary, inputClass, panel } from "
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Icon } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
-import { DirectionChip } from "../../components/DirectionChip";
 import { ClampedTitle } from "../../components/ClampedTitle";
 import { TaskManagerDialog } from "./TaskManagerDialog";
 import {
@@ -990,6 +989,23 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                         : row.event.sent_to_device
                           ? "sent"
                           : "local";
+                  const directionSource = direction !== "received"
+                    ? ""
+                    : row.type === "file"
+                      ? row.item.sender_name?.trim() ||
+                        history.originLabels?.[row.item.sender] ||
+                        tr("common:unknown-device")
+                      : history.originLabels?.[row.event.origin ?? ""] || tr("common:other-device");
+                  const outgoingRecipients = row.type === "file" && direction === "sent"
+                    ? (row.item.targets?.length ?? Object.keys(row.item.delivery_peers ?? {}).length)
+                    : 0;
+                  const directionLabel = direction === "received"
+                    ? tr("common:from", {0: directionSource})
+                    : direction === "sent"
+                      ? outgoingRecipients > 1
+                        ? tr("pages-content-page:sent-to-device-count", {0: outgoingRecipients})
+                        : tr("pages-content-page:direction-sent")
+                      : tr("pages-content-page:direction-local");
                   const rowCategory =
                     row.type === "clip" ? taskCategoryForClip(row.event) : taskCategoryForFile(row.item);
                   const rowColor =
@@ -1063,7 +1079,6 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                       ? row.event.preview || tr("common:empty-content")
                                       : row.item.name || tr("pages-file-history-page:unnamed-file")
                                   }
-                                  prefix={<DirectionChip direction={direction} size="sm" />}
                                   textClassName="text-[13px] leading-[21px] text-ink-soft"
                                 />
                               </span>
@@ -1091,29 +1106,13 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                               <span>{row.type === "clip" ? `${row.event.size_bytes} ${tr("pages-history-page:bytes")}` : formatBytes(row.item.size_bytes)}</span>
                               <span className="size-0.5 rounded-full bg-faint/70" />
                               <span>{formatRelativeTime(row.ts)}</span>
-                              {row.type === "clip" && row.event.origin && row.event.origin !== history.localDeviceId && (
-                                <>
-                                  <span className="size-0.5 rounded-full bg-faint/70" />
-                                  <span className="inline-flex items-center gap-1">
-                                    <Icon name="devices" size={10} />
-                                    {tr("common:from", { 0: history.originLabels?.[row.event.origin] || tr("common:other-device") })}
-                                  </span>
-                                </>
-                              )}
-                              {row.type === "file" && row.item.direction === "in" && (
-                                <>
-                                  <span className="size-0.5 rounded-full bg-faint/70" />
-                                  <span className="inline-flex min-w-0 items-center gap-1">
-                                    <Icon name="devices" size={10} />
-                                    {tr("common:from", {
-                                      0:
-                                        row.item.sender_name?.trim() ||
-                                        history.originLabels?.[row.item.sender] ||
-                                        tr("common:unknown-device"),
-                                    })}
-                                  </span>
-                                </>
-                              )}
+                              <span className="size-0.5 rounded-full bg-faint/70" />
+                              <span className="inline-flex min-w-0 items-center gap-1">
+                                {direction !== "local" && (
+                                  <Icon name={direction === "received" ? "download" : "upload"} size={10} />
+                                )}
+                                {directionLabel}
+                              </span>
                               {row.type === "clip" && row.event.sensitive && (
                                 <span className="inline-flex items-center gap-1 text-danger">
                                   <Icon name="shield" size={10} /> {tr("common:sensitive")}

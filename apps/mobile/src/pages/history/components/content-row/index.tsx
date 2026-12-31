@@ -8,7 +8,6 @@ import {
 } from '@/utils';
 import {C} from '@/constants/theme';
 import {
-  DirectionTag,
   Icon,
   SwipeActionRow,
   Tag,
@@ -101,6 +100,9 @@ export function ContentHistoryRow({
     : entry.direction === 'out'
     ? t('common:send')
     : t('components:direction-tag.index.received');
+  const directionLabel = entry.direction === 'in'
+    ? t('utils:device-names.from', {0: source})
+    : direction;
   const kindLabel = t(CONTENT_CATEGORY_LABELS[category]);
   const accessibilityHint = `${title} · ${direction} · ${kindLabel}${
     entry.pinned ? ` · ${t('common:pinned')}` : ''
@@ -190,11 +192,6 @@ export function ContentHistoryRow({
         <View
           testID={`content-title-row-${entry.id}`}
           style={styles.titleRow}>
-          <DirectionTag
-            outgoing={entry.direction === 'out'}
-            local={entry.direction === 'local'}
-            size="small"
-          />
           <Text
             testID={`content-title-text-${entry.id}`}
             style={[styles.title, isFile && styles.fileName]}
@@ -214,6 +211,17 @@ export function ContentHistoryRow({
         </View>
         <View style={styles.statusRow}>
           <Text style={styles.time}>{formatWhen(entry.atMs)}</Text>
+          <Text style={styles.dot}>·</Text>
+          {entry.direction !== 'local' ? (
+            <Icon
+              name={entry.direction === 'out' ? 'sent' : 'received'}
+              color={C.muted}
+              size={11}
+            />
+          ) : null}
+          <Text style={styles.source} numberOfLines={1}>
+            {directionLabel}
+          </Text>
           {fileStatusText ? (
             <>
               <Text style={styles.dot}>·</Text>
@@ -225,14 +233,6 @@ export function ContentHistoryRow({
                 ]}
                 numberOfLines={1}>
                 {fileStatusText}
-              </Text>
-            </>
-          ) : null}
-          {entry.direction === 'in' && source ? (
-            <>
-              <Text style={styles.dot}>·</Text>
-              <Text style={styles.source} numberOfLines={1}>
-                {source}
               </Text>
             </>
           ) : null}

@@ -15,7 +15,7 @@ export function ClampedTitle({
   textClassName,
 }: {
   text: string;
-  prefix: ReactNode;
+  prefix?: ReactNode;
   className?: string;
   textClassName?: string;
 }) {
@@ -56,7 +56,7 @@ export function ClampedTitle({
 
   return (
     <span ref={hostRef} className={cn("block", className)}>
-      <span className="float-left mr-1.5">{prefix}</span>
+      {prefix && <span className="float-left mr-1.5">{prefix}</span>}
       <span
         ref={textRef}
         className={cn("block break-words", textClassName)}

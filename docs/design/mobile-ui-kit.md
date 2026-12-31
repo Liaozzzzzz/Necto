@@ -107,7 +107,7 @@
 | 开关 | `Switch` | 统一为带状态轨道和可访问 `switch` 角色 |
 | 勾选行 | `Checkbox` | 支持整行可点击、自定义内容与禁用态 |
 | 状态或分类标记 | `Tag` | 使用 `tone` / `size` / `variant`，不新建局部徽章样式 |
-| 方向 / 状态 | `DirectionTag` / `StatusBadge` | 内容列表、详情和任务行共用方向与状态词汇，不直接拼标签样式 |
+| 方向 / 状态 | `DirectionTag` / `StatusBadge` | 内容列表把方向放进第二行元信息，不再使用方向胶囊；详情和任务行仍共用 `DirectionTag` 与状态词汇，不直接拼标签样式 |
 | 图标 | `Icon` | 所有图标由 [icons](../../apps/mobile/src/components/icons/index.tsx) 统一定义，使用 `name` / `size` / `color` / `active` |
 | 页头与滚动容器 | `PageHeading` / `PageScroll` | 统一标题层级、吸顶折叠和底部固定操作区 |
 | 侧滑操作 | `SwipeActionRow` | 原生左滑、上图标下文字；一次只展开一行，控制操作区宽度 |

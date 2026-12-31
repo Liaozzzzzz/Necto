@@ -267,6 +267,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     "direction-local": "本机",
     "direction-received": "接收",
     "direction-sent": "发送",
+    "sent-to-device-count": "发送给 {0} 台设备",
     "file-record-deleted": "已删除该文件记录",
     "file-transfers": "文件传输",
     "filters": "筛选",

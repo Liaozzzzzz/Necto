@@ -267,6 +267,7 @@ export const enResources: Record<string, Record<string, string>> = {
     "direction-local": "This device",
     "direction-received": "Received",
     "direction-sent": "Sent",
+    "sent-to-device-count": "Sent to {0} devices",
     "file-record-deleted": "File record deleted",
     "file-transfers": "Transfers",
     "filters": "Filters",
