@@ -9,7 +9,7 @@ function ReadonlyPath({ label, value }: { label: string; value: string }) {
   return (
     <div className="border-b border-line/60 py-3 first:pt-0 last:border-b-0 last:pb-0">
       <dt className="text-caption text-faint">{label}</dt>
-      <dd className="mt-1 break-all font-mono text-caption leading-relaxed text-ink-soft">{value}</dd>
+      <dd className="mt-1 break-all font-mono text-caption leading-relaxed text-ink">{value}</dd>
     </div>
   );
 }

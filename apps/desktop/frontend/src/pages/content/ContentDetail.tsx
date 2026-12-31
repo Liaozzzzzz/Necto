@@ -272,8 +272,8 @@ export function ContentDetailMeta({items}: {items: ContentDetailMetaItem[]}) {
     <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-[16px] border border-line/60 bg-paper px-4 py-3.5 text-body">
       {items.map((item, index) => (
         <div key={`${item.label}-${index}`} className={cn(item.wide && "col-span-2")}>
-          <dt className="text-caption text-faint">{item.label}</dt>
-          <dd className="mt-0.5 break-all text-ink-soft" title={item.title}>
+          <dt className="text-caption font-medium text-faint">{item.label}</dt>
+          <dd className="mt-0.5 break-all text-ink" title={item.title}>
             {item.value}
           </dd>
         </div>

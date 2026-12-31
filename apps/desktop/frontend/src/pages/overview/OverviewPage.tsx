@@ -194,7 +194,7 @@ function RuntimeRow({
         <Icon name={icon} size={15} />
       </span>
       <dt className="min-w-0 flex-1 text-caption text-muted">{label}</dt>
-      <dd className="max-w-[62%] truncate text-right text-caption font-semibold tabular-nums text-ink-soft" title={value}>
+      <dd className="max-w-[62%] truncate text-right text-caption font-semibold tabular-nums text-ink" title={value}>
         {value}
       </dd>
     </div>

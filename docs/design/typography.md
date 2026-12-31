@@ -44,7 +44,8 @@
 | 场景 | 使用 |
 | --- | --- |
 | 页面主标题（PageHeader） | `text-display` 30 / semibold 700 |
-| 详情面板标题、区块标题（最近内容、基础信息…） | `text-heading` 24 / semibold |
+| 详情面板大标题、列表大标题（最近内容） | `text-heading` 24 / semibold |
+| 详情内部分组 eyebrow（基础信息、内容预览、投递状态） | `text-caption` 12 / semibold + 字距 |
 | 对话框标题 / 空状态标题 | `text-title` 20（大标题场景可回退 `text-heading`） |
 | 小节标题 | `text-subheading` 16 |
 | 正文、列表标题、输入、按钮 | `text-body` 14 |

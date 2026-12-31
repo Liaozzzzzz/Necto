@@ -72,7 +72,7 @@ export function ServerPanel({
       <dl className="mt-5 space-y-3">
         <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-body">
           <dt className="text-muted">{t("common:server-address")}</dt>
-          <dd className="max-w-[240px] truncate font-mono text-caption text-ink-soft" title={status.hub_url || undefined}>
+          <dd className="max-w-[240px] truncate font-mono text-caption text-ink" title={status.hub_url || undefined}>
             {hasSharedGroup ? status.hub_url || "—" : t("common:not-connected")}
           </dd>
         </div>
@@ -91,7 +91,7 @@ export function ServerPanel({
         )}
         <div className="flex items-center justify-between gap-3 rounded-xl bg-paper px-3.5 py-3 text-body">
           <dt className="text-muted">{t("pages-devices:server-panel.joined-devices")}</dt>
-          <dd className="font-medium text-ink-soft">{serverPeerCount} {t("common:unit-devices")}</dd>
+          <dd className="font-medium text-ink">{serverPeerCount} {t("common:unit-devices")}</dd>
         </div>
       </dl>
       {(status.revoked || status.server_access_state === "revoked") && !hasSharedGroup && (
