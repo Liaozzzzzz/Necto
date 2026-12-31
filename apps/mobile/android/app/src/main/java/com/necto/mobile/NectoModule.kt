@@ -400,6 +400,17 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
+    fun setShareAvailable(available: Boolean, promise: Promise) = onIo(promise) {
+        ShareInbox.setReady(reactApplicationContext, available)
+        null
+    }
+
+    @ReactMethod
+    fun takeSharePairingPrompt(promise: Promise) = onIo(promise) {
+        ShareInbox.takePairingPrompt(reactApplicationContext)
+    }
+
+    @ReactMethod
     fun getDeviceModel(promise: Promise) = onIo(promise) {
         "${Build.MANUFACTURER} ${Build.MODEL}".trim()
     }

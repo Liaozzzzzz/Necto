@@ -379,7 +379,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.open-necto-on-another-device-tap-scan-in-the-top-right-and-scan':
       'Open Necto on another device, tap “Scan” in the top right, and scan this QR code to pair with this device.',
     'index.pair-nearby-devices-below-or-connect-via-server-connection-other':
-      'Pair nearby devices below, or connect via “Server connection”; other devices and their connection methods will appear here.',
+      'No device is paired yet, so files cannot be shared. Pair nearby devices below, or connect via “Server connection”; other devices and their connection methods will appear here.',
     'index.pair-with-nearby-device-over-lan':
       'Pair with nearby device {0} over LAN',
     'index.paired': 'Paired',
@@ -640,7 +640,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.scanning-code': 'Scanning code…',
     'index.server-server': 'SERVER · Server',
     'index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se':
-      'Shared text, images, or files are added to the send queue; Necto sends them automatically once connected.',
+      'Pair a device before sharing files; once paired, share files through the system share menu.',
     'index.the-device-showing-the-pairing-code-isnt-responding-make-sure-it':
       "The device showing the pairing code isn't responding. Make sure it's online, then generate a new pairing code and try again.",
     'index.theres-no-text-in-the-clipboard-copy-the-pairing-code-generated':

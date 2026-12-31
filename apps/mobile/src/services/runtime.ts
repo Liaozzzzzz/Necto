@@ -1523,6 +1523,7 @@ export class MobileRuntime {
   private activeShareOriginHex: string | null = null;
   private readonly sharePeerAborts = new Map<string, AbortController>();
   private lastStatusLabel = '';
+  private lastShareAvailable: boolean | null = null;
   private revoked = false;
   /** Live, in-memory one-time LAN pairing invitations (never persisted). */
   private invitations: Invitation[] = [];
@@ -1656,6 +1657,11 @@ export class MobileRuntime {
         label !== this.lastStatusLabel) {
       this.lastStatusLabel = label;
       void nectoNative.updateStatus(label, this.phase === 'online').catch(() => undefined);
+    }
+    const shareAvailable = this.hasActiveGroup();
+    if (this.localReady && shareAvailable !== this.lastShareAvailable) {
+      this.lastShareAvailable = shareAvailable;
+      void nectoNative?.setShareAvailable?.(shareAvailable).catch(() => undefined);
     }
     for (const listener of [...this.listeners]) listener(this.current);
   }
@@ -2318,6 +2324,7 @@ export class MobileRuntime {
       await this.restoreDeferredClipAcks();
       this.localReady = true;
       this.flushDeferredClipAcks();
+      void this.consumeSharePairingPrompt();
 
       if (this.paused) {
         this.phase = 'paused';
@@ -9681,6 +9688,7 @@ export class MobileRuntime {
     void this.expireTimedPause();
     void this.refreshBatteryStatus();
     void this.refreshNotificationSetting();
+    void this.consumeSharePairingPrompt();
     this.expirePendingLocalOutbox(Date.now());
     this.prunePendingLocalGroups();
     this.kickLocalPresenceProbe();
@@ -9693,5 +9701,15 @@ export class MobileRuntime {
     } else if (this.hasActiveGroup() && !this.paused && !this.connecting && this.session === null && this.reconnectTimer === null) {
       void this.connect();
     }
+  }
+
+  /** Show the pairing hint persisted by Android's ShareActivity. */
+  private async consumeSharePairingPrompt(): Promise<void> {
+    if (!nectoNative?.takeSharePairingPrompt) return;
+    const pending = await nectoNative.takeSharePairingPrompt().catch(() => false);
+    if (!pending) return;
+    if (this.hasActiveGroup()) return;
+    this.setPairingOutcome('danger', t('services:runtime.pair-first'));
+    this.emit();
   }
 }

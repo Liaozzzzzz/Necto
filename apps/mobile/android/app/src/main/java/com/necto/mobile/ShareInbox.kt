@@ -24,6 +24,8 @@ object ShareInbox {
 
     private const val PREFS = "necto_share_inbox"
     private const val KEY_QUEUE = "queue"
+    private const val KEY_READY = "paired_ready"
+    private const val KEY_PAIR_PROMPT = "pairing_prompt_pending"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -66,6 +68,24 @@ object ShareInbox {
             )
         }
         prefs(context).edit().putString(KEY_QUEUE, array.toString()).commit()
+    }
+
+    /** Mirrors the JS runtime's paired state so the share target can reject before copying files. */
+    fun setReady(context: Context, ready: Boolean) {
+        prefs(context).edit().putBoolean(KEY_READY, ready).commit()
+    }
+
+    fun isReady(context: Context): Boolean = prefs(context).getBoolean(KEY_READY, false)
+
+    /** Record one rejected unpaired share so MainActivity can show the prompt. */
+    fun markPairingPrompt(context: Context) {
+        prefs(context).edit().putBoolean(KEY_PAIR_PROMPT, true).commit()
+    }
+
+    fun takePairingPrompt(context: Context): Boolean {
+        val pending = prefs(context).getBoolean(KEY_PAIR_PROMPT, false)
+        if (pending) prefs(context).edit().putBoolean(KEY_PAIR_PROMPT, false).commit()
+        return pending
     }
 
     @Synchronized

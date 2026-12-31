@@ -362,7 +362,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.open-necto-on-another-device-tap-scan-in-the-top-right-and-scan':
       '让另一台设备打开 Necto，在右上角点击“扫码”，扫描此二维码即可与本机配对。',
     'index.pair-nearby-devices-below-or-connect-via-server-connection-other':
-      '从下方配对附近设备，或在“服务器连接”接入后， 这里会显示其他设备及其连接方式。',
+      '尚未配对设备，暂时不能分享文件。请从下方配对附近设备，或在“服务器连接”接入后，这里会显示其他设备及其连接方式。',
     'index.pair-with-nearby-device-over-lan': '与附近设备 {0} 进行局域网配对',
     'index.paired': '已配对',
     'index.peers-device-list': 'PEERS · 设备列表',
@@ -612,7 +612,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.scanning-code': '正在扫码…',
     'index.server-server': 'SERVER · 服务器',
     'index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se':
-      '分享的文本、图片或文件会加入待发送队列，连接后由 Necto 自动发送。',
+      '分享文件前需要先配对设备；配对完成后，可通过系统分享菜单发送文件。',
     'index.the-device-showing-the-pairing-code-isnt-responding-make-sure-it':
       '发码设备没有响应。请确认它在线，并重新生成配对码后再试。',
     'index.theres-no-text-in-the-clipboard-copy-the-pairing-code-generated':

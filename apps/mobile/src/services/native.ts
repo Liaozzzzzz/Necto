@@ -92,6 +92,10 @@ export interface NectoNativeModule {
   startService(): Promise<boolean>;
   stopService(): Promise<boolean>;
   updateStatus(label: string, active: boolean): Promise<void>;
+  /** Tells the Android share target whether a paired device exists. */
+  setShareAvailable?(available: boolean): Promise<void>;
+  /** Whether an unpaired file share should show the in-app pairing prompt. */
+  takeSharePairingPrompt?(): Promise<boolean>;
   getDeviceModel(): Promise<string>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;

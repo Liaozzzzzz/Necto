@@ -67,6 +67,13 @@ class ShareActivity : Activity() {
     }
 
     private fun copyFiles(uris: List<Uri>, mime: String?) {
+        if (!ShareInbox.isReady(applicationContext)) {
+            // Nothing is paired to receive the file. Open Necto and let its
+            // UI show the pairing prompt instead of queueing an unseen file.
+            ShareInbox.markPairingPrompt(applicationContext)
+            openApp()
+            return
+        }
         toast("正在准备分享内容，请稍候…")
         Thread {
             var copied = 0
