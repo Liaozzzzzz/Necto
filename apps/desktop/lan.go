@@ -1119,36 +1119,25 @@ func (a *DesktopApp) hasLANRouteTo(recipients [][]byte) bool {
 	return false
 }
 
+// hasLANFileEndpoint is the coordinator's LAN-first hint for one target. The
+// dialer still pins the peer identity and verifies the QUIC handshake; this
+// string is only a discovered candidate and is never a relay route.
+func (a *DesktopApp) hasLANFileEndpoint(peerID []byte) string {
+	a.mu.RLock()
+	enabled := a.cfg.Network.MDNS
+	a.mu.RUnlock()
+	if !enabled || !a.hasSelectedLAN() {
+		return ""
+	}
+	return a.lanAddress(hexID(peerID))
+}
+
 func (a *DesktopApp) fileTransferAllowed(ctx context.Context, peerID []byte) bool {
 	p, err := a.store.GetPeerPermissions(ctx, peerID)
 	if err != nil {
 		return false
 	}
 	return p.SendMask.Allows(protocol.ContentTypeFile) && p.RemoteRecvMask.Allows(protocol.ContentTypeFile)
-}
-
-// singleLANFileRecipient reports whether there is exactly one remaining
-// permitted file recipient and discovery currently has a LAN address for it.
-func (a *DesktopApp) singleLANFileRecipient() bool {
-	ctx := context.Background()
-	rt := a.syncRT.Load()
-	if rt == nil {
-		return false
-	}
-	peers, err := a.store.ListPeers(ctx, false)
-	if err != nil {
-		return false
-	}
-	count := 0
-	var idHex string
-	for _, peer := range peers {
-		if bytes.Equal(peer.DeviceID, rt.binding.DeviceID) || !a.fileTransferAllowed(ctx, peer.DeviceID) {
-			continue
-		}
-		count++
-		idHex = hexID(peer.DeviceID)
-	}
-	return count == 1 && a.lanAddress(idHex) != ""
 }
 
 func shortDeviceIDForLog(id string) string {

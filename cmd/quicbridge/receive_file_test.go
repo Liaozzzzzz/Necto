@@ -14,7 +14,8 @@ import (
 )
 
 func TestReceiveFileWritesVerifiesAndHashesChunks(t *testing.T) {
-	groupKey := bytes.Repeat([]byte{0x5c}, 32)
+	fileKey := bytes.Repeat([]byte{0x5c}, 32)
+	contentID := bytes.Repeat([]byte{0x5d}, 32)
 	transferID := bytes.Repeat([]byte{0x31}, 16)
 	parts := [][]byte{
 		bytes.Repeat([]byte{0x11}, 250_000),
@@ -25,7 +26,7 @@ func TestReceiveFileWritesVerifiesAndHashesChunks(t *testing.T) {
 	var frames []transfer.ChunkFrame
 	var offset uint64
 	for index, part := range parts {
-		sealed, err := chunk.Seal(groupKey, transferID, uint32(index), offset, part)
+		sealed, err := chunk.Seal(fileKey, contentID, uint32(index), offset, part)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,8 +52,9 @@ func TestReceiveFileWritesVerifiesAndHashesChunks(t *testing.T) {
 	raw, err := receiveFiles.open(
 		t.TempDir(),
 		base64.StdEncoding.EncodeToString(transferID),
-		base64.StdEncoding.EncodeToString(groupKey),
 		base64.StdEncoding.EncodeToString(manifestBytes),
+		base64.StdEncoding.EncodeToString(fileKey),
+		base64.StdEncoding.EncodeToString(contentID),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -102,5 +104,99 @@ func TestReceiveFileWritesVerifiesAndHashesChunks(t *testing.T) {
 	}
 	if !bytes.Equal(stored, data) {
 		t.Fatal("staged plaintext mismatch")
+	}
+}
+
+func TestReceiveFileRestoresHaveFromPersistentSpool(t *testing.T) {
+	t.Cleanup(func() { mobileTransfers.close() })
+	if err := mobileTransfers.open(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	fileKey := bytes.Repeat([]byte{0x6c}, 32)
+	contentID := bytes.Repeat([]byte{0x6d}, 32)
+	transferID := bytes.Repeat([]byte{0x32}, 16)
+	part := bytes.Repeat([]byte{0x33}, 240_000)
+	sealed, err := chunk.Seal(fileKey, contentID, 0, 0, part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := manifest.Manifest{
+		Version: manifest.Version, Name: "direct-resume.bin", Size: uint64(len(part)),
+		Chunker: manifest.ChunkerFastCDC, Epoch: 2,
+		Chunks: []manifest.ChunkRef{{
+			Offset: 0, Len: sealed.PlainLen, ChunkID: sealed.ChunkID,
+			PlainLen: sealed.PlainLen, CID: sealed.CID,
+		}},
+		Compress: manifest.CompressNone,
+	}
+	manifestBytes, err := m.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() (string, uint64) {
+		raw, err := receiveFiles.open(
+			t.TempDir(),
+			base64.StdEncoding.EncodeToString(transferID),
+			base64.StdEncoding.EncodeToString(manifestBytes),
+			base64.StdEncoding.EncodeToString(fileKey),
+			base64.StdEncoding.EncodeToString(contentID),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var opened struct {
+			Handle uint64 `json:"handle"`
+		}
+		if err := json.Unmarshal([]byte(raw), &opened); err != nil {
+			t.Fatal(err)
+		}
+		return raw, opened.Handle
+	}
+	_, firstHandle := open()
+	first := receiveFiles.findByTransferID(transferID)
+	if first == nil {
+		t.Fatal("first native receive item missing")
+	}
+	result, err := first.consume(transfer.ChunkFrame{
+		TransferID: transferID, Index: 0, Offset: 0,
+		ChunkLen: uint32(len(sealed.Ciphertext)), Chunk: sealed.Ciphertext,
+	})
+	if err != nil || !result.Complete {
+		t.Fatalf("first consume = %+v, %v", result, err)
+	}
+	if receiveFiles.remove(firstHandle) != nil {
+		_ = first.close()
+	}
+
+	raw, secondHandle := open()
+	defer func() {
+		if item := receiveFiles.remove(secondHandle); item != nil {
+			_ = item.close()
+		}
+	}()
+	var reopened struct {
+		Handle   uint64   `json:"handle"`
+		Have     []string `json:"have"`
+		Complete bool     `json:"complete"`
+		BlobID   string   `json:"blobId"`
+	}
+	if err := json.Unmarshal([]byte(raw), &reopened); err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Have) != 1 ||
+		reopened.Have[0] != base64.StdEncoding.EncodeToString(sealed.ChunkID) {
+		t.Fatalf("reopened native Have = %v, want chunk %s", reopened.Have,
+			base64.StdEncoding.EncodeToString(sealed.ChunkID))
+	}
+	if !reopened.Complete || reopened.BlobID == "" {
+		t.Fatalf("reopened native complete = %v, blob = %q", reopened.Complete, reopened.BlobID)
+	}
+	second := receiveFiles.findByTransferID(transferID)
+	if second == nil || second.receivedBytes != uint64(len(part)) {
+		t.Fatalf("reopened native receivedBytes = %+v", second)
+	}
+	got, err := os.ReadFile(second.path)
+	if err != nil || !bytes.Equal(got, part) {
+		t.Fatalf("rehydrated staged file = %d bytes, %v", len(got), err)
 	}
 }

@@ -141,3 +141,16 @@ func TestDesktopDownloadDirDefaultsToSystemDirectory(t *testing.T) {
 		t.Fatalf("custom download dir = %q, want %q", cfg.File.DownloadDir, custom)
 	}
 }
+
+func TestFileTransferSettingsDefaultsMatchApp(t *testing.T) {
+	cfg := Default()
+	if cfg.File.UploadPolicy != "eager" ||
+		!cfg.File.AutoAccept ||
+		cfg.File.MaxConcurrentIncoming != 3 ||
+		cfg.File.MaxConcurrentOutgoing != 3 ||
+		cfg.File.MaxFileBytes != 128<<20 ||
+		cfg.File.SpoolMaxBytes != 1024<<20 ||
+		cfg.File.SpoolTTLHours != 24 {
+		t.Fatalf("file transfer defaults drifted from the App settings model: %+v", cfg.File)
+	}
+}

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	cryptorand "crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/codec"
@@ -16,6 +19,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/envelope"
 	"github.com/liaozzzzzz/necto/core/foldersync"
 	"github.com/liaozzzzzz/necto/core/ids"
+	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/protocol"
@@ -32,10 +36,16 @@ type outgoingFile struct {
 	prepared  transfer.PreparedDrop
 	record    localstore.Transfer
 	uploading bool
-	// have is the receiver's FileAccept.Have list. Sync/backup uploads skip
-	// these already-present content-addressed chunks; drops deliberately keep
-	// their deterministic upload prefix behaviour.
+	// lanCancels holds the active coordinated LAN attempt for each target so
+	// a FileCancel(Rejected) can stop the sender between chunks.
+	lanCancels map[string]*lanAttemptHandle
+	// have is the union used by the position-independent sync/backup uploader.
 	have map[string]struct{}
+	// haveByPeer retains each accepting hub target's Have set. A drop's hub
+	// upload set is the union of chunks missing from at least one accepted
+	// non-terminal hub target, not the union of their Have sets.
+	haveByPeer map[string]map[string]struct{}
+	uploaded   map[string]struct{}
 }
 
 type incomingFile struct {
@@ -136,8 +146,37 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 	}
 	var firstTID []byte
 	var firstErr error
+	fileKey := make([]byte, corecrypto.KeySize)
+	if _, err := io.ReadFull(cryptorand.Reader, fileKey); err != nil {
+		return nil, fmt.Errorf("service: generate file key: %w", err)
+	}
+	defer corecrypto.Wipe(fileKey)
+	// Prepare the file item exactly once. Every group copy below only clones
+	// the manifest metadata (epoch/transfer id); ciphertext, CID and chunk ids
+	// are shared. This is the v2 replacement for per-group PrepareFile calls.
+	preparedItem, err := transfer.PrepareFile(ctx, path, transfer.DropOptions{
+		GroupKey: make([]byte, corecrypto.KeySize), FileKey: fileKey,
+		Name: filepath.Base(path), CreatedAtMs: s.now().UnixMilli(), KeepSeed: true,
+	}, s.chunks)
+	if err != nil {
+		return nil, err
+	}
+	type preparedGroupCopy struct {
+		gc         *GroupContext
+		recipients [][]byte
+		tid        []byte
+		offerBody  []byte
+		record     localstore.Transfer
+		out        *outgoingFile
+	}
+	copies := make([]preparedGroupCopy, 0, len(targets))
+	// Phase 1: make every group/target durable before doing any network IO.
+	// The App does the same; persisting one group and then attempting its LAN
+	// send made later groups invisible until the first transfer finished.
 	for _, tg := range targets {
-		tid, offerBody, record, perr := s.prepareFileTransferInGroup(ctx, path, tg.gc, tg.recipients, policy, originID)
+		tid, offerBody, record, perr := s.persistPreparedFileCopyInGroup(
+			ctx, preparedItem, tg.gc, tg.recipients, policy, originID,
+		)
 		if perr != nil {
 			if firstErr == nil {
 				firstErr = perr
@@ -150,12 +189,85 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 		if err := s.recordFileItem(ctx, tg.gc.ID, originID, record.BlobID, tid); err != nil {
 			return nil, err
 		}
-		if err := s.sendFileEnvelopeToGroup(ctx, tg.gc.ID, tg.recipients,
-			protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
-			s.finishOutgoingTransfer(ctx, hex.EncodeToString(tid), localstore.TransferFailed, nil, nil, err)
-			return nil, err
-		}
+		keyID := hex.EncodeToString(tid)
+		s.filesMu.Lock()
+		out := s.outgoingFiles[keyID]
+		s.filesMu.Unlock()
+		copies = append(copies, preparedGroupCopy{
+			gc: tg.gc, recipients: tg.recipients, tid: tid,
+			offerBody: offerBody, record: record, out: out,
+		})
 	}
+	// Phase 2: route already-persisted copies. The App fans out in the
+	// background; here all copies are durable first, then allowed to run
+	// concurrently up to the configured outgoing-file limit.
+	var wg sync.WaitGroup
+	for _, cp := range copies {
+		wg.Add(1)
+		go func(cp preparedGroupCopy) {
+			defer wg.Done()
+			if err := s.acquireOutgoingFileSlot(ctx); err != nil {
+				return
+			}
+			defer s.releaseOutgoingFileSlot()
+			tg, tid, offerBody, record, out := cp.gc, cp.tid, cp.offerBody, cp.record, cp.out
+			keyID := hex.EncodeToString(tid)
+			remaining := cp.recipients
+			routeAware := s.lanFileEndpoint != nil
+			if routeAware {
+				remaining = s.tryPreparedFileLAN(ctx, keyID, tg, out, remaining)
+				if tg.Kind != localstore.GroupShared {
+					// A local-pair copy has no hub route. Targets without a LAN
+					// endpoint or with a recoverable LAN failure stay pending for
+					// the next reconnect/attempt.
+					return
+				}
+			}
+			if len(remaining) == 0 {
+				return
+			}
+			var client hubClient
+			if tg.Kind == localstore.GroupShared {
+				client = s.currentHubClient()
+			}
+			if out != nil {
+				nowHub := s.now().UnixMilli()
+				nextTry := int64(0)
+				lastError := ""
+				if tg.Kind == localstore.GroupShared && client == nil {
+					nextTry = nowHub + 2000
+					lastError = "hub_offline"
+				}
+				for _, peerID := range remaining {
+					target, terr := s.store.GetFileTarget(ctx, tid, peerID)
+					if terr != nil || target.State.Terminal() || target.Route == "hub" {
+						continue
+					}
+					_, _ = s.store.SetFileTargetRoute(ctx, tid, peerID, "hub",
+						target.RouteEpoch+1, nextTry, lastError, nowHub)
+				}
+			}
+			if tg.Kind == localstore.GroupShared && client == nil {
+				// Hub offline is a wait state, not a terminal failure. next_try_ms
+				// drives the reconnect/ticker path without consuming retry budget.
+				return
+			}
+			if out != nil && record.UploadPolicy == "eager" && tg.Kind == localstore.GroupShared {
+				if err := s.uploadOutgoing(ctx, client, keyID); err != nil {
+					s.deferFailedHubAttempts(ctx, tid, remaining, "hub_upload_failed")
+					s.logger.Debug("file eager upload deferred", "transfer_id", keyID, "error", err)
+					return
+				}
+			}
+			if err := s.sendFileEnvelopeToGroup(ctx, tg.ID, remaining,
+				protocol.MsgFileOffer, offerBody, "file", tid); err != nil {
+				s.deferFailedHubAttempts(ctx, tid, remaining, "hub_offer_failed")
+				s.logger.Debug("file hub offer deferred", "transfer_id", keyID, "error", err)
+				return
+			}
+		}(cp)
+	}
+	wg.Wait()
 	if firstTID == nil {
 		if firstErr != nil {
 			return nil, firstErr
@@ -169,6 +281,121 @@ func (s *Service) sendFileToWithPolicy(ctx context.Context, path string, recipie
 		return firstTID, fmt.Errorf("service: file fan-out incomplete: %w", firstErr)
 	}
 	return firstTID, nil
+}
+
+// persistPreparedFileCopyInGroup commits one group's transfer/target rows from
+// one shared PreparedDrop. It never re-chunks or re-encrypts any ciphertext.
+func (s *Service) persistPreparedFileCopyInGroup(ctx context.Context, prepared transfer.PreparedDrop,
+	gc *GroupContext, recipients [][]byte, policy string, originID []byte) ([]byte, []byte, localstore.Transfer, error) {
+	var none localstore.Transfer
+	if gc == nil {
+		return nil, nil, none, errors.New("service: nil group context")
+	}
+	if policy != "eager" && policy != "lazy" {
+		policy = s.uploadPolicy
+	}
+	member := make(map[string]struct{}, len(gc.Members))
+	for _, m := range gc.Members {
+		if m.State == localstore.PeerActive && !bytesEqual(m.DeviceID, s.identity.DeviceID) {
+			member[string(m.DeviceID)] = struct{}{}
+		}
+	}
+	filtered := make([][]byte, 0, len(recipients))
+	seen := make(map[string]struct{}, len(recipients))
+	for _, recipient := range recipients {
+		if len(recipient) != 16 || bytesEqual(recipient, s.identity.DeviceID) {
+			return nil, nil, none, fmt.Errorf("%w: recipient is not another 16-byte member", ErrInvalidConfig)
+		}
+		if _, ok := member[string(recipient)]; !ok {
+			continue
+		}
+		if _, dup := seen[string(recipient)]; dup {
+			continue
+		}
+		seen[string(recipient)] = struct{}{}
+		filtered = append(filtered, append([]byte(nil), recipient...))
+	}
+	if len(filtered) == 0 {
+		return nil, nil, none, errors.New("service: no active recipient for this file in this group")
+	}
+	epoch, key, err := s.keyForGroupSend(gc)
+	if err != nil {
+		return nil, nil, none, err
+	}
+	defer corecrypto.Wipe(key)
+	transferID, err := ids.NewTransferID()
+	if err != nil {
+		return nil, nil, none, err
+	}
+	copyPrepared, err := prepared.ForGroupCopy(transferID, epoch)
+	if err != nil {
+		return nil, nil, none, err
+	}
+	if len(originID) == 0 {
+		originID, err = ids.RandomID(ids.GroupIDSize)
+		if err != nil {
+			return nil, nil, none, err
+		}
+	}
+	copyPrepared.Offer.OriginID = append([]byte(nil), originID...)
+	offerBody, err := copyPrepared.Offer.Encode()
+	if err != nil {
+		return nil, nil, none, err
+	}
+	storedOffer, err := persistedOfferBody(copyPrepared.Offer)
+	if err != nil {
+		return nil, nil, none, err
+	}
+	nowMs := s.now().UnixMilli()
+	if len(copyPrepared.Offer.FileKey) > 0 {
+		if err := s.rememberFileKey(ctx, transferID, copyPrepared.Offer.FileKey); err != nil {
+			return nil, nil, none, err
+		}
+	}
+	keyID := hex.EncodeToString(transferID)
+	record := localstore.Transfer{
+		TransferID: append([]byte(nil), transferID...), Direction: localstore.TransferOut,
+		State: localstore.TransferActive, Name: copyPrepared.Offer.Name, Size: copyPrepared.Offer.Size,
+		Mime: copyPrepared.Offer.Mime, BlobID: append([]byte(nil), copyPrepared.BlobID...),
+		ManifestDigest: append([]byte(nil), copyPrepared.Offer.ManifestDigest...),
+		Manifest:       append([]byte(nil), copyPrepared.ManifestBytes...), Offer: storedOffer,
+		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: policy,
+		GroupID: append([]byte(nil), gc.ID...), OriginDevice: append([]byte(nil), s.identity.DeviceID...),
+		OriginID: append([]byte(nil), originID...),
+	}
+	s.filesMu.Lock()
+	if s.outgoingFiles == nil {
+		s.outgoingFiles = make(map[string]*outgoingFile)
+	}
+	s.outgoingFiles[keyID] = &outgoingFile{prepared: copyPrepared, record: record}
+	s.filesMu.Unlock()
+	chunkRefs := make([]localstore.ChunkRef, 0, len(copyPrepared.Manifest.Chunks))
+	for _, ref := range copyPrepared.Manifest.Chunks {
+		chunkRefs = append(chunkRefs, localstore.ChunkRef{
+			TransferID: transferID, ChunkID: append([]byte(nil), ref.ChunkID...),
+			SizeBytes:   int64(ref.Len) + corecrypto.TagSize,
+			CreatedAtMs: nowMs, LastProgressAtMs: nowMs,
+		})
+	}
+	if err := s.store.AddChunkRefs(ctx, chunkRefs); err != nil {
+		s.dropOutgoing(keyID)
+		return nil, nil, none, fmt.Errorf("service: persist outgoing chunk refs: %w", err)
+	}
+	if err := s.saveTransfer(ctx, record); err != nil {
+		s.dropOutgoing(keyID)
+		return nil, nil, none, fmt.Errorf("service: persist outgoing transfer: %w", err)
+	}
+	if err := s.store.AddFileTargets(ctx, record.TransferID, filtered, nowMs); err != nil {
+		s.dropOutgoing(keyID)
+		return nil, nil, none, fmt.Errorf("service: persist outgoing file targets: %w", err)
+	}
+	for _, peerID := range filtered {
+		if err := s.store.SetFileTargetRetryBudget(ctx, record.TransferID, peerID, s.FileRetryCount()); err != nil {
+			s.dropOutgoing(keyID)
+			return nil, nil, none, fmt.Errorf("service: persist file target retry budget: %w", err)
+		}
+	}
+	return append([]byte(nil), transferID...), offerBody, record, nil
 }
 
 // recordFileItem adds the file item's delivery group to the item registry so
@@ -310,13 +537,17 @@ func (s *Service) prepareFileTransferInGroup(ctx context.Context, path string, g
 	if err != nil {
 		return nil, nil, none, err
 	}
+	storedOffer, err := persistedOfferBody(prepared.Offer)
+	if err != nil {
+		return nil, nil, none, err
+	}
 	nowMs := s.now().UnixMilli()
 	record := localstore.Transfer{
 		TransferID: append([]byte(nil), prepared.Offer.TransferID...), Direction: localstore.TransferOut,
 		State: localstore.TransferActive, Name: prepared.Offer.Name, Size: prepared.Offer.Size,
 		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
-		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
+		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: storedOffer,
 		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: policy,
 		GroupID: append([]byte(nil), gc.ID...), OriginDevice: append([]byte(nil), s.identity.DeviceID...),
 		OriginID: append([]byte(nil), originID...),
@@ -327,6 +558,24 @@ func (s *Service) prepareFileTransferInGroup(ctx context.Context, path string, g
 	}
 	s.outgoingFiles[keyID] = &outgoingFile{prepared: prepared, record: record}
 	s.filesMu.Unlock()
+	if len(prepared.Offer.FileKey) > 0 {
+		if err := s.rememberFileKey(ctx, record.TransferID, prepared.Offer.FileKey); err != nil {
+			s.dropOutgoing(keyID)
+			return nil, nil, none, err
+		}
+	}
+	chunkRefs := make([]localstore.ChunkRef, 0, len(prepared.Manifest.Chunks))
+	for _, ref := range prepared.Manifest.Chunks {
+		chunkRefs = append(chunkRefs, localstore.ChunkRef{
+			TransferID: record.TransferID, ChunkID: append([]byte(nil), ref.ChunkID...),
+			SizeBytes:   int64(ref.Len) + corecrypto.TagSize,
+			CreatedAtMs: nowMs, LastProgressAtMs: nowMs,
+		})
+	}
+	if err := s.store.AddChunkRefs(ctx, chunkRefs); err != nil {
+		s.dropOutgoing(keyID)
+		return nil, nil, none, fmt.Errorf("service: persist outgoing chunk refs: %w", err)
+	}
 	if err := s.saveTransfer(ctx, record); err != nil {
 		s.dropOutgoing(keyID)
 		return nil, nil, none, fmt.Errorf("service: persist outgoing transfer: %w", err)
@@ -334,6 +583,12 @@ func (s *Service) prepareFileTransferInGroup(ctx context.Context, path string, g
 	if err := s.store.AddFileTargets(ctx, record.TransferID, recipients, nowMs); err != nil {
 		s.dropOutgoing(keyID)
 		return nil, nil, none, fmt.Errorf("service: persist outgoing file targets: %w", err)
+	}
+	for _, peerID := range recipients {
+		if err := s.store.SetFileTargetRetryBudget(ctx, record.TransferID, peerID, s.FileRetryCount()); err != nil {
+			s.dropOutgoing(keyID)
+			return nil, nil, none, fmt.Errorf("service: persist file target retry budget: %w", err)
+		}
 	}
 	if record.UploadPolicy == "eager" && gc.Kind == localstore.GroupShared {
 		if err := s.uploadOutgoing(ctx, client, keyID); err != nil {
@@ -548,10 +803,42 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 	if !s.filesEnabled() {
 		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "unsupported")
 	}
+	s.filesMu.Lock()
+	maxIncomingBytes := s.maxIncomingFileBytes
+	s.filesMu.Unlock()
+	if offer.Mode == transfer.ModeDrop && maxIncomingBytes > 0 && offer.Size > uint64(maxIncomingBytes) {
+		return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "too large")
+	}
+	if offer.Mode == transfer.ModeDrop && s.spoolCanAdmit != nil {
+		refs := offer.Chunks
+		if refs == nil && len(offer.Manifest) != 0 {
+			if m, mErr := manifest.Decode(offer.Manifest); mErr == nil {
+				refs = m.Chunks
+			}
+		}
+		required := int64(offer.Size)
+		if refs != nil {
+			required = 0
+			for _, ref := range refs {
+				if present, hasErr := s.chunks.Has(ref.ChunkID); hasErr == nil && present {
+					continue
+				}
+				required += int64(ref.Len) + int64(corecrypto.TagSize)
+			}
+		}
+		if !s.spoolCanAdmit(required) {
+			return s.rejectFileOffer(ctx, env.GroupID, env.Sender, offer, "storage_full")
+		}
+	}
 	if offer.Mode == transfer.ModeDrop && s.deferLazyFileListOffer(offer.TransferID) {
 		// Lazy file-list clipboard: keep only the descriptor until the user
 		// pastes. MaterializeFileList creates the receiver and sends the
 		// FileAccept at that point.
+		if len(offer.FileKey) == 32 {
+			if err := s.rememberFileKey(ctx, offer.TransferID, offer.FileKey); err != nil {
+				return fmt.Errorf("service: persist deferred file key: %w", err)
+			}
+		}
 		return nil
 	}
 	if offer.Mode == transfer.ModeDrop && !s.autoAcceptFiles {
@@ -626,7 +913,12 @@ func (s *Service) handleFileOffer(ctx context.Context, env envelope.Envelope, of
 		s.logger.Debug("FileOffer rejected by receiver", "error", err)
 		return s.cancelIncoming(ctx, state, env.Sender, offer.TransferID, transfer.CancelReasonFor(err))
 	}
-	offerBytes, err := offer.Encode()
+	if offer.Mode == transfer.ModeDrop && len(offer.FileKey) > 0 {
+		if err := s.rememberFileKey(ctx, offer.TransferID, offer.FileKey); err != nil {
+			return fmt.Errorf("service: persist incoming file key: %w", err)
+		}
+	}
+	offerBytes, err := persistedOfferBody(offer)
 	if err != nil {
 		return err
 	}
@@ -925,6 +1217,16 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 			for _, id := range accept.Have {
 				out.have[string(id)] = struct{}{}
 			}
+			if out.record.UploadPolicy != "" {
+				if out.haveByPeer == nil {
+					out.haveByPeer = make(map[string]map[string]struct{})
+				}
+				have := make(map[string]struct{}, len(accept.Have))
+				for _, id := range accept.Have {
+					have[string(id)] = struct{}{}
+				}
+				out.haveByPeer[string(env.Sender)] = have
+			}
 		}
 		if accept.Accept && out.record.AcceptedAtMs == 0 {
 			acceptedAtMs = s.now().UnixMilli()
@@ -973,6 +1275,23 @@ func (s *Service) handleFileAccept(ctx context.Context, env envelope.Envelope, a
 		return nil
 	}
 	s.setOutgoingFileTarget(ctx, keyID, env.Sender, localstore.FileTargetSending, "")
+	if accept.Accept && len(accept.Have) > 0 {
+		have := make(map[string]struct{}, len(accept.Have))
+		for _, id := range accept.Have {
+			have[string(id)] = struct{}{}
+		}
+		var haveBytes int64
+		for _, ref := range out.prepared.Manifest.Chunks {
+			if _, ok := have[string(ref.ChunkID)]; ok {
+				haveBytes += int64(ref.PlainLen)
+			}
+		}
+		if haveBytes > 0 {
+			if err := s.setOutgoingFileTargetProgress(ctx, accept.TransferID, env.Sender, haveBytes); err != nil {
+				return fmt.Errorf("service: persist file target progress: %w", err)
+			}
+		}
+	}
 	if accept.NeedManifest {
 		manifestOffer, err := out.prepared.ManifestOffer()
 		if err != nil {
@@ -1041,11 +1360,10 @@ func (s *Service) handleFileDone(ctx context.Context, env envelope.Envelope, don
 	targetState := localstore.FileTargetDelivered
 	if !done.OK {
 		targetState = localstore.FileTargetFailed
+	} else {
+		_ = s.setOutgoingFileTargetProgress(ctx, done.TransferID, env.Sender, int64(done.Size))
 	}
 	s.setOutgoingFileTarget(ctx, keyID, env.Sender, targetState, reason)
-	if !done.OK {
-		s.maybeAutoRetryFileTarget(ctx, keyID, env.Sender)
-	}
 	if !s.settleOutgoingFileTargets(ctx, keyID) && !s.hasFileTargets(ctx, keyID) {
 		s.finishOutgoingTransfer(ctx, keyID, state, done.BlobID, nil, cause)
 	} else if s.onTransferChanged != nil {
@@ -1061,11 +1379,7 @@ func (s *Service) handleFileCancel(ctx context.Context, env envelope.Envelope, c
 	// sender keeps the transfer for all other recipients. Legacy rows without
 	// per-recipient targets keep the old whole-transfer behavior.
 	s.setOutgoingFileTarget(ctx, keyID, env.Sender, targetState, reason)
-	if targetState == localstore.FileTargetFailed {
-		// A checksum/storage/timeout refusal is a failed attempt, matching the
-		// mobile app's retry path rather than a deliberate cancellation.
-		s.maybeAutoRetryFileTarget(ctx, keyID, env.Sender)
-	}
+	s.cancelLANAttempt(keyID, env.Sender)
 	if !s.settleOutgoingFileTargets(ctx, keyID) && !s.hasFileTargets(ctx, keyID) {
 		transferState := transferStateForFileTarget(targetState)
 		s.finishOutgoingTransfer(ctx, keyID, transferState, nil, nil,
@@ -1119,16 +1433,36 @@ func (s *Service) handleChunkFrame(ctx context.Context, payload []byte) error {
 				protocol.ReceiveDisabledReason(protocol.ContentTypeFile))
 		}
 	}
+	newChunk := true
+	if missingBefore, missingErr := state.receiver.MissingChunkIDs(); missingErr == nil {
+		newChunk = false
+		chunkID := ids.ChunkID(cf.Chunk)
+		for _, id := range missingBefore {
+			if bytes.Equal(id, chunkID) {
+				newChunk = true
+				break
+			}
+		}
+	}
 	if err := state.receiver.HandleChunk(cf); err != nil {
 		s.logger.Warn("received chunk failed validation", "error", err)
 		return s.cancelIncoming(ctx, state, state.sender, cf.TransferID, transfer.CancelReasonFor(err))
 	}
-	s.filesMu.Lock()
-	if s.incomingFiles[keyID] == state {
-		state.lastChunkProgressAtMs = s.now().UnixMilli()
-		state.chunkRequestAttempts = 0
+	nowMs := s.now().UnixMilli()
+	if newChunk {
+		if err := s.store.AddChunkRefs(ctx, []localstore.ChunkRef{{
+			TransferID: append([]byte(nil), state.transferID...), ChunkID: ids.ChunkID(cf.Chunk),
+			SizeBytes: int64(cf.ChunkLen), CreatedAtMs: nowMs, LastProgressAtMs: nowMs,
+		}}); err != nil {
+			return fmt.Errorf("service: persist incoming chunk ref: %w", err)
+		}
+		s.filesMu.Lock()
+		if s.incomingFiles[keyID] == state {
+			state.lastChunkProgressAtMs = nowMs
+			state.chunkRequestAttempts = 0
+		}
+		s.filesMu.Unlock()
 	}
-	s.filesMu.Unlock()
 	return s.finalizeIfComplete(ctx, keyID, state)
 }
 
@@ -1158,6 +1492,9 @@ func (s *Service) finalizeIfComplete(ctx context.Context, keyID string, state *i
 	state.record.UpdatedAtMs = s.now().UnixMilli()
 	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist completed incoming transfer: %w", err)
+	}
+	if s.keyStore != nil {
+		_, _ = s.keyStore.DeleteFileKey(ctx, keystore.FileKeyScopeTransfer, state.record.TransferID)
 	}
 	body, err := done.Encode()
 	if err != nil {
@@ -1199,6 +1536,7 @@ func (s *Service) updateIncomingProgress(ctx context.Context, state *incomingFil
 	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist incoming transfer progress: %w", err)
 	}
+	_ = s.store.TouchChunkRefsForTransfer(ctx, state.record.TransferID, state.record.UpdatedAtMs)
 	return nil
 }
 
@@ -1237,6 +1575,15 @@ func (s *Service) CancelTransfer(ctx context.Context, transferID []byte) error {
 		}
 		_ = s.store.SetAllFileTargetsState(ctx, transferID,
 			localstore.FileTargetCancelled, transfer.CancelCancelled.String(), out.record.UpdatedAtMs)
+		var lanCancels []*lanAttemptHandle
+		s.filesMu.Lock()
+		for _, handle := range out.lanCancels {
+			lanCancels = append(lanCancels, handle)
+		}
+		s.filesMu.Unlock()
+		for _, handle := range lanCancels {
+			handle.cancel()
+		}
 		body, err := transfer.FileCancel{
 			TransferID: append([]byte(nil), transferID...), Reason: transfer.CancelCancelled,
 		}.Encode()
@@ -1285,6 +1632,9 @@ func (s *Service) cancelIncoming(ctx context.Context, state *incomingFile, sende
 	state.record.UpdatedAtMs = s.now().UnixMilli()
 	if err := s.saveTransfer(ctx, state.record); err != nil {
 		return fmt.Errorf("service: persist cancelled incoming transfer: %w", err)
+	}
+	if s.keyStore != nil && state.record.State != localstore.TransferFailed {
+		_, _ = s.keyStore.DeleteFileKey(ctx, keystore.FileKeyScopeTransfer, state.record.TransferID)
 	}
 	s.dropIncoming(keyID, state)
 	if err := s.sendFileEnvelopeInGroup(ctx, state.groupID, sender, protocol.MsgFileCancel, body, "file", transferID); err != nil {
@@ -1369,7 +1719,7 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 			if exists {
 				continue
 			}
-			offer, err := transfer.DecodeFileOffer(row.Offer)
+			offer, err := s.decodeStoredOffer(ctx, row.TransferID, row.Offer)
 			if err != nil {
 				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored offer: %w", err))
 				continue
@@ -1389,7 +1739,7 @@ func (s *Service) resumeTransfers(ctx context.Context) error {
 			if exists {
 				continue
 			}
-			offer, err := transfer.DecodeFileOffer(row.Offer)
+			offer, err := s.decodeStoredOffer(ctx, row.TransferID, row.Offer)
 			if err != nil {
 				s.failStoredTransfer(ctx, row, fmt.Errorf("decode stored offer: %w", err))
 				continue
@@ -1516,7 +1866,7 @@ func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, stat
 	}
 	out.record.State = state
 	out.record.UpdatedAtMs = s.now().UnixMilli()
-	if state == localstore.TransferDone && out.record.BytesDone < int64(out.record.Size) {
+	if state == localstore.TransferDone {
 		out.record.BytesDone = int64(out.record.Size)
 	}
 	if len(blobID) > 0 {
@@ -1541,5 +1891,13 @@ func (s *Service) finishOutgoingTransfer(ctx context.Context, keyID string, stat
 		}
 		_ = s.store.SetAllFileTargetsState(ctx, rawID,
 			fileTargetStateForTransfer(state), reason, s.now().UnixMilli())
+		// A delivered/rejected/cancelled transfer can no longer be manually
+		// resumed, so release its protected file key. Failed transfers retain
+		// the key until their retry/spool retention window ends.
+		if s.keyStore != nil && state != localstore.TransferFailed && state != localstore.TransferActive {
+			if _, err := s.keyStore.DeleteFileKey(ctx, keystore.FileKeyScopeTransfer, rawID); err != nil {
+				s.logger.Debug("delete terminal file key failed", "transfer_id", keyID, "error", err)
+			}
+		}
 	}
 }

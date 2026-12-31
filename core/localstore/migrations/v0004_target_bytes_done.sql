@@ -1,0 +1,1 @@
+ALTER TABLE file_targets ADD COLUMN bytes_done INTEGER NOT NULL DEFAULT 0;

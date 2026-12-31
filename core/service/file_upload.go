@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -57,9 +59,17 @@ func (s *Service) uploadOutgoingChunks(ctx context.Context, client hubClient, ke
 		s.filesMu.Unlock()
 		return errOutgoingGone
 	}
+	if out.prepared.Offer.Mode == transfer.ModeDrop {
+		s.filesMu.Unlock()
+		return s.uploadOutgoingDropUnion(ctx, client, keyID)
+	}
 	chunks := out.prepared.Manifest.Chunks
 	transferID := append([]byte(nil), out.prepared.Offer.TransferID...)
-	skipHave := out.prepared.Offer.Mode != transfer.ModeDrop
+	// FileAccept.Have is the receiver's durable, route-independent fact. It
+	// applies to every drop mode, including after a LAN -> hub switch: upload
+	// only chunks the receiver is missing (and let the server CAS Put be the
+	// idempotent cross-target deduplicator).
+	skipHave := true
 	var have map[string]struct{}
 	if skipHave {
 		have = make(map[string]struct{}, len(out.have))
@@ -122,6 +132,163 @@ func (s *Service) uploadOutgoingChunks(ctx context.Context, client hubClient, ke
 	return nil
 }
 
+// uploadOutgoingDropUnion uploads the union of chunks missing from every
+// accepting non-terminal hub target. Each chunk id is sent at most once per
+// process lifetime (CAS Put remains the durable idempotency boundary). The
+// persisted transfer.bytes_done counts unique ciphertext plaintext bytes that
+// were actually uploaded for this union.
+func (s *Service) uploadOutgoingDropUnion(ctx context.Context, client hubClient, keyID string) error {
+	s.filesMu.Lock()
+	out := s.outgoingFiles[keyID]
+	if out == nil {
+		s.filesMu.Unlock()
+		return errOutgoingGone
+	}
+	chunks := append([]manifest.ChunkRef(nil), out.prepared.Manifest.Chunks...)
+	transferID := append([]byte(nil), out.record.TransferID...)
+	haveByPeer := make(map[string]map[string]struct{}, len(out.haveByPeer))
+	for peer, have := range out.haveByPeer {
+		copyHave := make(map[string]struct{}, len(have))
+		for id := range have {
+			copyHave[id] = struct{}{}
+		}
+		haveByPeer[peer] = copyHave
+	}
+	uploaded := out.uploaded
+	if uploaded == nil {
+		uploaded = make(map[string]struct{})
+		out.uploaded = uploaded
+	}
+	if len(uploaded) == 0 && out.record.BytesDone > 0 {
+		// Restore the durable complete-prefix boundary after restart. Later
+		// union progress may be non-prefix; CAS Put remains idempotent.
+		var prefix int64
+		for _, ref := range chunks {
+			next := prefix + int64(ref.PlainLen)
+			if next > out.record.BytesDone {
+				break
+			}
+			uploaded[string(ref.ChunkID)] = struct{}{}
+			prefix = next
+		}
+	}
+	// Hold the map while checking membership but not across network IO.
+	already := make(map[string]struct{}, len(uploaded))
+	for id := range uploaded {
+		already[id] = struct{}{}
+	}
+	s.filesMu.Unlock()
+
+	targets, err := s.store.ListFileTargets(ctx, transferID)
+	if err != nil {
+		return err
+	}
+	accepted := make([]map[string]struct{}, 0, len(targets))
+	hasTargets := len(targets) > 0
+	refreshAccepted := func() (bool, error) {
+		current, listErr := s.store.ListFileTargets(ctx, transferID)
+		if listErr != nil {
+			return false, listErr
+		}
+		accepted = accepted[:0]
+		nonTerminal := 0
+		for _, target := range current {
+			if target.State.Terminal() {
+				continue
+			}
+			nonTerminal += 1
+			if target.Route != "hub" {
+				continue
+			}
+			if have, ok := haveByPeer[string(target.PeerID)]; ok {
+				accepted = append(accepted, have)
+			}
+		}
+		return nonTerminal > 0, nil
+	}
+	if hasTargets {
+		active, refreshErr := refreshAccepted()
+		if refreshErr != nil {
+			return refreshErr
+		}
+		if !active {
+			// All recipients rejected/cancelled/expired. In particular do not
+			// reinterpret an empty accepted set as the eager pre-accept case.
+			return nil
+		}
+	}
+	needsUpload := func(ref manifest.ChunkRef) bool {
+		if len(accepted) == 0 {
+			// Eager pre-Offer upload, or targets that have not accepted yet.
+			return true
+		}
+		// Missing for at least one accepted target (union of missing sets).
+		for _, have := range accepted {
+			if _, ok := have[string(ref.ChunkID)]; !ok {
+				return true
+			}
+		}
+		return false
+	}
+	for i, ref := range chunks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		s.filesMu.Lock()
+		stillActive := s.outgoingFiles[keyID] == out
+		s.filesMu.Unlock()
+		if !stillActive {
+			return errOutgoingGone
+		}
+		if hasTargets {
+			active, refreshErr := refreshAccepted()
+			if refreshErr != nil {
+				return refreshErr
+			}
+			if !active {
+				return nil
+			}
+		}
+		if !needsUpload(ref) {
+			continue
+		}
+		if _, ok := already[string(ref.ChunkID)]; ok {
+			continue
+		}
+		ciphertext, err := s.chunks.Get(ref.ChunkID)
+		if err != nil {
+			return fmt.Errorf("service: read chunk %d for upload: %w", i, err)
+		}
+		if len(ciphertext) != int(ref.Len)+corecrypto.TagSize {
+			return fmt.Errorf("service: stored chunk %d is %d bytes, want %d", i, len(ciphertext), int(ref.Len)+corecrypto.TagSize)
+		}
+		cf := transfer.ChunkFrame{
+			TransferID: bytes.Clone(transferID), Index: uint32(i),
+			Offset: ref.Offset, ChunkLen: uint32(len(ciphertext)), Chunk: ciphertext,
+		}
+		body, err := cf.Encode()
+		if err != nil {
+			return err
+		}
+		if err := client.SendChunkFrame(body); err != nil {
+			return fmt.Errorf("service: upload chunk %d: %w", i, err)
+		}
+		s.filesMu.Lock()
+		uploaded[string(ref.ChunkID)] = struct{}{}
+		var done int64
+		for _, candidate := range chunks {
+			if _, ok := uploaded[string(candidate.ChunkID)]; ok {
+				done += int64(candidate.PlainLen)
+			}
+		}
+		s.filesMu.Unlock()
+		if err := s.setOutgoingProgress(ctx, keyID, out, done); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // uploadedChunkPrefix maps a persisted bytes_done to the number of manifest
 // chunks already uploaded. bytes_done is always the sum of a complete prefix;
 // a partial/malformed value resumes at the surrounding chunk boundary.
@@ -143,6 +310,9 @@ func uploadedChunkPrefix(chunks []manifest.ChunkRef, done int64) (int, int64) {
 func (s *Service) setOutgoingProgress(ctx context.Context, keyID string, out *outgoingFile, bytesDone int64) error {
 	nowMs := s.now().UnixMilli()
 	s.filesMu.Lock()
+	if bytesDone > int64(out.record.Size) {
+		bytesDone = int64(out.record.Size)
+	}
 	if s.outgoingFiles[keyID] != out || bytesDone <= out.record.BytesDone {
 		s.filesMu.Unlock()
 		return nil
@@ -152,6 +322,39 @@ func (s *Service) setOutgoingProgress(ctx context.Context, keyID string, out *ou
 	transferID := append([]byte(nil), out.record.TransferID...)
 	s.filesMu.Unlock()
 	changed, err := s.store.UpdateTransferProgress(ctx, transferID, bytesDone, nowMs)
+	if err != nil {
+		return err
+	}
+	if changed && s.onTransferChanged != nil {
+		s.onTransferChanged()
+	}
+	if changed {
+		_ = s.store.TouchChunkRefsForTransfer(ctx, transferID, nowMs)
+		_, _ = s.store.TouchAllFileTargetsProgress(ctx, transferID, nowMs)
+	}
+	return nil
+}
+
+// setOutgoingFileTargetProgress stores the independent LAN/explicit-progress
+// counter for one recipient. Transfer-level bytes_done remains the union
+// uploaded byte count for hub copies and cannot describe two LAN recipients
+// that advance at different speeds.
+func (s *Service) setOutgoingFileTargetProgress(ctx context.Context, transferID, peerID []byte, bytesDone int64) error {
+	keyID := hex.EncodeToString(transferID)
+	s.filesMu.Lock()
+	out := s.outgoingFiles[keyID]
+	size := int64(0)
+	if out != nil {
+		size = int64(out.record.Size)
+	}
+	s.filesMu.Unlock()
+	if out == nil {
+		return nil
+	}
+	if size > 0 && bytesDone > size {
+		bytesDone = size
+	}
+	changed, err := s.store.SetFileTargetProgress(ctx, transferID, peerID, bytesDone, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -168,6 +371,10 @@ func (s *Service) retryFileTransfers(ctx context.Context) {
 	if s.chunks == nil {
 		return
 	}
+	s.expireStaleFileTargets(ctx)
+	// Wake only targets whose durable next_try_ms is due. This is the sole
+	// automatic retry path; terminal failed rows are never revived here.
+	s.retryDuePreparedFileTargets(ctx, true)
 	client := s.currentHubClient()
 	s.filesMu.Lock()
 	var uploadKeys []string
@@ -188,6 +395,29 @@ func (s *Service) retryFileTransfers(ctx context.Context) {
 
 	if client != nil {
 		for _, keyID := range uploadKeys {
+			// A LAN accept also advances the shared AcceptedAtMs marker, but a
+			// lazy hub upload may only start after a target actually chose the
+			// hub route (and reported Have there). During a midstream LAN
+			// attempt the target is still route=lan, so the ticker must not
+			// race ahead and upload to the server.
+			transferID, decodeErr := hex.DecodeString(keyID)
+			if decodeErr != nil {
+				continue
+			}
+			targets, listErr := s.store.ListFileTargets(ctx, transferID)
+			if listErr != nil {
+				continue
+			}
+			hubTarget := false
+			for _, target := range targets {
+				if !target.State.Terminal() && target.Route == "hub" {
+					hubTarget = true
+					break
+				}
+			}
+			if !hubTarget {
+				continue
+			}
 			if err := s.uploadOutgoing(ctx, client, keyID); err != nil && !errors.Is(err, errOutgoingGone) {
 				s.logger.Debug("lazy file upload retry failed", "transfer_id", keyID, "error", err)
 			}

@@ -167,11 +167,12 @@ func TestChunkerAverageNearTarget(t *testing.T) {
 }
 
 func TestAADLayout(t *testing.T) {
-	got, err := AAD(seq(0x10, 16), 0x01020304, 0x0807060504030201, 0x0a0b0c0d)
+	got, err := AAD(seq(0x10, 32), 0x01020304, 0x0807060504030201, 0x0a0b0c0d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := seq(0x10, 16)
+	want := []byte(AADDomain)
+	want = append(want, seq(0x10, 32)...)
 	want = append(want, 0x04, 0x03, 0x02, 0x01, 0, 0, 0, 0)
 	want = append(want, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08)
 	want = append(want, 0x0d, 0x0c, 0x0b, 0x0a)
@@ -181,16 +182,19 @@ func TestAADLayout(t *testing.T) {
 	if len(got) != AADLength {
 		t.Fatalf("AAD length = %d", len(got))
 	}
-	if _, err := AAD(make([]byte, 15), 0, 0, 0); !errors.Is(err, ErrBadChunk) {
-		t.Error("short transfer_id accepted")
+	if len(got) != 69 {
+		t.Fatalf("v2 AAD length = %d, want 69", len(got))
+	}
+	if _, err := AAD(make([]byte, 31), 0, 0, 0); !errors.Is(err, ErrBadChunk) {
+		t.Error("short content_id accepted")
 	}
 }
 
 func TestSealOpenAndDeterminism(t *testing.T) {
-	groupKey := seq(0, 32)
-	transferID := seq(0x10, 16)
+	fileKey := seq(0, 32)
+	contentID := seq(0x20, 32)
 	plain := []byte("hello chunk")
-	sealed, err := Seal(groupKey, transferID, 3, 100, plain)
+	sealed, err := Seal(fileKey, contentID, 3, 100, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,22 +210,25 @@ func TestSealOpenAndDeterminism(t *testing.T) {
 	if !bytes.Equal(sealed.ChunkID, ids.ChunkID(sealed.Ciphertext)) {
 		t.Fatal("ChunkID is not BLAKE3(ciphertext)")
 	}
-	again, err := Seal(groupKey, transferID, 3, 100, plain)
+	again, err := Seal(fileKey, contentID, 3, 100, plain)
 	if err != nil || !bytes.Equal(again.Ciphertext, sealed.Ciphertext) ||
 		!bytes.Equal(again.CID, sealed.CID) || !bytes.Equal(again.ChunkID, sealed.ChunkID) {
 		t.Fatal("Seal is not deterministic")
 	}
-	got, err := Open(groupKey, transferID, 3, 100, sealed.Ciphertext, sealed.CID, sealed.PlainLen)
+	got, err := Open(fileKey, contentID, 3, 100, sealed.Ciphertext, sealed.CID, sealed.PlainLen)
 	if err != nil || !bytes.Equal(got, plain) {
 		t.Fatalf("Open = %q, %v", got, err)
 	}
-	// The same plaintext with another transfer slice/index/offset must produce
+	// The same plaintext with another content/item position must produce
 	// a different ciphertext (AAD-bound).
 	for name, call := range map[string]func() (Sealed, error){
-		"index":  func() (Sealed, error) { return Seal(groupKey, transferID, 4, 100, plain) },
-		"offset": func() (Sealed, error) { return Seal(groupKey, transferID, 3, 101, plain) },
-		"transfer": func() (Sealed, error) {
-			return Seal(groupKey, seq(0x11, 16), 3, 100, plain)
+		"index":  func() (Sealed, error) { return Seal(fileKey, contentID, 4, 100, plain) },
+		"offset": func() (Sealed, error) { return Seal(fileKey, contentID, 3, 101, plain) },
+		"content": func() (Sealed, error) {
+			return Seal(fileKey, seq(0x21, 32), 3, 100, plain)
+		},
+		"file_key": func() (Sealed, error) {
+			return Seal(seq(1, 32), contentID, 3, 100, plain)
 		},
 	} {
 		other, err := call()
@@ -235,52 +242,52 @@ func TestSealOpenAndDeterminism(t *testing.T) {
 }
 
 func TestOpenRejectsTamperingAndBadParams(t *testing.T) {
-	groupKey := seq(0, 32)
-	transferID := seq(0x10, 16)
+	fileKey := seq(0, 32)
+	contentID := seq(0x10, 32)
 	plain := pseudoData(1000)
-	sealed, err := Seal(groupKey, transferID, 7, 4096, plain)
+	sealed, err := Seal(fileKey, contentID, 7, 4096, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := func(ct, cid []byte, idx uint32, off uint64, plainLen uint32, key, tid []byte) ([]byte, error) {
-		return Open(key, tid, idx, off, ct, cid, plainLen)
+	open := func(ct, cid []byte, idx uint32, off uint64, plainLen uint32, key, content []byte) ([]byte, error) {
+		return Open(key, content, idx, off, ct, cid, plainLen)
 	}
 	// Correct call.
-	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, groupKey, transferID); err != nil {
+	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, fileKey, contentID); err != nil {
 		t.Fatal(err)
 	}
 	badCT := append([]byte(nil), sealed.Ciphertext...)
 	badCT[10] ^= 1
-	if _, err := open(badCT, sealed.CID, 7, 4096, sealed.PlainLen, groupKey, transferID); !errors.Is(err, crypto.ErrDecrypt) {
+	if _, err := open(badCT, sealed.CID, 7, 4096, sealed.PlainLen, fileKey, contentID); !errors.Is(err, crypto.ErrDecrypt) {
 		t.Errorf("tampered ciphertext error = %v, want ErrDecrypt", err)
 	}
 	badCID := append([]byte(nil), sealed.CID...)
 	badCID[0] ^= 1
-	if _, err := open(sealed.Ciphertext, badCID, 7, 4096, sealed.PlainLen, groupKey, transferID); !errors.Is(err, crypto.ErrDecrypt) {
+	if _, err := open(sealed.Ciphertext, badCID, 7, 4096, sealed.PlainLen, fileKey, contentID); !errors.Is(err, crypto.ErrDecrypt) {
 		t.Errorf("bad cid error = %v, want ErrDecrypt", err)
 	}
-	if _, err := open(sealed.Ciphertext, sealed.CID, 8, 4096, sealed.PlainLen, groupKey, transferID); !errors.Is(err, crypto.ErrDecrypt) {
+	if _, err := open(sealed.Ciphertext, sealed.CID, 8, 4096, sealed.PlainLen, fileKey, contentID); !errors.Is(err, crypto.ErrDecrypt) {
 		t.Errorf("index change error = %v, want ErrDecrypt", err)
 	}
-	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4097, sealed.PlainLen, groupKey, transferID); !errors.Is(err, crypto.ErrDecrypt) {
+	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4097, sealed.PlainLen, fileKey, contentID); !errors.Is(err, crypto.ErrDecrypt) {
 		t.Errorf("offset change error = %v, want ErrDecrypt", err)
 	}
-	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, groupKey, seq(0x11, 16)); !errors.Is(err, crypto.ErrDecrypt) {
-		t.Errorf("transfer change error = %v, want ErrDecrypt", err)
+	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, fileKey, seq(0x11, 32)); !errors.Is(err, crypto.ErrDecrypt) {
+		t.Errorf("content change error = %v, want ErrDecrypt", err)
 	}
-	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, seq(1, 32), transferID); !errors.Is(err, crypto.ErrDecrypt) {
+	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen, seq(1, 32), contentID); !errors.Is(err, crypto.ErrDecrypt) {
 		t.Errorf("key change error = %v, want ErrDecrypt", err)
 	}
-	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen+1, groupKey, transferID); !errors.Is(err, ErrBadChunk) {
+	if _, err := open(sealed.Ciphertext, sealed.CID, 7, 4096, sealed.PlainLen+1, fileKey, contentID); !errors.Is(err, ErrBadChunk) {
 		t.Errorf("wrong plain_len error = %v, want ErrBadChunk", err)
 	}
-	if _, err := open(nil, sealed.CID, 7, 4096, sealed.PlainLen, groupKey, transferID); !errors.Is(err, ErrBadChunk) {
+	if _, err := open(nil, sealed.CID, 7, 4096, sealed.PlainLen, fileKey, contentID); !errors.Is(err, ErrBadChunk) {
 		t.Errorf("empty ciphertext error = %v, want ErrBadChunk", err)
 	}
-	if _, err := Seal(groupKey, transferID, 0, 0, nil); !errors.Is(err, ErrBadChunk) {
+	if _, err := Seal(fileKey, contentID, 0, 0, nil); !errors.Is(err, ErrBadChunk) {
 		t.Error("empty plaintext accepted")
 	}
-	if _, err := Seal(groupKey, transferID, 0, 0, make([]byte, MaxSize+1)); !errors.Is(err, ErrBadChunk) {
+	if _, err := Seal(fileKey, contentID, 0, 0, make([]byte, MaxSize+1)); !errors.Is(err, ErrBadChunk) {
 		t.Error("oversize plaintext accepted")
 	}
 }

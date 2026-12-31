@@ -223,6 +223,9 @@ func (a *DesktopApp) buildFileHistoryItem(ctx context.Context, rows []localstore
 				targetView = &DesktopFileTarget{PeerID: peerKey, PeerName: peerName}
 				targetsByPeer[peerKey] = targetView
 			}
+			if target.BytesDone > targetView.BytesDone {
+				targetView.BytesDone = target.BytesDone
+			}
 			idHex := hex.EncodeToString(row.TransferID)
 			seen := false
 			for _, existing := range targetView.TransferIDs {
@@ -244,6 +247,9 @@ func (a *DesktopApp) buildFileHistoryItem(ctx context.Context, rows []localstore
 			targetView.Reason = entry.Reason
 			targetView.RetryCount = entry.RetryCount
 			targetView.UpdatedAtMs = entry.UpdatedAtMs
+			if entry.State == "delivered" {
+				targetView.BytesDone = int64(rep.Size)
+			}
 		}
 	}
 	targets := make([]DesktopFileTarget, 0, len(targetsByPeer))

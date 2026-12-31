@@ -81,3 +81,33 @@ test('timed pause records an expiry and manual resume clears it', async () => {
   expect(runtime.getSnapshot().phase).not.toBe('paused');
   expect(runtime.getSnapshot().pausedUntilMs).toBe(0);
 });
+
+test('spool policy persists with the shared byte/hour ranges', async () => {
+  const runtime = new MobileRuntime();
+  await runtime.init();
+  expect(runtime.getSnapshot().spoolMaxBytes).toBe(1024 * 1024 * 1024);
+  expect(runtime.getSnapshot().spoolTtlHours).toBe(24);
+  await runtime.setSpoolPolicy(128 * 1024 * 1024, 12);
+  expect(runtime.getSnapshot().spoolMaxBytes).toBe(128 * 1024 * 1024);
+  expect(runtime.getSnapshot().spoolTtlHours).toBe(12);
+  const stored = JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY)) ?? '{}');
+  expect(stored.spoolMaxBytes).toBe(128 * 1024 * 1024);
+  expect(stored.spoolTtlHours).toBe(12);
+  await runtime.setSpoolPolicy(1, 9999);
+  expect(runtime.getSnapshot().spoolMaxBytes).toBe(64 * 1024 * 1024);
+  expect(runtime.getSnapshot().spoolTtlHours).toBe(720);
+});
+
+test('file-transfer defaults match the desktop settings model', async () => {
+  const runtime = new MobileRuntime();
+  await runtime.init();
+  const snapshot = runtime.getSnapshot();
+  expect(snapshot.maxConcurrentIncomingFiles).toBe(3);
+  expect(snapshot.maxConcurrentOutgoingFiles).toBe(3);
+  expect(snapshot.fileRetryCount).toBe(5);
+  expect(snapshot.uploadPolicy).toBe('eager');
+  expect(snapshot.autoAcceptFiles).toBe(true);
+  expect(snapshot.maxFileBytes).toBe(128 * 1024 * 1024);
+  expect(snapshot.spoolMaxBytes).toBe(1024 * 1024 * 1024);
+  expect(snapshot.spoolTtlHours).toBe(24);
+});

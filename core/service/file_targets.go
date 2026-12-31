@@ -71,7 +71,10 @@ func (s *Service) setOutgoingFileTarget(ctx context.Context, keyID string, peerI
 	if err != nil || len(transferID) != 16 {
 		return
 	}
-	_, _ = s.store.SetFileTargetState(ctx, transferID, peerID, state, reason, s.now().UnixMilli())
+	changed, err := s.store.SetFileTargetState(ctx, transferID, peerID, state, reason, s.now().UnixMilli())
+	if err == nil && changed && s.onTransferChanged != nil {
+		s.onTransferChanged()
+	}
 }
 
 func (s *Service) hasFileTargets(ctx context.Context, keyID string) bool {
@@ -83,49 +86,122 @@ func (s *Service) hasFileTargets(ctx context.Context, keyID string) bool {
 	return err == nil && len(targets) > 0
 }
 
+// applyFileTargetEvent is the PC adapter for the shared target reducer. The
+// reducer decides the next state/route/retry fields; localstore then commits
+// the whole row with a state+route_epoch CAS.
+func (s *Service) applyFileTargetEvent(ctx context.Context, target localstore.FileTarget,
+	event transfer.TargetEvent) (localstore.FileTarget, transfer.TargetAction, bool, error) {
+	if event.NowMs <= 0 {
+		event.NowMs = s.now().UnixMilli()
+	}
+	// Use the freshest durable row: a late FileCancel / FileDone may already
+	// have moved this target to a terminal state while the LAN attempt was
+	// streaming. The CAS below still rejects a stale write if the row changes
+	// again between this read and the UPDATE.
+	if fresh, err := s.store.GetFileTarget(ctx, target.TransferID, target.PeerID); err == nil {
+		target = fresh
+	}
+	current := transfer.TargetRouteState{
+		State:            transferTargetState(target.State),
+		RetryCount:       target.RetryCount,
+		RetryBudget:      target.RetryBudget,
+		Route:            transfer.TargetRoute(target.Route),
+		RouteEpoch:       target.RouteEpoch,
+		NextTryMs:        target.NextTryMs,
+		LastError:        target.LastError,
+		Reason:           target.Reason,
+		LastProgressAtMs: target.LastProgressAtMs,
+	}
+	next, action := transfer.ApplyTargetEvent(current, event, transfer.TargetPolicy{
+		RetryBudget: target.RetryBudget,
+		Backoff:     transfer.DefaultTargetPolicy().Backoff,
+	})
+	if next == current {
+		// Terminal absorption, a stale route_epoch event or a duplicate
+		// transition: nothing the reducer owns changed, so do not rewrite the
+		// row (an unconditional UPDATE would report rows affected and make the
+		// caller believe a late event still moved the target).
+		return target, action, false, nil
+	}
+	row := target
+	row.State = localTargetState(next.State)
+	row.RetryCount = next.RetryCount
+	row.RetryBudget = next.RetryBudget
+	row.Reason = next.Reason
+	row.Route = string(next.Route)
+	row.RouteEpoch = next.RouteEpoch
+	row.NextTryMs = next.NextTryMs
+	row.LastError = next.LastError
+	row.LastProgressAtMs = next.LastProgressAtMs
+	changed, err := s.store.ApplyFileTargetTransition(ctx, target.TransferID, target.PeerID,
+		target.State, target.RouteEpoch, row, event.NowMs)
+	return row, action, changed, err
+}
+
+func transferTargetState(state localstore.FileTargetState) transfer.TargetState {
+	switch state {
+	case localstore.FileTargetPending:
+		return transfer.TargetPending
+	case localstore.FileTargetSending:
+		return transfer.TargetSending
+	case localstore.FileTargetDelivered:
+		return transfer.TargetDelivered
+	case localstore.FileTargetRejected:
+		return transfer.TargetRejected
+	case localstore.FileTargetFailed:
+		return transfer.TargetFailed
+	case localstore.FileTargetCancelled:
+		return transfer.TargetCancelled
+	default:
+		return transfer.TargetPending
+	}
+}
+
+func localTargetState(state transfer.TargetState) localstore.FileTargetState {
+	switch state {
+	case transfer.TargetPending:
+		return localstore.FileTargetPending
+	case transfer.TargetSending:
+		return localstore.FileTargetSending
+	case transfer.TargetDelivered:
+		return localstore.FileTargetDelivered
+	case transfer.TargetRejected:
+		return localstore.FileTargetRejected
+	case transfer.TargetFailed:
+		return localstore.FileTargetFailed
+	case transfer.TargetCancelled:
+		return localstore.FileTargetCancelled
+	default:
+		return localstore.FileTargetPending
+	}
+}
+
 // aggregateFileTargetState mirrors the mobile app's terminal precedence for
 // one transfer copy. A copy is only complete when every recipient is
 // terminal; the row summary must not let an arbitrary recipient's state win
 // based on list order.
 func aggregateFileTargetState(targets []localstore.FileTarget) (localstore.TransferState, string) {
-	var failed, rejected, declined, cancelled bool
-	var failedReason, rejectedReason, declinedReason, cancelledReason string
+	outcomes := make([]transfer.TargetOutcome, 0, len(targets))
 	for _, target := range targets {
-		if !target.State.Terminal() {
-			return localstore.TransferActive, ""
-		}
-		switch target.State {
-		case localstore.FileTargetFailed:
-			if !failed {
-				failed, failedReason = true, target.Reason
-			}
-		case localstore.FileTargetRejected:
-			if strings.Contains(strings.ToLower(target.Reason), "declin") {
-				if !declined {
-					declined, declinedReason = true, target.Reason
-				}
-			} else if !rejected {
-				rejected, rejectedReason = true, target.Reason
-			}
-		case localstore.FileTargetCancelled:
-			if !cancelled {
-				cancelled, cancelledReason = true, target.Reason
-			}
-		}
+		outcomes = append(outcomes, transfer.TargetOutcome{
+			State: transferTargetState(target.State), Reason: target.Reason,
+		})
 	}
-	// Same terminal precedence as the mobile aggregateDeliveryStates:
-	// failed > declined > cancelled > rejected > delivered.
-	switch {
-	case failed:
-		return localstore.TransferFailed, failedReason
-	case declined:
-		return localstore.TransferRejected, declinedReason
-	case cancelled:
-		return localstore.TransferCancelled, cancelledReason
-	case rejected:
-		return localstore.TransferRejected, rejectedReason
+	state, reason, err := transfer.AggregateTargetOutcomes(outcomes)
+	if err != nil {
+		return localstore.TransferFailed, err.Error()
+	}
+	switch state {
+	case transfer.TargetSending:
+		return localstore.TransferActive, ""
+	case transfer.TargetFailed:
+		return localstore.TransferFailed, reason
+	case transfer.TargetRejected:
+		return localstore.TransferRejected, reason
+	case transfer.TargetCancelled:
+		return localstore.TransferCancelled, reason
 	default:
-		return localstore.TransferDone, ""
+		return localstore.TransferDone, reason
 	}
 }
 
@@ -147,9 +223,12 @@ func fileAcceptRejectionOutcome(reason string) (localstore.FileTargetState, stri
 		return localstore.FileTargetRejected, protocol.RejectReasonRecipientGone
 	case strings.Contains(lower, "too large"):
 		return localstore.FileTargetRejected, "file_too_large"
+	case strings.Contains(lower, "storage_full"):
+		return localstore.FileTargetFailed, "storage_full"
+	case strings.Contains(lower, "epoch mismatch"):
+		return localstore.FileTargetFailed, "epoch_rotated"
 	case strings.Contains(lower, "unsupported"),
-		strings.Contains(lower, "invalid manifest"),
-		strings.Contains(lower, "epoch mismatch"):
+		strings.Contains(lower, "invalid manifest"):
 		return localstore.FileTargetRejected, "file_unsupported"
 	case strings.Contains(lower, "file_drop"), strings.Contains(lower, "file drop"):
 		return localstore.FileTargetRejected, "file_not_supported"
@@ -202,6 +281,7 @@ func (s *Service) CancelFileTarget(ctx context.Context, transferID, peerID []byt
 	if !changed {
 		return ErrTransferNotActive
 	}
+	s.cancelLANAttempt(keyID, peerID)
 	// Best-effort cancellation of that recipient's incoming copy. The sender
 	// keeps the transfer for every other recipient.
 	body, err := transfer.FileCancel{
@@ -251,31 +331,27 @@ func (s *Service) RetryFileTarget(ctx context.Context, transferID, peerID []byte
 	if err != nil {
 		return target.RetryCount, err
 	}
-	count, err := s.store.IncrementFileTargetRetry(ctx, transferID, peerID, s.now().UnixMilli())
+	// A user retry is a fresh attempt, not another automatic retry: reset the
+	// per-target counter so the full retry budget is available again.
+	reset, err := s.store.ResetFileTargetForManualRetry(ctx, transferID, peerID, s.now().UnixMilli())
 	if err != nil {
-		return 0, err
+		return target.RetryCount, err
 	}
-	if _, err := s.store.SetFileTargetState(ctx, transferID, peerID,
-		localstore.FileTargetPending, "", s.now().UnixMilli()); err != nil {
-		return count, err
+	if !reset {
+		return target.RetryCount, ErrTransferNotActive
 	}
 	out.record.State = localstore.TransferActive
 	out.record.Error = ""
 	out.record.UpdatedAtMs = s.now().UnixMilli()
 	if err := s.saveTransfer(ctx, out.record); err != nil {
-		return count, err
+		return 0, err
 	}
-	body, err := out.prepared.Offer.Encode()
-	if err != nil {
-		return count, err
-	}
-	if err := s.sendFileEnvelopeInGroup(ctx, out.record.GroupID, peerID,
-		protocol.MsgFileOffer, body, "file", transferID); err != nil {
-		_, _ = s.store.SetFileTargetState(ctx, transferID, peerID,
-			localstore.FileTargetFailed, err.Error(), s.now().UnixMilli())
-		return count, err
-	}
-	return count, nil
+	// A manual retry is a fresh attempt: the reset row is pending, has an
+	// empty route and next_try_ms=now, so the normal due-target scheduler
+	// re-runs LAN-first/hub selection (instead of forcing the previous route)
+	// and re-offers the same transfer_id/manifest/file_key/chunks.
+	s.retryDuePreparedFileTargets(ctx, true)
+	return 0, nil
 }
 
 // restoreOutgoingForRetry rebuilds the in-memory sender seed from the durable
@@ -296,7 +372,7 @@ func (s *Service) restoreOutgoingForRetry(ctx context.Context, transferID []byte
 	if row.Direction != localstore.TransferOut {
 		return nil, errors.New("service: file retry target is not an outgoing transfer")
 	}
-	offer, err := transfer.DecodeFileOffer(row.Offer)
+	offer, err := s.decodeStoredOffer(ctx, row.TransferID, row.Offer)
 	if err != nil {
 		return nil, err
 	}
@@ -318,52 +394,12 @@ func (s *Service) restoreOutgoingForRetry(ctx context.Context, transferID []byte
 	return out, nil
 }
 
-// retryPersistedFileTargets continues failed, still-budgeted recipients after
-// a reconnect/restart. It is invoked from resumeTransfers, like the app's
-// requeued pending share flow.
+// retryPersistedFileTargets resumes non-terminal targets from next_try_ms
+// after reconnect/restart. A failed target is terminal now and is never a
+// trigger source for automatic retry; only an explicit user retry can reset
+// one of those rows.
 func (s *Service) retryPersistedFileTargets(ctx context.Context) {
-	if s.FileRetryCount() <= 0 {
-		return
-	}
-	rows, err := s.store.ListTransfers(ctx, false, 500)
-	if err != nil {
-		return
-	}
-	for _, row := range rows {
-		if row.Direction != localstore.TransferOut {
-			continue
-		}
-		targets, err := s.store.ListFileTargets(ctx, row.TransferID)
-		if err != nil {
-			continue
-		}
-		keyID := hex.EncodeToString(row.TransferID)
-		for _, target := range targets {
-			if target.State == localstore.FileTargetFailed &&
-				target.RetryCount < s.FileRetryCount() {
-				s.maybeAutoRetryFileTarget(ctx, keyID, target.PeerID)
-			}
-		}
-	}
-}
-
-// RetryFailedFileTargets automatically re-offers failed recipients up to the
-// configured budget. It is best-effort and leaves the retry count on the
-// recipient row for the file-history UI.
-func (s *Service) RetryFailedFileTargets(ctx context.Context, transferID []byte, maxRetries int) {
-	if maxRetries <= 0 {
-		return
-	}
-	targets, err := s.store.ListFileTargets(ctx, transferID)
-	if err != nil {
-		return
-	}
-	for _, target := range targets {
-		if target.State != localstore.FileTargetFailed || target.RetryCount >= maxRetries {
-			continue
-		}
-		_, _ = s.RetryFileTarget(ctx, transferID, target.PeerID)
-	}
+	s.retryDuePreparedFileTargets(ctx, false)
 }
 
 // SetFileRetryCount updates the automatic retry budget for failed file
@@ -378,26 +414,29 @@ func (s *Service) SetFileRetryCount(count int) {
 	s.mu.Lock()
 	s.fileRetryCount = count
 	s.mu.Unlock()
+	// Applying a new shared setting must affect already-created non-terminal
+	// targets; terminal rows are historical and remain immutable.
+	ctx := context.Background()
+	if rows, err := s.store.ListTransfers(ctx, true, 500); err == nil {
+		for _, row := range rows {
+			if row.Direction != localstore.TransferOut {
+				continue
+			}
+			targets, listErr := s.store.ListFileTargets(ctx, row.TransferID)
+			if listErr != nil {
+				continue
+			}
+			for _, target := range targets {
+				if !target.State.Terminal() {
+					_ = s.store.SetFileTargetRetryBudget(ctx, row.TransferID, target.PeerID, count)
+				}
+			}
+		}
+	}
 }
 
 func (s *Service) FileRetryCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.fileRetryCount
-}
-
-func (s *Service) maybeAutoRetryFileTarget(ctx context.Context, keyID string, peerID []byte) {
-	transferID, err := hex.DecodeString(keyID)
-	if err != nil || len(transferID) != 16 {
-		return
-	}
-	if s.FileRetryCount() <= 0 {
-		return
-	}
-	target, err := s.store.GetFileTarget(ctx, transferID, peerID)
-	if err != nil || target.State != localstore.FileTargetFailed ||
-		target.RetryCount >= s.FileRetryCount() {
-		return
-	}
-	_, _ = s.RetryFileTarget(ctx, transferID, peerID)
 }

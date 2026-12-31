@@ -1,5 +1,6 @@
 import type {RuntimeSnapshot} from '@/services/runtime';
 import type {HistoryEntry} from '@/services/serialization';
+import type {ProjectedFileTransfer} from '@necto/core-ts';
 import {
   buildSyncTasks,
   DEFAULT_SYNC_TASK_FILTERS,
@@ -29,6 +30,7 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
       },
     ],
     history: [],
+    fileTransfers: [],
     batteryIgnored: false,
     notificationListenerEnabled: true,
     pairingInviteExpiresAtMs: null,
@@ -39,61 +41,72 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   };
 }
 
-function outgoingFile(
+function fileTransfer(
   id: string,
-  state: HistoryEntry['deliveryState'],
-  overrides: Partial<HistoryEntry> = {},
-): HistoryEntry {
+  state: ProjectedFileTransfer['deliveryState'],
+  targetOverrides: Partial<ProjectedFileTransfer['targets'][number]> = {},
+): ProjectedFileTransfer {
   return {
-    id,
-    originId: id,
+    transferId: id,
+    transferIds: [id],
     direction: 'out',
-    kind: 'file',
+    state: 'active',
+    originId: id,
     name: `${id}.bin`,
     size: 100,
-    atMs: 1000,
-    deliveryState: state,
+    bytesDone: 0,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+    targets: [{
+      peerId: PEER,
+      peerName: 'Office PC',
+      state: state ?? 'pending',
+      retryCount: 0,
+      retryLimit: 5,
+      updatedAtMs: 1000,
+      bytesDone: 0,
+      nextTryMs: 0,
+      route: 'lan',
+      transferIds: [id],
+      ...targetOverrides,
+    }],
+    ...(state ? {deliveryState: state} : {}),
     deliveryPeers: {
-      [PEER]: {state},
+      [PEER]: {
+        state: state ?? 'pending',
+        updatedAtMs: 1000,
+        copies: {[id]: {state: state ?? 'pending', updatedAtMs: 1000}},
+      },
     },
-    ...overrides,
   };
 }
 
-test('builds default active and retrying filters from history and live transfers', () => {
+test('builds default active and retrying filters from the file ledger projection', () => {
   const tasks = buildSyncTasks(snapshot({
-    history: [
-      outgoingFile('active', 'sending'),
-      outgoingFile('retrying', 'pending', {
-        deliveryPeers: {[PEER]: {state: 'pending', retryCount: 2}},
+    fileTransfers: [
+      fileTransfer('active', 'sending'),
+      fileTransfer('retrying', 'pending', {
+        retryCount: 2, nextTryMs: 90_000, updatedAtMs: 5_000,
       }),
-      outgoingFile('delivered', 'delivered', {
-        deliveryPeers: {[PEER]: {state: 'delivered', retryCount: 5}},
-      }),
-      outgoingFile('failed', 'failed', {
-        deliveryReason: 'retry_limit',
-        deliveryPeers: {[PEER]: {
-          state: 'failed', reason: 'retry_limit', retryCount: 5,
-        }},
+      fileTransfer('delivered', 'delivered', {retryCount: 5}),
+      fileTransfer('failed', 'failed', {
+        reason: 'retry_limit', retryCount: 5,
       }),
       {
-        id: 'received',
-        direction: 'in',
-        kind: 'file',
-        name: 'received.bin',
-        size: 100,
-        atMs: 1000,
-        receiveState: 'received',
-      },
-      {
-        id: 'sent-text',
-        direction: 'out',
-        kind: 'text',
-        text: 'already sent',
-        atMs: 1000,
-        deliveryState: 'delivered',
+        transferId: 'incoming', transferIds: ['incoming'], direction: 'in',
+        state: 'done', originId: 'incoming', name: 'received.bin', size: 100,
+        bytesDone: 100, createdAtMs: 1000, updatedAtMs: 1000,
+        targets: [], deliveryPeers: {}, receiveState: 'received',
       },
     ],
+    history: [{
+      id: 'sent-text',
+      direction: 'out',
+      kind: 'text',
+      text: 'already sent',
+      atMs: 1000,
+      deliveryState: 'delivered',
+    }],
     incomingTransfers: [{
       id: 'live-incoming',
       senderId: PEER,
@@ -119,6 +132,7 @@ test('builds default active and retrying filters from history and live transfers
   });
   expect(byName.get('retrying.bin')).toMatchObject({
     bucket: 'retrying', state: 'pending', retryCount: 2,
+    nextAttemptAtMs: 90_000, updatedAtMs: 5_000,
   });
   expect(byName.get('delivered.bin')).toMatchObject({bucket: 'completed'});
   expect(byName.get('failed.bin')).toMatchObject({bucket: 'failed'});
@@ -136,31 +150,11 @@ test('builds default active and retrying filters from history and live transfers
   });
 });
 
-test('a live share changes a waiting retry task back to active', () => {
-  const entry = outgoingFile('retry-live', 'pending', {
-    originId: 'origin-live',
-    deliveryPeers: {
-      [PEER]: {state: 'pending', retryCount: 2},
-    },
+test('one recipient target keeps independent retry state and byte progress', () => {
+  const transfer = fileTransfer('retry-live', 'sending', {
+    retryCount: 2, bytesDone: 40, nextTryMs: 0, state: 'sending',
   });
-  const tasks = buildSyncTasks(snapshot({
-    history: [entry],
-    shareTransfer: {
-      id: 'native-share-id',
-      originId: 'origin-live',
-      name: 'retry-live.bin',
-      size: 100,
-      transferredBytes: 40,
-      targets: [{
-        peerId: PEER,
-        name: 'Office PC',
-        state: 'sending',
-        size: 100,
-        transferredBytes: 40,
-      }],
-    },
-  }));
-
+  const tasks = buildSyncTasks(snapshot({fileTransfers: [transfer]}));
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({
     bucket: 'active',
@@ -171,17 +165,10 @@ test('a live share changes a waiting retry task back to active', () => {
 });
 
 test('shows the scheduled retry and the last per-peer send time', () => {
-  const entry = outgoingFile('retry-time', 'pending', {
-    originId: 'origin-1',
-    deliveryPeers: {
-      [PEER]: {state: 'pending', retryCount: 2, updatedAtMs: 5000},
-    },
+  const transfer = fileTransfer('retry-time', 'pending', {
+    retryCount: 2, updatedAtMs: 5000, nextTryMs: 90000,
   });
-  const tasks = buildSyncTasks(snapshot({
-    history: [entry],
-    shareRetryAtMs: 90000,
-    shareRetryOriginId: 'origin-1',
-  }));
+  const tasks = buildSyncTasks(snapshot({fileTransfers: [transfer]}));
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({
     bucket: 'retrying',

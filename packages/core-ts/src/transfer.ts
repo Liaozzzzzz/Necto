@@ -50,6 +50,8 @@ export interface FileOffer {
   originId?: Uint8Array;
   /** Stable plaintext item content hash (field 20). */
   contentId?: Uint8Array;
+  /** Random 32-byte per-item content key (field 21, inside the encrypted body). */
+  fileKey?: Uint8Array;
 }
 
 export interface FileAccept {
@@ -96,6 +98,7 @@ export function validateFileOffer(o: FileOffer): void {
   }
   if (o.originId !== undefined && o.originId.length !== 16) throw new TransferError("transfer: origin_id must be 16 bytes");
   if (o.contentId !== undefined && o.contentId.length !== 32) throw new TransferError("transfer: content_id must be 32 bytes");
+  if (o.fileKey !== undefined && o.fileKey.length !== 32) throw new TransferError("transfer: file_key must be 32 bytes");
   if (o.folderId !== undefined && o.folderId.length !== 16) throw new TransferError("transfer: folder_id must be 16 bytes");
   if (o.manifest !== undefined) {
     const m = decodeManifest(o.manifest);
@@ -136,6 +139,7 @@ export function encodeFileOffer(o: FileOffer): Uint8Array {
   if (o.mtimeMs !== undefined && o.mtimeMs !== 0) map.set(18, o.mtimeMs);
   if (o.originId !== undefined && o.originId.length > 0) map.set(19, o.originId);
   if (o.contentId !== undefined && o.contentId.length > 0) map.set(20, o.contentId);
+  if (o.fileKey !== undefined && o.fileKey.length > 0) map.set(21, o.fileKey);
   return encodeCbor(map);
 }
 
@@ -170,6 +174,7 @@ export function decodeFileOffer(data: Uint8Array): FileOffer {
     keepSeed: getBool(m, 11), ttlMs: getUint(m, 12),
     folderId: optionalBytes(13), baseHash: optionalBytes(15), fileHash: optionalBytes(16),
     vector: optionalBytes(17), originId: optionalBytes(19), contentId: optionalBytes(20),
+    fileKey: optionalBytes(21),
     relPath: rawRelPath === undefined || rawRelPath === null ? undefined : getText(m, 14),
     mtimeMs: rawMtime === undefined || rawMtime === null ? undefined : getInt(m, 18),
   };

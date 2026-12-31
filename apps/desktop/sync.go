@@ -214,6 +214,8 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 		ChunkStore: chunks, DownloadDir: downloadDir, AutoAcceptFiles: a.cfg.File.AutoAccept,
 		AutoApplyMaxAge:            time.Duration(a.cfg.Clipboard.AutoApplyMaxAgeMinutes) * time.Minute,
 		MaxConcurrentIncomingFiles: a.cfg.File.MaxConcurrentIncoming,
+		MaxConcurrentOutgoingFiles: a.cfg.File.MaxConcurrentOutgoing,
+		MaxFileBytes:               a.cfg.File.MaxFileBytes,
 		UploadPolicy:               a.cfg.File.UploadPolicy,
 		Folders:                    folderOpts,
 		TrashDays:                  a.cfg.Retention.TrashDays,
@@ -229,6 +231,7 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			Ed25519Public: binding.IDPub, GroupID: binding.GroupID, Epoch: epoch,
 		},
 		DeviceName: a.cfg.Device.Name, Platform: localPlatform(), FileRetryCount: a.fileRetryCount(ctx),
+		FileTargetTTL:     time.Duration(a.cfg.File.SpoolTTLHours) * time.Hour,
 		ApplyText:         a.applyRemoteText,
 		ApplyClip:         a.applyRemoteClip,
 		ApplyFileList:     a.applyRemoteFileList,
@@ -274,10 +277,19 @@ func (a *DesktopApp) initSync(ctx context.Context) error {
 			diag.connection(ev)
 			a.notifyStatus()
 			a.kickLanFallback()
+			if ev.Connected {
+				go func() {
+					if _, err := a.CleanupStorage(); err != nil {
+						log.Printf("necto: reconnect spool cleanup failed: %v", err)
+					}
+				}()
+			}
 		},
 		OnTransferChanged: a.notifyTransferChanged,
 		OnNotification:    a.queueNotification,
 		LANAvailable:      a.hasLANRouteTo,
+		LANFileEndpoint:   a.hasLANFileEndpoint,
+		SpoolCanAdmit:     a.spoolCanAdmit,
 		RetryMin:          2 * time.Second, RetryMax: 5 * time.Minute,
 	})
 	if err != nil {

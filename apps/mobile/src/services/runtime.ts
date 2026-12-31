@@ -1,20 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {DeviceEventEmitter} from 'react-native';
+import {AppState, DeviceEventEmitter} from 'react-native';
 import {
   CancelReason,
   ClipKind,
   INLINE_THRESHOLD,
   DeviceCapabilities,
   DeviceSession,
+  DeviceSessionError,
+  NativeTransferBridge,
+  MemoryTransferLedger,
+  applyTargetEvent,
+  defaultTargetPolicy,
+  nextRetryDelayMs,
+  projectFileTransfers,
   QuicClient,
   QuicServer,
   RelayListener,
   RelayClient,
   WssClient,
   blobId,
+  blobIdHasher,
   blake3Parts,
   decodeBase64,
   encodeBase64,
+  encodeFileOffer,
+  decodeFileOffer,
+  encodeManifest,
   generateIdentity,
   secureRandomBytes,
   isPeerClosedError,
@@ -51,12 +62,23 @@ import {
   type MemberTransport,
   type PairingURI,
   type AddressOrigin,
-  type DeviceFileResumeState,
-  type DeviceFileResumeStore,
+  type SpoolReportRow,
+  type ProjectedFileTransfer,
+  type TargetLedgerRow,
+  type TransferLedgerRow,
+  type TargetState,
+  type TargetRoute,
+  type FilePlannedEvent,
+  type FileFinishedEvent,
+  type DeviceIncomingChunkSpool,
+  type IncomingFilePlannedEvent,
+  type FileTargetDeliveredEvent,
+  type FileTransferProgressEvent,
   type SendFileResult,
   type PeerPolicySnapshot,
   type PendingOutboxEntry,
   ContentType,
+  IncomingFileLimiter,
   contentTypeForClip,
   contentTypeName,
   detectSensitiveText,
@@ -89,6 +111,7 @@ const ITEM_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCAL_OUTBOX_KEY = 'necto.localoutbox.v1';
 const SHARE_ORIGIN_KEY = 'necto.shareorigins.v1';
 const SETTINGS_KEY = 'necto.settings.v1';
+const DECLINED_FILE_CONTENTS_KEY = 'necto.declinedFileContents.v1';
 const ROUTE_MEMORY_KEY = 'necto.routes.v1';
 const REVOKED_KEY = 'necto.revoked.v1';
 const PENDING_ADMITS_KEY = 'necto.pendingAdmits.v1';
@@ -118,7 +141,8 @@ export function isLocalOnlyPairingURI(uriText: string): boolean {
 const SHARED_FILE_TIMEOUT_MS = 10 * 60_000;
 // A direct upload that reports no new bytes for this long is torn down so the
 // per-device retry can redial; see uploadDirect in sendSharedFileNatively.
-const DIRECT_UPLOAD_STALL_MS = 60_000;
+// Matches the desktop "started streaming, no progress for 15s" LAN timeout.
+const DIRECT_UPLOAD_STALL_MS = 15_000;
 const DEFAULT_RETENTION_DAYS = 30;
 const DEFAULT_RETENTION_ITEMS = 5000;
 const MAX_RETENTION_ITEMS = 50000;
@@ -159,6 +183,12 @@ interface MobileItemState {
   pinned: boolean;
   read: boolean;
   deleted: boolean;
+  /**
+   * Locally cleared history: unlike `deleted`, this never leaves the device.
+   * The durable transfer ledger must still hide the item so a projection
+   * refresh cannot resurrect a record removed by "Clear content history".
+   */
+  locallyHidden: boolean;
   pinLamport: number;
   pinActor: string;
   pinAction: string;
@@ -383,18 +413,29 @@ export interface RuntimeSnapshot {
   } | null;
   /** Latest completed or abandoned invitation; UI consumes it by `id`. */
   pairingOutcome: PairingOutcome | null;
-  /** Bounded live progress for a shared file; null when nothing is sending. */
-  shareTransfer?: ShareTransferProgress | null;
-  /** Scheduled next auto-retry for one outgoing file item, when armed. */
-  shareRetryAtMs?: number;
-  /** History origin id (hex) the scheduled retry belongs to. */
-  shareRetryOriginId?: string | null;
+  /**
+   * PC-shaped file transfer projection derived exclusively from the durable
+   * transfer ledger (transfers + file_targets). The UI reads the same targets
+   * and delivery vocabulary as desktop instead of an in-memory share overlay.
+   */
+  fileTransfers?: ProjectedFileTransfer[];
   /** Live incoming file transfers on this device. */
   incomingTransfers?: IncomingTransferProgress[];
   /** Max simultaneous incoming file downloads; 0 = unlimited. */
   maxConcurrentIncomingFiles?: number;
+  maxConcurrentOutgoingFiles?: number;
+  uploadPolicy?: 'eager' | 'lazy';
+  autoAcceptFiles?: boolean;
+  maxFileBytes?: number;
   /** Maximum automatic retries for a failed outgoing file share. */
   fileRetryCount?: number;
+  /** Local transfer-owned chunk spool policy (bytes and whole hours). */
+  spoolMaxBytes?: number;
+  spoolTtlHours?: number;
+  spoolUsedBytes?: number;
+  spoolReclaimableBytes?: number;
+  spoolLastCleanupMs?: number;
+  spoolOverLimit?: boolean;
   /** Timed pause expiry in epoch ms; 0 while paused means manual resume. */
   pausedUntilMs?: number;
   /** Clipboard retention policy: 0 means unlimited. */
@@ -437,39 +478,6 @@ export interface PeerPermissionState {
 /** One `_necto._udp` node currently visible on the phone's Wi-Fi. */
 export type LanDeviceInfo = DiscoveredHub;
 
-export interface ShareTransferProgress {
-  id: string;
-  /** Origin id of the history row this live share belongs to. */
-  originId?: string;
-  name: string;
-  size: number;
-  transferredBytes: number;
-  /** All bytes reached the transport; now waiting for the receiver's FileDone. */
-  awaitingConfirmation?: boolean;
-  cancelling?: boolean;
-  /** Per-recipient delivery state for a multi-device file share. */
-  targets?: ShareTransferTarget[];
-  /** Aggregate local -> shared-server upload, shared by the server route. */
-  serverUpload?: {
-    uploadedBytes: number;
-    size: number;
-    phase: 'uploading' | 'waiting';
-  };
-}
-
-export type ShareTransferTargetState = NonNullable<HistoryEntry['deliveryState']>;
-
-export interface ShareTransferTarget {
-  peerId: string;
-  name: string;
-  state: ShareTransferTargetState;
-  size: number;
-  transferredBytes: number;
-  /** Route used for the current live attempt, once known. */
-  via?: 'lan' | 'server';
-  reason?: string;
-}
-
 /** Live receiver-side file state, shown while chunks are arriving. */
 export interface IncomingTransferProgress {
   id: string;
@@ -503,7 +511,13 @@ interface Settings {
   retentionDays: number;
   retentionItems: number;
   maxConcurrentIncomingFiles: number;
+  maxConcurrentOutgoingFiles: number;
+  uploadPolicy: 'eager' | 'lazy';
+  autoAcceptFiles: boolean;
+  maxFileBytes: number;
   fileRetryCount: number;
+  spoolMaxBytes: number;
+  spoolTtlHours: number;
   autoApplyMaxAgeMinutes: number;
   reconnectPausedUntilMs: number;
   catchUpEnabled: boolean;
@@ -514,17 +528,55 @@ interface Settings {
 }
 
 const DEFAULT_MAX_CONCURRENT_INCOMING = 3;
+const DEFAULT_MAX_CONCURRENT_OUTGOING = 3;
+const DEFAULT_MAX_FILE_BYTES = 128 * 1024 * 1024;
 const DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES = 10;
 const DEFAULT_FILE_RETRY_COUNT = 5;
 const MAX_FILE_RETRY_COUNT = 20;
-const SHARE_RETRY_BASE_MS = 30_000;
-const SHARE_RETRY_MAX_MS = 10 * 60_000;
+const DEFAULT_SPOOL_MAX_BYTES = 1024 * 1024 * 1024;
+const DEFAULT_SPOOL_TTL_HOURS = 24;
 
-export function shareRetryDelayMs(retryIndex: number): number {
-  return Math.min(
-    SHARE_RETRY_MAX_MS,
-    SHARE_RETRY_BASE_MS * 2 ** Math.max(0, Math.min(20, retryIndex)),
-  );
+export class OutgoingFileLimiter {
+  private active = 0;
+  private waiters: Array<() => void> = [];
+  private limit: number;
+
+  constructor(limit: number) {
+    this.limit = Math.max(0, Math.floor(limit) || 0);
+  }
+
+  setLimit(limit: number): void {
+    this.limit = Math.max(0, Math.floor(limit) || 0);
+    this.drain();
+  }
+
+  async acquire(): Promise<void> {
+    if (this.limit === 0 || this.active < this.limit) {
+      this.active += 1;
+      return;
+    }
+    await new Promise<void>(resolve => this.waiters.push(resolve));
+  }
+
+  release(): void {
+    if (this.active > 0) this.active -= 1;
+    this.drain();
+  }
+
+  private drain(): void {
+    while (
+      this.waiters.length > 0 &&
+      (this.limit === 0 || this.active < this.limit)
+    ) {
+      this.active += 1;
+      const next = this.waiters.shift()!;
+      next();
+    }
+  }
+}
+/** Same 2/4/8/16/30s target backoff as the PC target state machine. */
+export function fileRetryDelayMs(retryIndex: number): number {
+  return nextRetryDelayMs(defaultTargetPolicy(), Math.max(1, Math.min(5, retryIndex + 1)));
 }
 
 /**
@@ -658,7 +710,8 @@ function sharedFileRejectionReason(error: unknown): string | undefined {
   const message = error instanceof Error ? error.message : String(error);
   if (/recipient_declined/i.test(message)) return 'recipient_declined';
   if (/too large/i.test(message)) return 'file_too_large';
-  if (/unsupported|invalid manifest|epoch mismatch/i.test(message)) {
+  if (/epoch mismatch/i.test(message)) return 'epoch_rotated';
+  if (/unsupported|invalid manifest/i.test(message)) {
     return 'file_unsupported';
   }
   if (/FILE_DROP/i.test(message)) return 'file_not_supported';
@@ -807,7 +860,11 @@ function parseSettings(text: string | null): Settings | null {
     const raw = JSON.parse(text) as Partial<Settings>;
     if (typeof raw.deviceName !== 'string' || typeof raw.paused !== 'boolean') return null;
     const maxConcurrent = typeof raw.maxConcurrentIncomingFiles === 'number' ? raw.maxConcurrentIncomingFiles : DEFAULT_MAX_CONCURRENT_INCOMING;
+    const maxOutgoing = typeof raw.maxConcurrentOutgoingFiles === 'number' ? raw.maxConcurrentOutgoingFiles : DEFAULT_MAX_CONCURRENT_OUTGOING;
+    const maxFileBytes = typeof raw.maxFileBytes === 'number' ? raw.maxFileBytes : DEFAULT_MAX_FILE_BYTES;
     const fileRetryCount = typeof raw.fileRetryCount === 'number' ? raw.fileRetryCount : DEFAULT_FILE_RETRY_COUNT;
+    const spoolMaxBytes = typeof raw.spoolMaxBytes === 'number' ? raw.spoolMaxBytes : DEFAULT_SPOOL_MAX_BYTES;
+    const spoolTtlHours = typeof raw.spoolTtlHours === 'number' ? raw.spoolTtlHours : DEFAULT_SPOOL_TTL_HOURS;
     const autoAge = typeof raw.autoApplyMaxAgeMinutes === 'number' ? raw.autoApplyMaxAgeMinutes : DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES;
     const retentionDays = typeof raw.retentionDays === 'number' ? raw.retentionDays : DEFAULT_RETENTION_DAYS;
     const retentionItems = typeof raw.retentionItems === 'number' ? raw.retentionItems : DEFAULT_RETENTION_ITEMS;
@@ -858,7 +915,14 @@ function parseSettings(text: string | null): Settings | null {
       retentionDays: Math.max(0, Math.min(3650, Math.floor(retentionDays) || 0)),
       retentionItems: Math.max(0, Math.min(MAX_RETENTION_ITEMS, Math.floor(retentionItems) || 0)),
       maxConcurrentIncomingFiles: Math.max(0, Math.min(32, Math.floor(maxConcurrent) || 0)),
+      maxConcurrentOutgoingFiles: Math.max(0, Math.min(32, Math.floor(maxOutgoing) || 0)),
+      uploadPolicy: raw.uploadPolicy === 'lazy' ? 'lazy' : 'eager',
+      autoAcceptFiles: raw.autoAcceptFiles !== false,
+      maxFileBytes: Math.max(0, Math.floor(maxFileBytes) || 0),
       fileRetryCount: Math.max(0, Math.min(MAX_FILE_RETRY_COUNT, Math.floor(fileRetryCount) || 0)),
+      spoolMaxBytes: Math.max(64 * 1024 * 1024, Math.min(8192 * 1024 * 1024,
+        Math.round(spoolMaxBytes / (64 * 1024 * 1024)) * (64 * 1024 * 1024))),
+      spoolTtlHours: Math.max(1, Math.min(720, Math.floor(spoolTtlHours) || 1)),
       autoApplyMaxAgeMinutes: Math.max(0, Math.min(10080, Math.floor(autoAge) || 0)),
       reconnectPausedUntilMs: typeof raw.reconnectPausedUntilMs === 'number' &&
         Number.isFinite(raw.reconnectPausedUntilMs) ? Math.max(0, raw.reconnectPausedUntilMs) : 0,
@@ -973,6 +1037,111 @@ export class MobileRuntime {
   private groupForBinding(binding: StoredBinding | null): MobileRuntimeGroup | null {
     if (!binding) return null;
     return this.groupById(binding.groupId);
+  }
+
+  /**
+   * Commit one recoverable failure through the shared target reducer and the
+   * durable retry fields. LAN failures consume one retry unit and a shared
+   * group falls back to hub with a new route epoch; local groups stay LAN.
+   */
+  private async recordLedgerTargetFailure(
+    row: TransferLedgerRow,
+    target: TargetLedgerRow,
+    error: unknown,
+  ): Promise<{retryCount: number; exhausted: boolean; waiting?: boolean}> {
+    const ledger = this.transferLedger!;
+    const now = Date.now();
+    const reason = errorText(error).trim() || 'retry_failed';
+    const shared = this.ledgerRowSharedGroup(row);
+    const budget = this.settings.fileRetryCount;
+    const policy = {...defaultTargetPolicy(), retryBudget: budget};
+    const current = {
+      state: target.state,
+      retryCount: target.retryCount,
+      retryBudget: budget,
+      route: target.route,
+      routeEpoch: target.routeEpoch,
+      nextTryMs: target.nextTryMs,
+      ...(target.reason ? {reason: target.reason} : {}),
+      ...(target.lastError ? {lastError: target.lastError} : {}),
+      ...(target.lastProgressAtMs ? {lastProgressAtMs: target.lastProgressAtMs} : {}),
+    };
+    let reduced = applyTargetEvent(current, {
+      type: 'lan_recoverable_failure',
+      sharedGroup: shared,
+      nowMs: now,
+      reason,
+    }, policy);
+    if (reduced.changed) {
+      const result = await ledger.recordRetry(
+        row.transferId, target.peerId, budget, reduced.target.nextTryMs, reason, now,
+      ).catch(() => ({retryCount: 0, exhausted: false}));
+      if (result.retryCount > 0 && !result.exhausted) {
+        await ledger.setTargetRoute({
+          ...target, route: reduced.target.route, routeEpoch: reduced.target.routeEpoch,
+          nextTryMs: reduced.target.nextTryMs, lastError: reason, updatedAtMs: now,
+        }).catch(() => false);
+      }
+      return result;
+    }
+    // A hub-route target whose hub transport is absent is in the desktop
+    // hub_offline wait state: only the fixed reconnect tick is scheduled and
+    // no retry budget is consumed. Only a hub attempt that actually ran and
+    // failed is a retryable attempt.
+    if (target.route === 'hub' && !(this.session && this.phase === 'online')) {
+      const waited = applyTargetEvent(current, {
+        type: 'hub_offline', sharedGroup: shared, nowMs: now, reason: 'hub_offline',
+      }, policy);
+      if (waited.changed) {
+        await ledger.setTargetRoute({
+          ...target, route: waited.target.route || 'hub',
+          routeEpoch: target.routeEpoch + 1, nextTryMs: waited.target.nextTryMs,
+          lastError: waited.target.lastError ?? 'hub_offline', updatedAtMs: now,
+        }).catch(() => false);
+      }
+      return {retryCount: target.retryCount, exhausted: false, waiting: true};
+    }
+    // Hub-route recoverable failures stay on hub, count one attempt and keep
+    // the normal backoff schedule.
+    const nextTry = now + nextRetryDelayMs(defaultTargetPolicy(), Math.max(1, target.retryCount + 1));
+    const result = await ledger.recordRetry(
+      row.transferId, target.peerId, budget, nextTry, reason, now,
+    ).catch(() => ({retryCount: 0, exhausted: false}));
+    if (result.retryCount > 0 && !result.exhausted) {
+      await ledger.setTargetRoute({
+        ...target, route: target.route || 'hub', routeEpoch: target.routeEpoch + 1,
+        nextTryMs: nextTry, lastError: reason, updatedAtMs: now,
+      }).catch(() => false);
+    }
+    return result;
+  }
+
+  private ledgerRowSharedGroup(row: TransferLedgerRow): boolean {
+    const group = row.groupId ? this.groupByAnyId(toHex(decodeBase64(row.groupId))) : this.primaryGroup();
+    return !group || group.kind === 'shared';
+  }
+
+  /** Put every pending target of this origin on the durable ledger retry schedule. */
+  private async scheduleLedgerFileRetry(originHex: string, error: unknown): Promise<boolean> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return false;
+    const rows = await ledger.listTransfers(true, 100);
+    let scheduled = 0;
+    let exhausted = false;
+    for (const row of rows) {
+      if (row.direction !== 'out' || !row.originId ||
+          toHex(decodeBase64(row.originId)) !== originHex) continue;
+      for (const target of await ledger.listTargets(row.transferId)) {
+        if (['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) continue;
+        const result = await this.recordLedgerTargetFailure(row, target, error);
+        if (result?.waiting) scheduled += 1;
+        else if (result?.retryCount && !result.exhausted) scheduled += 1;
+        if (result?.exhausted) exhausted = true;
+      }
+    }
+    if (exhausted) await this.settleTerminalLedgerTransfers();
+    await this.refreshFileTransfers().catch(() => undefined);
+    return scheduled > 0;
   }
 
   /**
@@ -1189,13 +1358,71 @@ export class MobileRuntime {
       [SYNC_KEY, serializeSyncState(this.state ?? groups[0].state)],
     ]).catch(() => undefined);
   }
+  private transferLedger: NativeTransferBridge | MemoryTransferLedger | null = new MemoryTransferLedger();
+  private spoolReport: SpoolReportRow | null = null;
+  private spoolMaintenanceTimer: ReturnType<typeof setInterval> | null = null;
+  private ledgerRetryTimer: ReturnType<typeof setInterval> | null = null;
+  private declinedFileContentIds = new Set<string>();
+  private incomingFileContentIds = new Map<string, string>();
+  private readonly incomingFileLimiter = new IncomingFileLimiter(DEFAULT_MAX_CONCURRENT_INCOMING);
+  private readonly outgoingFileLimiter = new OutgoingFileLimiter(DEFAULT_MAX_CONCURRENT_OUTGOING);
+  private pendingLedgerTargets = new Map<string, Set<string>>();
+  private memoryFileKeys = new Map<string, Uint8Array>();
+  private readonly onFilePlanned = (plan: FilePlannedEvent): Promise<void> =>
+    this.persistFilePlan(plan);
+  private readonly onFileFinished = (outcome: FileFinishedEvent): Promise<void> =>
+    this.finalizeFilePlan(outcome);
+  private readonly onIncomingFilePlanned = (event: IncomingFilePlannedEvent): Promise<void> =>
+    this.persistIncomingFilePlan(event);
+  private readonly onFileTargetDelivered = (event: FileTargetDeliveredEvent): Promise<void> =>
+    this.recordFileTargetDelivered(event);
+  private readonly spoolCanAdmit = async (required: number): Promise<boolean> => {
+    const report = await this.maintainTransferSpool();
+    return !report || report.used_bytes + required <= report.max_bytes;
+  };
+  private readonly onFileProgress = async (event: FileTransferProgressEvent): Promise<void> => {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const transferId = encodeBase64(event.transferId);
+    const now = Date.now();
+    const changed = await ledger.updateTransferProgress(transferId, event.bytesDone, now);
+    // Only a real progress write refreshes the sliding-TTL anchors, matching
+    // the desktop setOutgoingProgress. Duplicate/late progress is a no-op.
+    if (changed) await ledger.touchTransferProgress(transferId, now);
+  };
+  private resumeLedgerInFlight = false;
+  private readonly incomingChunkSpool: DeviceIncomingChunkSpool = {
+    read: async (chunkId) => {
+      const ledger = this.transferLedger;
+      if (!ledger?.available) return null;
+      return await ledger.spoolGet(encodeBase64(chunkId));
+    },
+    write: async (transferId, chunkId, ciphertext) => {
+      const ledger = this.transferLedger;
+      if (!ledger?.available) return;
+      const transfer = encodeBase64(transferId);
+      const chunk = encodeBase64(chunkId);
+      await ledger.spoolPut(chunk, ciphertext);
+      await ledger.addChunkRefs([{
+        transferId: transfer, chunkId: chunk, sizeBytes: ciphertext.length,
+        createdAtMs: Date.now(), lastProgressAtMs: Date.now(),
+      }]);
+    },
+  };
+
   private settings: Settings = {
     deviceName: t(FALLBACK_DEVICE_NAME), paused: false,
     pausedUntilMs: 0,
     retentionDays: DEFAULT_RETENTION_DAYS,
     retentionItems: DEFAULT_RETENTION_ITEMS,
     maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
+    maxConcurrentOutgoingFiles: DEFAULT_MAX_CONCURRENT_OUTGOING,
+    uploadPolicy: 'eager',
+    autoAcceptFiles: true,
+    maxFileBytes: DEFAULT_MAX_FILE_BYTES,
     fileRetryCount: DEFAULT_FILE_RETRY_COUNT,
+    spoolMaxBytes: DEFAULT_SPOOL_MAX_BYTES,
+    spoolTtlHours: DEFAULT_SPOOL_TTL_HOURS,
     autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
     reconnectPausedUntilMs: 0,
     catchUpEnabled: true,
@@ -1265,25 +1492,10 @@ export class MobileRuntime {
   private lanScanPromise: Promise<LanDeviceInfo[]> | null = null;
   /** Addresses learned from the devices-page Wi-Fi scan, reused for sends. */
   private readonly lanAddressCache = new Map<string, {address: string; seenAt: number}>();
-  private readonly directFileResume = new Map<string, DeviceFileResumeState>();
   private readonly directFileUploadIds = new Map<
     string,
     {transferId: Uint8Array; createdAtMs: number}
   >();
-  private readonly fileResumeStore: DeviceFileResumeStore = {
-    load: (sender, transferId) => {
-      const found = this.directFileResume.get(`${toHex(sender)}:${toHex(transferId)}`);
-      return found ? {manifest: found.manifest, chunks: new Map(found.chunks)} : undefined;
-    },
-    save: (sender, transferId, state) => {
-      this.directFileResume.set(`${toHex(sender)}:${toHex(transferId)}`, {
-        manifest: state.manifest, chunks: new Map(state.chunks),
-      });
-    },
-    remove: (sender, transferId) => {
-      this.directFileResume.delete(`${toHex(sender)}:${toHex(transferId)}`);
-    },
-  };
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pauseTimer: ReturnType<typeof setTimeout> | null = null;
   private localPresenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1294,17 +1506,13 @@ export class MobileRuntime {
   private initialized = false;
   private serviceEventsBound = false;
   private drainingShares = false;
-  private shareRetryAt = 0;
-  private shareRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The native share id whose failed attempt armed shareRetryTimer. */
-  private shareRetryOwnerId: string | null = null;
   /** Native share ids whose history row was deleted while a retry was queued. */
   private readonly suppressedShareIds = new Set<string>();
-  private shareTransfer: ShareTransferProgress | null = null;
+  private fileTransfers: ProjectedFileTransfer[] = [];
   private readonly incomingTransfers = new Map<string, IncomingTransferProgress>();
-  private shareProgressEmitAt = 0;
   private incomingProgressEmitAt = 0;
   private shareAbort: AbortController | null = null;
+  private activeShareOriginHex: string | null = null;
   private readonly sharePeerAborts = new Map<string, AbortController>();
   private lastStatusLabel = '';
   private revoked = false;
@@ -1354,7 +1562,7 @@ export class MobileRuntime {
     localReady: false,
     model: 'Android', deviceName: t(FALLBACK_DEVICE_NAME), devices: [], history: [], batteryIgnored: null,
     notificationListenerEnabled: null, pairingInviteExpiresAtMs: null, pairingSas: null,
-      pairingCandidateId: null, pairingCandidateName: null, pairingOutcome: null, shareTransfer: null,
+      pairingCandidateId: null, pairingCandidateName: null, pairingOutcome: null, fileTransfers: [],
       incomingTransfers: [],
       reconnectPausedUntilMs: 0,
       catchUpEnabled: true,
@@ -1404,15 +1612,23 @@ export class MobileRuntime {
           }
         : null,
       pairingOutcome: this.pairingOutcome,
-      shareTransfer: this.shareTransfer,
-      shareRetryAtMs: this.shareRetryAt,
-      shareRetryOriginId: this.shareRetryOwnerId
-        ? this.shareOrigins[this.shareRetryOwnerId] ?? null
-        : null,
+      fileTransfers: this.fileTransfers,
       incomingTransfers: [...this.incomingTransfers.values()],
       reconnectPausedUntilMs: this.settings.reconnectPausedUntilMs,
       maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
+      maxConcurrentOutgoingFiles: this.settings.maxConcurrentOutgoingFiles,
+      uploadPolicy: this.settings.uploadPolicy,
+      autoAcceptFiles: this.settings.autoAcceptFiles,
+      maxFileBytes: this.settings.maxFileBytes,
       fileRetryCount: this.settings.fileRetryCount,
+      spoolMaxBytes: this.settings.spoolMaxBytes,
+      spoolTtlHours: this.settings.spoolTtlHours,
+      ...(this.spoolReport ? {
+        spoolUsedBytes: this.spoolReport.used_bytes,
+        spoolReclaimableBytes: this.spoolReport.reclaimable_bytes,
+        spoolLastCleanupMs: this.spoolReport.last_cleanup_ms,
+        spoolOverLimit: this.spoolReport.over_limit,
+      } : {}),
       pausedUntilMs: this.settings.pausedUntilMs,
       retentionDays: this.settings.retentionDays,
       retentionItems: this.settings.retentionItems,
@@ -1434,6 +1650,263 @@ export class MobileRuntime {
       void nectoNative.updateStatus(label, this.phase === 'online').catch(() => undefined);
     }
     for (const listener of [...this.listeners]) listener(this.current);
+  }
+
+  private fileProjectionRefresh: Promise<void> = Promise.resolve();
+
+  /**
+   * Rebuild the UI projection from the durable transfer/target ledger. Every
+   * ledger transition funnels through here so no UI state exists outside the
+   * PC model (transfers + file_targets). Calls are serialized so an older
+   * snapshot can never overwrite a newer terminal transition.
+   */
+  private refreshFileTransfers(): Promise<void> {
+    const run = async () => {
+      const ledger = this.transferLedger;
+      if (!ledger?.available) return;
+      const rows = await ledger.listTransfers(false, 500);
+      const targets = new Map<string, TargetLedgerRow[]>();
+      await Promise.all(rows.map(async row => {
+        targets.set(row.transferId, await ledger.listTargets(row.transferId));
+      }));
+      const names: Record<string, string> = {};
+      for (const device of this.snapshotDevices()) {
+        names[toHex(device.deviceId)] = peerDisplayName(device);
+      }
+      this.fileTransfers = projectFileTransfers(rows, targets, names);
+      this.syncHistoryFromFileTransfers();
+      this.emit();
+    };
+    const next = this.fileProjectionRefresh.then(run, run);
+    this.fileProjectionRefresh = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Find every durable transfer id behind one logical item/peer pair. */
+  private ledgerTransferIdsFor(originHex: string, peerId: string): string[] {
+    const ids = new Set<string>(this.pendingLedgerTargets.get(`${originHex}:${peerId}`) ?? []);
+    for (const item of this.fileTransfers) {
+      if (item.originId !== originHex) continue;
+      const target = item.targets.find(candidate => candidate.peerId === peerId);
+      for (const id of target?.transferIds ?? []) ids.add(encodeBase64(fromHex(id)));
+    }
+    return [...ids];
+  }
+
+  private targetStateFromDelivery(
+    state: string,
+    reason?: string,
+  ): {state: TargetState; reason: string} | null {
+    switch (state) {
+      case 'pending': return {state: 'pending', reason: reason ?? ''};
+      case 'sending': return {state: 'sending', reason: ''};
+      case 'delivered': return {state: 'delivered', reason: ''};
+      case 'rejected': return {state: 'rejected', reason: reason ?? ''};
+      case 'declined': return {state: 'rejected', reason: reason ?? 'recipient_declined'};
+      case 'failed': return {state: 'failed', reason: reason ?? 'permanent_error'};
+      case 'cancelled': return {state: 'cancelled', reason: reason ?? 'cancelled'};
+      case 'expired': return {state: 'failed', reason: 'expired'};
+      case 'partial_expired': return {state: 'failed', reason: 'partial_expired'};
+      default: return null;
+    }
+  }
+
+  private async reduceLedgerTargetState(
+    ledger: NativeTransferBridge | MemoryTransferLedger,
+    transferId: string,
+    peerId: string,
+    mapped: {state: TargetState; reason: string},
+    now: number,
+  ): Promise<boolean> {
+    const rows = await ledger.listTargets(transferId).catch(() => []);
+    const current = rows.find(row => row.peerId === peerId);
+    if (!current) return false;
+    const policy = {...defaultTargetPolicy(), retryBudget: current.retryBudget};
+    const eventType = (mapped.state === 'delivered' ? 'delivered'
+      : mapped.state === 'rejected' ? 'file_reject'
+        : mapped.state === 'failed' ? (mapped.reason === 'expired' ? 'sliding_ttl_expired' : 'permanent_error')
+          : mapped.state === 'cancelled' ? 'cancel' : mapped.state === 'sending' ? 'file_accept' : 'offer_queued') as
+      'delivered' | 'file_reject' | 'sliding_ttl_expired' | 'permanent_error' | 'cancel' | 'file_accept' | 'offer_queued';
+    let reduced = applyTargetEvent({
+      state: current.state, retryCount: current.retryCount, retryBudget: current.retryBudget,
+      route: current.route, routeEpoch: current.routeEpoch, nextTryMs: current.nextTryMs,
+      ...(current.lastError ? {lastError: current.lastError} : {}),
+      ...(current.reason ? {reason: current.reason} : {}),
+      ...(current.lastProgressAtMs ? {lastProgressAtMs: current.lastProgressAtMs} : {}),
+    }, {type: eventType, nowMs: now, reason: mapped.reason, route: current.route}, policy);
+    // A recovered FileDone can race the durable accept write. Bootstrap the
+    // reducer through offer_queued instead of bypassing it for delivered.
+    if (!reduced.changed && mapped.state === 'delivered' && current.state === 'pending') {
+      const offered = applyTargetEvent({
+        state: current.state, retryCount: current.retryCount, retryBudget: current.retryBudget,
+        route: current.route, routeEpoch: current.routeEpoch, nextTryMs: current.nextTryMs,
+      }, {type: 'offer_queued', route: current.route, nowMs: now}, policy);
+      if (offered.changed) {
+        await ledger.setTargetRoute({...current, route: offered.target.route,
+          routeEpoch: offered.target.routeEpoch, nextTryMs: offered.target.nextTryMs,
+          lastError: offered.target.lastError ?? '', updatedAtMs: now});
+        reduced = applyTargetEvent(offered.target, {type: eventType, nowMs: now, reason: mapped.reason}, policy);
+      }
+    }
+    if (!reduced.changed) return false;
+    const next = reduced.target;
+    await ledger.setTargetRoute({...current, route: next.route, routeEpoch: next.routeEpoch,
+      nextTryMs: next.nextTryMs, lastError: next.lastError ?? '', updatedAtMs: now});
+    return await ledger.setTargetState(transferId, peerId, next.state, next.reason ?? mapped.reason, now);
+  }
+
+  /** Commit one per-peer delivery transition through the shared target ledger. */
+  private async recordLedgerTargetState(
+    originHex: string,
+    peerId: string,
+    state: string,
+    reason?: string,
+  ): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const mapped = this.targetStateFromDelivery(state, reason);
+    if (!mapped) return;
+    const ids = this.ledgerTransferIdsFor(originHex, peerId);
+    if (ids.length === 0) {
+      const rows = await ledger.listTransfers(false, 500).catch(() => []);
+      for (const row of rows) {
+        if (row.direction !== 'out' || !row.originId) continue;
+        if (toHex(decodeBase64(row.originId)) !== originHex) continue;
+        ids.push(row.transferId);
+      }
+    }
+    const peer = encodeBase64(fromHex(peerId));
+    const now = Date.now();
+    for (const transferId of ids) {
+      await this.reduceLedgerTargetState(ledger, transferId, peer, mapped, now).catch(() => false);
+    }
+    await this.refreshFileTransfers();
+  }
+
+  /** Settle every still-active recipient of one item, matching PC's all-target update. */
+  private async recordLedgerOriginState(
+    originHex: string,
+    state: string,
+    reason?: string,
+  ): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const rows = await ledger.listTransfers(false, 500).catch(() => []);
+    const now = Date.now();
+    for (const row of rows) {
+      if (row.direction !== 'out' || !row.originId) continue;
+      if (toHex(decodeBase64(row.originId)) !== originHex) continue;
+      for (const target of await ledger.listTargets(row.transferId).catch(() => [])) {
+        if (['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) continue;
+        const mapped = this.targetStateFromDelivery(state, reason);
+        if (!mapped) continue;
+        await this.reduceLedgerTargetState(ledger, row.transferId, target.peerId, mapped, now)
+          .catch(() => false);
+      }
+    }
+    await this.refreshFileTransfers();
+  }
+
+  /** Mirror the ledger projection onto the legacy history row shape used by content details. */
+  private syncHistoryFromFileTransfers(): void {
+    const byOrigin = new Map<string, ProjectedFileTransfer>();
+    const byTransfer = new Map<string, ProjectedFileTransfer>();
+    for (const item of this.fileTransfers) {
+      if (item.originId) byOrigin.set(item.originId, item);
+      for (const id of item.transferIds) byTransfer.set(id, item);
+    }
+    let changed = false;
+    const seen = new Set<string>();
+    const nextHistory: HistoryEntry[] = [];
+    for (const entry of this.history) {
+      if (this.isHistoryEntryHidden(entry)) {
+        changed = true;
+        continue;
+      }
+      if (entry.kind !== 'file') {
+        nextHistory.push(entry);
+        continue;
+      }
+      const item = (entry.originId && byOrigin.get(entry.originId.toLowerCase())) ??
+        byTransfer.get(entry.id.toLowerCase());
+      if (!item) {
+        nextHistory.push(entry);
+        continue;
+      }
+      seen.add(item.transferId);
+      if (item.direction === 'out') {
+        const peers = item.deliveryPeers as unknown as DeliveryPeerMap;
+        const next: HistoryEntry = {
+          ...entry,
+          deliveryPeers: peers,
+          ...(item.deliveryState ? {deliveryState: item.deliveryState} : {deliveryState: undefined}),
+          ...(item.deliveryReason ? {deliveryReason: item.deliveryReason} : {deliveryReason: undefined}),
+          deliveryUpdatedAtMs: item.updatedAtMs,
+          ...(item.originId ? {originId: item.originId} : {}),
+          ...(item.originDevice ? {originDevice: item.originDevice} : {}),
+        };
+        if (next.deliveryReason === undefined) delete next.deliveryReason;
+        if (next.deliveryState === undefined) delete next.deliveryState;
+        const before = JSON.stringify([entry.deliveryState, entry.deliveryReason,
+          entry.deliveryUpdatedAtMs, entry.deliveryPeers]);
+        const after = JSON.stringify([next.deliveryState, next.deliveryReason,
+          next.deliveryUpdatedAtMs, next.deliveryPeers]);
+        if (before !== after) changed = true;
+        nextHistory.push(next);
+        continue;
+      }
+      const hasTerminalReceive = item.receiveState !== undefined;
+      const next: HistoryEntry = {
+        ...entry,
+        ...(hasTerminalReceive ? {receiveState: item.receiveState} : {}),
+        ...(item.receiveReason ? {receiveReason: item.receiveReason} : {}),
+      };
+      if (next.receiveReason === undefined) delete next.receiveReason;
+      if (entry.receiveState !== next.receiveState || entry.receiveReason !== next.receiveReason) {
+        changed = true;
+      }
+      nextHistory.push(next);
+    }
+    this.history = nextHistory;
+    for (const item of this.fileTransfers) {
+      if (seen.has(item.transferId)) continue;
+      if (this.isFileTransferHidden(item)) {
+        // Deleted items stay tombstoned in the ledger projection instead of
+        // being recreated as fresh content rows on every projection refresh.
+        continue;
+      }
+      const existing = this.history.some(entry =>
+        entry.kind === 'file' &&
+        ((item.originId && entry.originId?.toLowerCase() === item.originId) ||
+          item.transferIds.includes(entry.id.toLowerCase())));
+      if (existing) continue;
+      const id = item.originId ?? item.transferId;
+      const entry: HistoryEntry = {
+        id,
+        direction: item.direction,
+        kind: 'file',
+        name: item.name,
+        ...(item.mime ? {mime: item.mime} : {}),
+        size: item.size,
+        atMs: item.createdAtMs || item.updatedAtMs,
+        ...(item.originId ? {originId: item.originId} : {}),
+        ...(item.originDevice ? {originDevice: item.originDevice} : {}),
+        ...(item.groupId ? {groupIds: [item.groupId]} : {}),
+        ...(item.direction === 'in' && item.sender ? {from: item.sender} : {}),
+      };
+      if (item.direction === 'out') {
+        entry.deliveryPeers = item.deliveryPeers as unknown as DeliveryPeerMap;
+        if (item.deliveryState) entry.deliveryState = item.deliveryState;
+        if (item.deliveryReason) entry.deliveryReason = item.deliveryReason;
+        entry.deliveryUpdatedAtMs = item.updatedAtMs;
+      } else {
+        if (item.receiveState) entry.receiveState = item.receiveState;
+        if (item.receiveReason) entry.receiveReason = item.receiveReason;
+      }
+      this.history = [...this.history, entry];
+      changed = true;
+    }
+    if (changed) void this.persistHistory();
   }
 
   private setPairingOutcome(tone: PairingOutcome['tone'], message: string): void {
@@ -1614,6 +2087,18 @@ export class MobileRuntime {
       const storedSettings = parseSettings(
         await AsyncStorage.getItem(SETTINGS_KEY),
       );
+      try {
+        const storedDeclined = JSON.parse(
+          (await AsyncStorage.getItem(DECLINED_FILE_CONTENTS_KEY)) ?? '[]',
+        );
+        if (Array.isArray(storedDeclined)) {
+          this.declinedFileContentIds = new Set(
+            storedDeclined.filter((value): value is string => typeof value === 'string'),
+          );
+        }
+      } catch {
+        this.declinedFileContentIds = new Set();
+      }
       if (storedSettings) {
         const deviceName = migrateGeneratedDeviceName(
           storedSettings.deviceName,
@@ -1634,7 +2119,13 @@ export class MobileRuntime {
           retentionDays: DEFAULT_RETENTION_DAYS,
           retentionItems: DEFAULT_RETENTION_ITEMS,
           maxConcurrentIncomingFiles: DEFAULT_MAX_CONCURRENT_INCOMING,
+          maxConcurrentOutgoingFiles: DEFAULT_MAX_CONCURRENT_OUTGOING,
+          uploadPolicy: 'eager',
+          autoAcceptFiles: true,
+          maxFileBytes: DEFAULT_MAX_FILE_BYTES,
           fileRetryCount: DEFAULT_FILE_RETRY_COUNT,
+          spoolMaxBytes: DEFAULT_SPOOL_MAX_BYTES,
+          spoolTtlHours: DEFAULT_SPOOL_TTL_HOURS,
           autoApplyMaxAgeMinutes: DEFAULT_AUTO_APPLY_MAX_AGE_MINUTES,
           reconnectPausedUntilMs: 0,
           catchUpEnabled: true,
@@ -1644,6 +2135,8 @@ export class MobileRuntime {
           lanNetworks: null,
         };
       }
+      this.incomingFileLimiter.setLimit(this.settings.maxConcurrentIncomingFiles);
+      this.outgoingFileLimiter.setLimit(this.settings.maxConcurrentOutgoingFiles);
       this.paused = this.settings.paused;
       if (this.paused && this.settings.pausedUntilMs > 0 &&
           this.settings.pausedUntilMs <= Date.now()) {
@@ -1654,6 +2147,35 @@ export class MobileRuntime {
         ).catch(() => undefined);
       }
 
+      if (quicBridge?.transferRequest) {
+        this.transferLedger = new NativeTransferBridge(quicBridge);
+        try {
+          await this.transferLedger.openAppPrivate();
+          await this.maintainTransferSpool();
+          if (this.spoolMaintenanceTimer === null) {
+            this.spoolMaintenanceTimer = setInterval(() => {
+              void this.maintainTransferSpool().catch(() => undefined);
+            }, 60 * 60 * 1000);
+            AppState.addEventListener('change', state => {
+              if (state === 'active') void this.maintainTransferSpool().catch(() => undefined);
+            });
+          }
+          if (this.ledgerRetryTimer === null) {
+            this.ledgerRetryTimer = setInterval(() => {
+              if (!this.paused) {
+                void this.resumeLedgerOutgoingTransfers(this.session, true).catch(() => undefined);
+              }
+            }, 2000);
+          }
+        } catch (error) {
+          console.warn('[necto] transfer ledger unavailable; using in-memory PC model', error);
+          this.transferLedger = new MemoryTransferLedger();
+        }
+      } else {
+        // iOS / unit-test hosts without quicbridge still use the exact same
+        // reducer and ledger contract, but explicitly without persistence.
+        this.transferLedger = new MemoryTransferLedger();
+      }
       const sealed = await AsyncStorage.getItem(IDENTITY_KEY);
       if (sealed) {
         this.identity = deserializeIdentity(await nectoNative.unsealSecret(sealed));
@@ -1706,6 +2228,7 @@ export class MobileRuntime {
             originDevice: state.originDevice, originId: state.originId,
             contentId: typeof state.contentId === 'string' ? state.contentId : undefined,
             pinned: Boolean(state.pinned), read: Boolean(state.read), deleted: Boolean(state.deleted),
+            locallyHidden: Boolean(state.locallyHidden),
             pinLamport: Number.isSafeInteger(state.pinLamport) ? Number(state.pinLamport) : 0,
             pinActor: typeof state.pinActor === 'string' ? state.pinActor : '',
             pinAction: typeof state.pinAction === 'string' ? state.pinAction : '',
@@ -1770,8 +2293,11 @@ export class MobileRuntime {
           ...pending, groupId: canonicalGroupKey(pending.groupId),
         }));
       }
+      // Project the durable file ledger only after history and item-state
+      // tombstones are restored; otherwise deleted file records get re-added
+      // here on every launch before the tombstone is known.
+      await this.refreshFileTransfers().catch(() => undefined);
       this.expirePendingLocalOutbox(Date.now());
-      await this.restorePendingShareDeliveries();
       try {
         const rawRoutes = JSON.parse(await AsyncStorage.getItem(ROUTE_MEMORY_KEY) ?? '{}') as Record<string, unknown>;
         this.routeMemory = {};
@@ -3202,10 +3728,13 @@ export class MobileRuntime {
       deviceName: this.settings.deviceName, platform: 3, transport, directPeer: true,
       localGroupIds: this.activeGroups().filter(group => group.kind === 'local').map(group => toHex(decodeBase64(group.id))),
       acceptedClipKinds: ACCEPTED_CLIP_KINDS,
-      maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
       autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
       ...this.policyReceiverOption(),
-      fileResumeStore: this.fileResumeStore,
+      incomingChunkSpool: this.incomingChunkSpool,
+      onIncomingFilePlanned: this.onIncomingFilePlanned,
+        onFileTargetDelivered: this.onFileTargetDelivered,
+        spoolCanAdmit: this.spoolCanAdmit,
+        onFileTransferProgress: this.onFileProgress,
       onClip: (record) => this.handleIncomingClip(record),
       onItemState: (state, context) => this.handleRemoteItemState(state, context),
       onClipAck: (record) => this.handleRemoteClipAck(record),
@@ -3213,8 +3742,8 @@ export class MobileRuntime {
       onFileProgress: (progress) => this.handleIncomingFileProgress(progress),
       openIncomingChunk: quicBridge?.openPreparedChunk
         ? input => quicBridge!.openPreparedChunk!(
-            input.groupKey,
-            input.transferId,
+            input.fileKey,
+            input.contentId,
             input.index,
             input.offset,
             input.ciphertext,
@@ -3225,9 +3754,16 @@ export class MobileRuntime {
       ...(quicBridge?.openIncomingFile ? {
         openIncomingFile: (
           manifest: Uint8Array,
-          groupKey: Uint8Array,
+          _groupKey: Uint8Array,
           transferId: Uint8Array,
-        ) => quicBridge!.openIncomingFile!(manifest, groupKey, transferId),
+          fileKey?: Uint8Array,
+          contentId?: Uint8Array,
+        ) => {
+          if (!fileKey || !contentId) {
+            return Promise.reject(new Error('device: missing v2 file key material'));
+          }
+          return quicBridge!.openIncomingFile!(manifest, fileKey, contentId, transferId);
+        },
         consumeIncomingFileChunk: (chunkFrame: Uint8Array) =>
           quicBridge!.consumeIncomingFileChunk!(chunkFrame),
         closeIncomingFile: (handle: number) =>
@@ -3447,9 +3983,13 @@ export class MobileRuntime {
         platform: 3,
         transport: opened.client,
         acceptedClipKinds: ACCEPTED_CLIP_KINDS,
-        maxConcurrentIncomingFiles: this.settings.maxConcurrentIncomingFiles,
         autoApplyMaxAgeMs: this.settings.autoApplyMaxAgeMinutes * 60_000,
         ...this.policyReceiverOption(),
+        incomingChunkSpool: this.incomingChunkSpool,
+        onIncomingFilePlanned: this.onIncomingFilePlanned,
+      onFileTargetDelivered: this.onFileTargetDelivered,
+      spoolCanAdmit: this.spoolCanAdmit,
+      onFileTransferProgress: this.onFileProgress,
         onClip: (record: DeviceClipRecord) => this.handleIncomingClip(record),
         onItemState: (state, context) => this.handleRemoteItemState(state, context),
         onClipAck: (record: DeviceClipAck) => this.handleRemoteClipAck(record),
@@ -3458,8 +3998,8 @@ export class MobileRuntime {
         onFileProgress: (progress) => this.handleIncomingFileProgress(progress),
         openIncomingChunk: quicBridge?.openPreparedChunk
           ? input => quicBridge!.openPreparedChunk!(
-              input.groupKey,
-              input.transferId,
+              input.fileKey,
+              input.contentId,
               input.index,
               input.offset,
               input.ciphertext,
@@ -3470,9 +4010,16 @@ export class MobileRuntime {
         ...(quicBridge?.openIncomingFile ? {
           openIncomingFile: (
             manifest: Uint8Array,
-            groupKey: Uint8Array,
+            _groupKey: Uint8Array,
             transferId: Uint8Array,
-          ) => quicBridge!.openIncomingFile!(manifest, groupKey, transferId),
+            fileKey?: Uint8Array,
+            contentId?: Uint8Array,
+          ) => {
+            if (!fileKey || !contentId) {
+              return Promise.reject(new Error('device: missing v2 file key material'));
+            }
+            return quicBridge!.openIncomingFile!(manifest, fileKey, contentId, transferId);
+          },
           consumeIncomingFileChunk: (chunkFrame: Uint8Array) =>
             quicBridge!.consumeIncomingFileChunk!(chunkFrame),
           closeIncomingFile: (handle: number) =>
@@ -3495,6 +4042,8 @@ export class MobileRuntime {
       this.backoffMs = RECONNECT_MIN_MS;
       this.emit();
       session.start();
+      void this.maintainTransferSpool().catch(() => undefined);
+      void this.resumeLedgerOutgoingTransfers(session).catch(() => undefined);
       void this.flushPendingLocalText();
       void this.flushItemStateOutbox();
       for (const peer of this.state.peers) {
@@ -3864,8 +4413,34 @@ export class MobileRuntime {
     const value = Math.max(0, Math.min(32, Math.floor(limit) || 0));
     this.settings = {...this.settings, maxConcurrentIncomingFiles: value};
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
-    this.session?.setMaxConcurrentIncomingFiles(value);
-    for (const direct of this.directSessions) direct.setMaxConcurrentIncomingFiles(value);
+    this.incomingFileLimiter.setLimit(value);
+    this.emit();
+  }
+
+  async setMaxConcurrentOutgoingFiles(limit: number): Promise<void> {
+    const value = Math.max(0, Math.min(32, Math.floor(limit) || 0));
+    this.settings = {...this.settings, maxConcurrentOutgoingFiles: value};
+    this.outgoingFileLimiter.setLimit(value);
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.emit();
+  }
+
+  async setUploadPolicy(policy: 'eager' | 'lazy'): Promise<void> {
+    this.settings = {...this.settings, uploadPolicy: policy};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.emit();
+  }
+
+  async setAutoAcceptFiles(enabled: boolean): Promise<void> {
+    this.settings = {...this.settings, autoAcceptFiles: enabled};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    this.emit();
+  }
+
+  async setMaxFileBytes(bytes: number): Promise<void> {
+    const value = Math.max(0, Math.floor(bytes) || 0);
+    this.settings = {...this.settings, maxFileBytes: value};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
     this.emit();
   }
 
@@ -3887,7 +4462,490 @@ export class MobileRuntime {
     );
     this.settings = {...this.settings, fileRetryCount: value};
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    // Adopt the new budget on existing non-terminal targets too, matching the
+    // desktop SetFileRetryCount backfill for recent transfers.
+    const ledger = this.transferLedger;
+    if (ledger?.available) {
+      void (async () => {
+        const rows = await ledger.listTransfers(true, 500).catch(() => []);
+        for (const row of rows) {
+          if (row.direction !== 'out') continue;
+          for (const target of await ledger.listTargets(row.transferId).catch(() => [])) {
+            if (['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) continue;
+            await ledger.setTargetRetryBudget(row.transferId, target.peerId, value).catch(() => undefined);
+          }
+        }
+      })().catch(() => undefined);
+    }
     this.emit();
+  }
+
+  /** Persist the shared local spool policy used by desktop and Android. */
+  async setSpoolPolicy(maxBytes: number, ttlHours: number): Promise<void> {
+    const bytes = Math.max(64 * 1024 * 1024, Math.min(8192 * 1024 * 1024,
+      Math.round(maxBytes / (64 * 1024 * 1024)) * (64 * 1024 * 1024)));
+    const hours = Math.max(1, Math.min(720, Math.floor(ttlHours) || 1));
+    this.settings = {...this.settings, spoolMaxBytes: bytes, spoolTtlHours: hours};
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)).catch(() => undefined);
+    await this.maintainTransferSpool().catch(() => undefined);
+    this.emit();
+  }
+
+  /**
+   * Run the same reference-aware spool policy as desktop through the native
+   * LedgerBridge/SpoolBridge. Without the native bridge this is a no-op; iOS
+   * therefore has no silent half-supported persistent resume path.
+   */
+  async maintainTransferSpool(sweep = true): Promise<SpoolReportRow | null> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return null;
+    const policy = {
+      maxBytes: this.settings.spoolMaxBytes,
+      ttlHours: this.settings.spoolTtlHours,
+    };
+    const report = sweep
+      ? await ledger.spoolSweep(policy)
+      : await ledger.spoolStats(policy);
+    if (sweep) {
+      const now = Date.now();
+      const expired = await ledger.expireTargets(now - policy.ttlHours * 3_600_000, now);
+      if (expired > 0) await this.settleTerminalLedgerTransfers();
+    }
+    this.spoolReport = report;
+    this.emit();
+    return report;
+  }
+
+  /** Aggregate active transfers whose targets were expired by the sliding TTL. */
+  private async settleTerminalLedgerTransfers(): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    for (const row of await ledger.listTransfers(true, 500)) {
+      const targets = await ledger.listTargets(row.transferId);
+      if (targets.length === 0) continue;
+      if (targets.some(target =>
+        !['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state))) continue;
+      // Same terminal precedence as the desktop aggregateFileTargetState:
+      // failed > declined > cancelled > rejected > delivered. A declined
+      // target is a rejected row whose reason names the decline, so it has to
+      // win over a sibling cancellation just like it does on the desktop.
+      const failed = targets.find(target => target.state === 'failed');
+      const declined = targets.find(target =>
+        target.state === 'rejected' && /declin/i.test(target.reason ?? ''));
+      const cancelled = targets.find(target => target.state === 'cancelled');
+      const rejected = targets.find(target => target.state === 'rejected');
+      let final: 'done' | 'failed' | 'rejected' | 'cancelled' = 'done';
+      let finalReason: string | undefined;
+      if (failed) {
+        final = 'failed';
+        finalReason = failed.lastError || failed.reason;
+      } else if (declined) {
+        final = 'rejected';
+        finalReason = declined.reason || declined.lastError;
+      } else if (cancelled) {
+        final = 'cancelled';
+        finalReason = cancelled.reason || cancelled.lastError;
+      } else if (rejected) {
+        final = 'rejected';
+        finalReason = rejected.reason || rejected.lastError;
+      }
+      await ledger.saveTransfer({
+        ...row, state: final, updatedAtMs: Date.now(),
+        ...(final === 'done' ? {bytesDone: row.size, error: undefined} : {}),
+        ...(finalReason ? {error: finalReason} : {}),
+      });
+      if (final === 'done' || final === 'rejected' || final === 'cancelled') {
+        await AsyncStorage.removeItem(`necto.filekey.v1.${toHex(decodeBase64(row.transferId))}`)
+          .catch(() => undefined);
+      }
+    }
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
+  /**
+   * Commit the item/transfer/target ledger and protected file key before the
+   * protocol layer emits the first FileOffer. Without the native bridge this
+   * is a no-op (feature-unavailable path); with it, a ledger or key-store
+   * failure propagates and the FileOffer is not sent.
+   */
+  /**
+   * Seal a file_key under the dedicated file-key Keystore alias, with the
+   * transfer id as AAD. Older builds without the dedicated methods use the
+   * generic secret bridge; a memory-only ledger keeps the key in process.
+   */
+  private async sealAndStoreFileKey(
+    transferHex: string, fileKey: Uint8Array, memoryFallback: boolean,
+  ): Promise<void> {
+    const plain = encodeBase64(fileKey);
+    let sealed: string | null | undefined;
+    if (nectoNative?.sealFileKey) sealed = await nectoNative.sealFileKey(plain, transferHex);
+    else if (nectoNative?.sealSecret) sealed = await nectoNative.sealSecret(plain);
+    if (sealed) {
+      await AsyncStorage.setItem(`necto.filekey.v1.${transferHex}`, sealed);
+      return;
+    }
+    if (memoryFallback) {
+      // Process-local fallback (iOS/tests): keep the key outside the ledger
+      // row so plaintext metadata never contains file_key.
+      this.memoryFileKeys.set(transferHex, fileKey.slice());
+      return;
+    }
+    throw new Error('device: protected file key store is unavailable');
+  }
+
+  private async loadStoredFileKey(transferHex: string): Promise<Uint8Array | null> {
+    const sealed = await AsyncStorage.getItem(`necto.filekey.v1.${transferHex}`);
+    if (sealed) {
+      let plain: string | null = null;
+      try {
+        if (nectoNative?.unsealFileKey) plain = await nectoNative.unsealFileKey(sealed, transferHex);
+        else if (nectoNative?.unsealSecret) plain = await nectoNative.unsealSecret(sealed);
+      } catch { plain = null; }
+      return plain ? decodeBase64(plain) : null;
+    }
+    const memoryKey = this.memoryFileKeys.get(transferHex);
+    return memoryKey ? memoryKey.slice() : null;
+  }
+
+  private async persistFilePlan(plan: FilePlannedEvent): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const now = Date.now();
+    const transferId = encodeBase64(plan.transferId);
+    if (plan.offer.fileKey) {
+      await this.sealAndStoreFileKey(
+        toHex(plan.transferId), plan.offer.fileKey, ledger instanceof MemoryTransferLedger,
+      );
+    }
+    const sanitizedOffer = {...plan.offer, fileKey: undefined};
+    const offerBody = encodeFileOffer(sanitizedOffer);
+    await ledger.saveTransfer({
+      transferId, direction: 'out', state: 'offer', name: plan.offer.name,
+      size: plan.offer.size, ...(plan.offer.mime ? {mime: plan.offer.mime} : {}),
+      manifestDigest: encodeBase64(plan.offer.manifestDigest),
+      ...(plan.offer.manifest ? {manifest: encodeBase64(plan.offer.manifest)} : {}),
+      offer: encodeBase64(offerBody),
+      createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+      uploadPolicy: plan.uploadPolicy,
+      groupId: encodeBase64(plan.groupId),
+      ...(this.identity ? {originDevice: encodeBase64(this.identity.deviceId)} : {}),
+      ...(plan.offer.originId ? {originId: encodeBase64(plan.offer.originId)} : {}),
+    });
+    // Only recipients the plan actually targets get rows, matching the desktop
+    // Plan rule ("one target per allowed recipient"). A peer whose file
+    // permission is disabled never enters the FileOffer plan, so it must not
+    // be seeded into the ledger as a synthetic rejected target either.
+    const targetPeers = plan.targets.map(encodeBase64);
+    await ledger.addTargets(transferId, targetPeers, now);
+    const targets = await ledger.listTargets(transferId);
+    const policy = {...defaultTargetPolicy(), retryBudget: this.settings.fileRetryCount};
+    for (const target of targets) {
+      const reduced = applyTargetEvent({
+        ...target, retryBudget: this.settings.fileRetryCount,
+      }, {
+        type: 'offer_queued', route: plan.route, nowMs: now,
+      }, policy);
+      await ledger.setTargetRoute({
+        ...target,
+        route: reduced.target.route,
+        routeEpoch: reduced.target.routeEpoch,
+        nextTryMs: reduced.target.nextTryMs,
+        lastError: reduced.target.lastError ?? '',
+        updatedAtMs: now,
+      });
+      await ledger.setTargetState(transferId, target.peerId, reduced.target.state, '', now);
+    }
+    if (plan.offer.originId) {
+      const originId = toHex(plan.offer.originId);
+      for (const peer of plan.targets) {
+        const key = `${originId}:${toHex(peer)}`;
+        const transfers = this.pendingLedgerTargets.get(key) ?? new Set<string>();
+        transfers.add(transferId);
+        this.pendingLedgerTargets.set(key, transfers);
+      }
+    }
+    await ledger.addChunkRefs(plan.chunks.map(ref => ({
+      transferId, chunkId: encodeBase64(ref.chunkId),
+      sizeBytes: ref.len + 16, createdAtMs: now, lastProgressAtMs: now,
+    })));
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
+  /**
+   * Mark a successful one-target file plan delivered. Multi-target group
+   * sessions resolve on the first FileDone, so the runtime intentionally
+   * leaves the remaining target rows for per-peer progress / coordinator
+   * reconciliation instead of over-reporting delivery.
+   */
+  private async finalizeFilePlan(outcome: FileFinishedEvent): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const transferId = encodeBase64(outcome.transferId);
+    const targets = await ledger.listTargets(transferId);
+    if (targets.length !== 1) {
+      await this.refreshFileTransfers().catch(() => undefined);
+      return;
+    }
+    const now = Date.now();
+    if (!outcome.ok) {
+      const reason = outcome.reason ?? '';
+      let targetState: 'rejected' | 'cancelled' | 'failed' | null = null;
+      let transferState: 'rejected' | 'cancelled' | 'failed' | null = null;
+      if (/storage_full/i.test(reason)) {
+        targetState = transferState = 'failed';
+      } else if (/reject|declin/i.test(reason)) {
+        targetState = transferState = 'rejected';
+      } else if (/cancel/i.test(reason)) {
+        targetState = transferState = 'cancelled';
+      } else if (/file transfer failed/i.test(reason)) {
+        targetState = transferState = 'failed';
+      }
+      if (!targetState || !transferState) {
+        await this.refreshFileTransfers().catch(() => undefined);
+        return;
+      }
+      await ledger.setTargetState(transferId, targets[0].peerId, targetState,
+        reason.replace(/^device:\s*/, ''), now);
+      const failedRow = await ledger.getTransfer(transferId);
+      if (failedRow) {
+        await ledger.saveTransfer({
+          ...failedRow, state: transferState, updatedAtMs: now,
+          error: reason.replace(/^device:\s*/, ''),
+        });
+      }
+      await this.refreshFileTransfers().catch(() => undefined);
+      return;
+    }
+    await ledger.setTargetState(transferId, targets[0].peerId, 'delivered', '', now);
+    const row = await ledger.getTransfer(transferId);
+    if (!row) {
+      await this.refreshFileTransfers().catch(() => undefined);
+      return;
+    }
+    await ledger.saveTransfer({
+      ...row, state: 'done', bytesDone: row.size, updatedAtMs: now,
+      acceptedAtMs: row.acceptedAtMs || now, error: undefined,
+    });
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
+  /** Persist an accepted incoming transfer before its FileAccept (with Have). */
+  private async persistIncomingFilePlan(event: IncomingFilePlannedEvent): Promise<void> {
+    const transferId = encodeBase64(event.transferId);
+    if (event.offer.contentId?.length === 32) {
+      this.incomingFileContentIds.set(toHex(event.transferId), toHex(event.offer.contentId));
+    }
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    if (await ledger.getTransfer(transferId)) return;
+    const now = Date.now();
+    if (event.offer.fileKey) {
+      await this.sealAndStoreFileKey(
+        toHex(event.transferId), event.offer.fileKey, ledger instanceof MemoryTransferLedger,
+      );
+    }
+    const storedOffer = encodeFileOffer({...event.offer, fileKey: undefined});
+    await ledger.saveTransfer({
+      transferId, direction: 'in', state: 'offer', name: event.offer.name,
+      size: event.offer.size, ...(event.offer.mime ? {mime: event.offer.mime} : {}),
+      manifestDigest: encodeBase64(event.offer.manifestDigest),
+      manifest: encodeBase64(event.offer.manifest ?? encodeManifest(event.manifest)),
+      offer: encodeBase64(storedOffer), sender: encodeBase64(event.sender),
+      createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+      groupId: encodeBase64(event.groupId),
+      originDevice: encodeBase64(event.sender),
+      ...(event.offer.originId ? {originId: encodeBase64(event.offer.originId)} : {}),
+    });
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
+  private async finalizeIncomingFilePlan(record: DeviceFileRecord): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const transferId = encodeBase64(record.transferId);
+    const row = await ledger.getTransfer(transferId);
+    if (!row || row.direction !== 'in') return;
+    const now = Date.now();
+    await ledger.saveTransfer({
+      ...row, state: 'done', bytesDone: row.size, updatedAtMs: now,
+      acceptedAtMs: row.acceptedAtMs || now, error: undefined,
+    });
+    await AsyncStorage.removeItem(`necto.filekey.v1.${toHex(record.transferId)}`).catch(() => undefined);
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
+  /**
+   * After a hub connection is online, continue non-terminal outgoing group
+   * copies from the durable ledger. The same transfer_id/FileOffer/fileKey is
+   * reused and the sealed chunk spool supplies only the missing ChunkFrames.
+   */
+  private async resumeLedgerOutgoingTransfers(
+    session: DeviceSession | null,
+    dueOnly = false,
+  ): Promise<void> {
+    if (this.resumeLedgerInFlight) return;
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    this.resumeLedgerInFlight = true;
+    try {
+      const rows = await ledger.listTransfers(true, 100);
+      for (const row of rows) {
+        if (row.direction !== 'out' || (row.state !== 'offer' && row.state !== 'active') ||
+            !row.manifest || !row.offer) continue;
+        const allTargets = await ledger.listTargets(row.transferId);
+        if (row.originId) {
+          const originHex = toHex(decodeBase64(row.originId));
+          for (const target of allTargets) {
+            if (target.bytesDone > 0) {
+              this.updateShareTargetHistoryBytes(
+                originHex,
+                toHex(decodeBase64(target.peerId)),
+                target.bytesDone,
+              );
+            }
+          }
+        }
+        const now = Date.now();
+        const pendingTargets = allTargets.filter(target => {
+          if (['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) return false;
+          if (dueOnly) return target.nextTryMs > 0 && target.nextTryMs <= now;
+          return target.nextTryMs === 0 || target.nextTryMs <= now;
+        });
+        const hubTargets = pendingTargets.filter(target => target.route === 'hub');
+        // An empty route is a fresh attempt (initial plan or manual retry):
+        // try the direct path first and let the shared reducer fall back to
+        // hub on a recoverable failure.
+        const lanTargets = pendingTargets.filter(target => target.route === 'lan' || target.route === '');
+        if (hubTargets.length === 0 && lanTargets.length === 0) continue;
+        const transferBytes = decodeBase64(row.transferId);
+        const fileKey = await this.loadStoredFileKey(toHex(transferBytes));
+        if (!fileKey || fileKey.length !== 32) continue;
+        let storedOffer;
+        try { storedOffer = decodeFileOffer(decodeBase64(row.offer)); }
+        catch { continue; }
+        const offer = {...storedOffer, fileKey, transferId: transferBytes};
+        const manifestBytes = decodeBase64(row.manifest);
+        const groupId = row.groupId ? decodeBase64(row.groupId) : undefined;
+        const loadChunk = async (chunkId: Uint8Array): Promise<Uint8Array | null> =>
+          await ledger.spoolGet(encodeBase64(chunkId));
+        let terminalFailure = false;
+        const markTerminal = async (error: unknown): Promise<void> => {
+          if (error instanceof DeviceSessionError && error.terminal) {
+            const reason = /epoch is stale/i.test(error.message) ? 'epoch_rotated'
+              : /source_missing/i.test(error.message) ? 'source_missing' : '';
+            if (reason) {
+              terminalFailure = true;
+              const now = Date.now();
+              for (const target of allTargets) {
+                if (!['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state)) {
+                  await ledger.setTargetState(row.transferId, target.peerId, 'failed', reason, now);
+                }
+              }
+              const current = await ledger.getTransfer(row.transferId);
+              if (current) {
+                await ledger.saveTransfer({
+                  ...current, state: 'failed', error: reason, updatedAtMs: now,
+                });
+              }
+            }
+          }
+        };
+        const recordRetry = async (
+          targets: typeof pendingTargets,
+          error: unknown,
+        ): Promise<void> => {
+          if (error instanceof DeviceSessionError && error.terminal) return;
+          let exhausted = false;
+          for (const target of targets) {
+            try {
+              const result = await this.recordLedgerTargetFailure(row, target, error);
+              if (result.exhausted) exhausted = true;
+            } catch { /* leave due/backoff unchanged on ledger errors */ }
+          }
+          if (exhausted) await this.settleTerminalLedgerTransfers();
+        };
+        if (hubTargets.length > 0 && session) {
+          try {
+            await session.resumeFileOffer(offer, manifestBytes, {
+              ...(groupId ? {groupId} : {}),
+              recipients: hubTargets.map(target => decodeBase64(target.peerId)),
+              timeoutMs: 30_000,
+              loadChunk,
+            });
+          } catch (error) {
+            await markTerminal(error);
+            if (!terminalFailure) await recordRetry(hubTargets, error);
+          }
+        }
+        // Transient errors stay non-terminal for the next reconnect/TTL.
+        if (terminalFailure || lanTargets.length === 0) continue;
+        // A persisted route=lan must resume over verified LAN only. Relay is
+        // deliberately excluded because it is not the LAN route in the
+        // cross-platform transfer contract.
+        const allowRelay = false;
+        for (const target of lanTargets) {
+          const peerBytes = decodeBase64(target.peerId);
+          const peer = this.snapshotDevices().find(device =>
+            toHex(device.deviceId) === toHex(peerBytes));
+          if (!peer) continue;
+          try {
+            const {session: directSession} = await this.connectPeer(
+              toHex(peer.deviceId), undefined, allowRelay,
+            );
+            await directSession.resumeFileOffer(offer, manifestBytes, {
+              ...(groupId ? {groupId} : {}),
+              recipients: [peerBytes],
+              timeoutMs: 30_000,
+              loadChunk,
+            });
+          } catch (error) {
+            await markTerminal(error);
+            if (terminalFailure) break;
+            await recordRetry([target], error);
+          }
+        }
+      }
+      await this.refreshFileTransfers().catch(() => undefined);
+    } finally {
+      this.resumeLedgerInFlight = false;
+    }
+  }
+
+  /** Persist one authenticated per-peer FileDone and settle the copy when all targets are terminal. */
+  private async recordFileTargetDelivered(event: FileTargetDeliveredEvent): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const transferId = encodeBase64(event.transferId);
+    const peerId = encodeBase64(event.peerId);
+    const now = Date.now();
+    await ledger.setTargetState(transferId, peerId, event.ok ? 'delivered' : 'failed',
+      event.reason ?? '', now);
+    const row = await ledger.getTransfer(transferId);
+    if (event.ok && row?.originId) {
+      this.setSharedFilePeerDelivery(
+        toHex(decodeBase64(row.originId)),
+        toHex(event.peerId),
+        'delivered',
+      );
+    }
+    const targets = await ledger.listTargets(transferId);
+    if (targets.some(target => !['delivered', 'rejected', 'failed', 'cancelled'].includes(target.state))) {
+      await this.refreshFileTransfers().catch(() => undefined);
+      return;
+    }
+    if (!row) {
+      await this.refreshFileTransfers().catch(() => undefined);
+      return;
+    }
+    let final: 'done' | 'failed' | 'rejected' | 'cancelled' = 'done';
+    if (targets.some(target => target.state === 'failed')) final = 'failed';
+    else if (targets.some(target => target.state === 'rejected')) final = 'rejected';
+    else if (targets.some(target => target.state === 'cancelled')) final = 'cancelled';
+    await ledger.saveTransfer({
+      ...row, state: final, updatedAtMs: now,
+      ...(final === 'done' ? {bytesDone: row.size, error: undefined} : {}),
+    });
+    await this.refreshFileTransfers().catch(() => undefined);
   }
 
   /**
@@ -4555,7 +5613,13 @@ export class MobileRuntime {
         this.handleRemotePeerPolicy(sender, snapshot),
       receiveAllowed: (senderHex: string, contentType: number) =>
         this.peerAllowsReceive(senderHex, contentType),
+      fileContentDeclined: (contentId: Uint8Array) =>
+        this.declinedFileContentIds.has(toHex(contentId)),
       catchUpEnabled: this.settings.catchUpEnabled,
+      incomingFileLimiter: this.incomingFileLimiter,
+      maxIncomingFileBytes: this.settings.maxFileBytes,
+      defaultUploadPolicy: this.settings.uploadPolicy,
+      autoAcceptFiles: this.settings.autoAcceptFiles,
     };
   }
 
@@ -4638,12 +5702,49 @@ export class MobileRuntime {
     return `${originDevice}:${originId}`;
   }
 
+  private historyItemStateKey(entry: HistoryEntry): string | null {
+    const originId = (entry.originId ?? entry.id).toLowerCase();
+    const originDevice = (entry.originDevice ??
+      (entry.direction === 'out' && this.identity ? toHex(this.identity.deviceId) : '')).toLowerCase();
+    if (!originDevice || !originId) return null;
+    return this.itemStateKey(originDevice, originId);
+  }
+
+  private historyItemState(entry: HistoryEntry): MobileItemState | undefined {
+    const key = this.historyItemStateKey(entry);
+    return key ? this.itemStates[key] : undefined;
+  }
+
+  /** A deleted tombstone or a local clear keeps a row out of the content list. */
+  private isHistoryEntryHidden(entry: HistoryEntry): boolean {
+    const state = this.historyItemState(entry);
+    return state?.deleted === true || state?.locallyHidden === true;
+  }
+
+  private isFileTransferHidden(item: ProjectedFileTransfer): boolean {
+    const originId = (item.originId ?? item.transferId).toLowerCase();
+    const originDevice = (item.originDevice ??
+      (item.direction === 'out' && this.identity ? toHex(this.identity.deviceId) : '')).toLowerCase();
+    if (!originDevice || !originId) return false;
+    const state = this.itemStates[this.itemStateKey(originDevice, originId)];
+    return state?.deleted === true || state?.locallyHidden === true;
+  }
+
+  private ensureHistoryItemState(entry: HistoryEntry): MobileItemState | undefined {
+    const originId = (entry.originId ?? entry.id).toLowerCase();
+    const originDevice = (entry.originDevice ??
+      (entry.direction === 'out' && this.identity ? toHex(this.identity.deviceId) : '')).toLowerCase();
+    if (!originDevice || !originId) return undefined;
+    return this.ensureItemState(originDevice, originId, entry.contentId);
+  }
+
   private ensureItemState(originDevice: string, originId: string, contentId?: string, groupId?: string): MobileItemState {
     const key = this.itemStateKey(originDevice, originId);
     let state = this.itemStates[key];
     if (!state) {
       state = {
         originDevice, originId, contentId, pinned: false, read: false, deleted: false,
+        locallyHidden: false,
         pinLamport: 0, pinActor: '', pinAction: '', deleteLamport: 0, deleteActor: '',
         deleteAction: '', maxLamport: 0, actions: [], groups: [], pending: [],
       };
@@ -4942,6 +6043,12 @@ export class MobileRuntime {
       this.emit();
       return;
     }
+    // A later delivery of the same item is new evidence that it should be
+    // visible again after a local-only "Clear content history".
+    if (itemState.locallyHidden) {
+      itemState.locallyHidden = false;
+      this.persistItemStates();
+    }
     if (existing) {
       const currentExisting = this.history.find(entry => entry.id === id ||
         ((entry.originId ?? entry.id) === originId &&
@@ -5066,14 +6173,47 @@ export class MobileRuntime {
     this.emit();
   }
 
+  /** Persist a receiver-side terminal outcome on the incoming transfer row. */
+  private async recordIncomingTerminalLedger(
+    progress: DeviceFileProgress,
+    receiveState: NonNullable<HistoryEntry['receiveState']>,
+  ): Promise<void> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const transferId = encodeBase64(progress.transferId);
+    const row = await ledger.getTransfer(transferId).catch(() => null);
+    if (!row || row.direction !== 'in' || row.state === 'done') return;
+    const state: TransferLedgerRow['state'] =
+      receiveState === 'declined'
+        ? 'rejected'
+        : receiveState === 'cancelled'
+          ? 'cancelled'
+          : 'failed';
+    const error = progress.reason ??
+      (receiveState === 'declined' ? 'recipient_declined' : receiveState);
+    await ledger.saveTransfer({
+      ...row, state, error, updatedAtMs: Date.now(),
+    });
+    await this.refreshFileTransfers().catch(() => undefined);
+  }
+
   /** Keep a receiver-side history row for cancelled, declined or failed files. */
   private rememberIncomingTerminal(progress: DeviceFileProgress): void {
     if (progress.phase === 'cancelled' && progress.reason !== 'sender_cancelled') return;
     const id = toHex(progress.transferId);
-    const existing = this.history.find(entry =>
-      entry.id === id && entry.direction === 'in' && entry.kind === 'file');
-    if (existing?.path) return;
     const senderId = toHex(progress.sender);
+    const originId = progress.originId ? toHex(progress.originId) : undefined;
+    // The durable ledger projection seeds an origin-scoped incoming row as
+    // soon as the offer arrives. A terminal progress event belongs to that
+    // same row: appending a transfer-id row would leave the visible row with
+    // no receiveState/receiveReason and show a duplicate.
+    const existing = this.history.find(entry =>
+      entry.direction === 'in' && entry.kind === 'file' &&
+      (entry.id === id ||
+        (originId !== undefined &&
+          (entry.originId ?? entry.id) === originId &&
+          (entry.originDevice ?? entry.from) === senderId)));
+    if (existing?.path) return;
     const receiveState: HistoryEntry['receiveState'] =
       progress.phase === 'cancelled'
         ? 'cancelled'
@@ -5081,25 +6221,28 @@ export class MobileRuntime {
           ? 'declined'
           : 'failed';
     this.appendHistory({
-      id,
+      id: existing?.id ?? id,
       direction: 'in',
       kind: 'file',
       name: progress.name,
       ...(progress.mime ? {mime: progress.mime} : {}),
       size: progress.size,
-      ...(progress.originId ? {originId: toHex(progress.originId)} : {}),
+      ...(originId ? {originId} : {}),
       ...(progress.contentId ? {contentId: toHex(progress.contentId)} : {}),
       originDevice: senderId,
       ...(progress.groupId ? {groupIds: [toHex(progress.groupId)]} : {}),
-      atMs: Date.now(),
+      atMs: existing?.atMs ?? Date.now(),
       from: senderId.slice(0, 8),
       receiveState,
       ...(progress.reason ? {receiveReason: progress.reason} : {}),
     });
+    void this.recordIncomingTerminalLedger(progress, receiveState)
+      .catch(() => undefined);
   }
 
   private async handleIncomingFile(record: DeviceFileRecord): Promise<void> {
     if (!nectoNative) throw new Error(t('common:this-feature-isnt-available-yet-update-necto'));
+    await this.finalizeIncomingFilePlan(record).catch(() => undefined);
     const originDevice = toHex(record.sender);
     const originId = toHex(record.originId ?? record.transferId);
     const contentId = toHex(record.contentId ?? record.blobId);
@@ -5124,6 +6267,10 @@ export class MobileRuntime {
       this.persistItemStates();
       this.emit();
       return;
+    }
+    if (itemState.locallyHidden) {
+      itemState.locallyHidden = false;
+      this.persistItemStates();
     }
     if (existing) {
       if (groupId) {
@@ -5169,6 +6316,9 @@ export class MobileRuntime {
   }
 
   private appendHistory(entry: HistoryEntry): void {
+    // Deleted items keep their tombstone; late or background updates must not
+    // recreate the record after the user removed it from the content list.
+    if (this.isHistoryEntryHidden(entry)) return;
     const existingIndex = this.history.findIndex(item => item.id === entry.id);
     if (existingIndex >= 0) {
       // The same item can arrive/send through several groups; keep one history
@@ -5229,30 +6379,15 @@ export class MobileRuntime {
    */
   private discardPendingShareTasks(origins: Set<string>): string[] {
     if (origins.size === 0) return [];
-    const activeId = this.shareTransfer?.id;
-    const activeOrigin = activeId ? this.shareOrigins[activeId] : undefined;
-    const retryOwner = this.shareRetryOwnerId;
     const shareIds: string[] = [];
     for (const [shareId, originHex] of Object.entries(this.shareOrigins)) {
       if (!origins.has(originHex.toLowerCase())) continue;
       delete this.shareOrigins[shareId];
       shareIds.push(shareId);
     }
-    const activeDiscarded = Boolean(
-      activeId && (shareIds.includes(activeId) ||
-        (activeOrigin && origins.has(activeOrigin.toLowerCase()))),
-    );
-    if (activeDiscarded && activeId) {
+    if (this.activeShareOriginHex && origins.has(this.activeShareOriginHex)) {
       this.shareAbort?.abort();
-      this.clearShareTransfer(activeId);
-    }
-    if (retryOwner && shareIds.includes(retryOwner)) {
-      const hasOtherPendingFile = Object.values(this.shareOrigins).some(originHex =>
-        this.history.some(entry =>
-          entry.kind === 'file' &&
-          entry.originId === originHex &&
-          entry.deliveryState === 'pending'));
-      if (!hasOtherPendingFile) this.clearShareRetry();
+      this.clearShareTransfer();
     }
     if (shareIds.length > 0) {
       void this.persistShareOrigins();
@@ -5335,7 +6470,6 @@ export class MobileRuntime {
       }
     }
     if (!changed) {
-      this.syncShareTransferTargets(originHex);
       this.emit();
       return;
     }
@@ -5351,7 +6485,6 @@ export class MobileRuntime {
           }
         : candidate,
     );
-    this.syncShareTransferTargets(originHex);
     void this.persistHistory();
     this.emit();
   }
@@ -5359,10 +6492,12 @@ export class MobileRuntime {
   private setSharedFilePeerDelivery(
     originHex: string,
     peerId: string,
-    state: 'pending' | 'delivered' | 'rejected',
+    state: 'pending' | 'sending' | 'delivered' | 'rejected',
     reason?: string,
   ): void {
     const canonicalState = deliveryStateFromReason(state, reason) ?? state;
+    void this.recordLedgerTargetState(originHex, peerId, canonicalState, reason)
+      .catch(() => undefined);
     let changed = false;
     this.history = this.history.map(entry => {
       if (entry.kind !== 'file' || entry.originId !== originHex) return entry;
@@ -5389,6 +6524,9 @@ export class MobileRuntime {
           ? {retryCount: current.retryCount}
           : {}),
       };
+      if (canonicalState === 'delivered' && entry.size !== undefined) {
+        next.bytesDone = entry.size;
+      }
       if (!reason) delete next.reason;
       peers[peerId] = next;
       const aggregate = aggregateDelivery(peers);
@@ -5402,7 +6540,6 @@ export class MobileRuntime {
       };
     });
     if (!changed) {
-      this.syncShareTransferTargets(originHex);
       this.emit();
       return;
     }
@@ -5423,7 +6560,6 @@ export class MobileRuntime {
         t('services:runtime.the-recipient-declined-the-file-from-device', {0: peerName}),
       );
     }
-    this.syncShareTransferTargets(originHex);
     void this.persistHistory();
     this.emit();
   }
@@ -5456,7 +6592,7 @@ export class MobileRuntime {
       };
     });
     if (!changed) return;
-    this.syncShareTransferTargets(originHex);
+    void this.recordLedgerOriginState(originHex, 'rejected', reason).catch(() => undefined);
     void this.persistHistory();
     this.emit();
   }
@@ -5482,42 +6618,6 @@ export class MobileRuntime {
    * If the JS runtime restarts after takePendingShare() removed the native
    * queue entry, put the same id back when its inbox file is still present.
    */
-  private async restorePendingShareDeliveries(): Promise<void> {
-    if (!nectoNative?.requeuePendingShare || !nectoNative.readSharedFileChunk) return;
-    for (const [shareId, originHex] of Object.entries(this.shareOrigins)) {
-      const entry = this.history.find(
-        candidate =>
-          candidate.kind === 'file' &&
-          candidate.originId === originHex &&
-          candidate.deliveryState === 'pending',
-      );
-      if (!entry) {
-        // Successful or deleted records can leave an old mapping behind when
-        // the process stops between the native result and the persist above.
-        // Drop it so it cannot keep a global retry timer alive forever.
-        this.forgetShareOrigin(shareId);
-        continue;
-      }
-      try {
-        await nectoNative.readSharedFileChunk(shareId, 0, 1);
-      } catch {
-        this.rejectPendingSharedFilePeers(originHex, 'file_missing');
-        const failed = this.history.find(candidate => candidate.id === entry.id);
-        if (failed?.deliveryState === 'pending') {
-          this.appendHistory({...failed, deliveryState: 'failed'});
-        }
-        continue;
-      }
-      await nectoNative.requeuePendingShare({
-        id: shareId,
-        kind: 'file',
-        name: entry.name || 'shared-file',
-        mime: entry.mime,
-        size: entry.size ?? 0,
-      }).catch(() => undefined);
-    }
-  }
-
   private persistLocalOutbox(): Promise<void> {
     return AsyncStorage.setItem(LOCAL_OUTBOX_KEY, JSON.stringify(this.pendingLocalText)).catch(() => undefined);
   }
@@ -5892,6 +6992,7 @@ export class MobileRuntime {
   ): Promise<AddressOrigin | 'hub'> {
     const originId = secureRandomBytes(16);
     const contentId = blobId(data);
+    const fileKey = secureRandomBytes(32);
     const originHex = toHex(originId);
     let firstOrigin: AddressOrigin | 'hub' | null = null;
     let lastError: unknown;
@@ -5905,6 +7006,7 @@ export class MobileRuntime {
         if (group.kind === 'shared' && this.session && this.phase === 'online') {
           const result = await this.session.sendFile(data, name, {
             mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, groupId, originId, contentId,
+            fileKey, onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished,
             recipients: peers.map(peer => peer.deviceId.slice()),
           });
           if (!recorded) {
@@ -5927,6 +7029,7 @@ export class MobileRuntime {
         const sent = await this.sendFileToLANPeers(
           data, name, mime, undefined, undefined, {
             peers, groupId, originId, contentId, recordHistory: !recorded,
+            fileKey,
           },
         );
         const row = this.history.find(entry => entry.originId === originHex);
@@ -6317,10 +7420,14 @@ export class MobileRuntime {
       throw new Error(t('services:runtime.that-device-cant-receive-files-extra-long-text-can-only-be-sent'));
     }
     const name = `clipboard-${formatFileStamp(Date.now())}.txt`;
+    const fileKey = secureRandomBytes(32);
     if (this.peerAllowsSend(deviceIdHex, ContentType.File)) {
       try {
         const {session, origin} = await this.connectPeer(deviceIdHex, directEndpoint);
-        const result = await session.sendFile(payload, name, {mime: 'text/plain', timeoutMs: SHARED_FILE_TIMEOUT_MS});
+        const result = await session.sendFile(payload, name, {
+          mime: 'text/plain', timeoutMs: SHARED_FILE_TIMEOUT_MS,
+          fileKey, onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished,
+        });
         this.appendHistory({
           id: toHex(result.msgId), direction: 'out', kind: 'file', name, mime: 'text/plain',
           size: payload.length, atMs: Date.now(),
@@ -6336,6 +7443,7 @@ export class MobileRuntime {
       const result = await session.sendFile(payload, name, {
         mime: 'text/plain', timeoutMs: SHARED_FILE_TIMEOUT_MS,
         recipients: [fromHex(deviceIdHex)],
+        fileKey, onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished,
       });
       this.appendHistory({
         id: toHex(result.msgId), direction: 'out', kind: 'file', name, mime: 'text/plain',
@@ -6412,12 +7520,15 @@ export class MobileRuntime {
     const selected = await selectAddress<MemberTransport>(candidates, {
       preferred: this.routeMemory[deviceIdHex],
       timeoutMs: 2000,
-      tryCandidate: async (candidate) => {
+      // Protocol LAN budget: discovery + connection is one 2s total budget,
+      // not 2s per candidate address.
+      totalTimeoutMs: 2000,
+      tryCandidate: async (candidate, candidateTimeoutMs) => {
         if (candidate.origin === 'lan') {
           const fromCache = candidate.endpoint.startsWith('cached:');
           let address = fromCache ? candidate.endpoint.slice('cached:'.length) : '';
           if (!address) {
-            const found = await native.discoverHubQuic(deviceIdHex, 2000);
+            const found = await native.discoverHubQuic(deviceIdHex, candidateTimeoutMs);
             if (!found) throw new Error(t('services:runtime.the-device-was-not-found-on-the-local-network'));
             address = found.address;
           }
@@ -6447,7 +7558,7 @@ export class MobileRuntime {
             identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
             expectedServerId: peer.deviceId, allowUnpaired: false,
             advertiseIdentity: true,
-            handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+            handshakeTimeoutMs: candidateTimeoutMs, dialTimeoutMs: candidateTimeoutMs,
           });
           if (client.needsPairing) {
             client.close();
@@ -6460,7 +7571,7 @@ export class MobileRuntime {
         return RelayClient.connect(bridge, binding.quicUrl, {
           identity: this.identity!, capabilities: CAPABILITIES, peerLookup,
           serverDeviceId: hub.deviceId, serverPublicKey: hub.ed25519Public,
-          targetDeviceId: peer.deviceId, handshakeTimeoutMs: 2000, dialTimeoutMs: 2000,
+          targetDeviceId: peer.deviceId, handshakeTimeoutMs: candidateTimeoutMs, dialTimeoutMs: candidateTimeoutMs,
         });
       },
       onSelected: (candidate) => {
@@ -6599,6 +7710,12 @@ export class MobileRuntime {
   }
 
   private async sendFileToLANPeers(
+    ...args: Parameters<MobileRuntime['sendFileToLANPeersUnlimited']>
+  ): Promise<Awaited<ReturnType<MobileRuntime['sendFileToLANPeersUnlimited']>>> {
+    return this.withOutgoingSlot(() => this.sendFileToLANPeersUnlimited(...args));
+  }
+
+  private async sendFileToLANPeersUnlimited(
     data: Uint8Array | null,
     name: string,
     mime?: string,
@@ -6609,6 +7726,7 @@ export class MobileRuntime {
       groupId?: Uint8Array;
       originId?: Uint8Array;
       contentId?: Uint8Array;
+      fileKey?: Uint8Array;
       recordHistory?: boolean;
       preparedItem?: PendingShare;
       onPeerStart?: (peer: DevicePeerRecord) => void;
@@ -6673,9 +7791,11 @@ export class MobileRuntime {
               onBytesProgress?.(uploadedBytes, totalBytes);
             }
           : undefined;
-        const sendGroup = options?.groupId ? this.groupById(encodeBase64(options.groupId)) : this.primaryGroup();
-        const allowRelay = !sendGroup || sendGroup.kind === 'shared';
-        const {session, origin} = await this.connectPeer(peerId, undefined, allowRelay);
+        // A server relay is not a LAN route for file transfers. Keep relay
+        // available for clipboard/direct control traffic, but file sends must
+        // either use an identity-pinned LAN path or fall back to the shared
+        // hub route so ledger route semantics stay identical to desktop.
+        const {session, origin} = await this.connectPeer(peerId, undefined, false);
         connectedOrigin = origin;
         if (peerAbort.signal.aborted) {
           throw new Error('device: file transfer cancelled');
@@ -6692,6 +7812,7 @@ export class MobileRuntime {
                 ...(options.groupId ? {groupId: options.groupId} : {}),
                 ...(options.originId ? {originId: options.originId} : {}),
                 ...(options.contentId ? {contentId: options.contentId} : {}),
+                ...(options.fileKey ? {fileKey: options.fileKey} : {}),
                 ...(options.originId ? {
                   fileUploadIdentity: this.directFileUploadIdentity(
                     toHex(options.originId),
@@ -6708,6 +7829,8 @@ export class MobileRuntime {
               ...(options?.groupId ? {groupId: options.groupId} : {}),
               ...(options?.originId ? {originId: options.originId} : {}),
               ...(options?.contentId ? {contentId: options.contentId} : {}),
+              ...(options?.fileKey ? {fileKey: options.fileKey} : {}),
+              onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished,
             });
         delivered = origin;
         if (!deliveredId) deliveredId = toHex(result.msgId);
@@ -6786,6 +7909,16 @@ export class MobileRuntime {
     }
     console.warn('[necto] no LAN peer accepted the file', lastError);
     throw new Error(t(LAN_UNAVAILABLE_MESSAGE));
+  }
+
+  /** Acquire the Runtime-wide outgoing slot for one group-copy send. */
+  private async withOutgoingSlot<T>(task: () => Promise<T>): Promise<T> {
+    await this.outgoingFileLimiter.acquire();
+    try {
+      return await task();
+    } finally {
+      this.outgoingFileLimiter.release();
+    }
   }
 
   /**
@@ -7449,6 +8582,15 @@ export class MobileRuntime {
     const removedEntries = this.history.filter(entry => !entry.pinned);
     const removed = removedEntries.length;
     if (removed === 0) return 0;
+    let itemStatesChanged = false;
+    for (const entry of removedEntries) {
+      if (entry.kind !== 'file') continue;
+      const state = this.ensureHistoryItemState(entry);
+      if (state && !state.locallyHidden) {
+        state.locallyHidden = true;
+        itemStatesChanged = true;
+      }
+    }
     const origins = new Set<string>();
     for (const entry of removedEntries) {
       if (entry.kind === 'file' && entry.direction === 'out') {
@@ -7457,42 +8599,11 @@ export class MobileRuntime {
     }
     const discardedShares = this.discardPendingShareTasks(origins);
     this.history = this.history.filter(entry => entry.pinned);
+    if (itemStatesChanged) this.persistItemStates();
     await this.persistHistory();
     this.emit();
     await this.deleteDiscardedSharedFiles(discardedShares);
     return removed;
-  }
-
-  private beginShareTransfer(item: PendingShare, originId?: string): void {
-    this.shareTransfer = {
-      id: item.id,
-      ...(originId ? {originId} : {}),
-      name: item.name || 'shared-file',
-      size: item.size,
-      transferredBytes: 0,
-    };
-    this.shareProgressEmitAt = Date.now();
-    this.emit();
-  }
-
-  private updateShareTransfer(itemID: string, uploadedBytes: number, force = false): void {
-    const current = this.shareTransfer;
-    if (!current || current.id !== itemID) return;
-    const bounded = Math.max(current.transferredBytes, Math.min(current.size, uploadedBytes));
-    const uploaded = current.size > 0 && bounded >= current.size;
-    const becameAwaiting = uploaded && !current.awaitingConfirmation;
-    this.shareTransfer = {
-      ...current,
-      transferredBytes: bounded,
-      ...(uploaded ? {awaitingConfirmation: true} : {}),
-    };
-    const now = Date.now();
-    // The last poll often lands just under the throttle window. Always publish
-    // the transition to "uploaded, waiting for the peer" so the progress bar
-    // cannot stay stuck at an older percentage while FileOffer/FileDone run.
-    if (!force && !becameAwaiting && now - this.shareProgressEmitAt < 500) return;
-    this.shareProgressEmitAt = now;
-    this.emit();
   }
 
   private shareTargetName(peerId: string): string {
@@ -7503,6 +8614,14 @@ export class MobileRuntime {
   }
 
   private sharePeerNeedsSend(originHex: string, peerId: string): boolean {
+    const item = this.fileTransfers.find(candidate =>
+      candidate.direction === 'out' && candidate.originId === originHex);
+    if (item) {
+      const target = item.targets.find(candidate => candidate.peerId === peerId);
+      if (!target) return true;
+      return target.state === 'pending' ||
+        (target.state === 'sending' && target.retryCount > 0 && target.nextTryMs > 0);
+    }
     const state = this.history.find(
       entry => entry.kind === 'file' && entry.originId === originHex,
     )?.deliveryPeers?.[peerId]?.state;
@@ -7526,56 +8645,47 @@ export class MobileRuntime {
     );
   }
 
-  /** Mirror the durable per-peer delivery states into the live share card. */
-  private syncShareTransferTargets(originHex: string): void {
-    const current = this.shareTransfer;
-    if (!current) return;
-    const entry = this.history.find(
-      candidate => candidate.kind === 'file' && candidate.originId === originHex,
-    );
-    if (!entry) return;
-    const previous = new Map(
-      (current.targets ?? []).map(target => [target.peerId, target]),
-    );
-    const targets: ShareTransferTarget[] = Object.entries(entry.deliveryPeers ?? {})
-      .map(([peerId, record]) => {
-        const state: ShareTransferTargetState =
-          deliveryStateFromReason(record.state, record.reason) ?? 'pending';
-        const size = entry.size ?? current.size;
-        return {
-          peerId,
-          name: previous.get(peerId)?.name ?? this.shareTargetName(peerId),
-          state,
-          size,
-          transferredBytes: state === 'delivered' ? size : 0,
-          ...(record.reason ? {reason: record.reason} : {}),
-          ...(previous.get(peerId)?.via ? {via: previous.get(peerId)!.via} : {}),
-        };
-      });
-    this.shareTransfer = {...current, targets};
-  }
-
   private markShareTargetsSending(
     originHex: string,
     peerIds: string[],
     via: 'lan' | 'server' = 'lan',
   ): void {
-    const current = this.shareTransfer;
-    if (!current) return;
-    const wanted = new Set(peerIds);
-    let changed = false;
-    const targets = (current.targets ?? []).map(target => {
-      if (!wanted.has(target.peerId)) return target;
-      if (isTerminalDeliveryState(target.state)) {
-        return target;
+    for (const peerId of peerIds) {
+      this.setSharedFilePeerDelivery(originHex, peerId, 'sending');
+      const ids = this.ledgerTransferIdsFor(originHex, peerId);
+      const ledger = this.transferLedger;
+      if (!ledger?.available || ids.length === 0) continue;
+      const now = Date.now();
+      for (const transferId of ids) {
+        void ledger.listTargets(transferId).then(async targets => {
+          const target = targets.find(candidate => candidate.peerId === encodeBase64(fromHex(peerId)));
+          if (!target) return;
+          if (target.route !== (via === 'lan' ? 'lan' : 'hub') &&
+              target.routeEpoch > 0 && target.state !== 'pending' && target.state !== 'sending') return;
+          await ledger.setTargetState(transferId, target.peerId, 'sending', '', now).catch(() => false);
+          await this.refreshFileTransfers();
+        }).catch(() => undefined);
       }
-      changed = true;
-      return {...target, state: 'sending' as const, via};
-    });
-    if (!changed) return;
-    this.shareTransfer = {...current, targets};
-    this.shareProgressEmitAt = Date.now();
+    }
     this.emit();
+  }
+
+  /** Persist transfer-level byte progress reported by the hub/stream send. */
+  private updateFileTransferProgress(originHex: string, uploadedBytes: number): void {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return;
+    const item = this.fileTransfers.find(candidate =>
+      candidate.direction === 'out' && candidate.originId === originHex);
+    const ids = (item?.transferIds ?? []).map(id => encodeBase64(fromHex(id)));
+    if (ids.length === 0) return;
+    const bounded = Math.max(item?.bytesDone ?? 0, Math.max(0, uploadedBytes));
+    if (item && bounded <= item.bytesDone) return;
+    const now = Date.now();
+    void Promise.all(ids.map(async id => {
+      const changed = await ledger.updateTransferProgress(id, bounded, now).catch(() => false);
+      if (changed) await ledger.touchTransferProgress(id, now).catch(() => 0);
+      return changed;
+    })).then(() => this.refreshFileTransfers().catch(() => undefined));
   }
 
   private updateShareTargetProgress(
@@ -7583,84 +8693,48 @@ export class MobileRuntime {
     peerId: string,
     uploadedBytes: number,
   ): void {
-    const current = this.shareTransfer;
-    const target = current?.targets?.find(candidate => candidate.peerId === peerId);
-    if (!current || !target) return;
-    if (isTerminalDeliveryState(target.state)) {
-      return;
+    const item = this.fileTransfers.find(candidate =>
+      candidate.direction === 'out' && candidate.originId === originHex);
+    const target = item?.targets.find(candidate => candidate.peerId === peerId);
+    if (!item || !target) return;
+    if (isTerminalDeliveryState(target.state)) return;
+    const bounded = Math.max(target.bytesDone, Math.min(item.size, uploadedBytes));
+    const record = this.history.find(entry =>
+      entry.kind === 'file' && entry.originId === originHex,
+    )?.deliveryPeers?.[peerId];
+    if (bounded <= (record?.bytesDone ?? 0)) return;
+    this.updateShareTargetHistoryBytes(originHex, peerId, bounded);
+    const ledger = this.transferLedger;
+    // Derive the transfer ids from the durable projection instead of the
+    // process-local plan index: after a restart pendingLedgerTargets is empty
+    // and resumed per-target progress would otherwise never be accounted.
+    const transfers = ledger?.available ? this.ledgerTransferIdsFor(originHex, peerId) : [];
+    if (ledger && transfers.length > 0) {
+      const peerBytes = encodeBase64(fromHex(peerId));
+      const now = Date.now();
+      void Promise.all(transfers.map(transferId =>
+        ledger.updateTargetProgress(transferId, peerBytes, bounded, now).catch(() => false),
+      )).then(() => this.refreshFileTransfers().catch(() => undefined));
     }
-    const bounded = Math.max(target.transferredBytes, Math.min(target.size, uploadedBytes));
-    if (target.state === 'sending' && target.transferredBytes === bounded) return;
-    this.shareTransfer = {
-      ...current,
-      targets: current.targets!.map(candidate =>
-        candidate.peerId === peerId
-          ? {...candidate, state: 'sending', transferredBytes: bounded}
-          : candidate,
-      ),
-    };
   }
 
-  /**
-   * Count one failed attempt for every still-pending recipient separately.
-   * A device that used its own retry budget becomes failed; peers that still
-   * have budget keep their independent counters and backoff schedules.
-   */
-  private advancePendingFileRetries(originHex: string): {
-    remaining: number;
-    delayMs: number;
-    exhausted: number;
-  } {
-    const limit = this.settings.fileRetryCount;
+  /** Keep the history-facing delivery model on the same byte truth as the live card and ledger. */
+  private updateShareTargetHistoryBytes(originHex: string, peerId: string, bytes: number): void {
     let changed = false;
-    let delayMs = Number.POSITIVE_INFINITY;
-    let exhausted = 0;
-    let remaining = 0;
     this.history = this.history.map(entry => {
-      if (
-        entry.kind !== 'file' ||
-        entry.originId !== originHex ||
-        !entry.deliveryPeers
-      ) {
+      if (entry.kind !== 'file' || entry.originId !== originHex || !entry.deliveryPeers?.[peerId]) {
         return entry;
       }
-      const peers = {...entry.deliveryPeers};
-      let peersChanged = false;
-      for (const [peerId, record] of Object.entries(peers)) {
-        if (record.state !== 'pending') continue;
-        const retryCount = (record.retryCount ?? 0) + 1;
-        if (retryCount > limit) {
-          peers[peerId] = {
-            ...record, state: 'failed', reason: 'retry_limit', retryCount: limit,
-          };
-          exhausted += 1;
-        } else {
-          peers[peerId] = {...record, retryCount};
-          delayMs = Math.min(delayMs, shareRetryDelayMs(retryCount - 1));
-          remaining += 1;
-        }
-        peersChanged = true;
-      }
-      if (!peersChanged) return entry;
+      const current = entry.deliveryPeers[peerId];
+      const bounded = Math.max(0, Math.min(entry.size ?? bytes, bytes));
+      if ((current.bytesDone ?? 0) >= bounded) return entry;
       changed = true;
-      const aggregate = aggregateDelivery(peers);
-      return {
-        ...entry,
-        deliveryPeers: peers,
-        deliveryState: aggregate.state,
-        deliveryReason: aggregate.reason,
-        deliveryUpdatedAtMs: Date.now(),
-      };
+      const peers = {...entry.deliveryPeers, [peerId]: {...current, bytesDone: bounded}};
+      return {...entry, deliveryPeers: peers};
     });
     if (changed) {
-      this.syncShareTransferTargets(originHex);
-      void this.persistHistory();
+      this.emit();
     }
-    return {
-      remaining,
-      delayMs: Number.isFinite(delayMs) ? delayMs : 0,
-      exhausted,
-    };
   }
 
   private ensureServerUploadState(
@@ -7699,66 +8773,128 @@ export class MobileRuntime {
   }
 
   private setServerUploadProgress(
-    state: NonNullable<HistoryEntry['serverUpload']>,
-    size: number,
+    _state: NonNullable<HistoryEntry['serverUpload']>,
+    _size: number,
   ): void {
-    const current = this.shareTransfer;
-    if (!current) return;
-    this.shareTransfer = {
-      ...current,
-      serverUpload: {
-        uploadedBytes: state.uploadedBytes,
-        size,
-        phase: state.uploadedBytes >= size ? 'waiting' : 'uploading',
-      },
-    };
+    // Upload progress lives on the durable transfer row; the ledger projection
+    // is the only UI source (no separate in-memory share card).
   }
 
-  private scheduleShareRetry(delayMs: number, ownerId?: string): void {
-    if (this.shareRetryTimer !== null) clearTimeout(this.shareRetryTimer);
-    this.shareRetryAt = Date.now() + delayMs;
-    this.shareRetryOwnerId = ownerId ?? null;
-    this.shareRetryTimer = setTimeout(() => {
-      this.shareRetryTimer = null;
-      this.shareRetryAt = 0;
-      this.shareRetryOwnerId = null;
-      void this.drainPendingShares();
-    }, delayMs);
-  }
-
-  private clearShareRetry(): void {
-    if (this.shareRetryTimer !== null) clearTimeout(this.shareRetryTimer);
-    this.shareRetryTimer = null;
-    this.shareRetryAt = 0;
-    this.shareRetryOwnerId = null;
-  }
-
-  private clearShareTransfer(itemID?: string): void {
-    if (!this.shareTransfer || (itemID && this.shareTransfer.id !== itemID)) return;
+  private clearShareTransfer(_itemID?: string): void {
     for (const controller of this.sharePeerAborts.values()) controller.abort();
     this.sharePeerAborts.clear();
-    this.shareTransfer = null;
+    this.activeShareOriginHex = null;
     this.emit();
   }
 
-  /** Ask the active shared-file upload to stop. The queued item is discarded. */
+  /** Cancel one logical file item (or everything active when no key is given). */
+  cancelFileTransfer(itemKey?: string): void {
+    const ledger = this.transferLedger;
+    const wanted = itemKey?.toLowerCase();
+    const items = this.fileTransfers.filter(item => item.direction === 'out' &&
+      (!wanted || item.originId === wanted || item.transferId === wanted ||
+        item.transferIds.includes(wanted)));
+    const now = Date.now();
+    const writes: Promise<boolean>[] = [];
+    for (const item of items) {
+      for (const target of item.targets) {
+        if (isTerminalDeliveryState(target.state)) continue;
+        const peer = encodeBase64(fromHex(target.peerId));
+        for (const transferId of target.transferIds) {
+          if (ledger?.available) {
+            writes.push(ledger.setTargetState(
+              encodeBase64(fromHex(transferId)), peer, 'cancelled', 'cancelled', now,
+            ).catch(() => false));
+          }
+        }
+        this.sharePeerAborts.get(target.peerId)?.abort();
+      }
+      if (!itemKey || item.originId === wanted || item.transferId === wanted) {
+        if (this.activeShareOriginHex === item.originId) this.shareAbort?.abort();
+      }
+    }
+    void Promise.all(writes).then(async () => {
+      if (writes.length > 0) await this.settleTerminalLedgerTransfers().catch(() => undefined);
+      await this.refreshFileTransfers().catch(() => undefined);
+    });
+    this.emit();
+  }
+
+  /** Cancels the active outgoing file share; kept as a compatibility alias. */
   cancelShareTransfer(): void {
-    if (!this.shareAbort || !this.shareTransfer) return;
-    this.shareAbort.abort();
-    this.shareTransfer = {...this.shareTransfer, cancelling: true};
+    if (this.activeShareOriginHex) this.cancelFileTransfer(this.activeShareOriginHex);
+    else this.cancelFileTransfer();
+  }
+
+  /** Cancel only this recipient; other targets in the same transfer continue. */
+  cancelFileTarget(transferIdOrOrigin: string, peerId: string): void {
+    const ledger = this.transferLedger;
+    const wanted = transferIdOrOrigin.toLowerCase();
+    const item = this.fileTransfers.find(candidate =>
+      candidate.direction === 'out' &&
+      (candidate.originId === wanted || candidate.transferIds.includes(wanted)));
+    if (!item) return;
+    const target = item.targets.find(candidate => candidate.peerId === peerId);
+    if (!target || isTerminalDeliveryState(target.state)) return;
+    const peer = encodeBase64(fromHex(peerId));
+    const now = Date.now();
+    const writes: Promise<boolean>[] = [];
+    for (const transferId of target.transferIds) {
+      if (ledger?.available) {
+        writes.push(ledger.setTargetState(
+          encodeBase64(fromHex(transferId)), peer, 'cancelled', 'cancelled', now,
+        ).catch(() => false));
+      }
+    }
+    this.sharePeerAborts.get(peerId)?.abort();
+    void Promise.all(writes).then(async () => {
+      if (writes.length > 0) await this.settleTerminalLedgerTransfers().catch(() => undefined);
+      await this.refreshFileTransfers().catch(() => undefined);
+    });
     this.emit();
   }
 
-  /** Cancel only this recipient; other targets in the same share continue. */
+  /** Kept as a compatibility alias for the previous in-memory UI action. */
   cancelShareTarget(transferId: string, peerId: string): void {
-    const current = this.shareTransfer;
-    if (!current || current.id !== transferId) return;
-    const target = current.targets?.find(candidate => candidate.peerId === peerId);
-    if (!target || (target.state !== 'pending' && target.state !== 'sending')) return;
-    const originHex = this.shareOrigins[transferId];
-    if (!originHex) return;
-    this.setSharedFilePeerDelivery(originHex, peerId, 'rejected', 'cancelled');
-    this.sharePeerAborts.get(peerId)?.abort();
+    this.cancelFileTarget(transferId, peerId);
+  }
+
+  /**
+   * Manually retry one failed recipient. Mirrors the desktop RetryFileTarget:
+   * the target is reset to a fresh pending attempt (retry counter and route
+   * cleared) and the normal due-target router re-runs LAN-first/hub selection
+   * with the same transfer_id/manifest/file_key/chunks.
+   */
+  async retryFileTarget(transferIdOrOrigin: string, peerId: string): Promise<boolean> {
+    const ledger = this.transferLedger;
+    if (!ledger?.available) return false;
+    const wanted = transferIdOrOrigin.toLowerCase();
+    const item = this.fileTransfers.find(candidate =>
+      candidate.direction === 'out' &&
+      (candidate.originId === wanted || candidate.transferIds.includes(wanted)));
+    if (!item) return false;
+    const target = item.targets.find(candidate => candidate.peerId === peerId);
+    if (!target || target.state !== 'failed') return false;
+    const peer = encodeBase64(fromHex(peerId));
+    const now = Date.now();
+    let reset = false;
+    for (const transferIdHex of target.transferIds) {
+      const transferId = encodeBase64(fromHex(transferIdHex));
+      const changed = await ledger.resetTargetManual(transferId, peer, now).catch(() => false);
+      if (!changed) continue;
+      reset = true;
+      const row = await ledger.getTransfer(transferId).catch(() => null);
+      if (row && row.direction === 'out') {
+        await ledger.saveTransfer({
+          ...row, state: 'active', updatedAtMs: now, error: undefined,
+        }).catch(() => undefined);
+      }
+    }
+    if (!reset) return false;
+    await this.refreshFileTransfers().catch(() => undefined);
+    this.emit();
+    await this.resumeLedgerOutgoingTransfers(this.session, true);
+    return true;
   }
 
   /** Decline one incoming file on the device that is receiving it. */
@@ -7770,7 +8906,23 @@ export class MobileRuntime {
     for (const direct of this.directSessions) sessions.add(direct);
     for (const session of sessions) {
       try {
-        if (await session.declineIncomingFile(transferId)) return true;
+        if (await session.declineIncomingFile(transferId)) {
+          const contentId = this.incomingFileContentIds.get(id) ??
+            this.history.find(entry => entry.id === id)?.contentId;
+          if (contentId) {
+            this.declinedFileContentIds.add(contentId.toLowerCase());
+            if (this.declinedFileContentIds.size > 500) {
+              this.declinedFileContentIds = new Set(
+                [...this.declinedFileContentIds].slice(-500),
+              );
+            }
+            await AsyncStorage.setItem(
+              DECLINED_FILE_CONTENTS_KEY,
+              JSON.stringify([...this.declinedFileContentIds]),
+            ).catch(() => undefined);
+          }
+          return true;
+        }
       } catch (error) {
         console.warn('[necto] decline incoming file failed', error);
       }
@@ -7824,6 +8976,12 @@ export class MobileRuntime {
     if (offset !== item.size) throw new Error(t('services:runtime.couldnt-read-the-shared-file-completely-please-share-it-again'));
   }
 
+  private async sharedFileContentId(item: PendingShare): Promise<Uint8Array> {
+    const hasher = blobIdHasher();
+    for await (const chunk of this.readSharedFileChunks(item)) hasher.update(chunk);
+    return hasher.digest();
+  }
+
   private nativeFileEncoderAvailable(): boolean {
     return Boolean(
       nectoNative?.prepareSharedFile &&
@@ -7849,6 +9007,7 @@ export class MobileRuntime {
     options?: {
       originId?: Uint8Array;
       contentId?: Uint8Array;
+      fileKey?: Uint8Array;
       groupId?: Uint8Array;
       serverUpload?: HistoryEntry['serverUpload'];
       fileUploadIdentity?: {transferId: Uint8Array; createdAtMs: number};
@@ -7877,9 +9036,9 @@ export class MobileRuntime {
         size: parsed.size,
       };
     };
-    return session.sendPreparedFile(async ({transferId, epoch: _epoch, groupKey}) => {
+    return session.sendPreparedFile(async ({transferId, epoch: _epoch, groupKey, fileKey, contentId}) => {
       const prepared = await native.prepareSharedFile!(
-        item.id, encodeBase64(groupKey), encodeBase64(transferId),
+        item.id, encodeBase64(fileKey), encodeBase64(contentId), encodeBase64(transferId),
       );
       return {
         size: prepared.size,
@@ -7909,7 +9068,8 @@ export class MobileRuntime {
           }
           const raw = await native.prepareSharedFileManifest(
             item.id,
-            encodeBase64(groupKey),
+            encodeBase64(fileKey),
+            encodeBase64(contentId),
             encodeBase64(transferId),
             meta.name,
             meta.mime ?? '',
@@ -7962,7 +9122,9 @@ export class MobileRuntime {
       ...(recipients ? {recipients} : {}),
       ...(options?.originId ? {originId: options.originId} : {}),
       ...(options?.contentId ? {contentId: options.contentId} : {}),
+      ...(options?.fileKey ? {fileKey: options.fileKey} : {}),
       ...(options?.groupId ? {groupId: options.groupId} : {}),
+      onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished,
       ...(options?.serverUpload ? {
         transferId: fromHex(options.serverUpload.transferId),
         fileCreatedAtMs: options.serverUpload.createdAtMs,
@@ -7979,7 +9141,6 @@ export class MobileRuntime {
   async drainPendingShares(): Promise<void> {
     if (this.drainingShares || !nectoNative || !this.binding || !this.hasActiveGroup() || this.paused) return;
     const online = Boolean(this.session && this.phase === 'online');
-    if (!online && Date.now() < this.shareRetryAt) return;
     this.drainingShares = true;
     try {
       for (;;) {
@@ -8000,9 +9161,10 @@ export class MobileRuntime {
             shareController = controller;
             this.shareAbort = controller;
             const fileOriginId = this.shareOriginFor(item.id);
+            const fileKey = secureRandomBytes(32);
             const fileOriginHex = toHex(fileOriginId);
             sharedFileOriginHex = fileOriginHex;
-            this.beginShareTransfer(item, fileOriginHex);
+            this.activeShareOriginHex = fileOriginHex;
             this.rememberSharedFile(item, fileOriginHex, 'pending');
             this.initializeSharedFileDelivery(fileOriginHex);
             let fileBytes: Uint8Array | null = null;
@@ -8011,7 +9173,7 @@ export class MobileRuntime {
             let filePartialFailure = false;
             try {
               const onBytesProgress = (uploadedBytes: number) =>
-                this.updateShareTransfer(item.id, uploadedBytes);
+                this.updateFileTransferProgress(fileOriginHex, uploadedBytes);
               const onPeerResult: (
                 peer: DevicePeerRecord,
                 state: 'delivered' | 'pending' | 'rejected',
@@ -8067,6 +9229,12 @@ export class MobileRuntime {
                   )?.contentId;
                   if (knownContentId) primaryContentId = fromHex(knownContentId);
                 }
+                // content_id is the stable plaintext BLAKE3 item identity, not
+                // a per-attempt nonce. Compute it before any prepared/stream
+                // send so a LAN failure and retry reuse exactly the same id.
+                if (!primaryContentId) {
+                  primaryContentId = await this.sharedFileContentId(item);
+                }
                 const allAllowedFilePeers = allPeers.filter(peer =>
                   this.peerAllowsSend(toHex(peer.deviceId), ContentType.File));
                 const allowedPeers = (primaryGroup ? this.groupPeers(primaryGroup) : allPeers)
@@ -8092,6 +9260,7 @@ export class MobileRuntime {
                         peers: allowedPeers, originId: fileOriginId,
                         preparedItem: nativeDirect ? item : undefined,
                         contentId: primaryContentId ?? undefined,
+                        fileKey,
                         onPeerStart,
                         onPeerBytesProgress,
                         onPeerResult,
@@ -8166,22 +9335,28 @@ export class MobileRuntime {
                     }
                     onBytesProgress(uploadedBytes);
                   };
-                  const result = this.nativeFileEncoderAvailable()
-                    ? await this.sendSharedFileNatively(
+                  const result = await this.withOutgoingSlot(async () => this.nativeFileEncoderAvailable()
+                    ? this.sendSharedFileNatively(
                         session, item, name, hubBytesProgress, controller.signal, recipients, {
                           originId: fileOriginId,
+                          fileKey,
+                          contentId: primaryContentId ?? undefined,
                           ...(serverUpload ? {serverUpload} : {}),
                         },
                       )
-                    : nectoNative.readSharedFileChunk && item.size > 0
-                    ? await session.sendFileStream(this.readSharedFileChunks(item), item.size, name, {
+                    : nectoNative?.readSharedFileChunk && item.size > 0
+                    ? session.sendFileStream(this.readSharedFileChunks(item), item.size, name, {
                         mime: item.mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, onBytesProgress: hubBytesProgress,
-                        signal: controller.signal, originId: fileOriginId, ...(recipients ? {recipients} : {}),
+                        signal: controller.signal, originId: fileOriginId, fileKey,
+                        contentId: primaryContentId ?? undefined,
+                        onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished, ...(recipients ? {recipients} : {}),
                       })
-                    : await session.sendFile(await this.readSharedFileBytes(item), name, {
+                    : session.sendFile(await this.readSharedFileBytes(item), name, {
                         mime: item.mime, timeoutMs: SHARED_FILE_TIMEOUT_MS, onBytesProgress: hubBytesProgress,
-                        signal: controller.signal, originId: fileOriginId, ...(recipients ? {recipients} : {}),
-                      });
+                        signal: controller.signal, originId: fileOriginId, fileKey,
+                        contentId: primaryContentId ?? undefined,
+                        onFilePlanned: this.onFilePlanned, onFileFinished: this.onFileFinished, ...(recipients ? {recipients} : {}),
+                      }));
                   if (controller.signal.aborted) throw new Error('device: file transfer cancelled');
                   primaryContentId = result.blobId;
                   if (failedPeers) {
@@ -8217,16 +9392,17 @@ export class MobileRuntime {
                     fileBytes = await this.readSharedFileBytes(item);
                   }
                   const contentId = primaryContentId ?? (fileBytes ? blobId(fileBytes) : null);
-                  for (const group of extraGroups) {
+                  await Promise.all(extraGroups.map(async (group) => {
                     const peers = this.groupPeers(group).filter(peer =>
                       this.peerAllowsSend(toHex(peer.deviceId), ContentType.File) &&
                       this.sharePeerNeedsSend(fileOriginHex, toHex(peer.deviceId)));
-                    if (peers.length === 0) continue;
+                    if (peers.length === 0) return;
                     try {
                       const copy = await this.sendFileToLANPeers(
                         fileBytes, name, item.mime, onBytesProgress, controller.signal, {
                           peers, groupId: decodeBase64(group.id), originId: fileOriginId,
                           contentId: contentId ?? undefined, recordHistory: false,
+                          fileKey,
                           preparedItem: nativeDirect ? item : undefined,
                           onPeerStart,
                           onPeerBytesProgress,
@@ -8243,11 +9419,11 @@ export class MobileRuntime {
                       }
                     } catch (copyError) {
                       if (controller.signal.aborted) throw copyError;
-                      if (isShareTargetCancelled(copyError)) continue;
+                      if (isShareTargetCancelled(copyError)) return;
                       filePartialFailure = true;
                       console.warn('[necto] extra group file fan-out failed', copyError);
                     }
-                  }
+                  }));
                 }
                 if (filePartialFailure) {
                   throw new Error(t('services:runtime.some-devices-havent-received-the-file-copies-yet-try-again-later'));
@@ -8272,19 +9448,24 @@ export class MobileRuntime {
                   ? null
                   : await this.readSharedFileBytes(item);
                 let contentId = bytes ? blobId(bytes) : null;
+                // Local-only / offline fan-out still uses prepared or stream
+                // sending. It must carry the same full-plaintext content_id
+                // instead of letting the lower layer invent one.
+                if (!contentId) contentId = await this.sharedFileContentId(item);
                 let recorded = !hasPendingPeer;
                 let failedGroups = 0;
                 let terminalError: unknown;
-                for (const group of this.activeGroups()) {
+                await Promise.all(this.activeGroups().map(async (group) => {
                   const peers = this.groupPeers(group).filter(peer =>
                     this.peerAllowsSend(toHex(peer.deviceId), ContentType.File) &&
                     this.sharePeerNeedsSend(fileOriginHex, toHex(peer.deviceId)));
-                  if (peers.length === 0) continue;
+                  if (peers.length === 0) return;
                   try {
                     const sent = await this.sendFileToLANPeers(
                       bytes, name, item.mime, onBytesProgress, controller.signal, {
                         peers, groupId: decodeBase64(group.id), originId: fileOriginId,
                         contentId: contentId ?? undefined,
+                        fileKey,
                         preparedItem: nativeDirect ? item : undefined,
                         recordHistory: !recorded,
                         onPeerStart,
@@ -8308,7 +9489,7 @@ export class MobileRuntime {
                     if (controller.signal.aborted) throw copyError;
                     if (isShareTargetCancelled(copyError)) {
                       if (!this.hasPendingShareTargets(fileOriginHex)) recorded = true;
-                      continue;
+                      return;
                     }
                     if (isTerminalFileRejection(copyError)) {
                       if (!recorded) terminalError ??= copyError;
@@ -8317,7 +9498,7 @@ export class MobileRuntime {
                     }
                     console.warn('[necto] local file fan-out failed', copyError);
                   }
-                }
+                }));
                 if (!recorded) {
                   if (terminalError !== undefined) throw terminalError;
                   throw new Error(t(LAN_UNAVAILABLE_MESSAGE));
@@ -8329,16 +9510,15 @@ export class MobileRuntime {
               this.rememberSharedFile(item, fileOriginHex, 'delivered');
             } finally {
               if (this.shareAbort === controller) this.shareAbort = null;
+              this.activeShareOriginHex = null;
               this.clearShareTransfer(item.id);
             }
           }
-          this.clearShareRetry();
           await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
           this.forgetShareOrigin(item.id);
         } catch (error) {
           if (shareController?.signal.aborted) {
-            this.clearShareRetry();
-            await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
+              await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
             this.forgetShareOrigin(item.id);
             if (sharedFileOriginHex) {
               this.forgetPendingSharedFileHistory(sharedFileOriginHex);
@@ -8347,7 +9527,6 @@ export class MobileRuntime {
             this.emit();
             break;
           }
-          this.clearShareRetry();
           const offlineNow = !(this.session && this.phase === 'online');
           const terminal = isTerminalFileRejection(error);
           if (terminal && sharedFileOriginHex) {
@@ -8368,23 +9547,24 @@ export class MobileRuntime {
             }
           }
           const canRequeue = Boolean(nectoNative.requeuePendingShare);
-          const retryInfo = item.kind === 'file' && sharedFileOriginHex
-            ? this.advancePendingFileRetries(sharedFileOriginHex)
-            : {remaining: 0, delayMs: 0, exhausted: 0};
-          const retryFile = item.kind === 'file' && retryInfo.remaining > 0 && canRequeue;
+          const ledgerRetry = item.kind === 'file' && !terminal &&
+            sharedFileOriginHex !== null
+            ? await this.scheduleLedgerFileRetry(sharedFileOriginHex, error)
+            : false;
           const retryText = item.kind === 'text' && !terminal && offlineNow && canRequeue;
-          if (retryFile || retryText) {
-            if (sharedFileOriginHex) {
-              this.rememberSharedFile(item, sharedFileOriginHex, 'pending');
-            }
-            await nectoNative.requeuePendingShare!(item).catch(() => undefined);
-            this.scheduleShareRetry(
-              retryFile ? retryInfo.delayMs : 30_000,
-              item.id,
+          if (ledgerRetry && sharedFileOriginHex) {
+            this.setPairingOutcome(
+              'danger',
+              t('services:runtime.some-devices-are-temporarily-unreachable-the-file-is-kept-the-re'),
             );
-            this.setPairingOutcome('danger', retryFile && !offlineNow
-              ? t('services:runtime.some-devices-are-temporarily-unreachable-the-file-is-kept-the-re')
-              : t(SHARE_OFFLINE_MESSAGE));
+            this.emit();
+            await nectoNative.deleteSharedFile(item.id).catch(() => undefined);
+            this.forgetShareOrigin(item.id);
+            break;
+          }
+          if (retryText) {
+            await nectoNative.requeuePendingShare!(item).catch(() => undefined);
+            this.setPairingOutcome('danger', t(SHARE_OFFLINE_MESSAGE));
             this.emit();
             break;
           }
@@ -8396,9 +9576,13 @@ export class MobileRuntime {
             this.rememberSharedFile(item, sharedFileOriginHex, 'failed');
           }
           const retryLimit = this.settings.fileRetryCount;
+          const exhaustedNow = item.kind === 'file' && !terminal &&
+            Boolean(this.fileTransfers.find(candidate =>
+              candidate.originId === sharedFileOriginHex)?.targets.some(target =>
+              target.state === 'failed' && target.reason === 'retry_limit'));
           this.setPairingOutcome(
             'danger',
-            retryInfo.exhausted > 0 && !terminal
+            exhaustedNow
               ? t('services:runtime.file-share-retry-limit-reached', {
                   0: retryLimit,
                 })

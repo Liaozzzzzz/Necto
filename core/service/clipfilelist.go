@@ -173,20 +173,35 @@ func (s *Service) PublishCapturedFileList(ctx context.Context, paths []string) (
 			baseClip = clip
 		}
 	}
+	// Lazy receivers publish the descriptor first: they must see the file-list
+	// ClipPut before the companion FileOffer so they can defer acceptance until
+	// the user pastes. Non-lazy receivers need the encrypted FileOffer (which
+	// carries file_key) first so their receiver can be rebuilt from the
+	// manifest and the protected key store.
+	sendOffers := func() error {
+		for _, gp := range groupLists {
+			for _, p := range gp.offers {
+				if err := s.sendFileEnvelopeToGroup(ctx, gp.gc.ID, p.recipients, protocol.MsgFileOffer,
+					p.body, "file", p.transferID); err != nil {
+					s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if !s.lazyFileClipboard {
+		if err := sendOffers(); err != nil {
+			return zero, err
+		}
+	}
 	if err := s.publishClipVariants(ctx, ev, u[:], baseClip, variants); err != nil {
 		failAll()
 		return zero, err
 	}
-	// Publish the descriptor first. Lazy receivers must see the file-list
-	// ClipPut before the companion FileOffer so they can defer acceptance
-	// until the user pastes instead of triggering an eager download.
-	for _, gp := range groupLists {
-		for _, p := range gp.offers {
-			if err := s.sendFileEnvelopeToGroup(ctx, gp.gc.ID, p.recipients, protocol.MsgFileOffer,
-				p.body, "file", p.transferID); err != nil {
-				s.finishOutgoingTransfer(ctx, hex.EncodeToString(p.transferID), localstore.TransferFailed, nil, nil, err)
-				return zero, err
-			}
+	if s.lazyFileClipboard {
+		if err := sendOffers(); err != nil {
+			return zero, err
 		}
 	}
 	return ev, nil
@@ -268,6 +283,11 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 			if err != nil {
 				return s.failPendingFileList(ctx, p, "invalid file-list entry")
 			}
+			offer.ContentID = append([]byte(nil), entry.BlobID...)
+			offer, err = s.withStoredFileKey(ctx, entry.TransferID, offer)
+			if err != nil {
+				return s.failPendingFileList(ctx, p, "file key unavailable")
+			}
 			groupKey, keyErr := s.keys.GroupKey(env.GroupID, env.Epoch)
 			if keyErr != nil {
 				return s.failPendingFileList(ctx, p, "group key unavailable")
@@ -283,7 +303,7 @@ func (s *Service) handleFileListClip(ctx context.Context, client hubClient, env 
 			if _, err := r.HandleOffer(offer); err != nil {
 				return s.failPendingFileList(ctx, p, "invalid file-list manifest")
 			}
-			offerBytes, _ := offer.Encode()
+			offerBytes, _ := persistedOfferBody(offer)
 			state = &incomingFile{
 				receiver: r, sender: append([]byte(nil), env.Sender...),
 				transferID: append([]byte(nil), entry.TransferID...),

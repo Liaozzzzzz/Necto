@@ -727,8 +727,10 @@ func (a *DesktopApp) SetPeerSyncControl(deviceID string, sendEnabled, receiveEna
 
 // SendFiles sends local files through the active sync service. The service
 // creates one group-scoped copy per active group (shared origin_id, distinct
-// transfer/manifest ids); the LAN worker delivers pending copies over direct
-// LAN sessions when available without suppressing their hub siblings.
+// transfer/manifest ids), then routes each target LAN-first with the same
+// transfer's hub fallback. NOTE: unlike the App's background share queue this
+// Wails call waits for the whole fan-out (SendFileTo's Phase 2 wg.Wait): the
+// call returns only after every copy's LAN attempt/hub offer has finished.
 func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) {
 	results := make([]desktopTransferResult, 0, len(paths))
 	rt := a.syncRT.Load()
@@ -740,7 +742,13 @@ func (a *DesktopApp) SendFiles(paths []string) ([]desktopTransferResult, error) 
 		if path == "" {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// A single SendFileTo call persists every group copy and may perform a
+		// full LAN transfer for the first copy before it reaches the next
+		// group. It is not a request-latency operation: the 30s cap used to
+		// cancel multi-group fanout mid-file, leaving later groups without a
+		// target and the in-flight target stuck in sending. Stage-level
+		// timeouts (dial/accept/chunk) already bound network waits.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		id, err := rt.service.SendFileTo(ctx, path, nil)
 		cancel()
 		if err != nil {

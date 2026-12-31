@@ -34,6 +34,10 @@ export function ChooseFilesToSend() {
   return window['go']['main']['DesktopApp']['ChooseFilesToSend']();
 }
 
+export function CleanupStorage() {
+  return window['go']['main']['DesktopApp']['CleanupStorage']();
+}
+
 export function ClearHistory() {
   return window['go']['main']['DesktopApp']['ClearHistory']();
 }
@@ -108,6 +112,10 @@ export function GetPendingNotifications() {
 
 export function GetSettings() {
   return window['go']['main']['DesktopApp']['GetSettings']();
+}
+
+export function GetSpoolStatus() {
+  return window['go']['main']['DesktopApp']['GetSpoolStatus']();
 }
 
 export function GetStatus() {
@@ -244,4 +252,8 @@ export function UpdateLanSettings(arg1) {
 
 export function UpdateSettings(arg1) {
   return window['go']['main']['DesktopApp']['UpdateSettings'](arg1);
+}
+
+export function UpdateSpoolSettings(arg1, arg2) {
+  return window['go']['main']['DesktopApp']['UpdateSpoolSettings'](arg1, arg2);
 }

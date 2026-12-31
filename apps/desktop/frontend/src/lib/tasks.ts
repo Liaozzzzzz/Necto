@@ -139,7 +139,6 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
       const targets = item.targets ?? [];
       if (targets.length > 0) {
         for (const target of targets) {
-          const singleTarget = targets.length === 1;
           const retryCount = target.retry_count ?? 0;
           tasks.push({
             key: `file:${item.transfer_id}:${target.peer_id}`,
@@ -156,9 +155,7 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
             retryCount,
             retryLimit,
             size: item.size_bytes,
-            ...(singleTarget && item.bytes_done !== undefined
-              ? { transferredBytes: item.bytes_done }
-              : {}),
+            ...(target.bytes_done !== undefined ? {transferredBytes: target.bytes_done} : {}),
             updatedAtMs: target.updated_at_ms || item.updated_at_ms,
           });
         }

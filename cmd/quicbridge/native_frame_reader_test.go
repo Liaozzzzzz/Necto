@@ -69,10 +69,11 @@ func TestNativeFrameReaderBuffersMultipleFrames(t *testing.T) {
 
 func TestNativeFrameOutcomeStagesMatchingBlobChunk(t *testing.T) {
 	recvKey := bytes.Repeat([]byte{0x41}, 32)
-	groupKey := bytes.Repeat([]byte{0x42}, 32)
+	fileKey := bytes.Repeat([]byte{0x42}, 32)
+	contentID := bytes.Repeat([]byte{0x45}, 32)
 	transferID := bytes.Repeat([]byte{0x43}, 16)
 	data := bytes.Repeat([]byte{0x44}, 4096)
-	sealed, err := chunk.Seal(groupKey, transferID, 0, 0, data)
+	sealed, err := chunk.Seal(fileKey, contentID, 0, 0, data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +93,9 @@ func TestNativeFrameOutcomeStagesMatchingBlobChunk(t *testing.T) {
 	raw, err := receiveFiles.open(
 		t.TempDir(),
 		base64.StdEncoding.EncodeToString(transferID),
-		base64.StdEncoding.EncodeToString(groupKey),
 		base64.StdEncoding.EncodeToString(manifestBytes),
+		base64.StdEncoding.EncodeToString(fileKey),
+		base64.StdEncoding.EncodeToString(contentID),
 	)
 	if err != nil {
 		t.Fatal(err)

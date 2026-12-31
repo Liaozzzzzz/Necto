@@ -23,6 +23,7 @@ import type {
   HistoryEvent,
   HistoryQuery,
   SettingsUpdate,
+  SpoolReport,
 } from "./types";
 import { t } from "../i18n";
 
@@ -55,6 +56,7 @@ export interface WailsDesktopBindings {
   ResumeReconnect(): Promise<DesktopStatus>;
   GetSettings(): Promise<DesktopSettings>;
   UpdateSettings(input: SettingsUpdate): Promise<DesktopSettings>;
+  CleanupStorage(): Promise<SpoolReport>;
   ChooseDownloadDirectory(): Promise<string>;
   GetDevices(): Promise<DesktopDevice[]>;
   SetPeerPermissions(deviceID: string, sendMask: number, receiveMask: number): Promise<DesktopPeerPermissions>;
@@ -247,6 +249,9 @@ export const desktop = {
   },
   updateSettings(input: SettingsUpdate): Promise<DesktopSettings> {
     return bindings().UpdateSettings(input);
+  },
+  cleanupSpool(): Promise<SpoolReport> {
+    return bindings().CleanupStorage();
   },
   chooseDownloadDirectory(): Promise<string> {
     return bindings().ChooseDownloadDirectory();

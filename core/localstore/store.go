@@ -34,7 +34,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const schemaVersion = 1
+const schemaVersion = 4
 
 // ErrNotFound is returned when an event does not exist.
 var ErrNotFound = errors.New("localstore: not found")

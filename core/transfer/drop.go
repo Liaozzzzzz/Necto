@@ -3,6 +3,7 @@ package transfer
 import (
 	"bytes"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -70,7 +71,7 @@ type DropOptions struct {
 	TTLMs       uint64
 	KeepSeed    bool
 	// Mode selects the chunk addressing scheme: ModeDrop keeps the per-drop
-	// AEAD AAD (transfer/index/offset), while ModeSync and ModeBackup use
+	// AEAD AAD (content_id/index/offset), while ModeSync and ModeBackup use
 	// content-addressed chunks so unchanged regions are reusable across file
 	// versions and across peers. Zero is ModeDrop.
 	Mode Mode
@@ -82,6 +83,13 @@ type DropOptions struct {
 	FileHash []byte
 	Vector   []byte
 	MtimeMs  int64
+	// FileKey is the random 32-byte file-item key for ModeDrop. All group
+	// copies of one item must pass the same key. Nil generates a fresh key.
+	FileKey []byte
+	// ContentID is the stable plaintext item hash (the full-file BLAKE3).
+	// ModeDrop requires it for the chunk AAD; PrepareFile/PrepareDrop compute
+	// it before sealing when it is omitted.
+	ContentID []byte
 }
 
 // PreparedDrop is a fully chunked, encrypted and sealed local seed. Offer is
@@ -159,6 +167,45 @@ func (p PreparedDrop) ManifestOffer() (FileOffer, error) {
 	return o, nil
 }
 
+// ForGroupCopy derives another group's transfer copy from one prepared file
+// item. Chunk ciphertext, CID, chunk ids and the file key are shared; only the
+// transfer id and the group-scoped manifest epoch/metadata change. This is the
+// operation that makes multi-group fan-out avoid re-chunking and re-encryption.
+func (p PreparedDrop) ForGroupCopy(transferID []byte, epoch uint32) (PreparedDrop, error) {
+	if len(transferID) != ids.TransferIDSize {
+		return PreparedDrop{}, fmt.Errorf("%w: group copy transfer_id is %d bytes", ErrBadTransfer, len(transferID))
+	}
+	m := cloneManifest(p.Manifest)
+	m.Epoch = epoch
+	manifestBytes, err := m.Encode()
+	if err != nil {
+		return PreparedDrop{}, err
+	}
+	if len(manifestBytes) > MaxManifestBytes {
+		return PreparedDrop{}, fmt.Errorf("%w: manifest is %d bytes (max %d)", ErrManifestTooLarge, len(manifestBytes), MaxManifestBytes)
+	}
+	offer := cloneOffer(p.Offer)
+	offer.TransferID = append([]byte(nil), transferID...)
+	offer.ManifestDigest = ids.ManifestID(manifestBytes)
+	offer.Compress = m.Compress
+	offer.Size = m.Size
+	offer.Name = m.Name
+	offer.ChunkCount = uint32(len(m.Chunks))
+	if p.Offer.Manifest != nil {
+		offer.Manifest = append([]byte(nil), manifestBytes...)
+	}
+	if p.Offer.Chunks != nil {
+		offer.Chunks = cloneChunkRefs(m.Chunks)
+	}
+	if err := offer.Validate(); err != nil {
+		return PreparedDrop{}, err
+	}
+	return PreparedDrop{
+		Offer: offer, Manifest: m, ManifestBytes: manifestBytes,
+		BlobID: append([]byte(nil), p.BlobID...), store: p.store,
+	}, nil
+}
+
 // FramesFor returns the encrypted chunk frames not already listed in
 // accept.Have, in manifest order. Rejected accepts produce no frames. The
 // caller assigns each frame to its own BLOB_CHUNK frame (or WSS message).
@@ -223,6 +270,22 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 	if len(opts.GroupKey) != crypto.KeySize {
 		return out, fmt.Errorf("%w: group key is %d bytes, want %d", ErrBadTransfer, len(opts.GroupKey), crypto.KeySize)
 	}
+	if opts.Mode == ModeDrop {
+		if len(opts.FileKey) == 0 {
+			opts.FileKey = make([]byte, crypto.KeySize)
+			if _, err := cryptorand.Read(opts.FileKey); err != nil {
+				return out, fmt.Errorf("transfer: generate file key: %w", err)
+			}
+		} else {
+			opts.FileKey = append([]byte(nil), opts.FileKey...)
+		}
+		if len(opts.FileKey) != crypto.KeySize {
+			return out, fmt.Errorf("%w: file_key is %d bytes, want %d", ErrBadTransfer, len(opts.FileKey), crypto.KeySize)
+		}
+		if len(opts.ContentID) != 0 && len(opts.ContentID) != 32 {
+			return out, fmt.Errorf("%w: content_id is %d bytes, want 32", ErrBadTransfer, len(opts.ContentID))
+		}
+	}
 	switch opts.Mode {
 	case ModeDrop, ModeSync, ModeBackup:
 	default:
@@ -275,6 +338,21 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		createdAt = time.Now().UnixMilli()
 	}
 
+	var contentID []byte
+	if opts.Mode == ModeDrop && len(opts.ContentID) == 0 {
+		spooled, id, err := hashSourceToTemp(ctx, src)
+		if err != nil {
+			return out, err
+		}
+		defer func() {
+			_ = spooled.Close()
+			_ = os.Remove(spooled.Name())
+		}()
+		src = spooled
+		contentID = id
+	} else {
+		contentID = append([]byte(nil), opts.ContentID...)
+	}
 	chunker := chunk.NewChunker(src)
 	hash := blake3.New(32, nil)
 	var refs []manifest.ChunkRef
@@ -293,7 +371,7 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		if uint64(len(refs)) >= uint64(^uint32(0)) {
 			return out, fmt.Errorf("%w: too many chunks", ErrBadTransfer)
 		}
-		sealed, err := sealChunk(opts.Mode, opts.GroupKey, transferID, uint32(len(refs)), offset, plain)
+		sealed, err := sealChunk(opts.Mode, opts.GroupKey, opts.FileKey, contentID, uint32(len(refs)), offset, plain)
 		if err != nil {
 			return out, fmt.Errorf("transfer: seal chunk %d: %w", len(refs), err)
 		}
@@ -359,6 +437,10 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 		KeepSeed:       opts.KeepSeed,
 		TTLMs:          opts.TTLMs,
 	}
+	if opts.Mode == ModeDrop {
+		offer.ContentID = append([]byte(nil), contentID...)
+		offer.FileKey = append([]byte(nil), opts.FileKey...)
+	}
 	if opts.Mode != ModeDrop {
 		offer.FolderID = append([]byte(nil), opts.FolderID...)
 		offer.RelPath = opts.RelPath
@@ -373,11 +455,15 @@ func PrepareDrop(ctx context.Context, src io.Reader, opts DropOptions, store Chu
 	if err := offer.Validate(); err != nil {
 		return out, err
 	}
+	blobID := hash.Sum(nil)
+	if opts.Mode == ModeDrop && !bytes.Equal(blobID, contentID) {
+		return out, fmt.Errorf("%w: prepared chunks hash %x does not match content_id %x", ErrDropFileChanged, blobID, contentID)
+	}
 	return PreparedDrop{
 		Offer:         offer,
 		Manifest:      cloneManifest(m),
 		ManifestBytes: manifestBytes,
-		BlobID:        append([]byte(nil), hash.Sum(nil)...),
+		BlobID:        append([]byte(nil), blobID...),
 		store:         store,
 	}, nil
 }
@@ -405,6 +491,19 @@ func PrepareFile(ctx context.Context, path string, opts DropOptions, store Chunk
 	if opts.Name == "" {
 		opts.Name = filepath.Base(path)
 	}
+	if opts.Mode == ModeDrop && len(opts.ContentID) == 0 {
+		// ModeDrop's AAD binds the whole-file content_id before any chunk can
+		// be sealed. Hash the stable open handle first, then rewind for the
+		// single chunking/encryption pass.
+		hash := blake3.New(32, nil)
+		if _, err := io.Copy(hash, f); err != nil {
+			return out, fmt.Errorf("transfer: hash source before prepare: %w", err)
+		}
+		opts.ContentID = hash.Sum(nil)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return out, fmt.Errorf("transfer: rewind source after hash: %w", err)
+		}
+	}
 	prepared, err := PrepareDrop(ctx, f, opts, store)
 	if err != nil {
 		return out, err
@@ -425,6 +524,9 @@ type ReceiverOptions struct {
 	MaxBytes      uint64
 	ExpectedEpoch *uint32
 	Concurrency   uint8
+	// FileKey optionally pins the expected per-item content key. When nil the
+	// key carried in the authenticated FileOffer is used.
+	FileKey []byte
 }
 
 // Receiver is the receiving half of a drop. HandleOffer may be called again
@@ -436,6 +538,7 @@ type Receiver struct {
 	maxBytes      uint64
 	expectedEpoch *uint32
 	concurrency   uint8
+	fileKey       []byte
 
 	offer         *FileOffer
 	pendingChunks []manifest.ChunkRef
@@ -454,6 +557,9 @@ func NewReceiver(opts ReceiverOptions) (*Receiver, error) {
 	if opts.Concurrency > 16 {
 		return nil, fmt.Errorf("%w: concurrency %d exceeds 16", ErrBadTransfer, opts.Concurrency)
 	}
+	if len(opts.FileKey) != 0 && len(opts.FileKey) != crypto.KeySize {
+		return nil, fmt.Errorf("%w: file_key is %d bytes, want %d", ErrBadTransfer, len(opts.FileKey), crypto.KeySize)
+	}
 	concurrency := opts.Concurrency
 	if concurrency == 0 {
 		concurrency = DefaultConcurrency
@@ -463,6 +569,7 @@ func NewReceiver(opts ReceiverOptions) (*Receiver, error) {
 		store:       opts.Store,
 		maxBytes:    opts.MaxBytes,
 		concurrency: concurrency,
+		fileKey:     append([]byte(nil), opts.FileKey...),
 	}
 	if opts.ExpectedEpoch != nil {
 		v := *opts.ExpectedEpoch
@@ -489,6 +596,14 @@ func (r *Receiver) HandleOffer(o FileOffer) (FileAccept, error) {
 	case ModeDrop, ModeSync, ModeBackup:
 	default:
 		return r.reject(o, "unsupported")
+	}
+	if o.Mode == ModeDrop {
+		if len(o.FileKey) != crypto.KeySize || len(o.ContentID) != 32 {
+			return r.reject(o, "unsupported")
+		}
+		if len(r.fileKey) != 0 && !bytes.Equal(r.fileKey, o.FileKey) {
+			return r.reject(o, "unsupported")
+		}
 	}
 	if o.Compress != manifest.CompressNone {
 		return r.reject(o, "unsupported")
@@ -639,7 +754,7 @@ func (r *Receiver) HandleChunk(frame ChunkFrame) error {
 	if !bytes.Equal(ids.ChunkID(frame.Chunk), ref.ChunkID) {
 		return fmt.Errorf("%w: chunk %d ciphertext hash does not match manifest", ErrChunkMismatch, frame.Index)
 	}
-	plain, err := openChunk(r.offerMode(), r.groupKey, frame.TransferID, frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
+	plain, err := openChunk(r.offerMode(), r.groupKey, r.fileKeyForOffer(), r.offerContentID(), frame.Index, frame.Offset, frame.Chunk, ref.CID, ref.PlainLen)
 	if err != nil {
 		return fmt.Errorf("%w: chunk %d: %v", ErrChunkMismatch, frame.Index, err)
 	}
@@ -725,7 +840,7 @@ func (r *Receiver) Finalize(destDir string) (string, FileDone, error) {
 		if uint64(len(ciphertext)) != uint64(ref.Len)+crypto.TagSize {
 			return "", done, fmt.Errorf("%w: chunk %d has %d ciphertext bytes, want %d", ErrChecksum, i, len(ciphertext), uint64(ref.Len)+crypto.TagSize)
 		}
-		plain, err := openChunk(r.offer.Mode, r.groupKey, r.offer.TransferID, uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
+		plain, err := openChunk(r.offer.Mode, r.groupKey, r.fileKeyForOffer(), r.offerContentID(), uint32(i), ref.Offset, ciphertext, ref.CID, ref.PlainLen)
 		if err != nil {
 			return "", done, fmt.Errorf("%w: chunk %d: %v", ErrChecksum, i, err)
 		}
@@ -880,6 +995,9 @@ func cloneOffer(o FileOffer) FileOffer {
 		c.Manifest = append([]byte(nil), o.Manifest...)
 	}
 	c.Chunks = cloneChunkRefs(o.Chunks)
+	c.OriginID = append([]byte(nil), o.OriginID...)
+	c.ContentID = append([]byte(nil), o.ContentID...)
+	c.FileKey = append([]byte(nil), o.FileKey...)
 	return c
 }
 
@@ -913,6 +1031,9 @@ func sameOfferMetadata(a, b FileOffer) bool {
 		bytes.Equal(a.FolderID, b.FolderID) && a.RelPath == b.RelPath &&
 		bytes.Equal(a.BaseHash, b.BaseHash) && bytes.Equal(a.FileHash, b.FileHash) &&
 		bytes.Equal(a.Vector, b.Vector) && a.MtimeMs == b.MtimeMs &&
+		bytes.Equal(a.OriginID, b.OriginID) &&
+		bytes.Equal(a.ContentID, b.ContentID) &&
+		bytes.Equal(a.FileKey, b.FileKey) &&
 		equalOptionalString(a.Mime, b.Mime)
 }
 
@@ -923,20 +1044,84 @@ func (r *Receiver) offerMode() Mode {
 	return r.offer.Mode
 }
 
-// sealChunk dispatches between the per-transfer drop AAD and the
+func (r *Receiver) offerContentID() []byte {
+	if r.offer == nil {
+		return nil
+	}
+	return r.offer.ContentID
+}
+
+func (r *Receiver) fileKeyForOffer() []byte {
+	if len(r.fileKey) != 0 {
+		return r.fileKey
+	}
+	if r.offer == nil {
+		return nil
+	}
+	return r.offer.FileKey
+}
+
+// sealChunk dispatches between the v2 file-key drop AAD and the
 // position-independent folder-sync chunk construction.
-func sealChunk(mode Mode, groupKey, transferID []byte, index uint32, offset uint64, plain []byte) (chunk.Sealed, error) {
+func sealChunk(mode Mode, groupKey, fileKey, contentID []byte, index uint32, offset uint64, plain []byte) (chunk.Sealed, error) {
 	if mode == ModeDrop {
-		return chunk.Seal(groupKey, transferID, index, offset, plain)
+		return chunk.Seal(fileKey, contentID, index, offset, plain)
 	}
 	return chunk.SealContent(groupKey, plain)
 }
 
-func openChunk(mode Mode, groupKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+func openChunk(mode Mode, groupKey, fileKey, contentID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
 	if mode == ModeDrop {
-		return chunk.Open(groupKey, transferID, index, offset, ciphertext, cid, plainLen)
+		return chunk.Open(fileKey, contentID, index, offset, ciphertext, cid, plainLen)
 	}
 	return chunk.OpenContent(groupKey, ciphertext, cid, plainLen)
+}
+
+// hashSourceToTemp reads a non-seekable source once into a private temporary
+// file while computing its full-file content hash. The caller then re-reads
+// that file for chunking/sealing, so multiple passes never buffer a large file
+// in memory.
+func hashSourceToTemp(ctx context.Context, src io.Reader) (*os.File, []byte, error) {
+	tmp, err := os.CreateTemp("", "necto-prepare-*")
+	if err != nil {
+		return nil, nil, fmt.Errorf("transfer: create preparation spool: %w", err)
+	}
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("transfer: protect preparation spool: %w", err)
+	}
+	h := blake3.New(32, nil)
+	buf := make([]byte, 256<<10)
+	for {
+		if err := ctx.Err(); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			if _, err := tmp.Write(buf[:n]); err != nil {
+				cleanup()
+				return nil, nil, fmt.Errorf("transfer: write preparation spool: %w", err)
+			}
+			_, _ = h.Write(buf[:n])
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			cleanup()
+			return nil, nil, fmt.Errorf("transfer: read source while hashing: %w", readErr)
+		}
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("transfer: rewind preparation spool: %w", err)
+	}
+	return tmp, h.Sum(nil), nil
 }
 
 func sameManifest(a, b manifest.Manifest) bool {

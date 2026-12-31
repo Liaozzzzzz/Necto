@@ -53,8 +53,15 @@ const styles = createThemedStyleSheet(() => ({
     lineHeight: 15,
     color: C.danger,
   },
-  taskFoot: {marginTop: 5, flexDirection: 'row', justifyContent: 'space-between', gap: 8},
-  taskDetail: {fontSize: 10.5, color: C.faint},
+  taskFoot: {
+    marginTop: 5,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    rowGap: 2,
+  },
+  taskDetail: {fontSize: 10.5, color: C.faint, flexShrink: 1},
   progressTrack: {height: 4, borderRadius: 2, backgroundColor: C.line, overflow: 'hidden', marginTop: 8},
   progressFill: {height: 4, borderRadius: 2, backgroundColor: C.accent},
 }));

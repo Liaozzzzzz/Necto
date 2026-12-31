@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboar
 import { errorText } from "../../lib/bridge";
 import { cn } from "../../lib/cn";
 import { usePreferences } from "../../preferences";
-import type { DesktopSettings, DesktopStatus, SettingsUpdate } from "../../lib/types";
+import type { DesktopSettings, DesktopStatus, SettingsUpdate, SpoolReport } from "../../lib/types";
 import { buttonPrimary, buttonSecondary } from "../../lib/ui";
 import { Icon, type IconName } from "../../components/Icon";
 import { PageHeader } from "../../components/PageHeader";
@@ -29,6 +29,7 @@ interface SettingsPageProps {
   onRefreshStatus?: () => void | Promise<void>;
   onPauseReconnect?: (minutes: number) => Promise<DesktopStatus>;
   onResumeReconnect?: () => Promise<DesktopStatus>;
+  onCleanupStorage?: () => Promise<SpoolReport>;
 }
 
 type SettingsTab = "general" | "appearance" | "clipboard" | "files" | "sync" | "connection";
@@ -56,6 +57,7 @@ export function SettingsPage({
   onRefreshStatus,
   onPauseReconnect,
   onResumeReconnect,
+  onCleanupStorage,
 }: SettingsPageProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTab>("general");
@@ -80,8 +82,14 @@ export function SettingsPage({
     draft.download_dir !== settings.download_dir ||
     draft.auto_apply_max_age_minutes !== settings.auto_apply_max_age_minutes ||
     draft.max_concurrent_incoming !== settings.max_concurrent_incoming ||
+    draft.max_concurrent_outgoing !== settings.max_concurrent_outgoing ||
+    draft.max_file_bytes_mib !== Math.round((settings.max_file_bytes ?? 128 * 1024 * 1024) / (1024 * 1024)) ||
+    draft.upload_policy !== (settings.upload_policy ?? "eager") ||
+    draft.auto_accept !== (settings.auto_accept ?? true) ||
     draft.catch_up_enabled !== (settings.catch_up_enabled ?? true) ||
-    draft.file_retry_count !== (settings.file_retry_count ?? 5);
+    draft.file_retry_count !== (settings.file_retry_count ?? 5) ||
+    draft.spool_max_mib !== Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024)) ||
+    draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24);
 
   function reset() {
     setDraft(draftFrom(settings));
@@ -102,9 +110,27 @@ export function SettingsPage({
         download_dir: draft.download_dir,
         auto_apply_max_age_minutes: draft.auto_apply_max_age_minutes,
         max_concurrent_incoming: draft.max_concurrent_incoming,
+        ...(draft.max_concurrent_outgoing !== settings.max_concurrent_outgoing
+          ? { max_concurrent_outgoing: draft.max_concurrent_outgoing }
+          : {}),
+        ...(draft.max_file_bytes_mib !== Math.round((settings.max_file_bytes ?? 128 * 1024 * 1024) / (1024 * 1024))
+          ? { max_file_bytes: draft.max_file_bytes_mib * 1024 * 1024 }
+          : {}),
+        ...(draft.upload_policy !== (settings.upload_policy ?? "eager")
+          ? { upload_policy: draft.upload_policy }
+          : {}),
+        ...(draft.auto_accept !== (settings.auto_accept ?? true)
+          ? { auto_accept: draft.auto_accept }
+          : {}),
         catch_up_enabled: draft.catch_up_enabled,
         ...(draft.file_retry_count !== (settings.file_retry_count ?? 5)
           ? { file_retry_count: draft.file_retry_count }
+          : {}),
+        ...(draft.spool_max_mib !== Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024))
+          ? { spool_max_bytes: draft.spool_max_mib * 1024 * 1024 }
+          : {}),
+        ...(draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24)
+          ? { spool_ttl_hours: draft.spool_ttl_hours }
           : {}),
       });
     } catch (caught) {
@@ -142,7 +168,13 @@ export function SettingsPage({
     files:
       draft.download_dir !== settings.download_dir ||
       draft.max_concurrent_incoming !== settings.max_concurrent_incoming ||
-      draft.file_retry_count !== (settings.file_retry_count ?? 5),
+      draft.max_concurrent_outgoing !== settings.max_concurrent_outgoing ||
+      draft.max_file_bytes_mib !== Math.round((settings.max_file_bytes ?? 128 * 1024 * 1024) / (1024 * 1024)) ||
+      draft.upload_policy !== (settings.upload_policy ?? "eager") ||
+      draft.auto_accept !== (settings.auto_accept ?? true) ||
+      draft.file_retry_count !== (settings.file_retry_count ?? 5) ||
+      draft.spool_max_mib !== Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024)) ||
+      draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24),
   };
 
   function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
@@ -286,6 +318,7 @@ export function SettingsPage({
                     choosingDirectory={choosingDirectory}
                     saving={saving}
                     onChooseDirectory={() => void chooseDirectory()}
+                    onCleanupStorage={onCleanupStorage}
                   />
                   <DataLocationSection settings={settings} />
                   <RetentionSection settings={settings} />

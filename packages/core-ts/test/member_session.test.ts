@@ -149,7 +149,7 @@ describe("MemberSession.sendFile", () => {
           expect(frame.offset).toBe(offset);
           expect(frame.offset).toBe(ref.offset);
           expect(frame.chunkLen).toBe(ref.plainLen + 16);
-          const plain = openChunk(k1, offer.transferId, i, offset, frame.chunk, ref.cid, ref.plainLen);
+          const plain = openChunk(offer.fileKey!, offer.contentId!, i, offset, frame.chunk, ref.cid, ref.plainLen);
           receivedChunks.push(plain);
           offset += ref.plainLen;
         }
@@ -272,6 +272,7 @@ describe("MemberSession.sendFileStream", () => {
     const progress: Array<[number, number | null]> = [];
     const result = await session.sendFileStream(source(), data.length, "stream.bin", {
       mime: "application/octet-stream",
+      contentId: blobId(data),
       onProgress: (done, total) => progress.push([done, total]),
     });
     expect(result.size).toBe(data.length);
@@ -285,7 +286,7 @@ describe("MemberSession.sendFileStream", () => {
     for (let i = 0; i < chunks.length; i++) {
       const ref = offer.chunks[i];
       const frame = decodeChunkFrame(chunks[i]);
-      const plain = openChunk(k1, offer.transferId, i, offset, frame.chunk, ref.cid, ref.plainLen);
+      const plain = openChunk(offer.fileKey!, offer.contentId!, i, offset, frame.chunk, ref.cid, ref.plainLen);
       rebuilt.set(plain, offset);
       offset += plain.length;
     }
@@ -304,7 +305,10 @@ describe("MemberSession.sendFileStream", () => {
     });
     // The fake transport queues a Pong for sync(), but no FileOffer is sent
     // because the declared size mismatch is detected while streaming chunks.
-    await expect(session.sendFileStream((async function* () { yield new Uint8Array([1, 2, 3]); })(), 4, "bad.bin"))
+    await expect(session.sendFileStream(
+      (async function* () { yield new Uint8Array([1, 2, 3]); })(), 4, "bad.bin",
+      { contentId: blobId(new Uint8Array([1, 2, 3])) },
+    ))
       .rejects.toThrow(/declared size/);
   });
 });

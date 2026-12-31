@@ -108,7 +108,7 @@ func TestFileAcceptRejectionOutcomeMatchesMobileTokens(t *testing.T) {
 		{"too large", localstore.FileTargetRejected, "file_too_large"},
 		{"unsupported", localstore.FileTargetRejected, "file_unsupported"},
 		{"invalid manifest", localstore.FileTargetRejected, "file_unsupported"},
-		{"epoch mismatch", localstore.FileTargetRejected, "file_unsupported"},
+		{"epoch mismatch", localstore.FileTargetFailed, "epoch_rotated"},
 		{"auto accept disabled", localstore.FileTargetRejected, "rejected"},
 	}
 	for _, test := range tests {

@@ -471,11 +471,14 @@ export const enResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.file-path': 'Saved to',
     'components.content-detail.index.image-preview': 'Image preview',
     'components.content-detail.index.retry-count': 'Retry count',
+    'components.content-detail.index.retry-send': 'Retry send',
     'components.content-detail.index.retry-count-value': 'Retried {0} times',
     'components.content-detail.index.receive-state': 'Receiving status',
     'components.content-detail.index.received': 'Received',
     'components.content-detail.index.recipient-declined-reason':
       'The recipient declined this file.',
+    'components.content-detail.index.you-declined-reason':
+      'You declined this file.',
     'components.content-detail.index.recipient-cancelled-reason':
       'The recipient cancelled receiving this file.',
     'components.content-detail.index.sender-cancelled-reason':
@@ -839,6 +842,23 @@ export const enResources: Record<string, Record<string, string>> = {
     'limit-settings.file-retry-count-must-be-between-0-and-20':
       'Retry count must be between 0 and 20.',
     'limit-settings.file-retry-count-saved': 'File send retry count saved.',
+    'limit-settings.spool-storage': 'Local file spool',
+    'limit-settings.spool-storage-description': 'Temporary encrypted chunks kept on this device for resumable file sends and receives. Active transfers are protected.',
+    'limit-settings.storage-management': 'Storage management',
+    'limit-settings.storage-management-description': "This device's temporary encrypted chunk spool. It is local only and never synced; clearing it does not affect files already received or sent.",
+    'limit-settings.spool-usage': 'Used / limit',
+    'limit-settings.spool-reclaimable': 'Reclaimable',
+    'limit-settings.spool-last-cleanup': 'Last cleanup',
+    'limit-settings.never-cleaned': 'Never',
+    'limit-settings.spool-over-limit': 'Over the limit: new incoming files will be refused until space is reclaimed.',
+    'limit-settings.clean-spool-now': 'Clean now',
+    'limit-settings.spool-cleaned': 'Cleanup complete.',
+    'limit-settings.spool-max-mib': 'Spool storage limit (MiB)',
+    'limit-settings.spool-max-error': 'Spool limit must be between 64 and 8192 MiB.',
+    'limit-settings.spool-ttl-hours': 'Spool retention (hours)',
+    'limit-settings.spool-ttl-error': 'Spool retention must be between 1 and 720 hours.',
+    'limit-settings.spool-policy-saved': 'Spool storage policy saved.',
+    'limit-settings.save-spool-policy': 'Save spool storage policy',
     'limit-settings.save-outgoing-file-retry-count':
       'Save file send retry count',
     'limit-settings.save': 'Save',
@@ -853,6 +873,24 @@ export const enResources: Record<string, Record<string, string>> = {
       'Simultaneous file limit must be between 0 and 32 (0 means no limit).',
     'limit-settings.simultaneous-file-limit-saved':
       'Simultaneous file limit saved.',
+    'limit-settings.simultaneous-outgoing-file-limit': 'Simultaneous outgoing files',
+    'limit-settings.simultaneous-outgoing-file-limit-description': 'Maximum number of outgoing file copies sent at once. Excess tasks wait for a slot. 0 means no limit.',
+    'limit-settings.simultaneous-outgoing-file-limit-error': 'Simultaneous outgoing file limit must be between 0 and 32.',
+    'limit-settings.simultaneous-outgoing-file-limit-saved': 'Simultaneous outgoing file limit saved.',
+    'limit-settings.save-outgoing-file-limit': 'Save simultaneous outgoing file limit',
+    'limit-settings.max-file-size-mib': 'Max incoming file size (MiB)',
+    'limit-settings.max-file-size-description': 'Files larger than this are rejected. 0 means no limit.',
+    'limit-settings.max-file-size-error': 'Max incoming file size must not be negative.',
+    'limit-settings.max-file-size-saved': 'Max incoming file size saved.',
+    'limit-settings.save-max-file-size': 'Save max incoming file size',
+    'limit-settings.upload-policy': 'Upload policy',
+    'limit-settings.upload-policy-description': 'eager uploads before FileOffer; lazy uploads after the recipient accepts.',
+    'limit-settings.upload-policy-eager': 'eager',
+    'limit-settings.upload-policy-lazy': 'lazy',
+    'limit-settings.upload-policy-saved': 'Upload policy changed.',
+    'limit-settings.auto-accept-files': 'Auto-accept files',
+    'limit-settings.auto-accept-files-description': 'When off, incoming files are rejected with "auto accept disabled".',
+    'limit-settings.auto-accept-files-saved': 'Auto-accept file setting saved.',
     'limit-settings.the-maximum-number-of-files-received-at-once-extra-files-wait-in':
       'The maximum number of files received at once. Extra files wait in a queue and are received in order as earlier files finish. 0 means no limit.',
     'limit-settings.unit-days': 'days',
@@ -870,6 +908,9 @@ export const enResources: Record<string, Record<string, string>> = {
     'limit-settings.unit-retries': 'retries',
     'limit-settings.unit-retries_one': 'retry',
     'limit-settings.unit-retries_other': 'retries',
+    'limit-settings.unit-hours': 'hours',
+    'limit-settings.unit-hours_one': 'hour',
+    'limit-settings.unit-hours_other': 'hours',
     'notification-settings.checking-notification-access':
       'Checking notification access',
     'notification-settings.enable-notification-access':

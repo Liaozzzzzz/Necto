@@ -1,4 +1,5 @@
 import {
+  blobId,
   encodeBase64,
   generateIdentity,
   type DeviceIdentity,
@@ -31,6 +32,7 @@ import {MobileRuntime} from '@/services/runtime';
 const native = nectoNative as unknown as {
   takePendingShare: jest.Mock;
   readSharedFile: jest.Mock;
+  readSharedFileChunk: jest.Mock;
   prepareSharedFile: jest.Mock;
   prepareSharedFileManifest: jest.Mock;
   nextPreparedFileFrame: jest.Mock;
@@ -74,6 +76,10 @@ function runtimeWithOnlineSession(session: Partial<DeviceSession>): MobileRuntim
 beforeEach(() => {
   jest.clearAllMocks();
   native.deleteSharedFile.mockResolvedValue(undefined);
+  native.readSharedFileChunk.mockImplementation(
+    async (_id: string, _offset: number, length: number) =>
+      encodeBase64(new Uint8Array(length)),
+  );
 });
 
 test('a shared video uses native chunk sealing and only carries sealed frames over the bridge', async () => {
@@ -99,25 +105,32 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
   native.finishPreparedFile.mockResolvedValue(JSON.stringify({
     manifest: encodeBase64(new Uint8Array([7, 8, 9])), chunkCount: 2, size: item.size,
   }));
-  let openedWith: {groupKeyBase64: string; transferIDBase64: string} | undefined;
+  let openedWith: {fileKeyBase64: string; contentIdBase64: string; transferIDBase64: string} | undefined;
+  let preparedContentId: Uint8Array | undefined;
   const sendPreparedFile = jest.fn(async (
     open: (ctx: {
       transferId: Uint8Array;
       epoch: number;
       groupKey: Uint8Array;
+      fileKey: Uint8Array;
+      contentId: Uint8Array;
       nowMs: number;
     }) => Promise<unknown>,
     _name: string,
     options: {
       mime?: string;
+      contentId?: Uint8Array;
       onBytesProgress?: (uploadedBytes: number, totalBytes: number) => void;
       signal?: AbortSignal;
     },
   ) => {
+    preparedContentId = options.contentId;
     const prepared = await open({
       transferId: new Uint8Array(16).fill(0x33),
       epoch: 1,
       groupKey: new Uint8Array(32).fill(0x44),
+      fileKey: new Uint8Array(32).fill(0x45),
+      contentId: new Uint8Array(32).fill(0x46),
       nowMs: 123,
     }) as {
       size: number;
@@ -156,8 +169,8 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
     };
   });
   native.prepareSharedFile.mockImplementation(
-    async (_id: string, groupKeyBase64: string, transferIDBase64: string) => {
-      openedWith = {groupKeyBase64, transferIDBase64};
+    async (_id: string, fileKeyBase64: string, contentIdBase64: string, transferIDBase64: string) => {
+      openedWith = {fileKeyBase64, contentIdBase64, transferIDBase64};
       return {handle: 7, size: item.size};
     },
   );
@@ -166,11 +179,14 @@ test('a shared video uses native chunk sealing and only carries sealed frames ov
   await runtime.drainPendingShares();
 
   expect(openedWith).toEqual({
-    groupKeyBase64: encodeBase64(new Uint8Array(32).fill(0x44)),
+    fileKeyBase64: encodeBase64(new Uint8Array(32).fill(0x45)),
+    contentIdBase64: encodeBase64(new Uint8Array(32).fill(0x46)),
     transferIDBase64: encodeBase64(new Uint8Array(16).fill(0x33)),
   });
+  expect(preparedContentId).toEqual(blobId(new Uint8Array(item.size)));
   expect(native.prepareSharedFile).toHaveBeenCalledWith(
     'native-video',
+    expect.any(String),
     expect.any(String),
     expect.any(String),
   );
@@ -208,6 +224,8 @@ test('a native bridge with direct upload sends sealed chunks without per-chunk b
       transferId: new Uint8Array(16).fill(0x33),
       epoch: 1,
       groupKey: new Uint8Array(32).fill(0x44),
+      fileKey: new Uint8Array(32).fill(0x45),
+      contentId: new Uint8Array(32).fill(0x46),
       nowMs: 123,
     };
     const prepared = await open(ctx) as any;
@@ -272,6 +290,8 @@ test('native manifest preparation avoids pulling frame bodies through JS', async
     transferId: new Uint8Array(16).fill(0x33),
     epoch: 1,
     groupKey: new Uint8Array(32).fill(0x44),
+    fileKey: new Uint8Array(32).fill(0x45),
+    contentId: new Uint8Array(32).fill(0x46),
     nowMs: 123,
   };
   const sendPreparedFile = jest.fn(async (open: any, _name: string, options: any) => {
@@ -323,7 +343,8 @@ test('native manifest preparation avoids pulling frame bodies through JS', async
   expect(result.size).toBe(item.size);
   expect(native.prepareSharedFileManifest).toHaveBeenCalledWith(
     item.id,
-    encodeBase64(context.groupKey),
+    encodeBase64(context.fileKey),
+    encodeBase64(context.contentId),
     encodeBase64(context.transferId),
     item.name,
     item.mime,

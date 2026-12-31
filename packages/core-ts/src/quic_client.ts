@@ -42,6 +42,11 @@ export interface NativeIncomingFileOpenResult {
   handle: number;
   size: number;
   path: string;
+  /** Chunks already restored from the persistent CAS spool. */
+  have?: Uint8Array[];
+  /** True when the spool already contained every chunk and native staged it fully. */
+  complete?: boolean;
+  blobId?: Uint8Array;
 }
 
 /** Metadata returned after one native receiver chunk was stored. */
@@ -101,8 +106,8 @@ export interface QuicBridgePort {
    * XChaCha20-Poly1305 on the JavaScript thread.
    */
   openPreparedChunk?(
-    groupKey: Uint8Array,
-    transferId: Uint8Array,
+    fileKey: Uint8Array,
+    contentId: Uint8Array,
     index: number,
     offset: number,
     ciphertext: Uint8Array,
@@ -124,7 +129,8 @@ export interface QuicBridgePort {
    */
   openIncomingFile?(
     manifest: Uint8Array,
-    groupKey: Uint8Array,
+    fileKey: Uint8Array,
+    contentId: Uint8Array,
     transferId: Uint8Array,
   ): Promise<NativeIncomingFileOpenResult>;
   consumeIncomingFileChunk?(
@@ -150,6 +156,10 @@ export interface QuicBridgePort {
     direction: number,
   ): Promise<NativeFrameReadResult>;
   closeNativeFrameReader?(stream: number): Promise<void>;
+  /** Native persistent transfer ledger/spool bridge, when available. */
+  transferRequest?(method: string, payload: string): Promise<unknown>;
+  /** Open the app-private transfers directory using the platform's filesDir. */
+  openTransferStore?(): Promise<unknown>;
 }
 
 export interface QuicClientConfig extends Omit<HandshakeClientConfig, "binding" | "bindingData"> {

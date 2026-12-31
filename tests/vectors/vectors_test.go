@@ -612,8 +612,8 @@ func TestPairingVector(t *testing.T) {
 }
 
 type cidVector struct {
-	GroupKeyHex   string `json:"group_key_hex"`
-	TransferIDHex string `json:"transfer_id_hex"`
+	FileKeyHex    string `json:"file_key_hex"`
+	ContentIDHex  string `json:"content_id_hex"`
 	Index         uint32 `json:"index"`
 	Offset        uint64 `json:"offset"`
 	PlainLen      uint32 `json:"plain_len"`
@@ -637,7 +637,7 @@ func TestChunkCIDVector(t *testing.T) {
 	for i := range plain {
 		plain[i] = byte(i)
 	}
-	sealed, err := chunk.Seal(mustHex(t, v.GroupKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset, plain)
+	sealed, err := chunk.Seal(mustHex(t, v.FileKeyHex), mustHex(t, v.ContentIDHex), v.Index, v.Offset, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,14 +650,14 @@ func TestChunkCIDVector(t *testing.T) {
 	if len(sealed.Ciphertext) != v.CiphertextLen {
 		t.Fatalf("ciphertext length = %d, want %d", len(sealed.Ciphertext), v.CiphertextLen)
 	}
-	ck, err := crypto.DeriveChunkKey(mustHex(t, v.GroupKeyHex), sealed.CID)
+	ck, err := crypto.DeriveChunkKey(mustHex(t, v.FileKeyHex), sealed.CID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := hex.EncodeToString(ck); got != v.ChunkKeyHex {
 		t.Fatalf("chunk key = %s, want %s", got, v.ChunkKeyHex)
 	}
-	aad, err := chunk.AAD(mustHex(t, v.TransferIDHex), v.Index, v.Offset, uint32(len(sealed.Ciphertext)))
+	aad, err := chunk.AAD(mustHex(t, v.ContentIDHex), v.Index, v.Offset, uint32(len(sealed.Ciphertext)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +678,7 @@ func TestChunkCIDVector(t *testing.T) {
 	if !bytes.Equal(mustHex(t, string(hexFile)), sealed.Ciphertext) {
 		t.Fatal("cid-01.hex differs from computed ciphertext")
 	}
-	back, err := chunk.Open(mustHex(t, v.GroupKeyHex), mustHex(t, v.TransferIDHex), v.Index, v.Offset,
+	back, err := chunk.Open(mustHex(t, v.FileKeyHex), mustHex(t, v.ContentIDHex), v.Index, v.Offset,
 		sealed.Ciphertext, sealed.CID, sealed.PlainLen)
 	if err != nil || !bytes.Equal(back, plain) {
 		t.Fatalf("Open vector chunk = %v bytes, %v", len(back), err)

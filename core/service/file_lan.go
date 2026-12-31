@@ -138,16 +138,36 @@ func (s *Service) sendFileToPeer(ctx context.Context, path string, peerID []byte
 	if err != nil {
 		return nil, err
 	}
+	storedOffer, err := persistedOfferBody(prepared.Offer)
+	if err != nil {
+		return nil, err
+	}
 	nowMs := s.now().UnixMilli()
 	record := localstore.Transfer{
 		TransferID: append([]byte(nil), prepared.Offer.TransferID...), Direction: localstore.TransferOut,
 		State: localstore.TransferActive, Name: prepared.Offer.Name, Size: prepared.Offer.Size,
 		Mime: prepared.Offer.Mime, BlobID: append([]byte(nil), prepared.BlobID...),
 		ManifestDigest: append([]byte(nil), prepared.Offer.ManifestDigest...),
-		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: offerBody,
+		Manifest:       append([]byte(nil), prepared.ManifestBytes...), Offer: storedOffer,
 		CreatedAtMs: nowMs, UpdatedAtMs: nowMs, UploadPolicy: "lazy",
 		GroupID: append([]byte(nil), gc.ID...), OriginDevice: append([]byte(nil), s.identity.DeviceID...),
 		OriginID: append([]byte(nil), prepared.Offer.OriginID...),
+	}
+	if len(prepared.Offer.FileKey) > 0 {
+		if err := s.rememberFileKey(ctx, record.TransferID, prepared.Offer.FileKey); err != nil {
+			return nil, fmt.Errorf("service: persist LAN file key: %w", err)
+		}
+	}
+	chunkRefs := make([]localstore.ChunkRef, 0, len(prepared.Manifest.Chunks))
+	for _, ref := range prepared.Manifest.Chunks {
+		chunkRefs = append(chunkRefs, localstore.ChunkRef{
+			TransferID: record.TransferID, ChunkID: append([]byte(nil), ref.ChunkID...),
+			SizeBytes:   int64(ref.Len) + corecrypto.TagSize,
+			CreatedAtMs: nowMs, LastProgressAtMs: nowMs,
+		})
+	}
+	if err := s.store.AddChunkRefs(ctx, chunkRefs); err != nil {
+		return nil, fmt.Errorf("service: persist LAN chunk refs: %w", err)
 	}
 	if err := s.saveTransfer(ctx, record); err != nil {
 		return nil, fmt.Errorf("service: persist LAN transfer: %w", err)
@@ -366,7 +386,7 @@ func (s *Service) lanWaitFileAccept(ctx context.Context, client lanFileClient, p
 			case protocol.MsgFileCancel:
 				cancel, err := transfer.DecodeFileCancel(body.MsgBytes)
 				if err == nil && bytes.Equal(cancel.TransferID, transferID) {
-					return out, fmt.Errorf("service: LAN file cancelled (reason %d)", cancel.Reason)
+					return out, &lanFileCancelError{Reason: cancel.Reason}
 				}
 			}
 		}
@@ -405,7 +425,7 @@ func (s *Service) lanWaitFileDone(ctx context.Context, client lanFileClient, pee
 		case protocol.MsgFileCancel:
 			cancel, err := transfer.DecodeFileCancel(body.MsgBytes)
 			if err == nil && bytes.Equal(cancel.TransferID, transferID) {
-				return out, fmt.Errorf("service: LAN file cancelled (reason %d)", cancel.Reason)
+				return out, &lanFileCancelError{Reason: cancel.Reason}
 			}
 		}
 	}

@@ -38,12 +38,13 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const (
 	identityVersion = 1
 	identityAADBase = "necto/1/keys/identity"
 	groupKeyAADBase = "necto/1/keys/group"
+	fileKeyAADBase  = "necto/2/keys/file-key"
 )
 
 var (
@@ -62,6 +63,9 @@ var (
 	ErrKeyConflict = errors.New("keystore: existing epoch has a different key")
 	// ErrClosed means the Store was already closed.
 	ErrClosed = errors.New("keystore: store is closed")
+	// ErrFileKeyNotFound means no protected file content key is stored for the
+	// requested transfer/item scope.
+	ErrFileKeyNotFound = errors.New("keystore: file key not found")
 )
 
 // KeyProvider supplies the 32-byte device master key (KEK) used to wrap every

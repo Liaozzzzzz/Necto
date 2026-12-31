@@ -415,7 +415,7 @@ test('outgoing content shows per-device delivery records in the detail page', as
   expect(page).toContain('Pixel 9');
   expect(page).toContain('已送达');
   expect(page).toContain('已拒绝');
-  expect(page).toContain('接收方关闭了这类内容的接收。');
+  expect(page).not.toContain('接收方关闭了这类内容的接收。');
   expect(
     renderer.root.findAll(
       node => node.props.testID === 'content-delivery-records',
@@ -471,7 +471,7 @@ test('file delivery details list per-device terminal permission failures', async
       node =>
         node.props.children === '接收方关闭了这类内容的接收。',
     ),
-  ).not.toHaveLength(0);
+  ).toHaveLength(0);
 
   await act(async () => {
     renderer.unmount();
@@ -593,7 +593,7 @@ test('older outgoing content falls back to the aggregate delivery record', async
   });
 });
 
-test('file delivery details show recipient-declined and retry count', async () => {
+test('file delivery details show recipient-declined status and retry count without a reason', async () => {
   const renderer = await renderHistory([
     {
       id: 'out-file-declined',
@@ -616,7 +616,7 @@ test('file delivery details show recipient-declined and retry count', async () =
   const page = visibleText(renderer);
   expect(page).toContain('已重试 3 次');
   expect(page).toContain('已拒收');
-  expect(page).toContain('接收方已拒收该文件。');
+  expect(page).not.toContain('接收方已拒收该文件。');
 
   await act(async () => {
     renderer.unmount();
@@ -676,7 +676,7 @@ test('a legacy retry count is clamped to the configured retry budget', async () 
   });
 });
 
-test('a recipient-side cancellation shows a localized reason', async () => {
+test('a sender-side cancellation shows its status without a reason', async () => {
   const renderer = await renderHistory([
     {
       id: 'out-file-recipient-cancelled',
@@ -699,7 +699,7 @@ test('a recipient-side cancellation shows a localized reason', async () => {
 
   const page = visibleText(renderer);
   expect(page).toContain('已取消');
-  expect(page).toContain('接收方已取消接收该文件。');
+  expect(page).not.toContain('接收方已取消接收该文件。');
 
   await act(async () => {
     renderer.unmount();
@@ -724,6 +724,77 @@ test('incoming history details show declined and cancelled receive states', asyn
   const page = visibleText(renderer);
   expect(page).toContain('接收状态');
   expect(page).toContain('已拒收');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('incoming detail keeps receive state and the localized manual-decline reason', async () => {
+  const renderer = await renderHistory([
+    {
+      id: 'in-file-self-declined',
+      direction: 'in',
+      kind: 'file',
+      name: 'declined.mp4',
+      size: 4096,
+      atMs: NOW,
+      originDevice: DEVICE_A_HEX,
+      receiveState: 'declined',
+      receiveReason: 'declined',
+    },
+  ]);
+  await openRow(renderer, 'in-file-self-declined');
+
+  const page = visibleText(renderer);
+  expect(page).toContain('接收状态');
+  expect(page).toContain('已拒收');
+  expect(page).toContain('原因');
+  expect(page).toContain('你已拒收该文件。');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('incoming detail falls back to the durable file projection for status and reason', async () => {
+  const renderer = await renderHistory([
+    {
+      id: 'incoming-origin-row',
+      direction: 'in',
+      kind: 'file',
+      name: 'declined-from-ledger.mp4',
+      size: 4096,
+      atMs: NOW,
+      originId: '11'.repeat(16),
+      originDevice: DEVICE_A_HEX,
+    },
+  ], {
+    fileTransfers: [{
+      transferId: '22'.repeat(16),
+      transferIds: ['22'.repeat(16)],
+      direction: 'in',
+      state: 'rejected',
+      originId: '11'.repeat(16),
+      originDevice: DEVICE_A_HEX,
+      name: 'declined-from-ledger.mp4',
+      size: 4096,
+      bytesDone: 0,
+      createdAtMs: NOW,
+      updatedAtMs: NOW,
+      targets: [],
+      deliveryPeers: {},
+      receiveState: 'declined',
+      receiveReason: 'declined',
+    }],
+  });
+  await openRow(renderer, 'incoming-origin-row');
+
+  const page = visibleText(renderer);
+  expect(page).toContain('接收状态');
+  expect(page).toContain('已拒收');
+  expect(page).toContain('原因');
+  expect(page).toContain('你已拒收该文件。');
 
   await act(async () => {
     renderer.unmount();
@@ -1016,8 +1087,8 @@ test('a local clipboard record can be sent again from its detail page', async ()
 
 test('outgoing file detail shows live per-recipient progress and cancels only that recipient', async () => {
   const originId = 'ab'.repeat(16);
-  const cancelTarget = jest.spyOn(runtime, 'cancelShareTarget').mockImplementation(() => undefined);
-  const cancelAll = jest.spyOn(runtime, 'cancelShareTransfer').mockImplementation(() => undefined);
+  const cancelTarget = jest.spyOn(runtime, 'cancelFileTarget').mockImplementation(() => undefined);
+  const cancelAll = jest.spyOn(runtime, 'cancelFileTransfer').mockImplementation(() => undefined);
   const renderer = await renderHistory(
     [
       {
@@ -1036,30 +1107,27 @@ test('outgoing file detail shows live per-recipient progress and cancels only th
       },
     ],
     {
-      shareTransfer: {
-        id: 'share-attempt-1',
-        originId,
-        name: '大视频.mp4',
-        size: 1000,
-        transferredBytes: 500,
-        targets: [
-          {
-            peerId: DEVICE_A_HEX,
-            name: 'MacBookPro',
-            state: 'sending',
-            size: 1000,
-            transferredBytes: 500,
-            via: 'lan',
-          },
-          {
-            peerId: DEVICE_B_HEX,
-            name: 'Pixel 9',
-            state: 'pending',
-            size: 1000,
-            transferredBytes: 0,
-          },
-        ],
-      },
+      fileTransfers: [{
+        transferId: 'share-attempt-1', transferIds: ['share-attempt-1'],
+        direction: 'out', state: 'active', originId, name: '大视频.mp4', size: 1000,
+        bytesDone: 500, createdAtMs: NOW, updatedAtMs: NOW,
+        deliveryState: 'sending',
+        deliveryPeers: {
+          [DEVICE_A_HEX]: {state: 'sending', updatedAtMs: NOW,
+            copies: {'share-attempt-1': {state: 'sending', updatedAtMs: NOW}}},
+          [DEVICE_B_HEX]: {state: 'pending', updatedAtMs: NOW,
+            copies: {'share-attempt-1': {state: 'pending', updatedAtMs: NOW}}},
+        },
+        targets: [{
+          peerId: DEVICE_A_HEX, peerName: 'MacBookPro', state: 'sending',
+          retryCount: 0, retryLimit: 5, updatedAtMs: NOW, bytesDone: 500,
+          nextTryMs: 0, route: 'lan', transferIds: ['share-attempt-1'],
+        }, {
+          peerId: DEVICE_B_HEX, peerName: 'Pixel 9', state: 'pending',
+          retryCount: 0, retryLimit: 5, updatedAtMs: NOW, bytesDone: 0,
+          nextTryMs: 0, route: 'lan', transferIds: ['share-attempt-1'],
+        }],
+      }],
     },
   );
   await openRow(renderer, 'out-live-file');
@@ -1083,7 +1151,7 @@ test('outgoing file detail shows live per-recipient progress and cancels only th
   await act(async () => {
     targetCancel.props.onPress();
   });
-  expect(cancelTarget).toHaveBeenCalledWith('share-attempt-1', DEVICE_A_HEX);
+  expect(cancelTarget).toHaveBeenCalledWith(originId, DEVICE_A_HEX);
 
   const cancelShare = renderer.root.findAll(
     node =>
@@ -1095,6 +1163,58 @@ test('outgoing file detail shows live per-recipient progress and cancels only th
     cancelShare.props.onPress();
   });
   expect(cancelAll).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('outgoing file detail still lists connected recipients before the peer map aggregates', async () => {
+  // A freshly planned direct send commits its target rows to the durable
+  // ledger before the aggregated deliveryPeers projection is rebuilt. The
+  // connected phone must still appear from the target rows, not collapse
+  // into an “all devices” aggregate row.
+  const originId = 'cd'.repeat(16);
+  const renderer = await renderHistory(
+    [
+      {
+        id: 'out-fresh-file',
+        direction: 'out',
+        kind: 'file',
+        name: '新发送.mp4',
+        size: 1000,
+        originId,
+        atMs: NOW,
+        deliveryState: 'sending',
+      },
+    ],
+    {
+      fileTransfers: [{
+        transferId: 'share-attempt-2', transferIds: ['share-attempt-2'],
+        direction: 'out', state: 'active', originId, name: '新发送.mp4', size: 1000,
+        bytesDone: 0, createdAtMs: NOW, updatedAtMs: NOW,
+        deliveryState: 'sending',
+        deliveryPeers: {},
+        targets: [{
+          peerId: DEVICE_B_HEX, peerName: 'Pixel 9', state: 'pending',
+          retryCount: 0, retryLimit: 5, updatedAtMs: NOW, bytesDone: 0,
+          nextTryMs: 0, route: 'lan', transferIds: ['share-attempt-2'],
+        }],
+      }],
+    },
+  );
+  await openRow(renderer, 'out-fresh-file');
+
+  const page = visibleText(renderer);
+  expect(page).toContain('传送记录');
+  expect(page).toContain('Pixel 9');
+  expect(page).toContain('待发送');
+  expect(page).not.toContain('全部设备');
+  expect(
+    renderer.root.findAll(
+      node => node.props.testID === `content-delivery-peer-${DEVICE_B_HEX}`,
+    ),
+  ).not.toHaveLength(0);
 
   await act(async () => {
     renderer.unmount();

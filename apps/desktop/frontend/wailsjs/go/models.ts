@@ -167,6 +167,7 @@ export namespace main {
 	    reason?: string;
 	    retry_count?: number;
 	    updated_at_ms: number;
+	    bytes_done: number;
 	    transfer_ids?: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -181,6 +182,7 @@ export namespace main {
 	        this.reason = source["reason"];
 	        this.retry_count = source["retry_count"];
 	        this.updated_at_ms = source["updated_at_ms"];
+	        this.bytes_done = source["bytes_done"];
 	        this.transfer_ids = source["transfer_ids"];
 	    }
 	}
@@ -294,8 +296,18 @@ export namespace main {
 	    retain_items: number;
 	    auto_apply_max_age_minutes: number;
 	    max_concurrent_incoming: number;
+	    max_concurrent_outgoing: number;
+	    max_file_bytes: number;
+	    upload_policy: string;
+	    auto_accept: boolean;
 	    catch_up_enabled: boolean;
 	    file_retry_count: number;
+	    spool_max_bytes: number;
+	    spool_ttl_hours: number;
+	    spool_used_bytes: number;
+	    spool_reclaimable_bytes: number;
+	    spool_last_cleanup_ms: number;
+	    spool_over_limit: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -318,8 +330,18 @@ export namespace main {
 	        this.retain_items = source["retain_items"];
 	        this.auto_apply_max_age_minutes = source["auto_apply_max_age_minutes"];
 	        this.max_concurrent_incoming = source["max_concurrent_incoming"];
+	        this.max_concurrent_outgoing = source["max_concurrent_outgoing"];
+	        this.max_file_bytes = source["max_file_bytes"];
+	        this.upload_policy = source["upload_policy"];
+	        this.auto_accept = source["auto_accept"];
 	        this.catch_up_enabled = source["catch_up_enabled"];
 	        this.file_retry_count = source["file_retry_count"];
+	        this.spool_max_bytes = source["spool_max_bytes"];
+	        this.spool_ttl_hours = source["spool_ttl_hours"];
+	        this.spool_used_bytes = source["spool_used_bytes"];
+	        this.spool_reclaimable_bytes = source["spool_reclaimable_bytes"];
+	        this.spool_last_cleanup_ms = source["spool_last_cleanup_ms"];
+	        this.spool_over_limit = source["spool_over_limit"];
 	    }
 	}
 	export class DesktopSyncPermissions {
@@ -731,8 +753,14 @@ export namespace main {
 	    download_dir: string;
 	    auto_apply_max_age_minutes: number;
 	    max_concurrent_incoming: number;
+	    max_concurrent_outgoing?: number;
+	    max_file_bytes?: number;
+	    upload_policy?: string;
+	    auto_accept?: boolean;
 	    catch_up_enabled?: boolean;
 	    file_retry_count?: number;
+	    spool_max_bytes?: number;
+	    spool_ttl_hours?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new SettingsUpdate(source);
@@ -747,8 +775,14 @@ export namespace main {
 	        this.download_dir = source["download_dir"];
 	        this.auto_apply_max_age_minutes = source["auto_apply_max_age_minutes"];
 	        this.max_concurrent_incoming = source["max_concurrent_incoming"];
+	        this.max_concurrent_outgoing = source["max_concurrent_outgoing"];
+	        this.max_file_bytes = source["max_file_bytes"];
+	        this.upload_policy = source["upload_policy"];
+	        this.auto_accept = source["auto_accept"];
 	        this.catch_up_enabled = source["catch_up_enabled"];
 	        this.file_retry_count = source["file_retry_count"];
+	        this.spool_max_bytes = source["spool_max_bytes"];
+	        this.spool_ttl_hours = source["spool_ttl_hours"];
 	    }
 	}
 	export class desktopDelivery {
@@ -1079,6 +1113,41 @@ export namespace main {
 	        this.path = source["path"];
 	        this.name = source["name"];
 	        this.transfer_id = source["transfer_id"];
+	    }
+	}
+
+}
+
+export namespace spool {
+	
+	export class Report {
+	    used_bytes: number;
+	    max_bytes: number;
+	    reclaimable_bytes: number;
+	    last_cleanup_ms: number;
+	    freed_bytes?: number;
+	    deleted_chunks?: number;
+	    over_limit: boolean;
+	    expired_chunks?: number;
+	    terminal_chunks?: number;
+	    orphan_chunks?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Report(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.used_bytes = source["used_bytes"];
+	        this.max_bytes = source["max_bytes"];
+	        this.reclaimable_bytes = source["reclaimable_bytes"];
+	        this.last_cleanup_ms = source["last_cleanup_ms"];
+	        this.freed_bytes = source["freed_bytes"];
+	        this.deleted_chunks = source["deleted_chunks"];
+	        this.over_limit = source["over_limit"];
+	        this.expired_chunks = source["expired_chunks"];
+	        this.terminal_chunks = source["terminal_chunks"];
+	        this.orphan_chunks = source["orphan_chunks"];
 	    }
 	}
 

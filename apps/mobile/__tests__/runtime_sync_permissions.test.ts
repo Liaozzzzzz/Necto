@@ -1,8 +1,8 @@
-import {ContentMaskAll, ContentType, generateIdentity} from '@necto/core-ts';
+import {ContentMaskAll, ContentType, MemoryTransferLedger, encodeBase64, generateIdentity} from '@necto/core-ts';
 import {
   DEFAULT_SYNC_PERMISSIONS,
   MobileRuntime,
-  shareRetryDelayMs,
+  fileRetryDelayMs,
   type SyncPermissions,
 } from '@/services/runtime';
 import {toHex} from '@/services/serialization';
@@ -71,52 +71,72 @@ test('file retry setting defaults to five and uses growing intervals', async () 
   expect(runtime.getSnapshot().fileRetryCount).toBe(7);
   await runtime.setFileRetryCount(99);
   expect(runtime.getSnapshot().fileRetryCount).toBe(20);
-  expect([0, 1, 2, 3].map(shareRetryDelayMs)).toEqual([
+  expect([0, 1, 2, 3, 4].map(fileRetryDelayMs)).toEqual([
+    2_000,
+    4_000,
+    8_000,
+    16_000,
     30_000,
-    60_000,
-    120_000,
-    240_000,
   ]);
 });
 
-test('file retry counters and exhaustion are kept per recipient', () => {
+test('file retry counters and exhaustion are kept per recipient in the ledger', async () => {
   const {runtime, internal} = setup();
   internal.settings.fileRetryCount = 1;
-  (runtime as unknown as {history: unknown[]}).history = [{
-    id: 'retry-share', direction: 'out', kind: 'file', name: 'retry.bin',
-    atMs: 1, originId: '01'.repeat(16), deliveryState: 'pending',
-    deliveryPeers: {
-      ['02'.repeat(16)]: {state: 'pending'},
-      ['03'.repeat(16)]: {state: 'pending'},
-      ['04'.repeat(16)]: {state: 'declined', reason: 'recipient_declined'},
-    },
-  }];
-  const advance = runtime as unknown as {
-    advancePendingFileRetries(originHex: string): {
-      remaining: number; delayMs: number; exhausted: number;
-    };
-  };
-  const first = advance.advancePendingFileRetries('01'.repeat(16));
-  expect(first).toEqual({remaining: 2, delayMs: 30_000, exhausted: 0});
-  let peers = (runtime as unknown as {
-    history: {deliveryPeers: Record<string, {state: string; retryCount?: number}>}[];
-  }).history[0].deliveryPeers;
-  expect(peers['02'.repeat(16)].retryCount).toBe(1);
-  expect(peers['03'.repeat(16)].retryCount).toBe(1);
-  expect(peers['04'.repeat(16)]).toEqual({
-    state: 'declined', reason: 'recipient_declined',
+  // A failed hub attempt counts against the budget only while the hub
+  // transport is actually online; see the hub_offline wait test below.
+  (runtime as unknown as {phase: string; session: unknown}).phase = 'online';
+  (runtime as unknown as {phase: string; session: unknown}).session = {};
+  const originHex = '01'.repeat(16);
+  const transferId = encodeBase64(Uint8Array.from({length: 16}, () => 1));
+  const ledger = new MemoryTransferLedger();
+  (runtime as unknown as {transferLedger: MemoryTransferLedger}).transferLedger = ledger;
+  const now = Date.now();
+  await ledger.saveTransfer({
+    transferId, direction: 'out', state: 'active', name: 'retry.bin', size: 10,
+    offer: '', createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+    originId: encodeBase64(Uint8Array.from({length: 16}, () => 1)),
+    originDevice: encodeBase64(new Uint8Array(16).fill(2)),
+    groupId: encodeBase64(new Uint8Array(16).fill(3)),
   });
-  peers['02'.repeat(16)].state = 'delivered';
-  const second = advance.advancePendingFileRetries('01'.repeat(16));
-  expect(second).toEqual({remaining: 0, delayMs: 0, exhausted: 1});
-  peers = (runtime as unknown as {
-    history: {deliveryPeers: Record<string, {state: string; retryCount?: number}>}[];
-  }).history[0].deliveryPeers;
-  expect(peers['02'.repeat(16)].state).toBe('delivered');
-  expect(peers['03'.repeat(16)].state).toBe('failed');
-  // The failed attempt after the budget is exhausted must not push the
-  // displayed retry count above the configured limit.
-  expect(peers['03'.repeat(16)].retryCount).toBe(1);
+  const peers = ['02'.repeat(16), '03'.repeat(16), '04'.repeat(16)];
+  await ledger.addTargets(transferId, peers.map(peer => encodeBase64(Uint8Array.from(
+    {length: 16}, (_, index) => Number.parseInt(peer.slice(index * 2, index * 2 + 2), 16),
+  ))), now);
+  const rows = await ledger.listTargets(transferId);
+  for (const row of rows) {
+    await ledger.setTargetRoute({...row, route: 'hub', routeEpoch: 1, nextTryMs: 0, updatedAtMs: now});
+    if (row.peerId === encodeBase64(Uint8Array.from({length: 16}, (_, i) => i === 15 ? 0x04 : 0))) {
+      // The third recipient declined explicitly and stays terminal.
+    }
+  }
+  const targetRow = (hex: string) => rows.find(row => row.peerId === encodeBase64(Uint8Array.from(
+    {length: 16}, (_, index) => Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
+  )))!;
+  await ledger.setTargetState(transferId, targetRow(peers[2]).peerId, 'rejected', 'recipient_declined', now);
+  await ledger.setTargetState(transferId, targetRow(peers[0]).peerId, 'sending', '', now);
+  await ledger.setTargetState(transferId, targetRow(peers[1]).peerId, 'sending', '', now);
+
+  const schedule = runtime as unknown as {
+    scheduleLedgerFileRetry(originHex: string, error: unknown): Promise<boolean>;
+  };
+  expect(await schedule.scheduleLedgerFileRetry(originHex, new Error('offline'))).toBe(true);
+  let targets = await ledger.listTargets(transferId);
+  const first = targets.find(row => row.peerId === targetRow(peers[0]).peerId)!;
+  const second = targets.find(row => row.peerId === targetRow(peers[1]).peerId)!;
+  const declined = targets.find(row => row.peerId === targetRow(peers[2]).peerId)!;
+  expect(first.retryCount).toBe(1);
+  expect(second.retryCount).toBe(1);
+  expect(first.nextTryMs).toBeGreaterThan(now);
+  expect(declined).toMatchObject({state: 'rejected', reason: 'recipient_declined'});
+
+  await ledger.setTargetState(transferId, first.peerId, 'delivered', '', now);
+  expect(await schedule.scheduleLedgerFileRetry(originHex, new Error('offline'))).toBe(false);
+  targets = await ledger.listTargets(transferId);
+  expect(targets.find(row => row.peerId === first.peerId)!.state).toBe('delivered');
+  expect(targets.find(row => row.peerId === second.peerId)).toMatchObject({
+    state: 'failed', reason: 'retry_limit',
+  });
 });
 
 test('global category masks apply to every peer', async () => {

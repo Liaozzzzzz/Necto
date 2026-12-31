@@ -227,7 +227,7 @@ func TestLazyUploadResumesFromPersistedPrefixWithoutNewAccept(t *testing.T) {
 		t.Fatalf("persist lazy prefix = %v, %v", changed, err)
 	}
 	restarted, err := New(ctx, Options{
-		Store: a.ls, Identity: aID, Keys: a.keys, ChunkStore: a.chunks,
+		Store: a.ls, Identity: aID, Keys: a.keys, KeyStore: a.keyStore, ChunkStore: a.chunks,
 		DownloadDir: a.downloads, AutoAcceptFiles: true,
 		UploadPolicy: "lazy", FileRetryInterval: 20 * time.Millisecond,
 		Hub: HubConfig{

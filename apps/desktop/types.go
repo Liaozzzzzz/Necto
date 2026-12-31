@@ -214,6 +214,7 @@ type DesktopFileTarget struct {
 	Reason      string `json:"reason,omitempty"`
 	RetryCount  int    `json:"retry_count,omitempty"`
 	UpdatedAtMs int64  `json:"updated_at_ms"`
+	BytesDone   int64  `json:"bytes_done"`
 	// TransferIDs are the transfer copies (one per group) to which this
 	// recipient belongs, so the UI can cancel all of that device's copies.
 	TransferIDs []string `json:"transfer_ids,omitempty"`
@@ -263,11 +264,26 @@ type DesktopSettings struct {
 	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
 	// MaxConcurrentIncoming bounds simultaneous incoming file downloads.
 	MaxConcurrentIncoming int `json:"max_concurrent_incoming"`
+	// MaxConcurrentOutgoing bounds simultaneous outgoing file group copies.
+	MaxConcurrentOutgoing int `json:"max_concurrent_outgoing"`
+	// MaxFileBytes bounds one accepted incoming file; zero means unlimited.
+	MaxFileBytes int64 `json:"max_file_bytes"`
+	// UploadPolicy is the default hub strategy after a target chooses hub.
+	UploadPolicy string `json:"upload_policy"`
+	// AutoAccept accepts incoming drop-mode file offers automatically.
+	AutoAccept bool `json:"auto_accept"`
 	// CatchUpEnabled accepts content queued while this device had no path on
 	// reconnect. When false the backlog is rejected without a body download.
 	CatchUpEnabled bool `json:"catch_up_enabled"`
 	// FileRetryCount bounds automatic re-offers for a failed file recipient.
 	FileRetryCount int `json:"file_retry_count"`
+	// Local transfer-owned ciphertext spool (not the hub CAS).
+	SpoolMaxBytes         int64 `json:"spool_max_bytes"`
+	SpoolTTLHours         int   `json:"spool_ttl_hours"`
+	SpoolUsedBytes        int64 `json:"spool_used_bytes"`
+	SpoolReclaimableBytes int64 `json:"spool_reclaimable_bytes"`
+	SpoolLastCleanupMs    int64 `json:"spool_last_cleanup_ms"`
+	SpoolOverLimit        bool  `json:"spool_over_limit"`
 }
 
 type SettingsUpdate struct {
@@ -280,9 +296,17 @@ type SettingsUpdate struct {
 	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
 	MaxConcurrentIncoming  int `json:"max_concurrent_incoming"`
 	// nil keeps the existing preference for older clients/tests.
+	MaxConcurrentOutgoing *int    `json:"max_concurrent_outgoing,omitempty"`
+	MaxFileBytes          *int64  `json:"max_file_bytes,omitempty"`
+	UploadPolicy          *string `json:"upload_policy,omitempty"`
+	AutoAccept            *bool   `json:"auto_accept,omitempty"`
+	// nil keeps the existing preference for older clients/tests.
 	CatchUpEnabled *bool `json:"catch_up_enabled,omitempty"`
 	// nil keeps the existing preference for older clients/tests.
 	FileRetryCount *int `json:"file_retry_count,omitempty"`
+	// nil keeps the existing spool policy for older clients/tests.
+	SpoolMaxBytes *int64 `json:"spool_max_bytes,omitempty"`
+	SpoolTTLHours *int   `json:"spool_ttl_hours,omitempty"`
 }
 
 // DesktopPeerPermissions is the editable content-consent matrix for one peer.

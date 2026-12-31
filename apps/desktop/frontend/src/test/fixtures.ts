@@ -75,6 +75,10 @@ export function makeSettings(overrides: Partial<DesktopSettings> = {}): DesktopS
     retain_items: 5000,
     auto_apply_max_age_minutes: 10,
     max_concurrent_incoming: 3,
+    max_concurrent_outgoing: 3,
+    max_file_bytes: 128 * 1024 * 1024,
+    upload_policy: "eager",
+    auto_accept: true,
     ...overrides,
   };
 }

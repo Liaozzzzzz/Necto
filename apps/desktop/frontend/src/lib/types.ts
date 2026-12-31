@@ -189,6 +189,7 @@ export interface DesktopFileTarget {
   reason?: string;
   retry_count?: number;
   updated_at_ms: number;
+  bytes_done?: number;
   transfer_ids?: string[];
 }
 
@@ -232,8 +233,18 @@ export interface DesktopSettings {
   retain_items: number;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
+  max_concurrent_outgoing: number;
+  max_file_bytes: number;
+  upload_policy: "eager" | "lazy";
+  auto_accept: boolean;
   catch_up_enabled?: boolean;
   file_retry_count?: number;
+  spool_max_bytes?: number;
+  spool_ttl_hours?: number;
+  spool_used_bytes?: number;
+  spool_reclaimable_bytes?: number;
+  spool_last_cleanup_ms?: number;
+  spool_over_limit?: boolean;
 }
 
 export interface SettingsUpdate {
@@ -244,8 +255,27 @@ export interface SettingsUpdate {
   download_dir: string;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
+  max_concurrent_outgoing?: number;
+  max_file_bytes?: number;
+  upload_policy?: "eager" | "lazy";
+  auto_accept?: boolean;
   catch_up_enabled?: boolean;
   file_retry_count?: number;
+  spool_max_bytes?: number;
+  spool_ttl_hours?: number;
+}
+
+export interface SpoolReport {
+  used_bytes: number;
+  max_bytes: number;
+  reclaimable_bytes: number;
+  last_cleanup_ms: number;
+  freed_bytes?: number;
+  deleted_chunks?: number;
+  over_limit: boolean;
+  expired_chunks?: number;
+  terminal_chunks?: number;
+  orphan_chunks?: number;
 }
 
 export interface DesktopDevice {

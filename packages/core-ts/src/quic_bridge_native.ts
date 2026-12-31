@@ -29,8 +29,8 @@ export interface NativeQuicBridgeModule {
   cancelPreparedFileUpload?(fileHandle: number): Promise<void>;
   /** Optional Android fast path: decrypt and verify one received file chunk. */
   openPreparedFileChunk?(
-    groupKeyBase64: string,
-    transferIDBase64: string,
+    fileKeyBase64: string,
+    contentIdBase64: string,
     index: number,
     offset: number,
     ciphertextBase64: string,
@@ -47,7 +47,8 @@ export interface NativeQuicBridgeModule {
   ): Promise<string>;
   openIncomingFile?(
     manifestBase64: string,
-    groupKeyBase64: string,
+    fileKeyBase64: string,
+    contentIdBase64: string,
     transferIDBase64: string,
   ): Promise<string>;
   consumeIncomingFileChunk?(chunkFrameBase64: string): Promise<string | null>;
@@ -66,6 +67,10 @@ export interface NativeQuicBridgeModule {
     direction: number,
   ): Promise<string>;
   closeNativeFrameReader?(stream: number): Promise<void>;
+  /** Native persistent transfer ledger/spool bridge (JSON method dispatch). */
+  transferRequest?(method: string, payload: string): Promise<string>;
+  /** Optional Android helper that opens the app-private transfers directory. */
+  openTransferStore?(): Promise<string>;
 }
 
 export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort {
@@ -91,16 +96,16 @@ export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort
     } : {}),
     ...(module.openPreparedFileChunk ? {
       openPreparedChunk: async (
-        groupKey: Uint8Array,
-        transferId: Uint8Array,
+        fileKey: Uint8Array,
+        contentId: Uint8Array,
         index: number,
         offset: number,
         ciphertext: Uint8Array,
         cid: Uint8Array,
         plainLen: number,
       ) => decodeBase64(await module.openPreparedFileChunk!(
-        encodeBase64(groupKey),
-        encodeBase64(transferId),
+        encodeBase64(fileKey),
+        encodeBase64(contentId),
         index,
         offset,
         encodeBase64(ciphertext),
@@ -126,13 +131,24 @@ export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort
     ...(module.openIncomingFile && module.consumeIncomingFileChunk && module.closeIncomingFile ? {
       openIncomingFile: async (
         manifest: Uint8Array,
-        groupKey: Uint8Array,
+        fileKey: Uint8Array,
+        contentId: Uint8Array,
         transferId: Uint8Array,
-      ) => JSON.parse(await module.openIncomingFile!(
-        encodeBase64(manifest),
-        encodeBase64(groupKey),
-        encodeBase64(transferId),
-      )) as {handle: number; size: number; path: string},
+      ) => {
+        const parsed = JSON.parse(await module.openIncomingFile!(
+          encodeBase64(manifest),
+          encodeBase64(fileKey),
+          encodeBase64(contentId),
+          encodeBase64(transferId),
+        )) as {handle: number; size: number; path: string; have?: string[];
+          complete?: boolean; blobId?: string};
+        return {
+          handle: parsed.handle, size: parsed.size, path: parsed.path,
+          ...(parsed.have?.length ? {have: parsed.have.map(decodeBase64)} : {}),
+          ...(parsed.complete ? {complete: true} : {}),
+          ...(parsed.blobId ? {blobId: decodeBase64(parsed.blobId)} : {}),
+        };
+      },
       consumeIncomingFileChunk: async (chunkFrame: Uint8Array) => {
         const raw = await module.consumeIncomingFileChunk!(encodeBase64(chunkFrame));
         if (!raw) return null;
@@ -267,6 +283,14 @@ export function nativeQuicBridge(module: NativeQuicBridgeModule): QuicBridgePort
       },
       closeNativeFrameReader: (stream: number) =>
         module.closeNativeFrameReader!(stream),
+    } : {}),
+    ...(module.transferRequest ? {
+      transferRequest: async (method: string, payload: string) =>
+        JSON.parse(await module.transferRequest!(method, payload)) as unknown,
+    } : {}),
+    ...(module.openTransferStore ? {
+      openTransferStore: async () =>
+        JSON.parse(await module.openTransferStore!()) as unknown,
     } : {}),
   };
 }

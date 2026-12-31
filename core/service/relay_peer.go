@@ -120,6 +120,15 @@ func (s *Service) HandleDirectEnvelope(ctx context.Context, client *quictranspor
 	return s.handleEnvelope(withDirectPeerReply(ctx, client), client, payload)
 }
 
+// HandleDirectChunk processes a BLOB_CHUNK received on an outbound LAN peer
+// session. Inbound accepted sessions install this same handler in
+// serveDirectPeer; the outbound session must do so too, otherwise the QUIC
+// client rejects the chunk ("BLOB_CHUNK requires a handler") and closes the
+// connection while the peer is sending a file back.
+func (s *Service) HandleDirectChunk(ctx context.Context, client *quictransport.Client, payload []byte) error {
+	return s.handleChunkFrame(withDirectPeerReply(ctx, client), payload)
+}
+
 // HandleDirectControl applies a control frame received on an outbound direct
 // peer session (for example a DevList roster pushed by the accepted side).
 func (s *Service) HandleDirectControl(ctx context.Context, client hubClient, c frame.Control) error {

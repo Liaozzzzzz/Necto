@@ -127,7 +127,11 @@ describe("nativeQuicBridge", () => {
     const native = {
       async openIncomingFile(...args: unknown[]) {
         calls.push(args);
-        return JSON.stringify({handle: 5, size: 100, path: "/tmp/necto.part"});
+        return JSON.stringify({
+          handle: 5, size: 100, path: "/tmp/necto.part",
+          have: [encodeBase64(Uint8Array.from([7, 8]))],
+          complete: true, blobId: encodeBase64(Uint8Array.from([9, 9])),
+        });
       },
       async consumeIncomingFileChunk(...args: unknown[]) {
         calls.push(args);
@@ -148,8 +152,11 @@ describe("nativeQuicBridge", () => {
     } as unknown as NativeQuicBridgeModule;
     const bridge = nativeQuicBridge(native);
     expect(await bridge.openIncomingFile!(
-      Uint8Array.from([1]), Uint8Array.from([2]), Uint8Array.from([3]),
-    )).toEqual({handle: 5, size: 100, path: "/tmp/necto.part"});
+      Uint8Array.from([1]), Uint8Array.from([2]), Uint8Array.from([3]), Uint8Array.from([6]),
+    )).toEqual({
+      handle: 5, size: 100, path: "/tmp/necto.part",
+      have: [Uint8Array.from([7, 8])], complete: true, blobId: Uint8Array.from([9, 9]),
+    });
     expect(await bridge.consumeIncomingFileChunk!(Uint8Array.from([4]))).toEqual({
       transferId: "ab".repeat(16),
       receivedBytes: 100,
@@ -161,7 +168,7 @@ describe("nativeQuicBridge", () => {
     expect(await bridge.consumeIncomingFileChunk!(Uint8Array.from([5]))).toBeNull();
     await bridge.closeIncomingFile!(5);
     expect(calls).toEqual([
-      ["AQ==", "Ag==", "Aw=="],
+      ["AQ==", "Ag==", "Aw==", "Bg=="],
       ["BA=="],
       ["BQ=="],
       [5],

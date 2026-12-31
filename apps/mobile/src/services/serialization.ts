@@ -125,6 +125,7 @@ export interface DeliveryCopyState {
   reason?: string;
   updatedAtMs?: number;
   retryCount?: number;
+  bytesDone?: number;
 }
 
 export interface DeliveryPeerEntry extends DeliveryCopyState {

@@ -39,10 +39,11 @@ func TestFilePreparationSealsChunksAndBuildsManifest(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	groupKey := bytes.Repeat([]byte{0x5c}, 32)
+	fileKey, contentID := bytes.Repeat([]byte{0x5c}, 32), bytes.Repeat([]byte{0x5d}, 32)
 	transferID := bytes.Repeat([]byte{0x31}, 16)
 	handle, size, err := filePreparations.open(
-		path, base64.StdEncoding.EncodeToString(groupKey), base64.StdEncoding.EncodeToString(transferID),
+		path, base64.StdEncoding.EncodeToString(fileKey), base64.StdEncoding.EncodeToString(contentID),
+		base64.StdEncoding.EncodeToString(transferID),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestFilePreparationSealsChunksAndBuildsManifest(t *testing.T) {
 		if frame.Index != uint32(i) || frame.Offset != offset || ref.Offset != offset {
 			t.Fatalf("frame %d offset/index = %d/%d, manifest offset %d", i, frame.Index, frame.Offset, ref.Offset)
 		}
-		plain, err := chunk.Open(groupKey, transferID, uint32(i), offset, frame.Chunk, ref.CID, ref.PlainLen)
+		plain, err := chunk.Open(fileKey, contentID, uint32(i), offset, frame.Chunk, ref.CID, ref.PlainLen)
 		if err != nil {
 			t.Fatalf("open chunk %d: %v", i, err)
 		}
@@ -155,11 +156,12 @@ func TestFilePreparationUploadWritesSessionSealedFrames(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	groupKey := bytes.Repeat([]byte{0x63}, 32)
+	fileKey, contentID := bytes.Repeat([]byte{0x63}, 32), bytes.Repeat([]byte{0x64}, 32)
 	transferID := bytes.Repeat([]byte{0x42}, 16)
 	sendKey := bytes.Repeat([]byte{0x19}, 32)
 	handle, size, err := filePreparations.open(
-		path, base64.StdEncoding.EncodeToString(groupKey), base64.StdEncoding.EncodeToString(transferID),
+		path, base64.StdEncoding.EncodeToString(fileKey), base64.StdEncoding.EncodeToString(contentID),
+		base64.StdEncoding.EncodeToString(transferID),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +302,7 @@ func TestFilePreparationUploadWritesSessionSealedFrames(t *testing.T) {
 			t.Fatalf("frame %d index/offset = %d/%d, manifest offset %d",
 				i, receivedFrame.index, receivedFrame.offset, ref.Offset)
 		}
-		plain, err := chunk.Open(groupKey, transferID, uint32(i), offset, receivedFrame.plain, ref.CID, ref.PlainLen)
+		plain, err := chunk.Open(fileKey, contentID, uint32(i), offset, receivedFrame.plain, ref.CID, ref.PlainLen)
 		if err != nil {
 			t.Fatalf("open chunk %d: %v", i, err)
 		}
@@ -322,6 +324,7 @@ func TestFilePreparationUploadStopsWhenCancelled(t *testing.T) {
 	handle, _, err := filePreparations.open(
 		path,
 		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x71}, 32)),
+		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x73}, 32)),
 		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x72}, 16)),
 	)
 	if err != nil {

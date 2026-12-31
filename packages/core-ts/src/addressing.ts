@@ -28,6 +28,12 @@ export interface SelectAddressOptions<T> {
   preferred?: AddressOrigin;
   /** Per-candidate timeout; defaults to the protocol's 2 s. */
   timeoutMs?: number;
+  /**
+   * Optional whole-selection budget. Each candidate gets at most the time
+   * that remains, so a black-holed candidate list cannot add up multiplicatively
+   * (the LAN discovery+connection budget is 2 s in total).
+   */
+  totalTimeoutMs?: number;
   tryCandidate: (candidate: AddressCandidate, timeoutMs: number) => Promise<T>;
   /** Called after a candidate succeeds; callers persist this as last-good origin. */
   onSelected?: (candidate: AddressCandidate) => void;
@@ -72,10 +78,23 @@ export async function selectAddress<T>(
   const timeoutMs = options.timeoutMs ?? DEFAULT_ADDRESS_TIMEOUT_MS;
   const ordered = orderAddressCandidates(candidates, options.preferred);
   const attempts: AddressAttempt[] = [];
+  const startedAt = Date.now();
   for (const candidate of ordered) {
+    let candidateTimeoutMs = timeoutMs;
+    if (options.totalTimeoutMs && options.totalTimeoutMs > 0) {
+      const remaining = options.totalTimeoutMs - (Date.now() - startedAt);
+      if (remaining <= 0) {
+        attempts.push({
+          origin: candidate.origin, endpoint: candidate.endpoint,
+          error: `addressing: total timeout after ${options.totalTimeoutMs} ms`,
+        });
+        continue;
+      }
+      candidateTimeoutMs = Math.min(timeoutMs, remaining);
+    }
     try {
       const value = await withTimeout(
-        options.tryCandidate(candidate, timeoutMs), timeoutMs, candidate.origin,
+        options.tryCandidate(candidate, candidateTimeoutMs), candidateTimeoutMs, candidate.origin,
       );
       options.onSelected?.(candidate);
       return { value, origin: candidate.origin, endpoint: candidate.endpoint, attempts };

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/liaozzzzzz/necto/core/cas"
+	"github.com/liaozzzzzz/necto/core/keystore"
 	"github.com/liaozzzzzz/necto/core/localstore"
 	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/transfer"
@@ -160,7 +161,7 @@ func TestOutgoingTransferSurvivesSenderRestart(t *testing.T) {
 	}, "offline receiver to fetch and finalize the file")
 
 	restarted, err := New(ctx, Options{
-		Store: a.ls, Identity: aID, Keys: a.keys, ChunkStore: a.chunks,
+		Store: a.ls, Identity: aID, Keys: a.keys, KeyStore: a.keyStore, ChunkStore: a.chunks,
 		DownloadDir: a.downloads, AutoAcceptFiles: true,
 		Hub: HubConfig{
 			URL: h.wsURL, DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
@@ -225,6 +226,13 @@ func TestIncomingTransferResumesFromDurableOfferAndPartialChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	nowMs := time.Now().UnixMilli()
+	if fileKey, keyErr := a.keyStore.LoadFileKey(ctx, keystore.FileKeyScopeTransfer, tid); keyErr == nil {
+		if err := b.keyStore.StoreFileKey(ctx, keystore.FileKeyScopeTransfer, tid, fileKey); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		t.Fatalf("load sender file key: %v", keyErr)
+	}
 	if err := b.ls.SaveTransfer(ctx, localstore.Transfer{
 		TransferID: tid, Direction: localstore.TransferIn, State: localstore.TransferActive,
 		Name: aRow.Name, Size: aRow.Size, Mime: aRow.Mime, BlobID: aRow.BlobID,

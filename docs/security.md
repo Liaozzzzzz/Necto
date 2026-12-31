@@ -76,6 +76,9 @@ Necto 的安全目标：在不可信网络和可选的不受信服务器上，�
 - 桌面/服务器 `keys.db` 中的身份私钥与组密钥由 KEK 使用 XChaCha20-Poly1305 封装；KEK 由 `master.key`（KeyfileProvider）提供，默认不是 OS keystore。`master.key` 和 `keys.db` 必须分开保护/一起备份。
 - Android 身份 JSON 用 Android Keystore 中的 AES-GCM 密钥封装；组状态/组密钥序列化在 AsyncStorage 中，历史在原生 SQLite/JSON 中。浏览器成员的身份私钥与 `wrap_C` 持久化在 IndexedDB，解密后的组密钥只在内存。
 - 服务器 `hub.db` 保存信封头、密文、收件人、成员公钥、KeyGrant 密文与回执、管理员账号/会话和审计；不保存共享组密钥。CAS 只保存加密块。
+- 统一文件 v2 的 32 字节 `file_key` 与组密钥同级保护：桌面写入 KEK 封装的 `keys.db`，Android 由 Keystore 保护的本地密钥存储；明文 `transfers.manifest`、history、日志不保存它。`FileOffer` field 21 位于 group key/epoch 加密的 body 内，接收端只在验证信封的 group/sender/epoch/权限后接受。
+- Android quicbridge 的独立 `necto-transfers.db` 保存文件名/大小、manifest、route、进度等明文传输元数据（与桌面 `necto.db` 的 transfers 行同级），以及以 chunk id 寻址的 ciphertext spool；这些元数据不新增秘密，但备份/调试拷贝会暴露文件名与传输历史。`file_key` 不写入该库，仍只在 Android Keystore 封装的 SecureStore 中保存。
+- **v2 CAS 残余保密面（已接受）**：服务器 `ChunkFetch` 不按组/transfer 做 ACL，任何持有该 item `file_key` 的设备（含 item 存活期内已撤销/退出成员）都能计算该文件全部 chunk id 并从 CAS 取回密文，直到服务器块 TTL（默认 24h，按 mtime）。v1 下 epoch 轮换后的新 group copy 会换 chunk 密文，v2 把旧成员的可取回窗口延伸到该 item 残余块的服务器 CAS 存活期；它处于“无前向保密、撤销不收回历史内容”的既有基线之内，但属于扩大，不能宣称撤销后旧成员立刻无法读取新 CAS 块。未来收紧路径是服务器登记 `(transfer, group, chunk_id)` 并在 `ChunkFetch` 校验 active 成员，不需要新增协议消息或字段。
 - 审计日记记录操作者、动作、目标、结果和有限详情，测试覆盖密码/token 不写入审计；日志调试不应把令牌、私钥或内容正文写入日志/错误消息。
 
 ## 9. 明确的安全限制

@@ -60,4 +60,15 @@ describe("multi-group golden vectors", () => {
     expect(decoded.contentId).toEqual(offer.contentId);
     expect(hex(encodeFileOffer(decoded))).toBe(v.body_hex);
   });
+
+  it("decodes a Go-generated v2 FileOffer with file_key, chunks and manifest", () => {
+    const v = load<{offer_hex: string; manifest_hex: string}>("fileoffer-v2-01.json");
+    const offer = decodeFileOffer(hexBytes(v.offer_hex));
+    expect(offer.fileKey).toHaveLength(32);
+    expect(offer.contentId).toHaveLength(32);
+    expect(offer.chunks).toHaveLength(1);
+    expect(offer.manifest).toBeTruthy();
+    expect(hex(encodeFileOffer(offer))).toBe(v.offer_hex);
+    expect(hex(offer.manifest!)).toBe(v.manifest_hex);
+  });
 });

@@ -45,6 +45,15 @@ export function blobId(plaintext: Uint8Array): Uint8Array {
   return blake3(plaintext);
 }
 
+/** Incremental BLAKE3 hasher for streaming file plaintext. */
+export function blobIdHasher(): { update(chunk: Uint8Array): void; digest(): Uint8Array } {
+  const hash = blake3.create();
+  return {
+    update(chunk) { hash.update(chunk); },
+    digest() { return hash.digest(); },
+  };
+}
+
 export function manifestId(canonicalManifest: Uint8Array): Uint8Array {
   return blake3(canonicalManifest);
 }

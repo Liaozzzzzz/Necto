@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Image, Pressable, Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {toHex, type HistoryEntry} from '@/services/serialization';
+import {toHex, type DeliveryOutcome, type HistoryEntry} from '@/services/serialization';
 import {
   CONTENT_CATEGORY_LABELS,
   clipboardKindLabel,
@@ -143,32 +143,73 @@ export function ContentDetail({
     ? entry.mime || t('common:files')
     : clipboardKindLabel(entry.clipKind);
   const hasContent = Boolean(entry.text || entry.payloadBase64);
+  // Terminal incoming files are kept in the durable file-transfer projection
+  // even when the legacy history row was created before its final callback.
+  // Resolve the receiver status from that projection as a fallback so the
+  // detail page never loses its receive-state/reason rows or shows a blank
+  // duplicate transfer-id record.
+  const liveIncomingFile = isFile && !outgoing
+    ? (snapshot.fileTransfers ?? []).find(item =>
+        item.direction === 'in' &&
+        (item.originId === (entry.originId ?? entry.id) ||
+          item.transferIds.includes(entry.id) ||
+          item.transferId === entry.id)) ?? null
+    : null;
+  const receiveState = entry.receiveState ?? liveIncomingFile?.receiveState;
+  const receiveReasonToken = entry.receiveReason ?? liveIncomingFile?.receiveReason;
   const deliveryLabel = outgoing
     ? deliveryStateLabel(t, entry.deliveryState, entry.deliveryReason)
     : '';
-  const deliveryReason = deliveryReasonText(t, entry.deliveryReason);
-  const incomingReason = !outgoing && entry.receiveReason
-    ? deliveryReasonText(t, entry.receiveReason)
+  const incomingReason = !outgoing && receiveReasonToken
+    ? deliveryReasonText(t, receiveReasonToken)
     : '';
+  const liveFile = isFile && outgoing
+    ? (snapshot.fileTransfers ?? []).find(item =>
+        item.direction === 'out' &&
+        (item.originId === (entry.originId ?? entry.id) ||
+          item.transferIds.includes(entry.id) ||
+          item.transferId === entry.id)) ?? null
+    : null;
+  const liveTargetFor = (peerId: string) =>
+    liveFile?.targets.find(target => target.peerId === peerId);
   const deliveryRecords = outgoing
-    ? Object.entries(entry.deliveryPeers ?? {})
+    ? Object.entries(liveFile ? liveFile.deliveryPeers : entry.deliveryPeers ?? {})
     : [];
-  const liveShare =
-    isFile &&
-    outgoing &&
-    snapshot.shareTransfer &&
-    snapshot.shareTransfer.originId === (entry.originId ?? entry.id)
-      ? snapshot.shareTransfer
-      : null;
+  // A freshly planned direct send can expose targets before the aggregated
+  // deliveryPeers projection is refreshed. Keep the connected recipient
+  // visible from the target rows instead of falling back to “all devices”.
+  const deliveryRows: [string, {state?: DeliveryOutcome; reason?: string; retryCount?: number}][] =
+    deliveryRecords.length > 0
+    ? deliveryRecords
+    : liveFile?.targets.map(target => [
+        target.peerId,
+        {
+          state: target.state,
+          reason: target.reason,
+          retryCount: target.retryCount,
+        },
+      ]) ?? [];
   const liveIncoming =
     isFile && entry.direction === 'in'
       ? (snapshot.incomingTransfers ?? []).find(
-          transfer => transfer.id === entry.id,
+          transfer =>
+            transfer.id === entry.id ||
+            liveIncomingFile?.transferIds.includes(transfer.id) ||
+            liveIncomingFile?.transferId === transfer.id,
         ) ?? null
       : null;
-  const liveTargetFor = (peerId: string) =>
-    liveShare?.targets?.find(target => target.peerId === peerId);
-  const deliveredCount = deliveryRecords.filter(
+  const incomingStatusLabel = !outgoing
+    ? receiveState
+      ? receiveStateLabel(t, receiveState)
+      : liveIncoming
+        ? liveIncoming.phase === 'saving'
+          ? t('components:incoming-file-progress-banner.index.saving')
+          : t('components:incoming-file-progress-banner.index.receiving')
+        : ''
+    : '';
+  const liveFileActive = Boolean(liveFile?.targets.some(target =>
+    target.state === 'pending' || target.state === 'sending'));
+  const deliveredCount = deliveryRows.filter(
     ([peerId, record]) =>
       (liveTargetFor(peerId)?.state ?? record.state ?? 'pending') ===
       'delivered',
@@ -432,10 +473,10 @@ export function ContentDetail({
               value={formatBytes(entry.size)}
             />
           ) : null}
-          {!outgoing && entry.receiveState ? (
+          {!outgoing && incomingStatusLabel ? (
             <MetaRow
               label={t('pages-history:components.content-detail.index.receive-state')}
-              value={receiveStateLabel(t, entry.receiveState)}
+              value={incomingStatusLabel}
             />
           ) : null}
           {!outgoing && incomingReason ? (
@@ -520,44 +561,40 @@ export function ContentDetail({
         </Panel>
       ) : null}
 
-      {outgoing && (deliveryRecords.length > 0 || deliveryLabel || liveShare) ? (
+      {outgoing && (deliveryRows.length > 0 || deliveryLabel || liveFile) ? (
         <Panel testID="content-delivery-records">
           <View style={styles.deliveryHeader}>
             <Text style={ui.eyebrow}>
               {t('pages-history:components.content-detail.index.delivery-records')}
             </Text>
-            {deliveryRecords.length > 0 ? (
+            {deliveryRows.length > 0 ? (
               <Text style={styles.deliverySummary}>
                 {t('components:share-progress-banner.index.delivered-count', {
                   0: deliveredCount,
-                  1: deliveryRecords.length,
+                  1: deliveryRows.length,
                 })}
               </Text>
             ) : null}
           </View>
-          {liveShare ? (
+          {liveFile && liveFileActive ? (
             <View style={styles.liveShareHeader}>
               <Text style={styles.liveShareLabel}>
-                {liveShare.cancelling
-                  ? t('components:share-progress-banner.index.cancelling-share')
-                  : t('components:share-progress-banner.index.sharing-sending-share')}
+                {t('components:share-progress-banner.index.sharing-sending-share')}
               </Text>
-              {!liveShare.cancelling ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('components:share-progress-banner.index.cancel-share')}
-                  onPress={() => runtime.cancelShareTransfer()}
-                  hitSlop={8}
-                  testID="content-cancel-share">
-                  <Text style={styles.cancelTransferText}>
-                    {t('components:share-progress-banner.index.cancel-share')}
-                  </Text>
-                </Pressable>
-              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('components:share-progress-banner.index.cancel-share')}
+                onPress={() => runtime.cancelFileTransfer(liveFile.originId ?? liveFile.transferId)}
+                hitSlop={8}
+                testID="content-cancel-share">
+                <Text style={styles.cancelTransferText}>
+                  {t('components:share-progress-banner.index.cancel-share')}
+                </Text>
+              </Pressable>
             </View>
           ) : null}
-          {deliveryRecords.length > 0 ? (
-            deliveryRecords.map(([peerId, record]) => {
+          {deliveryRows.length > 0 ? (
+            deliveryRows.map(([peerId, record]) => {
               const liveTarget = liveTargetFor(peerId);
               const state = liveTarget?.state ?? record.state ?? 'pending';
               const liveReason = liveTarget?.reason ?? record.reason;
@@ -565,24 +602,20 @@ export function ContentDetail({
                 record.retryCount ?? 0,
                 snapshot.fileRetryCount ?? 5,
               );
-              const label = liveReason === 'cancelled'
-                ? t('components:share-progress-banner.index.cancelled')
-                : deliveryStateLabel(t, state, liveReason);
-              const reason = deliveryReasonText(t, liveReason);
-              const livePercent = liveTarget
-                ? transferPercent(liveTarget.transferredBytes, liveTarget.size)
+              const label = deliveryStateLabel(t, state, liveReason);
+              const livePercent = liveTarget && liveFile
+                ? transferPercent(liveTarget.bytesDone, liveFile.size)
                 : 0;
               const canCancelTarget = Boolean(
-                liveShare &&
+                liveFile &&
                   liveTarget &&
-                  (liveTarget.state === 'pending' || liveTarget.state === 'sending') &&
-                  !liveShare.cancelling,
+                  (liveTarget.state === 'pending' || liveTarget.state === 'sending'),
               );
               return (
                 <View key={peerId} testID={`content-delivery-peer-${peerId}`}>
                   <View style={styles.deliveryRow}>
                     <Text style={styles.deliveryPeer} numberOfLines={1}>
-                      {deliveryPeerName(peerId)}
+                      {liveTarget?.peerName || deliveryPeerName(peerId)}
                     </Text>
                     <View style={styles.deliveryResult}>
                       <Text
@@ -592,9 +625,6 @@ export function ContentDetail({
                         ]}>
                         {label}
                       </Text>
-                      {reason ? (
-                        <Text style={styles.deliveryReason}>{reason}</Text>
-                      ) : null}
                       {state !== 'delivered' && retryCount > 0 ? (
                         <Text style={styles.deliveryReason}>
                           {t(
@@ -605,7 +635,7 @@ export function ContentDetail({
                       ) : null}
                     </View>
                   </View>
-                  {liveTarget && state === 'sending' && liveTarget.size > 0 ? (
+                  {liveTarget && state === 'sending' && liveFile && liveFile.size > 0 ? (
                     <View
                       accessibilityRole="progressbar"
                       accessibilityValue={{min: 0, max: 100, now: livePercent}}
@@ -618,10 +648,10 @@ export function ContentDetail({
                       />
                     </View>
                   ) : null}
-                  {canCancelTarget && liveShare ? (
+                  {canCancelTarget && liveFile ? (
                     <View style={styles.targetActionRow}>
                       <Text style={styles.targetProgressMeta}>
-                        {liveTarget && state === 'sending' && liveTarget.size > 0
+                        {liveTarget && state === 'sending' && liveFile && liveFile.size > 0
                           ? `${livePercent}%`
                           : ''}
                       </Text>
@@ -631,14 +661,34 @@ export function ContentDetail({
                           'components:share-progress-banner.index.cancel-target',
                           {0: deliveryPeerName(peerId)},
                         )}
-                        disabled={liveShare.cancelling}
                         hitSlop={8}
                         onPress={() =>
-                          runtime.cancelShareTarget(liveShare.id, peerId)
+                          runtime.cancelFileTarget(
+                            liveFile.originId ?? liveFile.transferId, peerId,
+                          )
                         }
                         testID={`content-cancel-target-${peerId}`}>
                         <Text style={styles.cancelTargetText}>
                           {t('common:cancel')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {liveTarget && liveFile && state === 'failed' ? (
+                    <View style={styles.targetActionRow}>
+                      <Text style={styles.targetProgressMeta} />
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('components.content-detail.index.retry-send')}
+                        hitSlop={8}
+                        onPress={() =>
+                          void runtime.retryFileTarget(
+                            liveFile.originId ?? liveFile.transferId, peerId,
+                          )
+                        }
+                        testID={`content-retry-target-${peerId}`}>
+                        <Text style={styles.cancelTargetText}>
+                          {t('components.content-detail.index.retry-send')}
                         </Text>
                       </Pressable>
                     </View>
@@ -659,20 +709,14 @@ export function ContentDetail({
                   ]}>
                   {deliveryLabel}
                 </Text>
-                {deliveryReason ? (
-                  <Text style={styles.deliveryReason}>{deliveryReason}</Text>
-                ) : null}
-                {liveShare ? (
+                {liveFile ? (
                   <View style={styles.liveShareFallback}>
                     <View
                       accessibilityRole="progressbar"
                       accessibilityValue={{
                         min: 0,
                         max: 100,
-                        now: transferPercent(
-                          liveShare.transferredBytes,
-                          liveShare.size,
-                        ),
+                        now: transferPercent(liveFile.bytesDone, liveFile.size),
                       }}
                       style={styles.targetProgressTrack}>
                       <View
@@ -681,17 +725,14 @@ export function ContentDetail({
                           {
                             width: `${Math.max(
                               2,
-                              transferPercent(
-                                liveShare.transferredBytes,
-                                liveShare.size,
-                              ),
+                              transferPercent(liveFile.bytesDone, liveFile.size),
                             )}%`,
                           },
                         ]}
                       />
                     </View>
                     <Text style={styles.deliveryReason}>
-                      {formatBytes(liveShare.transferredBytes)} / {formatBytes(liveShare.size)}
+                      {formatBytes(liveFile.bytesDone)} / {formatBytes(liveFile.size)}
                     </Text>
                   </View>
                 ) : null}

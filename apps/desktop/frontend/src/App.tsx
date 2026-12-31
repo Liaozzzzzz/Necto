@@ -242,6 +242,7 @@ export default function App() {
             trayAvailable={status.tray_available}
             onSave={saveSettings}
             onChooseDirectory={desktop.chooseDownloadDirectory}
+            onCleanupStorage={desktop.cleanupSpool}
             onPauseReconnect={pauseReconnect}
             onResumeReconnect={resumeReconnect}
           />

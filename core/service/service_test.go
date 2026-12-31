@@ -121,6 +121,7 @@ type device struct {
 	applied   chan string
 	chunks    *cas.Store
 	downloads string
+	keyStore  *keystore.Store
 }
 
 func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identity.Identity, groupKey []byte, tweaks ...func(*Options)) *device {
@@ -139,6 +140,11 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	if err := os.MkdirAll(downloads, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	keyStore, err := keystore.Open(ctx, filepath.Join(root, "keys.db"),
+		keystore.KeyfileProvider{Path: filepath.Join(root, "master.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, peer := range peers {
 		err := ls.UpsertPeer(ctx, localstore.Peer{
 			DeviceID: peer.DeviceID, GroupID: h.rt.GroupID(), Name: "peer",
@@ -152,8 +158,9 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	applied := make(chan string, 16)
 	keys := MapKeyRing{h.rt.Epoch(): groupKey}
 	opts := Options{
-		Store: ls, Identity: id, Keys: keys,
+		Store: ls, Identity: id, Keys: keys, KeyStore: keyStore,
 		ChunkStore: chunks, DownloadDir: downloads, AutoAcceptFiles: true,
+		FileRetryCount: 5,
 		Hub: HubConfig{
 			URL: h.wsURL, QUICURL: "quic://" + h.quicAddr,
 			DeviceID: h.rt.DeviceID(), Ed25519Public: h.rt.Identity().Ed25519Public,
@@ -177,9 +184,10 @@ func newDevice(t *testing.T, h *testHub, id *identity.Identity, peers []*identit
 	}
 	t.Cleanup(func() {
 		_ = svc.Close()
+		_ = keyStore.Close()
 		_ = ls.Close()
 	})
-	return &device{id: id, ls: ls, svc: svc, keys: keys, applied: applied, chunks: chunks, downloads: downloads}
+	return &device{id: id, ls: ls, svc: svc, keys: keys, applied: applied, chunks: chunks, downloads: downloads, keyStore: keyStore}
 }
 
 func startService(t *testing.T, svc *Service) func() {

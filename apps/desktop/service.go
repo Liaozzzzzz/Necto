@@ -344,6 +344,11 @@ func NewDesktopApp(configPath string, mustExist bool) (*DesktopApp, error) {
 		// watcher from the initial runtime construction running.
 		a.suspendRuntimeForPause()
 	}
+	// Startup is a mandatory spool-maintenance trigger. A cleanup failure is
+	// diagnostic only and must never prevent the local app from opening.
+	if _, err := a.CleanupStorage(); err != nil {
+		log.Printf("necto: initial spool cleanup failed: %v", err)
+	}
 	// Terminal transfer rows are useful for a short audit window only. Active
 	// rows are never pruned, so crash recovery is unaffected.
 	if _, err := st.PruneTransfers(ctx, a.now().AddDate(0, 0, -30).UnixMilli()); err != nil {
@@ -1173,6 +1178,7 @@ func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
 	if strings.TrimSpace(downloadDir) == "" {
 		downloadDir = defaultDownloadDir
 	}
+	spoolReport, _ := a.spoolReport(context.Background())
 	return DesktopSettings{
 		DeviceName:             cfg.Device.Name,
 		ClipboardEnabled:       cfg.Clipboard.Enabled,
@@ -1189,8 +1195,18 @@ func (a *DesktopApp) GetSettings() (DesktopSettings, error) {
 		RetainItems:            cfg.Retention.ClipMaxItems,
 		AutoApplyMaxAgeMinutes: cfg.Clipboard.AutoApplyMaxAgeMinutes,
 		MaxConcurrentIncoming:  cfg.File.MaxConcurrentIncoming,
+		MaxConcurrentOutgoing:  cfg.File.MaxConcurrentOutgoing,
+		MaxFileBytes:           cfg.File.MaxFileBytes,
+		UploadPolicy:           cfg.File.UploadPolicy,
+		AutoAccept:             cfg.File.AutoAccept,
 		CatchUpEnabled:         a.catchUpEnabled(context.Background()),
 		FileRetryCount:         a.fileRetryCount(context.Background()),
+		SpoolMaxBytes:          cfg.File.SpoolMaxBytes,
+		SpoolTTLHours:          cfg.File.SpoolTTLHours,
+		SpoolUsedBytes:         spoolReport.UsedBytes,
+		SpoolReclaimableBytes:  spoolReport.ReclaimableBytes,
+		SpoolLastCleanupMs:     spoolReport.LastCleanupMs,
+		SpoolOverLimit:         spoolReport.OverLimit,
 	}, nil
 }
 
@@ -1244,6 +1260,15 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	if input.MaxConcurrentIncoming < 0 || input.MaxConcurrentIncoming > 32 {
 		return DesktopSettings{}, errors.New("同时接收文件数必须在 0 到 32 之间。")
 	}
+	if input.MaxConcurrentOutgoing != nil && (*input.MaxConcurrentOutgoing < 0 || *input.MaxConcurrentOutgoing > 32) {
+		return DesktopSettings{}, errors.New("同时发送文件数必须在 0 到 32 之间。")
+	}
+	if input.MaxFileBytes != nil && *input.MaxFileBytes < 0 {
+		return DesktopSettings{}, errors.New("接收文件大小上限不能为负数。")
+	}
+	if input.UploadPolicy != nil && *input.UploadPolicy != "eager" && *input.UploadPolicy != "lazy" {
+		return DesktopSettings{}, errors.New("共享组上传策略必须是 eager 或 lazy。")
+	}
 	downloadDir := strings.TrimSpace(input.DownloadDir)
 	if downloadDir == "" {
 		downloadDir = config.DefaultDownloadDir()
@@ -1264,6 +1289,39 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	a.mu.RLock()
 	oldCfg := a.cfg
 	a.mu.RUnlock()
+	maxOutgoing := oldCfg.File.MaxConcurrentOutgoing
+	if input.MaxConcurrentOutgoing != nil {
+		maxOutgoing = *input.MaxConcurrentOutgoing
+	}
+	maxFileBytes := oldCfg.File.MaxFileBytes
+	if input.MaxFileBytes != nil {
+		maxFileBytes = *input.MaxFileBytes
+	}
+	uploadPolicy := oldCfg.File.UploadPolicy
+	if input.UploadPolicy != nil {
+		uploadPolicy = *input.UploadPolicy
+	}
+	autoAccept := oldCfg.File.AutoAccept
+	if input.AutoAccept != nil {
+		autoAccept = *input.AutoAccept
+	}
+	spoolChanged := input.SpoolMaxBytes != nil || input.SpoolTTLHours != nil
+	if spoolChanged {
+		next := a.currentSpoolSettings()
+		if input.SpoolMaxBytes != nil {
+			next.MaxBytes = *input.SpoolMaxBytes
+		}
+		if input.SpoolTTLHours != nil {
+			next.TTLHours = *input.SpoolTTLHours
+		}
+		normalized, err := next.Validate()
+		if err != nil {
+			return DesktopSettings{}, err
+		}
+		if err := a.persistSpoolSettings(normalized); err != nil {
+			return DesktopSettings{}, err
+		}
+	}
 	previousAutostart, _ := autostartEnabledFn()
 	autostartChanged := false
 	if input.AutostartEnabled != previousAutostart {
@@ -1287,6 +1345,10 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		config.Value{Section: "clipboard", Key: "auto_apply_max_age_minutes", Value: strconv.Itoa(input.AutoApplyMaxAgeMinutes)},
 		config.Value{Section: "file", Key: "download_dir", Value: config.QuoteTOML(downloadDir)},
 		config.Value{Section: "file", Key: "max_concurrent_incoming", Value: strconv.Itoa(input.MaxConcurrentIncoming)},
+		config.Value{Section: "file", Key: "max_concurrent_outgoing", Value: strconv.Itoa(maxOutgoing)},
+		config.Value{Section: "file", Key: "max_file_bytes", Value: strconv.FormatInt(maxFileBytes, 10)},
+		config.Value{Section: "file", Key: "upload_policy", Value: config.QuoteTOML(uploadPolicy)},
+		config.Value{Section: "file", Key: "auto_accept", Value: strconv.FormatBool(autoAccept)},
 	)
 	if err != nil {
 		revertAutostart()
@@ -1353,6 +1415,23 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		}
 		if oldCfg.File.MaxConcurrentIncoming != newCfg.File.MaxConcurrentIncoming {
 			rt.service.SetMaxConcurrentIncomingFiles(newCfg.File.MaxConcurrentIncoming)
+		}
+		if oldCfg.File.MaxConcurrentOutgoing != newCfg.File.MaxConcurrentOutgoing {
+			rt.service.SetMaxConcurrentOutgoingFiles(newCfg.File.MaxConcurrentOutgoing)
+		}
+		if oldCfg.File.MaxFileBytes != newCfg.File.MaxFileBytes {
+			rt.service.SetMaxFileBytes(newCfg.File.MaxFileBytes)
+		}
+		if oldCfg.File.UploadPolicy != newCfg.File.UploadPolicy {
+			_ = rt.service.SetUploadPolicy(newCfg.File.UploadPolicy)
+		}
+		if oldCfg.File.AutoAccept != newCfg.File.AutoAccept {
+			rt.service.SetAutoAcceptFiles(newCfg.File.AutoAccept)
+		}
+	}
+	if spoolChanged {
+		if _, err := a.CleanupStorage(); err != nil {
+			return DesktopSettings{}, err
 		}
 	}
 	a.notifyStatus()

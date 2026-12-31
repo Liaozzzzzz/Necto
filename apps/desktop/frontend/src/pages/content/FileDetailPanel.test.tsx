@@ -124,7 +124,7 @@ describe("FileDetailPanel", () => {
     expect(onCancel).toHaveBeenCalledWith(active);
   });
 
-  it("keeps the cancel action for an in-flight outgoing transfer", async () => {
+  it("uses per-recipient cancel instead of a standalone detail cancel for outgoing transfers", async () => {
     const user = userEvent.setup();
     const active = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000109",
@@ -133,11 +133,18 @@ describe("FileDetailPanel", () => {
       name: "发送中.bin",
       size_bytes: 8_388_608,
       bytes_done: 1_048_576,
+      targets: [{
+        peer_id: "cccccccccccccccccccccccccccccccc", peer_name: "客厅电脑",
+        state: "sending", updated_at_ms: 0,
+      }],
     });
     const onCancel = vi.fn();
-    renderPanel(active, { onCancel });
-    await user.click(screen.getByRole("button", { name: "取消传输 发送中.bin" }));
-    expect(onCancel).toHaveBeenCalledWith(active);
+    const onCancelTarget = vi.fn();
+    renderPanel(active, { onCancel, onCancelTarget });
+    expect(screen.queryByRole("button", { name: "取消传输 发送中.bin" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /取消发给 客厅电脑/ }));
+    expect(onCancelTarget).toHaveBeenCalledWith(active, active.targets![0]);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   it("shows localized cancellation and rejection reasons without raw protocol tokens", () => {
@@ -194,7 +201,7 @@ describe("FileDetailPanel", () => {
     expect(screen.queryByText("已送达")).not.toBeInTheDocument();
   });
 
-  it("shows sender-side upload progress for an active outgoing transfer", () => {
+  it("shows outgoing upload progress only inside the active recipient row", () => {
     const active = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000103",
       direction: "out",
@@ -202,10 +209,35 @@ describe("FileDetailPanel", () => {
       name: "上传中.bin",
       size_bytes: 8_388_608,
       bytes_done: 2_097_152,
+      targets: [{
+        peer_id: "dddccccccccccccccccccccccccccccc", peer_name: "书房手机",
+        state: "sending", updated_at_ms: 0, bytes_done: 2_097_152,
+      }],
     });
     renderPanel(active);
-    expect(screen.getByText(/已传输 2\.0 MB \/ 8\.0 MB/)).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "文件传输进度" })).toHaveAttribute("aria-valuenow", "25");
+    expect(screen.queryByText(/已传输 2\.0 MB \/ 8\.0 MB/)).not.toBeInTheDocument();
+    const bars = screen.getAllByRole("progressbar", { name: "文件传输进度" });
+    expect(bars).toHaveLength(1);
+    expect(bars[0]).toHaveAttribute("aria-valuenow", "25");
+    expect(screen.getByText("书房手机")).toBeInTheDocument();
+  });
+
+  it("shows independent progress bars for two active recipients", () => {
+    const active = makeFileItem({
+      transfer_id: "019b3dc0-0000-7000-8000-00000000010d",
+      direction: "out",
+      delivery_state: "sending",
+      name: "双设备.bin",
+      size_bytes: 8_388_608,
+      bytes_done: 5_242_880,
+      targets: [
+        { peer_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", peer_name: "客厅电脑", state: "sending", updated_at_ms: 0, bytes_done: 1_048_576 },
+        { peer_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", peer_name: "书房手机", state: "sending", updated_at_ms: 0, bytes_done: 4_194_304 },
+      ],
+    });
+    renderPanel(active);
+    const bars = screen.getAllByRole("progressbar", { name: "文件传输进度" });
+    expect(bars.map(bar => bar.getAttribute("aria-valuenow"))).toEqual(["12", "50"]);
   });
 
   it("labels an in-flight incoming copy as receiving and shows real progress", () => {

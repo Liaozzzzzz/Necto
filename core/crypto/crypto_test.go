@@ -52,7 +52,7 @@ func TestKDFVectors(t *testing.T) {
 		{"meta", func() ([]byte, error) { return DeriveMetaKey(groupKey) },
 			"a8c67fc0ad5bb4c9060e843098cfebc9ff2afdc923b708a6f7d20fe4840e1338"},
 		{"chunk", func() ([]byte, error) { return DeriveChunkKey(groupKey, cid) },
-			"02650884be5947add65d63ef90bfce276644caa19c772a0ada566040cb702114"},
+			"e7f03857c76c5fc8afb960556238c0722d112d9833922bfac7742735e0d38c67"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -23,7 +23,7 @@ extern int nectoQuicExportKeyingMaterial(uint64_t conn, char *label, int length,
 extern int nectoQuicClose(uint64_t handle);
 extern void nectoQuicCloseAll(void);
 extern void nectoQuicFreeString(char *value);
-extern int nectoFileOpen(char *path, char *groupKeyB64, char *transferIDB64,
+extern int nectoFileOpen(char *path, char *fileKeyB64, char *contentIDB64, char *transferIDB64,
                          uint64_t *outHandle, uint64_t *outSize, char **errOut);
 extern int nectoFileNext(uint64_t handle, char **outJSON, char **errOut);
 extern int nectoFileFinish(uint64_t handle, char *name, char *mime, uint32_t epoch,
@@ -34,14 +34,16 @@ extern int nectoFileUpload(uint64_t handle, uint64_t stream, char *sendKeyB64, i
 extern int nectoFileCancelUpload(uint64_t handle);
 extern int nectoFileUploadProgress(uint64_t handle, uint32_t *outChunks,
                                    uint64_t *outBytes, char **errOut);
-extern int nectoChunkOpen(char *groupKeyB64, char *transferIDB64, uint32_t index,
+extern int nectoChunkOpen(char *fileKeyB64, char *contentIDB64, uint32_t index,
                           uint64_t offset, char *ciphertextB64, char *cidB64,
                           uint32_t plainLen, char **outPlain, char **errOut);
 extern int nectoFrameOpenPayload(char *keyB64, uint32_t direction, uint32_t type,
                                  uint32_t flags, char *payloadB64,
                                  char **outPlain, char **errOut);
-extern int nectoRecvOpen(char *dir, char *transferIDB64, char *groupKeyB64,
-                         char *manifestB64, char **outJSON, char **errOut);
+extern int nectoRecvOpen(char *dir, char *transferIDB64, char *manifestB64,
+                         char *fileKeyB64, char *contentIDB64,
+                         char **outJSON, char **errOut);
+extern int nectoTransferRequest(char *method, char *payload, char **outJSON, char **errOut);
 extern int nectoRecvChunk(char *payloadB64, char **outJSON, char **errOut);
 extern int nectoRecvClose(uint64_t handle, char **errOut);
 extern int nectoRecvBlobChunk(char *keyB64, uint32_t direction, uint32_t type,
@@ -297,22 +299,25 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeCloseAll(
 
 JNIEXPORT jstring JNICALL
 Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileOpen(
-    JNIEnv *env, jclass clazz, jstring pathValue, jstring groupKeyValue, jstring transferIDValue) {
+    JNIEnv *env, jclass clazz, jstring pathValue, jstring fileKeyValue,
+    jstring contentIdValue, jstring transferIDValue) {
   (void)clazz;
   char *path = bridgeCopyJString(env, pathValue);
-  char *groupKey = bridgeCopyJString(env, groupKeyValue);
+  char *fileKey = bridgeCopyJString(env, fileKeyValue);
+  char *contentId = bridgeCopyJString(env, contentIdValue);
   char *transferID = bridgeCopyJString(env, transferIDValue);
   uint64_t handle = 0;
   uint64_t size = 0;
   char *err = NULL;
   int rc = -1;
-  if (path != NULL && groupKey != NULL && transferID != NULL) {
-    rc = nectoFileOpen(path, groupKey, transferID, &handle, &size, &err);
+  if (path != NULL && fileKey != NULL && contentId != NULL && transferID != NULL) {
+    rc = nectoFileOpen(path, fileKey, contentId, transferID, &handle, &size, &err);
   } else {
     bridgeThrow(env, "quicbridge: file open requires path and keys", NULL);
   }
   free(path);
-  free(groupKey);
+  free(fileKey);
+  free(contentId);
   free(transferID);
   if (rc != 0) {
     bridgeThrow(env, "quicbridge: file open failed", err);
@@ -433,25 +438,25 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFileUploadProgress(
 
 JNIEXPORT jstring JNICALL
 Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeChunkOpen(
-    JNIEnv *env, jclass clazz, jstring groupKeyValue, jstring transferIDValue,
+    JNIEnv *env, jclass clazz, jstring fileKeyValue, jstring contentIDValue,
     jint index, jlong offset, jstring ciphertextValue, jstring cidValue, jint plainLen) {
   (void)clazz;
-  char *groupKey = bridgeCopyJString(env, groupKeyValue);
-  char *transferID = bridgeCopyJString(env, transferIDValue);
+  char *fileKey = bridgeCopyJString(env, fileKeyValue);
+  char *contentID = bridgeCopyJString(env, contentIDValue);
   char *ciphertext = bridgeCopyJString(env, ciphertextValue);
   char *cid = bridgeCopyJString(env, cidValue);
   char *plain = NULL;
   char *err = NULL;
   int rc = -1;
-  if (groupKey != NULL && transferID != NULL && ciphertext != NULL && cid != NULL) {
+  if (fileKey != NULL && contentID != NULL && ciphertext != NULL && cid != NULL) {
     rc = nectoChunkOpen(
-        groupKey, transferID, (uint32_t)index, (uint64_t)offset,
+        fileKey, contentID, (uint32_t)index, (uint64_t)offset,
         ciphertext, cid, (uint32_t)plainLen, &plain, &err);
   } else {
     bridgeThrow(env, "quicbridge: chunk open requires ciphertext and cid", NULL);
   }
-  free(groupKey);
-  free(transferID);
+  free(fileKey);
+  free(contentID);
   free(ciphertext);
   free(cid);
   if (rc != 0) {
@@ -493,26 +498,53 @@ Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeFrameOpenPayload(
 JNIEXPORT jstring JNICALL
 Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeReceiveOpen(
     JNIEnv *env, jclass clazz, jstring dirValue, jstring transferIDValue,
-    jstring groupKeyValue, jstring manifestValue) {
+    jstring fileKeyValue, jstring contentIDValue, jstring manifestValue) {
   (void)clazz;
   char *dir = bridgeCopyJString(env, dirValue);
   char *transferID = bridgeCopyJString(env, transferIDValue);
-  char *groupKey = bridgeCopyJString(env, groupKeyValue);
+  char *fileKey = bridgeCopyJString(env, fileKeyValue);
+  char *contentID = bridgeCopyJString(env, contentIDValue);
   char *manifest = bridgeCopyJString(env, manifestValue);
   char *result = NULL;
   char *err = NULL;
   int rc = -1;
-  if (dir != NULL && transferID != NULL && groupKey != NULL && manifest != NULL) {
-    rc = nectoRecvOpen(dir, transferID, groupKey, manifest, &result, &err);
+  if (dir != NULL && transferID != NULL && fileKey != NULL && contentID != NULL && manifest != NULL) {
+    rc = nectoRecvOpen(dir, transferID, manifest, fileKey, contentID, &result, &err);
   } else {
     bridgeThrow(env, "quicbridge: receive open requires dir and keys", NULL);
   }
   free(dir);
   free(transferID);
-  free(groupKey);
+  free(fileKey);
+  free(contentID);
   free(manifest);
   if (rc != 0) {
     bridgeThrow(env, "quicbridge: receive open failed", err);
+    return NULL;
+  }
+  jstring out = (*env)->NewStringUTF(env, result);
+  nectoQuicFreeString(result);
+  return out;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_necto_mobile_quicbridge_QuicBridgeNative_nativeTransferRequest(
+    JNIEnv *env, jclass clazz, jstring methodValue, jstring payloadValue) {
+  (void)clazz;
+  char *method = bridgeCopyJString(env, methodValue);
+  char *payload = bridgeCopyJString(env, payloadValue);
+  char *result = NULL;
+  char *err = NULL;
+  int rc = -1;
+  if (method != NULL && payload != NULL) {
+    rc = nectoTransferRequest(method, payload, &result, &err);
+  } else {
+    bridgeThrow(env, "quicbridge: transfer request requires method and payload", NULL);
+  }
+  free(method);
+  free(payload);
+  if (rc != 0) {
+    bridgeThrow(env, "quicbridge: transfer request failed", err);
     return NULL;
   }
   jstring out = (*env)->NewStringUTF(env, result);

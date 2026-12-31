@@ -1,6 +1,7 @@
 package com.necto.mobile.quicbridge
 
 import android.util.Base64
+import java.io.File
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -109,8 +110,8 @@ class QuicBridgeModule(reactContext: ReactApplicationContext) :
      */
     @ReactMethod
     fun openPreparedFileChunk(
-        groupKeyBase64: String,
-        transferIDBase64: String,
+        fileKeyBase64: String,
+        contentIdBase64: String,
         index: Double,
         offset: Double,
         ciphertextBase64: String,
@@ -119,8 +120,8 @@ class QuicBridgeModule(reactContext: ReactApplicationContext) :
         promise: Promise,
     ) = run(promise) {
         QuicBridgeNative.nativeChunkOpen(
-            groupKeyBase64,
-            transferIDBase64,
+            fileKeyBase64,
+            contentIdBase64,
             index.toInt(),
             offset.toLong(),
             ciphertextBase64,
@@ -159,14 +160,16 @@ class QuicBridgeModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun openIncomingFile(
         manifestBase64: String,
-        groupKeyBase64: String,
+        fileKeyBase64: String,
+        contentIdBase64: String,
         transferIDBase64: String,
         promise: Promise,
     ) = run(promise) {
         QuicBridgeNative.nativeReceiveOpen(
             reactApplicationContext.cacheDir.absolutePath,
             transferIDBase64,
-            groupKeyBase64,
+            fileKeyBase64,
+            contentIdBase64,
             manifestBase64,
         ) ?: throw IllegalStateException("无法创建接收文件")
     }
@@ -180,6 +183,23 @@ class QuicBridgeModule(reactContext: ReactApplicationContext) :
     fun closeIncomingFile(handle: Double, promise: Promise) = run(promise) {
         QuicBridgeNative.nativeReceiveClose(handle.toLong())
         null
+    }
+
+    /**
+     * Narrow JSON bridge for the persistent mobile transfer ledger and
+     * transfer-owned chunk spool (necto-transfers.db + core/cas).
+     */
+    @ReactMethod
+    fun transferRequest(method: String, payload: String, promise: Promise) = run(promise) {
+        QuicBridgeNative.nativeTransferRequest(method, payload)
+    }
+
+    /** Open the persistent transfer ledger in the app-private filesDir. */
+    @ReactMethod
+    fun openTransferStore(promise: Promise) = run(promise) {
+        val baseDir = File(reactApplicationContext.filesDir, "transfers").absolutePath
+        val payload = org.json.JSONObject().put("baseDir", baseDir).toString()
+        QuicBridgeNative.nativeTransferRequest("open", payload)
     }
 
     /** Decrypt outer session payload and either stage the chunk natively or return its plaintext for JS. */

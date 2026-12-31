@@ -16,6 +16,7 @@ import (
 	"github.com/liaozzzzzz/necto/core/identity"
 	"github.com/liaozzzzzz/necto/core/ids"
 	"github.com/liaozzzzzz/necto/core/localstore"
+	"github.com/liaozzzzzz/necto/core/manifest"
 	"github.com/liaozzzzzz/necto/core/protocol"
 	clipsync "github.com/liaozzzzzz/necto/core/sync"
 	"github.com/liaozzzzzz/necto/core/transfer"
@@ -457,6 +458,9 @@ func TestFileFanOutAcrossGroups(t *testing.T) {
 	originIDs := map[string]bool{}
 	transferIDs := map[string]bool{}
 	groupsSeen := map[string]bool{}
+	fileKeys := map[string]bool{}
+	chunkIDs := map[string]bool{}
+	chunkCounts := map[int]bool{}
 	for _, row := range out {
 		groupsSeen[string(row.GroupID)] = true
 		env, err := envelope.Decode(row.Payload)
@@ -478,6 +482,18 @@ func TestFileFanOutAcrossGroups(t *testing.T) {
 		if len(offer.OriginID) != 16 {
 			t.Fatalf("file offer lacks origin_id: %+v", offer)
 		}
+		if len(offer.FileKey) != 32 || len(offer.ContentID) != 32 {
+			t.Fatalf("v2 file offer lacks file_key/content_id: %+v", offer)
+		}
+		fileKeys[string(offer.FileKey)] = true
+		m, err := manifest.Decode(offer.Manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chunkCounts[len(m.Chunks)] = true
+		for _, ref := range m.Chunks {
+			chunkIDs[string(ref.ChunkID)] = true
+		}
 		originIDs[string(offer.OriginID)] = true
 		transferIDs[string(offer.TransferID)] = true
 	}
@@ -486,6 +502,17 @@ func TestFileFanOutAcrossGroups(t *testing.T) {
 	}
 	if len(transferIDs) != 2 {
 		t.Fatalf("file copies have distinct transfer ids = %d, want 2", len(transferIDs))
+	}
+	if len(fileKeys) != 1 {
+		t.Fatalf("file copies share file_key = %d values, want 1", len(fileKeys))
+	}
+	if len(chunkCounts) != 1 {
+		t.Fatalf("group copies have different chunk counts: %v", chunkCounts)
+	}
+	for count := range chunkCounts {
+		if len(chunkIDs) != count {
+			t.Fatalf("shared chunk ids = %d, want one set of %d", len(chunkIDs), count)
+		}
 	}
 	if !groupsSeen[string(h.rt.GroupID())] || !groupsSeen[string(localGroup)] {
 		t.Fatalf("file outbox groups = %v", groupsSeen)
@@ -508,6 +535,11 @@ func TestFileFanOutAcrossGroups(t *testing.T) {
 	for _, row := range rows {
 		if !bytes.Equal(row.OriginID, origin) || len(row.GroupID) != 16 {
 			t.Fatalf("outgoing transfer missing group/origin: %+v", row)
+		}
+		for key := range fileKeys {
+			if bytes.Contains(row.Offer, []byte(key)) {
+				t.Fatal("plaintext transfer row contains the file_key")
+			}
 		}
 	}
 	// Deliver both offers to B. The first copy creates one transfer and one

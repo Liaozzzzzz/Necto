@@ -369,6 +369,56 @@ test('a native-staged incoming file is saved by path without base64', async () =
   });
 });
 
+test('a manual decline updates the ledger-backed incoming row instead of duplicating it', async () => {
+  const runtime = new MobileRuntime();
+  const internal = runtime as unknown as {
+    persistIncomingFilePlan(event: unknown): Promise<void>;
+    handleIncomingFileProgress(progress: DeviceFileProgress): void;
+  };
+  const transferId = new Uint8Array(16).fill(3);
+  const sender = new Uint8Array(16).fill(7);
+  const originId = new Uint8Array(16).fill(4);
+  const chunkRef = {
+    offset: 0, len: 1000, chunkId: new Uint8Array(32).fill(9),
+    plainLen: 1000, cid: new Uint8Array(32).fill(10),
+  };
+  await internal.persistIncomingFilePlan({
+    offer: {
+      transferId, name: 'declined.mp4', size: 1000,
+      manifestDigest: new Uint8Array(32).fill(1), chunkCount: 1, chunks: [chunkRef],
+      compress: 0, mode: 0, keepSeed: false, ttlMs: 0,
+      originId, contentId: new Uint8Array(32).fill(5),
+    },
+    manifest: {
+      version: 1, name: 'declined.mp4', size: 1000, chunker: 0, epoch: 1,
+      chunks: [chunkRef], createdAtMs: 1000, compress: 0,
+    },
+    transferId, groupId: new Uint8Array(16).fill(8), sender,
+  });
+  const base: DeviceFileProgress = {
+    transferId, sender, groupId: new Uint8Array(16).fill(8), name: 'declined.mp4',
+    mime: 'video/mp4', size: 1000, receivedBytes: 420, receivedChunks: 1,
+    chunkCount: 1, phase: 'receiving', originId, contentId: new Uint8Array(32).fill(5),
+  };
+  internal.handleIncomingFileProgress(base);
+  internal.handleIncomingFileProgress({...base, phase: 'failed', reason: 'declined'});
+  // Let the durable terminal write + projection refresh finish.
+  await new Promise(resolve => setTimeout(resolve, 10));
+
+  const snapshot = runtime.getSnapshot();
+  const rows = snapshot.history.filter(entry => entry.kind === 'file');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    id: '04'.repeat(16),
+    direction: 'in',
+    receiveState: 'declined',
+    receiveReason: 'declined',
+  });
+  expect(snapshot.fileTransfers?.[0]).toMatchObject({
+    direction: 'in', receiveState: 'declined', receiveReason: 'declined',
+  });
+});
+
 test('receiver keeps history rows for a manual decline and sender cancellation', async () => {
   const runtime = new MobileRuntime();
   const internal = runtime as unknown as {
@@ -412,6 +462,7 @@ test('receiver keeps history rows for a manual decline and sender cancellation',
   internal.handleIncomingFileProgress({
     ...base,
     transferId: new Uint8Array(16).fill(6),
+    originId: new Uint8Array(16).fill(9),
     name: 'cancelled.mp4',
     phase: 'cancelled',
     reason: 'sender_cancelled',

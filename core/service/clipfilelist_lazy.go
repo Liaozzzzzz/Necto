@@ -179,6 +179,11 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 		if err != nil {
 			return err
 		}
+		offer.ContentID = append([]byte(nil), entry.BlobID...)
+		offer, err = s.withStoredFileKey(ctx, entry.TransferID, offer)
+		if err != nil {
+			return err
+		}
 		groupKey, keyErr := s.keys.GroupKey(groupID, epoch)
 		if keyErr != nil {
 			return keyErr
@@ -195,7 +200,7 @@ func (s *Service) startLazyFileListTransfers(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		offerBytes, _ := offer.Encode()
+		offerBytes, _ := persistedOfferBody(offer)
 		state := &incomingFile{
 			receiver: r, sender: append([]byte(nil), sender...),
 			transferID: append([]byte(nil), entry.TransferID...),

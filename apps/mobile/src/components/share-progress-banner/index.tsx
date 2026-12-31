@@ -6,11 +6,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import type {
-  IncomingTransferProgress,
-  ShareTransferProgress,
-  ShareTransferTarget,
-} from '@/services/runtime';
+import type {IncomingTransferProgress} from '@/services/runtime';
+import type {ProjectedFileTransfer, ProjectedFileTarget} from '@necto/core-ts';
 import {formatBytes} from '@/utils';
 import {C} from '@/constants/theme';
 import {
@@ -30,42 +27,24 @@ function progressPercent(transferredBytes: number, size: number): number {
   );
 }
 
-/** Progress for an in-flight system share, visible above every tab. */
+function fileTransferKey(transfer: ProjectedFileTransfer): string {
+  return transfer.originId ?? transfer.transferId;
+}
+
+/** Item-level progress view for transfers without recipient targets. */
 export function ShareProgressBanner({
   transfer,
   onCancel,
   cardWidth,
 }: {
-  transfer: ShareTransferProgress;
+  transfer: ProjectedFileTransfer;
   onCancel: () => void;
   cardWidth?: number;
 }) {
   const {t} = useTranslation();
-  const targets = transfer.targets ?? [];
-  const hasTargets = targets.length > 0;
-  const awaitingConfirmation = !hasTargets && Boolean(transfer.awaitingConfirmation);
-  const totalBytes = hasTargets
-    ? targets.reduce((total, target) => total + Math.max(0, target.size), 0)
-    : transfer.size;
-  const completedBytes = hasTargets
-    ? targets.reduce((total, target) => {
-        if (target.state === 'delivered') return total + Math.max(0, target.size);
-        if (target.state === 'sending') return total + Math.max(0, target.transferredBytes);
-        return total;
-      }, 0)
-    : transfer.transferredBytes;
-  const percent =
-    totalBytes > 0
-      ? Math.max(
-          0,
-          Math.min(
-            100,
-            Math.floor((completedBytes / totalBytes) * 100),
-          ),
-        )
-      : 0;
-  const deliveredCount = targets.filter(target => target.state === 'delivered').length;
-
+  const percent = progressPercent(transfer.bytesDone, transfer.size);
+  const awaitingConfirmation = transfer.deliveryState === 'sending' &&
+    transfer.size > 0 && transfer.bytesDone >= transfer.size;
   return (
     <View
       style={[
@@ -100,121 +79,26 @@ export function ShareProgressBanner({
           </Text>
         </View>
         <Text style={styles.shareProgressPercent}>
-          {hasTargets
-            ? t(
-                'components:share-progress-banner.index.delivered-count',
-                {0: deliveredCount, 1: targets.length},
-              )
-            : transfer.transferredBytes > 0
-            ? `${percent}%`
-            : t('components:share-progress-banner.index.preparing')}
+          {transfer.bytesDone > 0 ? `${percent}%` : t('components:share-progress-banner.index.preparing')}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            transfer.cancelling
-              ? t('components:share-progress-banner.index.cancelling-share')
-              : t('components:share-progress-banner.index.cancel-share')
-          }
-          accessibilityState={{disabled: Boolean(transfer.cancelling)}}
-          disabled={Boolean(transfer.cancelling)}
+          accessibilityLabel={t('components:share-progress-banner.index.cancel-share')}
           hitSlop={8}
           onPress={onCancel}
-          style={[
-            styles.shareCancel,
-            transfer.cancelling && styles.shareCancelDisabled,
-          ]}>
-          <Text style={styles.shareCancelText}>
-            {transfer.cancelling
-              ? t('components:share-progress-banner.index.cancelling')
-              : t('common:cancel')}
-          </Text>
+          style={styles.shareCancel}>
+          <Text style={styles.shareCancelText}>{t('common:cancel')}</Text>
         </Pressable>
       </View>
-      {hasTargets ? (
-        <View style={styles.shareTargets}>
-          {targets.map(target => {
-            const targetPercent =
-              target.size > 0
-                ? Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      Math.floor((target.transferredBytes / target.size) * 100),
-                    ),
-                  )
-                : 0;
-            return (
-              <View
-                key={target.peerId}
-                testID={`share-target-${target.peerId}`}
-                style={styles.shareTarget}>
-                <View style={styles.shareTargetHead}>
-                  <Text style={styles.shareTargetName} numberOfLines={1}>
-                    {target.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.shareTargetState,
-                      {color: targetStateColor(target.state)},
-                    ]}>
-                    {target.state === 'sending' && targetPercent > 0
-                      ? t(
-                          'components:share-progress-banner.index.sending-now-percent',
-                          {0: targetPercent},
-                        )
-                      : targetStateLabel(t, target.state)}
-                  </Text>
-                </View>
-                {target.state === 'sending' && target.size > 0 ? (
-                  <View style={styles.shareTargetTrack}>
-                    <View
-                      style={[
-                        styles.shareTargetFill,
-                        {width: `${Math.max(2, targetPercent)}%`},
-                      ]}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
-      ) : (
-        <>
-          <View style={styles.shareProgressTrack}>
-            <View
-              style={[
-                styles.shareProgressFill,
-                {width: `${Math.max(2, percent)}%`},
-              ]}
-            />
-          </View>
-          <Text style={styles.shareProgressMeta}>
-            {awaitingConfirmation
-              ? t(
-                  'components:share-progress-banner.index.file-uploaded-waiting-for-the-recipient-to-accept',
-                )
-              : transfer.transferredBytes > 0
-              ? t(
-                  'components:share-progress-banner.index.you-can-use-other-pages-while-sending',
-                  {
-                    0: formatBytes(transfer.transferredBytes),
-                    1: formatBytes(transfer.size),
-                  },
-                )
-              : t(
-                  'components:share-progress-banner.index.preparing-files-you-can-use-other-pages-while-sending',
-                  {0: formatBytes(transfer.size)},
-                )}
-          </Text>
-        </>
-      )}
+      <View style={styles.shareProgressTrack}>
+        <View style={[styles.shareProgressFill, {width: `${Math.max(2, percent)}%`}]} />
+      </View>
+      <Text style={styles.shareProgressMeta}>
+        {formatBytes(transfer.bytesDone)} / {formatBytes(transfer.size)}
+      </Text>
     </View>
   );
 }
-
-export default ShareProgressBanner;
 
 /** Live receiver-side file progress, visible on every tab while bytes arrive. */
 export function IncomingFileProgressBanner({
@@ -301,8 +185,8 @@ function ShareTargetCard({
   onCancel,
   cardWidth,
 }: {
-  transfer: ShareTransferProgress;
-  target: ShareTransferTarget;
+  transfer: ProjectedFileTransfer;
+  target: ProjectedFileTarget;
   onCancel: (transferId: string, peerId: string) => void;
   cardWidth: number;
 }) {
@@ -310,7 +194,7 @@ function ShareTargetCard({
   const percent =
     target.state === 'delivered'
       ? 100
-      : progressPercent(target.transferredBytes, target.size);
+      : progressPercent(target.bytesDone, transfer.size);
   const active = target.state === 'pending' || target.state === 'sending';
   const label =
     target.state === 'sending' && percent > 0
@@ -326,12 +210,12 @@ function ShareTargetCard({
       accessibilityRole="progressbar"
       accessibilityLabel={`${t('components:share-progress-banner.index.sending', {
         0: transfer.name,
-      })} → ${target.name}`}
+      })} → ${target.peerName}`}
       accessibilityValue={{min: 0, max: 100, now: percent}}>
       <View style={styles.shareProgressHead}>
         <View style={styles.shareProgressCopy}>
           <Text style={styles.shareProgressEyebrow}>
-            {target.via === 'lan'
+            {target.route === 'lan'
               ? t('components:share-progress-banner.index.lan-sending')
               : t('components:share-progress-banner.index.sharing-sending-share')}
           </Text>
@@ -344,10 +228,10 @@ function ShareTargetCard({
             accessibilityRole="button"
             accessibilityLabel={t(
               'components:share-progress-banner.index.cancel-target',
-              {0: target.name},
+              {0: target.peerName},
             )}
             hitSlop={8}
-            onPress={() => onCancel(transfer.id, target.peerId)}
+            onPress={() => onCancel(fileTransferKey(transfer), target.peerId)}
             style={styles.shareCancel}>
             <Text style={styles.shareCancelText}>{t('common:cancel')}</Text>
           </Pressable>
@@ -355,7 +239,7 @@ function ShareTargetCard({
       </View>
       <View style={styles.shareTargetHead}>
         <Text style={styles.shareTargetName} numberOfLines={1}>
-          {target.name}
+          {target.peerName}
         </Text>
         <Text
           style={[
@@ -376,7 +260,7 @@ function ShareTargetCard({
         />
       </View>
       <Text style={styles.shareProgressMeta}>
-        {formatBytes(target.transferredBytes)} / {formatBytes(target.size)}
+        {formatBytes(target.bytesDone)} / {formatBytes(transfer.size)}
       </Text>
     </View>
   );
@@ -386,14 +270,12 @@ function ServerUploadCard({
   transfer,
   cardWidth,
 }: {
-  transfer: ShareTransferProgress;
+  transfer: ProjectedFileTransfer;
   cardWidth: number;
 }) {
   const {t} = useTranslation();
-  const upload = transfer.serverUpload;
-  if (!upload) return null;
-  const percent = progressPercent(upload.uploadedBytes, upload.size);
-  const waiting = upload.phase === 'waiting';
+  const percent = progressPercent(transfer.bytesDone, transfer.size);
+  const waiting = transfer.size > 0 && transfer.bytesDone >= transfer.size;
   return (
     <View
       testID="server-upload-card"
@@ -427,15 +309,10 @@ function ServerUploadCard({
         </Text>
       </View>
       <View testID="server-upload-track" style={styles.shareProgressTrack}>
-        <View
-          style={[
-            styles.shareProgressFill,
-            {width: `${percent}%`},
-          ]}
-        />
+        <View style={[styles.shareProgressFill, {width: `${percent}%`}]} />
       </View>
       <Text style={styles.shareProgressMeta}>
-        {formatBytes(upload.uploadedBytes)} / {formatBytes(upload.size)}
+        {formatBytes(transfer.bytesDone)} / {formatBytes(transfer.size)}
       </Text>
     </View>
   );
@@ -532,31 +409,24 @@ function IncomingFileCard({
 
 /** One horizontal strip for all outgoing recipients and incoming files. */
 export function TransferProgressStrip({
-  shareTransfer,
+  transfers,
   incomingTransfers,
   onCancelTarget,
   onCancelShare,
   onDeclineIncoming,
 }: {
-  shareTransfer?: ShareTransferProgress | null;
+  transfers: ProjectedFileTransfer[];
   incomingTransfers: IncomingTransferProgress[];
   onCancelTarget: (transferId: string, peerId: string) => void;
-  onCancelShare: () => void;
+  onCancelShare: (transferId: string) => void;
   onDeclineIncoming: (transferId: string) => void;
 }) {
   const {width: windowWidth} = useWindowDimensions();
-  const targets = shareTransfer?.targets ?? [];
-  const activeTargets = targets.filter(target =>
-    (target.state === 'pending' || target.state === 'sending') &&
-    target.via !== 'server',
-  );
-  const serverUpload = shareTransfer?.serverUpload;
-  const showLegacySummary = Boolean(shareTransfer) && targets.length === 0;
-  const hasCards =
-    showLegacySummary ||
-    activeTargets.length > 0 ||
-    Boolean(serverUpload) ||
-    incomingTransfers.length > 0;
+  const activeItems = transfers.filter(item =>
+    item.direction === 'out' &&
+    (item.targets.some(target => target.state === 'pending' || target.state === 'sending') ||
+      (!item.targets.length && (item.deliveryState === 'pending' || item.deliveryState === 'sending'))));
+  const hasCards = activeItems.length > 0 || incomingTransfers.length > 0;
   if (!hasCards) return null;
   const cardWidth = Math.max(0, windowWidth - 28);
   return (
@@ -570,30 +440,35 @@ export function TransferProgressStrip({
       decelerationRate="fast"
       disableIntervalMomentum
       testID="transfer-progress-strip">
-      {showLegacySummary ? (
-        <ShareProgressBanner
-          transfer={shareTransfer!}
-          onCancel={onCancelShare}
-          cardWidth={cardWidth}
-        />
-      ) : null}
-      {shareTransfer
-        ? activeTargets.map(target => (
+      {activeItems.flatMap(transfer => {
+        const key = fileTransferKey(transfer);
+        const targets = transfer.targets.filter(target =>
+          target.state === 'pending' || target.state === 'sending');
+        if (targets.length === 0) {
+          return [
+            <ShareProgressBanner
+              key={`summary:${key}`}
+              transfer={transfer}
+              onCancel={() => onCancelShare(key)}
+              cardWidth={cardWidth}
+            />,
+          ];
+        }
+        return [
+          ...targets.map(target => (
             <ShareTargetCard
-              key={target.peerId}
-              transfer={shareTransfer}
+              key={`${key}:${target.peerId}`}
+              transfer={transfer}
               target={target}
               onCancel={onCancelTarget}
               cardWidth={cardWidth}
             />
-          ))
-        : null}
-      {shareTransfer && serverUpload ? (
-        <ServerUploadCard
-          transfer={shareTransfer}
-          cardWidth={cardWidth}
-        />
-      ) : null}
+          )),
+          ...(targets.some(target => target.route === 'hub') && transfer.bytesDone > 0
+            ? [<ServerUploadCard key={`upload:${key}`} transfer={transfer} cardWidth={cardWidth} />]
+            : []),
+        ];
+      })}
       {incomingTransfers.map(transfer => (
         <IncomingFileCard
           key={transfer.id}

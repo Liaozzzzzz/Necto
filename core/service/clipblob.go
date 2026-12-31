@@ -91,11 +91,23 @@ func (s *Service) publishCapturedBlob(ctx context.Context, ev localstore.Event, 
 		if err != nil {
 			continue
 		}
+		transferID, err := ids.NewTransferID()
+		if err != nil {
+			corecrypto.Wipe(key)
+			return err
+		}
+		fileKey, err := corecrypto.DeriveBlobClipFileKey(key, transferID)
+		if err != nil {
+			corecrypto.Wipe(key)
+			return err
+		}
 		prepared, prepErr := transfer.PrepareDrop(ctx, bytes.NewReader(in.Payload), transfer.DropOptions{
 			GroupKey: key, Name: blobClipName(in.Kind), Mime: &mime,
 			Epoch: epoch, CreatedAtMs: ev.CreatedAtMs, KeepSeed: true,
+			TransferID: transferID, FileKey: fileKey,
 		}, s.chunks)
 		corecrypto.Wipe(key)
+		corecrypto.Wipe(fileKey)
 		if prepErr != nil {
 			return prepErr
 		}
@@ -262,6 +274,11 @@ func (s *Service) handleBlobRichClip(ctx context.Context, client hubClient, env 
 			return s.failPendingBlobClip(ctx, p, "group key unavailable")
 		}
 		defer corecrypto.Wipe(groupKey)
+		offer.ContentID = append([]byte(nil), entry.BlobID...)
+		offer.FileKey, err = corecrypto.DeriveBlobClipFileKey(groupKey, entry.TransferID)
+		if err != nil {
+			return s.failPendingBlobClip(ctx, p, "invalid blob file key")
+		}
 		r, err := transfer.NewReceiver(transfer.ReceiverOptions{
 			GroupKey: groupKey, Store: s.chunks,
 			ExpectedEpoch: &env.Epoch, Concurrency: 4,

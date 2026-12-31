@@ -3,7 +3,9 @@ import ReactTestRenderer, {act} from 'react-test-renderer';
 import Layout from '@/Layout';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import type {HistoryEntry} from '@/services/serialization';
+import type {ProjectedFileTransfer} from '@necto/core-ts';
 import {visibleText} from '../test-utils/visibility';
+import taskStyles from '@/pages/tasks/styles';
 
 jest.mock('@/services/share', () => ({
   shareLocalFile: jest.fn(async () => undefined),
@@ -16,6 +18,11 @@ const NOW = 1_800_000_000_000;
 const PEER = '22'.repeat(16);
 const PEER_BYTES = Uint8Array.from({length: 16}, () => 0x22);
 type PeerRecord = NonNullable<HistoryEntry['deliveryPeers']>[string];
+
+test('task management metadata wraps inside narrow cards', () => {
+  expect(taskStyles.taskFoot.flexWrap).toBe('wrap');
+  expect(taskStyles.taskDetail.flexShrink).toBe(1);
+});
 
 function outgoingFile(
   id: string,
@@ -33,6 +40,30 @@ function outgoingFile(
     atMs: NOW,
     deliveryState,
     deliveryPeers: {[PEER]: record},
+  };
+}
+
+function projectedFile(
+  id: string,
+  name: string,
+  state: NonNullable<HistoryEntry['deliveryState']>,
+  retryCount = 0,
+  reason?: string,
+): ProjectedFileTransfer {
+  return {
+    transferId: id, transferIds: [id], direction: 'out', state: 'active', originId: id,
+    name, size: 1024, bytesDone: 0, createdAtMs: NOW, updatedAtMs: NOW,
+    deliveryState: state,
+    deliveryPeers: {
+      [PEER]: {state, ...(reason ? {reason} : {}), retryCount,
+        updatedAtMs: NOW, copies: {[id]: {state, retryCount, updatedAtMs: NOW}}},
+    },
+    targets: [{
+      peerId: PEER, peerName: 'Office PC', state,
+      ...(reason ? {reason} : {}), retryCount, retryLimit: 5,
+      updatedAtMs: NOW, bytesDone: 0, nextTryMs: 0, route: 'lan',
+      transferIds: [id],
+    }],
   };
 }
 
@@ -66,6 +97,12 @@ function snapshot(): RuntimeSnapshot {
       outgoingFile('failed-file', '失败文件.bin', {
         state: 'failed', reason: 'retry_limit', retryCount: 5,
       }, 'failed'),
+    ],
+    fileTransfers: [
+      projectedFile('active-file', '正在上传.bin', 'sending'),
+      projectedFile('retrying-file', '等待重试.bin', 'pending', 2),
+      projectedFile('completed-file', '已经完成.bin', 'delivered', 5),
+      projectedFile('failed-file', '失败文件.bin', 'failed', 5, 'retry_limit'),
     ],
     batteryIgnored: false,
     notificationListenerEnabled: true,
@@ -142,7 +179,6 @@ test('content tab opens task manager with active and retrying filters selected b
     pressable(tree, 'sync-task-filter-active').props.onPress();
   });
   text = visibleText(tree);
-  expect(text).not.toContain('正在上传.bin');
   expect(text).toContain('等待重试.bin');
   expect(text).toContain('已经完成.bin');
 

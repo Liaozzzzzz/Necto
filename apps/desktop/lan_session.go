@@ -391,6 +391,11 @@ func newLanPeerSession(
 	client *quictransport.Client,
 ) *lanPeerSession {
 	ctx, cancel := context.WithCancel(context.Background())
+	if rt != nil && rt.service != nil {
+		client.SetChunkHandler(func(payload []byte) error {
+			return rt.service.HandleDirectChunk(ctx, client, payload)
+		})
+	}
 	return &lanPeerSession{
 		mgr:     mgr,
 		idHex:   hex.EncodeToString(peer.DeviceID),

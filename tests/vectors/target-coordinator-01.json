@@ -1,0 +1,164 @@
+{
+  "policy": {
+    "retry_budget": 5,
+    "backoff_ms": [2000, 4000, 8000, 16000, 30000]
+  },
+  "backoff_cases": [
+    {"n": 1, "ms": 2000},
+    {"n": 2, "ms": 4000},
+    {"n": 3, "ms": 8000},
+    {"n": 4, "ms": 16000},
+    {"n": 5, "ms": 30000},
+    {"n": 6, "ms": 30000}
+  ],
+  "routes": [
+    {"shared_group": true, "lan_direct": true, "lan_discoverable": false, "hub": true, "route": "lan"},
+    {"shared_group": true, "lan_direct": false, "lan_discoverable": true, "hub": true, "route": "lan"},
+    {"shared_group": true, "lan_direct": false, "lan_discoverable": false, "hub": true, "route": "hub"},
+    {"shared_group": false, "lan_direct": false, "lan_discoverable": false, "hub": true, "route": ""},
+    {"shared_group": false, "lan_direct": true, "lan_discoverable": false, "hub": false, "route": "lan"},
+    {"shared_group": true, "lan_direct": false, "lan_discoverable": false, "hub": false, "route": ""}
+  ],
+  "aggregation": [
+    {"outcomes": [{"state": "delivered"}, {"state": "sending"}], "state": "sending", "reason": ""},
+    {"outcomes": [{"state": "delivered"}, {"state": "failed", "reason": "checksum_mismatch"}], "state": "failed", "reason": "checksum_mismatch"},
+    {"outcomes": [{"state": "rejected", "reason": "recipient_declined"}, {"state": "cancelled", "reason": "cancelled"}], "state": "rejected", "reason": "recipient_declined"},
+    {"outcomes": [{"state": "cancelled", "reason": "cancelled"}, {"state": "rejected", "reason": "too_large"}], "state": "cancelled", "reason": "cancelled"},
+    {"outcomes": [{"state": "delivered"}, {"state": "failed", "reason": "x"}, {"state": "cancelled", "reason": "y"}], "state": "failed", "reason": "x"},
+    {"outcomes": [{"state": "delivered"}], "state": "delivered", "reason": ""},
+    {"outcomes": [{"state": "rejected", "reason": "too_large"}, {"state": "delivered"}], "state": "rejected", "reason": "too_large"},
+    {"outcomes": [{"state": "rejected", "reason": "recipient_declined"}, {"state": "delivered"}], "state": "rejected", "reason": "recipient_declined"}
+  ],
+  "scenarios": [
+    {
+      "name": "lan-offer-accept-progress-delivered",
+      "initial": {"state": "pending", "retry_count": 0, "retry_budget": 5, "route": "", "route_epoch": 0, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "offer_queued", "route": "lan", "now_ms": 1000, "shared_group": true},
+        {"type": "file_accept", "route_epoch": 1, "now_ms": 1100},
+        {"type": "progress", "route_epoch": 1, "now_ms": 1200},
+        {"type": "delivered", "route_epoch": 1, "now_ms": 1300}
+      ],
+      "actions": ["send_offer", "send_offer", "", "deactivate"],
+      "expect": {"state": "delivered", "retry_count": 0, "retry_budget": 5, "route": "lan", "route_epoch": 1, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 1300}
+    },
+    {
+      "name": "lan-failure-falls-back-to-hub-then-delivers",
+      "initial": {"state": "pending", "retry_count": 0, "retry_budget": 5, "route": "", "route_epoch": 0, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "offer_queued", "route": "lan", "now_ms": 1000, "shared_group": true},
+        {"type": "file_accept", "route_epoch": 1, "now_ms": 1100},
+        {"type": "progress", "route_epoch": 1, "now_ms": 1200},
+        {"type": "lan_recoverable_failure", "route_epoch": 1, "now_ms": 1300, "shared_group": true, "reason": "lan_disconnected"},
+        {"type": "file_accept", "route_epoch": 2, "now_ms": 3500},
+        {"type": "progress", "route_epoch": 2, "now_ms": 3600},
+        {"type": "delivered", "route_epoch": 2, "now_ms": 3700}
+      ],
+      "actions": ["send_offer", "send_offer", "", "send_offer", "send_offer", "", "deactivate"],
+      "expect": {"state": "delivered", "retry_count": 1, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 3700}
+    },
+    {
+      "name": "local-group-lan-failure-stays-on-lan",
+      "initial": {"state": "pending", "retry_count": 0, "retry_budget": 5, "route": "", "route_epoch": 0, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "offer_queued", "route": "lan", "now_ms": 1000, "shared_group": false},
+        {"type": "lan_recoverable_failure", "route_epoch": 1, "now_ms": 1300, "shared_group": false, "reason": "lan_timeout"}
+      ],
+      "actions": ["send_offer", "send_offer"],
+      "expect": {"state": "sending", "retry_count": 1, "retry_budget": 5, "route": "lan", "route_epoch": 2, "next_try_ms": 3300, "last_error": "lan_timeout", "reason": "", "last_progress_at_ms": 1000}
+    },
+    {
+      "name": "reject-is-terminal-and-late-accept-is-ignored",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "lan", "route_epoch": 1, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "file_reject", "now_ms": 2000, "reason": "recipient_declined"},
+        {"type": "file_accept", "route_epoch": 3, "now_ms": 3000}
+      ],
+      "actions": ["deactivate", ""],
+      "expect": {"state": "rejected", "retry_count": 0, "retry_budget": 5, "route": "lan", "route_epoch": 1, "next_try_ms": 0, "last_error": "recipient_declined", "reason": "recipient_declined", "last_progress_at_ms": 0}
+    },
+    {
+      "name": "cancel-is-terminal",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "cancel", "now_ms": 2000, "reason": "cancelled"}
+      ],
+      "actions": ["deactivate"],
+      "expect": {"state": "cancelled", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "cancelled", "reason": "cancelled", "last_progress_at_ms": 0}
+    },
+    {
+      "name": "sliding-ttl-expiry-is-failed-expired",
+      "initial": {"state": "sending", "retry_count": 1, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "sliding_ttl_expired", "now_ms": 2000}
+      ],
+      "actions": ["deactivate"],
+      "expect": {"state": "failed", "retry_count": 1, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "expired", "reason": "expired", "last_progress_at_ms": 0}
+    },
+    {
+      "name": "retry-budget-exhaustion",
+      "initial": {"state": "pending", "retry_count": 0, "retry_budget": 2, "route": "", "route_epoch": 0, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "offer_queued", "route": "lan", "now_ms": 1000, "shared_group": false},
+        {"type": "lan_recoverable_failure", "route_epoch": 1, "now_ms": 1100, "shared_group": false, "reason": "lan_failed"},
+        {"type": "lan_recoverable_failure", "route_epoch": 2, "now_ms": 3200, "shared_group": false, "reason": "lan_failed"},
+        {"type": "lan_recoverable_failure", "route_epoch": 3, "now_ms": 7300, "shared_group": false, "reason": "lan_failed"}
+      ],
+      "actions": ["send_offer", "send_offer", "send_offer", "deactivate"],
+      "expect": {"state": "failed", "retry_count": 3, "retry_budget": 2, "route": "lan", "route_epoch": 3, "next_try_ms": 0, "last_error": "lan_failed", "reason": "retry_limit", "last_progress_at_ms": 1000}
+    },
+    {
+      "name": "zero-retry-budget-fails-on-first-recoverable-error",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 0, "route": "lan", "route_epoch": 1, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 0},
+      "events": [
+        {"type": "lan_recoverable_failure", "route_epoch": 1, "now_ms": 1000, "shared_group": false, "reason": "x"}
+      ],
+      "actions": ["deactivate"],
+      "expect": {"state": "failed", "retry_count": 1, "retry_budget": 0, "route": "lan", "route_epoch": 1, "next_try_ms": 0, "last_error": "x", "reason": "retry_limit", "last_progress_at_ms": 0}
+    },
+    {
+      "name": "hub-offline-waits-without-spending-budget",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 3, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 500},
+      "events": [
+        {"type": "hub_offline", "now_ms": 5000, "shared_group": true, "reason": "offline"},
+        {"type": "hub_offline", "now_ms": 8000, "shared_group": true, "reason": "still_offline"},
+        {"type": "progress", "route_epoch": 3, "now_ms": 9000},
+        {"type": "delivered", "route_epoch": 3, "now_ms": 10000}
+      ],
+      "actions": ["wait", "wait", "", "deactivate"],
+      "expect": {"state": "delivered", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 3, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 10000}
+    },
+    {
+      "name": "hub-offline-refreshes-the-wait-tick-without-spending-budget",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 3, "next_try_ms": 7000, "last_error": "offline", "reason": "", "last_progress_at_ms": 500},
+      "events": [
+        {"type": "hub_offline", "now_ms": 8000, "shared_group": true, "reason": "still_offline"}
+      ],
+      "actions": ["wait"],
+      "expect": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 3, "next_try_ms": 10000, "last_error": "still_offline", "reason": "", "last_progress_at_ms": 500}
+    },
+    {
+      "name": "stale-route-epoch-events-are-ignored",
+      "initial": {"state": "sending", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 5000, "last_error": "lan_disconnected", "reason": "", "last_progress_at_ms": 1200},
+      "events": [
+        {"type": "progress", "route_epoch": 1, "now_ms": 6000},
+        {"type": "delivered", "route_epoch": 1, "now_ms": 6001},
+        {"type": "file_accept", "route_epoch": 2, "now_ms": 6500},
+        {"type": "delivered", "route_epoch": 2, "now_ms": 7000}
+      ],
+      "actions": ["", "", "send_offer", "deactivate"],
+      "expect": {"state": "delivered", "retry_count": 0, "retry_budget": 5, "route": "hub", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 7000}
+    },
+    {
+      "name": "terminal-state-absorbs-late-events",
+      "initial": {"state": "delivered", "retry_count": 1, "retry_budget": 5, "route": "lan", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 1300},
+      "events": [
+        {"type": "file_accept", "route_epoch": 99, "now_ms": 5000},
+        {"type": "lan_recoverable_failure", "route_epoch": 99, "now_ms": 5000, "shared_group": true, "reason": "x"},
+        {"type": "cancel", "route_epoch": 99, "now_ms": 5000}
+      ],
+      "actions": ["", "", ""],
+      "expect": {"state": "delivered", "retry_count": 1, "retry_budget": 5, "route": "lan", "route_epoch": 2, "next_try_ms": 0, "last_error": "", "reason": "", "last_progress_at_ms": 1300}
+    }
+  ]
+}

@@ -23,7 +23,8 @@ import (
 type receiveFile struct {
 	mu            sync.Mutex
 	transferID    []byte
-	groupKey      []byte
+	fileKey       []byte
+	contentID     []byte
 	manifest      manifest.Manifest
 	file          *os.File
 	path          string
@@ -73,14 +74,19 @@ func (r *receiveFileRegistry) findByTransferID(id []byte) *receiveFile {
 func (r *receiveFileRegistry) open(
 	dir string,
 	transferIDBase64 string,
-	groupKeyBase64 string,
 	manifestBase64 string,
+	fileKeyBase64 string,
+	contentIDBase64 string,
 ) (string, error) {
 	transferID, err := decodeKeyMaterial(transferIDBase64, 16, "receive transfer id")
 	if err != nil {
 		return "", err
 	}
-	groupKey, err := decodeKeyMaterial(groupKeyBase64, 32, "receive group key")
+	fileKey, err := decodeKeyMaterial(fileKeyBase64, 32, "receive file key")
+	if err != nil {
+		return "", err
+	}
+	contentID, err := decodeKeyMaterial(contentIDBase64, 32, "receive content id")
 	if err != nil {
 		return "", err
 	}
@@ -117,16 +123,52 @@ func (r *receiveFileRegistry) open(
 	}
 	item := &receiveFile{
 		transferID: transferID,
-		groupKey:   groupKey,
+		fileKey:    fileKey,
+		contentID:  contentID,
 		manifest:   m,
 		file:       file,
 		path:       file.Name(),
 		received:   make(map[uint32]bool),
 	}
+	// Rebuild the direct-native received set from the persistent CAS spool.
+	// A fresh process must advertise these ids in FileAccept.Have and skip
+	// their ChunkFrames, just like the hub receiver.
+	have := make([]string, 0)
+	for index, ref := range m.Chunks {
+		ciphertext, err := mobileTransfers.readSpoolChunk(ref.ChunkID)
+		if err != nil {
+			continue
+		}
+		plain, err := chunk.Open(fileKey, contentID, uint32(index), ref.Offset,
+			ciphertext, ref.CID, ref.PlainLen)
+		if err != nil || len(plain) != int(ref.PlainLen) {
+			continue
+		}
+		if _, err := file.WriteAt(plain, int64(ref.Offset)); err != nil {
+			cleanup()
+			return "", fmt.Errorf("quicbridge: restore receive chunk: %w", err)
+		}
+		item.received[uint32(index)] = true
+		item.receivedBytes += uint64(ref.PlainLen)
+		have = append(have, base64.StdEncoding.EncodeToString(ref.ChunkID))
+	}
+	complete := len(m.Chunks) > 0 && len(item.received) == len(m.Chunks)
+	if complete {
+		if err := hashReceiveFile(item); err != nil {
+			cleanup()
+			return "", err
+		}
+		item.complete = true
+	}
 	handle := r.add(item)
-	encoded, err := json.Marshal(map[string]any{
-		"handle": handle, "size": m.Size, "path": item.path,
-	})
+	response := map[string]any{
+		"handle": handle, "size": m.Size, "path": item.path, "have": have,
+		"complete": complete,
+	}
+	if complete {
+		response["blobId"] = base64.StdEncoding.EncodeToString(item.blobID)
+	}
+	encoded, err := json.Marshal(response)
 	if err != nil {
 		cleanup()
 		return "", err
@@ -160,7 +202,7 @@ func (item *receiveFile) consume(frame transfer.ChunkFrame) (receiveChunkResult,
 	}
 	if !item.received[frame.Index] {
 		plain, err := chunk.Open(
-			item.groupKey, item.transferID, frame.Index, frame.Offset,
+			item.fileKey, item.contentID, frame.Index, frame.Offset,
 			frame.Chunk, ref.CID, ref.PlainLen,
 		)
 		if err != nil {
@@ -168,6 +210,9 @@ func (item *receiveFile) consume(frame transfer.ChunkFrame) (receiveChunkResult,
 		}
 		if _, err := item.file.WriteAt(plain, int64(frame.Offset)); err != nil {
 			return receiveChunkResult{}, fmt.Errorf("quicbridge: write receive chunk: %w", err)
+		}
+		if err := mobileTransfers.persistIncomingChunk(item.transferID, ref.ChunkID, frame.Chunk); err != nil {
+			return receiveChunkResult{}, fmt.Errorf("quicbridge: persist receive chunk: %w", err)
 		}
 		item.received[frame.Index] = true
 		item.receivedBytes += uint64(ref.PlainLen)

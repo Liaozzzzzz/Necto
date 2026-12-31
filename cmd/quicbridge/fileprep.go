@@ -30,7 +30,8 @@ type filePreparation struct {
 	mu         sync.Mutex
 	file       *os.File
 	chunker    *chunk.Chunker
-	groupKey    []byte
+	fileKey    []byte
+	contentID  []byte
 	transferID []byte
 	index      uint32
 	offset     uint64
@@ -90,32 +91,38 @@ func decodeKeyMaterial(encoded string, expected int, label string) ([]byte, erro
 	return value, nil
 }
 
-func (r *filePreparationRegistry) open(path, groupKeyB64, transferIDB64 string) (uint64, uint64, error) {
-	groupKey, err := decodeKeyMaterial(groupKeyB64, 32, "group key")
+func (r *filePreparationRegistry) open(path, fileKeyB64, contentIDB64, transferIDB64 string) (uint64, uint64, error) {
+	fileKey, err := decodeKeyMaterial(fileKeyB64, 32, "file key")
 	if err != nil {
+		return 0, 0, err
+	}
+	contentID, err := decodeKeyMaterial(contentIDB64, 32, "content id")
+	if err != nil {
+		crypto.Wipe(fileKey)
 		return 0, 0, err
 	}
 	transferID, err := decodeKeyMaterial(transferIDB64, 16, "transfer id")
 	if err != nil {
-		crypto.Wipe(groupKey)
+		crypto.Wipe(fileKey)
 		return 0, 0, err
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		crypto.Wipe(groupKey)
+		crypto.Wipe(fileKey)
 		return 0, 0, fmt.Errorf("quicbridge: open shared file: %w", err)
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		crypto.Wipe(groupKey)
+		crypto.Wipe(fileKey)
 		if err == nil {
 			err = errors.New("not a regular file")
 		}
 		return 0, 0, fmt.Errorf("quicbridge: stat shared file: %w", err)
 	}
 	item := &filePreparation{
-		file: file, chunker: chunk.NewChunker(file), groupKey: groupKey, transferID: transferID,
+		file: file, chunker: chunk.NewChunker(file), fileKey: fileKey,
+		contentID: contentID, transferID: transferID,
 	}
 	return r.add(item), uint64(info.Size()), nil
 }
@@ -140,7 +147,7 @@ func (item *filePreparation) nextChunkLocked() ([]byte, uint32, bool, error) {
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("quicbridge: read file chunk: %w", err)
 	}
-	sealed, err := chunk.Seal(item.groupKey, item.transferID, item.index, item.offset, part)
+	sealed, err := chunk.Seal(item.fileKey, item.contentID, item.index, item.offset, part)
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("quicbridge: seal file chunk: %w", err)
 	}
@@ -150,6 +157,9 @@ func (item *filePreparation) nextChunkLocked() ([]byte, uint32, bool, error) {
 	}.Encode()
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("quicbridge: encode chunk frame: %w", err)
+	}
+	if err := mobileTransfers.persistIncomingChunk(item.transferID, sealed.ChunkID, sealed.Ciphertext); err != nil {
+		return nil, 0, false, fmt.Errorf("quicbridge: persist prepared chunk: %w", err)
 	}
 	item.refs = append(item.refs, manifest.ChunkRef{
 		Offset: item.offset, Len: sealed.PlainLen, ChunkID: sealed.ChunkID,
@@ -326,8 +336,8 @@ func (r *filePreparationRegistry) close(handle uint64) error {
 		return nil
 	}
 	item.closed = true
-	crypto.Wipe(item.groupKey)
-	item.groupKey = nil
+	crypto.Wipe(item.fileKey)
+	item.fileKey = nil
 	if item.file != nil {
 		return item.file.Close()
 	}

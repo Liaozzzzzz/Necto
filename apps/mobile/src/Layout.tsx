@@ -254,7 +254,7 @@ function LayoutContent({snapshot}: {snapshot: RuntimeSnapshot}) {
     () => showToast(t('common:current-clipboard-content-synced')),
     {skipInitial: snapshot.pairingOutcome?.tone === 'success'},
   );
-  const shareTransfer = snapshot.shareTransfer ?? null;
+  const fileTransfers = snapshot.fileTransfers ?? [];
   const incomingTransfers = snapshot.incomingTransfers ?? [];
 
   useEffect(() => {
@@ -271,12 +271,12 @@ function LayoutContent({snapshot}: {snapshot: RuntimeSnapshot}) {
       <ConnectedProvider snapshot={snapshot}>
         <View style={styles.root}>
           <TransferProgressStrip
-            shareTransfer={shareTransfer}
+            transfers={fileTransfers}
             incomingTransfers={incomingTransfers}
             onCancelTarget={(transferId, peerId) =>
-              runtime.cancelShareTarget(transferId, peerId)
+              runtime.cancelFileTarget(transferId, peerId)
             }
-            onCancelShare={() => runtime.cancelShareTransfer()}
+            onCancelShare={(transferId) => runtime.cancelFileTransfer(transferId)}
             onDeclineIncoming={(transferId) =>
               void runtime.declineIncomingTransfer(transferId)
             }

@@ -95,11 +95,17 @@ export function deliveryReasonText(
   if (reason === 'recipient_cancelled') {
     return t('pages-history:components.content-detail.index.recipient-cancelled-reason');
   }
+  if (reason === 'declined') {
+    return t('pages-history:components.content-detail.index.you-declined-reason');
+  }
   if (reason === 'recipient_declined') {
     return t('pages-history:components.content-detail.index.recipient-declined-reason');
   }
   if (reason === 'retry_limit') {
     return t('pages-history:components.content-detail.index.retry-limit-reason');
+  }
+  if (reason === 'epoch_rotated') {
+    return t('pages-history:components.content-detail.index.delivery-expired');
   }
   if (reason?.startsWith('file_too_large')) {
     return t('services:runtime.the-file-is-too-large-for-the-receiving-device');

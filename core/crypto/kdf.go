@@ -38,14 +38,44 @@ func DeriveMetaKey(groupKey []byte) ([]byte, error) {
 	return hkdfExpand(groupKey, []byte("necto/1/meta"))
 }
 
-// DeriveChunkKey returns HKDF-Expand(group_key, "necto/1/chunk" ‖ cid, 32).
-func DeriveChunkKey(groupKey, cid []byte) ([]byte, error) {
+// DeriveChunkKey returns HKDF-Expand(file_key, "necto/2/chunk" ‖ cid, 32).
+// The key belongs to one file item and is shared by every group copy; group
+// keys protect control envelopes, not the ciphertext at rest.
+func DeriveChunkKey(fileKey, cid []byte) ([]byte, error) {
+	if len(cid) != 32 {
+		return nil, fmt.Errorf("crypto: chunk cid is %d bytes, want 32", len(cid))
+	}
+	info := make([]byte, 0, len("necto/2/chunk")+len(cid))
+	info = append(info, "necto/2/chunk"...)
+	info = append(info, cid...)
+	return hkdfExpand(fileKey, info)
+}
+
+// DeriveContentChunkKey is the folder-sync chunk key. Folder sync is outside
+// the unified drop-transfer scope and deliberately keeps its positional,
+// group-key-derived format.
+func DeriveContentChunkKey(groupKey, cid []byte) ([]byte, error) {
 	if len(cid) != 32 {
 		return nil, fmt.Errorf("crypto: chunk cid is %d bytes, want 32", len(cid))
 	}
 	info := make([]byte, 0, len("necto/1/chunk")+len(cid))
 	info = append(info, "necto/1/chunk"...)
 	info = append(info, cid...)
+	return hkdfExpand(groupKey, info)
+}
+
+// DeriveBlobClipFileKey derives the file key for the legacy large-clipboard
+// blob carrier. That carrier embeds only a filelist manifest in ClipPut (no
+// FileOffer), so the receiver has no other channel for the key. It is scoped
+// to the group key and transfer id and is NOT used for user file shares.
+func DeriveBlobClipFileKey(groupKey, transferID []byte) ([]byte, error) {
+	if len(groupKey) != KeySize {
+		return nil, fmt.Errorf("crypto: group_key is %d bytes, want %d", len(groupKey), KeySize)
+	}
+	if len(transferID) != 16 {
+		return nil, fmt.Errorf("crypto: transfer_id is %d bytes, want 16", len(transferID))
+	}
+	info := append([]byte("necto/2/blob-clip-file-key"), transferID...)
 	return hkdfExpand(groupKey, info)
 }
 

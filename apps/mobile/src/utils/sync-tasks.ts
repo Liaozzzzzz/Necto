@@ -1,13 +1,13 @@
-import type {RuntimeSnapshot, ShareTransferTarget} from '@/services/runtime';
+import type {RuntimeSnapshot} from '@/services/runtime';
 import {
   deliveryStateFromReason,
-  isTerminalDeliveryState,
   toHex,
   type DeliveryOutcome,
   type HistoryEntry,
 } from '@/services/serialization';
 import {historySourceName, peerDisplayName} from '@/utils/device-names';
 import {contentCategoryOf, type ContentCategory} from '@/utils/content';
+import type {ProjectedFileTransfer} from '@necto/core-ts';
 
 /**
  * Task groups are coarser than the wire statuses: pending tasks with a retry
@@ -99,111 +99,136 @@ function peerName(snapshot: RuntimeSnapshot, peerId: string): string {
   return device ? peerDisplayName(device) : peerId.slice(0, 8);
 }
 
+function fileCategory(item: ProjectedFileTransfer): ContentCategory {
+  if (item.mime?.trim().toLowerCase().startsWith('image/') ||
+      /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(item.name)) {
+    return 'image';
+  }
+  return 'file';
+}
+
 /**
- * Build one task per recipient for outgoing deliveries, plus one task per
- * incoming file. A live share overlays its in-memory state on the persisted
- * pending row so an attempt that has started is not shown as waiting retry.
+ * Build the task list from the exact same durable projection the desktop uses:
+ * one task per outgoing recipient target (aggregated across group copies) and
+ * one task per incoming file. Clipboard text tasks still come from the
+ * clipboard delivery ledger because they never enter file_targets.
  */
 export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
   const retryLimit = snapshot.fileRetryCount ?? 5;
   const tasks: SyncTask[] = [];
-  const live = snapshot.shareTransfer;
-  const retryOrigin = snapshot.shareRetryOriginId?.toLowerCase();
-  const retryAtMs = snapshot.shareRetryAtMs && snapshot.shareRetryAtMs > 0
-    ? snapshot.shareRetryAtMs
-    : undefined;
-  const liveTargets = new Map<string, ShareTransferTarget>(
-    (live?.targets ?? []).map(target => [target.peerId, target]),
-  );
 
-  for (const entry of snapshot.history) {
-    const category = contentCategoryOf(entry);
-    const retryScheduled = Boolean(
-      retryAtMs && retryOrigin && entry.originId?.toLowerCase() === retryOrigin,
-    );
-    if (entry.direction === 'out') {
-      const records = Object.entries(entry.deliveryPeers ?? {});
-      if (records.length > 0) {
-        for (const [peerId, record] of records) {
-          const stored = deliveryStateFromReason(record.state, record.reason) ??
-            record.state ?? 'pending';
-          const liveTarget = live?.originId && live.originId === entry.originId
-            ? liveTargets.get(peerId)
-            : undefined;
-          const liveState = liveTarget &&
-            (liveTarget.state === 'pending' || liveTarget.state === 'sending') &&
-            !isTerminalDeliveryState(stored)
-            ? liveTarget.state
-            : undefined;
-          const state = liveState ?? stored;
-          const retryCount = Math.min(record.retryCount ?? 0, retryLimit);
-          const bucket = liveState ? 'active' : bucketFor(state, retryCount);
+  for (const item of snapshot.fileTransfers ?? []) {
+    const category = fileCategory(item);
+    const entryId = item.originId ?? item.transferId;
+    if (item.direction === 'out') {
+      if (item.targets.length > 0) {
+        for (const target of item.targets) {
           tasks.push({
-            key: `out:${entry.id}:${peerId}`,
-            entryId: entry.id,
+            key: `file:${item.transferId}:${target.peerId}`,
+            entryId,
             direction: 'out',
-            contentKind: entry.kind,
+            contentKind: 'file',
             category,
-            name: taskName(entry),
-            state,
-            bucket,
-            ...(record.reason ? {reason: record.reason} : {}),
-            peerId,
-            peerName: peerName(snapshot, peerId),
-            retryCount,
-            retryLimit,
-            ...(entry.size !== undefined ? {size: entry.size} : {}),
-            ...(liveTarget && !isTerminalDeliveryState(stored)
-              ? {transferredBytes: liveTarget.transferredBytes}
-              : {}),
-            updatedAtMs: record.updatedAtMs ?? entry.deliveryUpdatedAtMs ?? entry.atMs,
-            ...(retryScheduled && bucket === 'retrying' && retryAtMs
-              ? {nextAttemptAtMs: retryAtMs}
-              : {}),
+            name: item.name,
+            state: target.state,
+            bucket: bucketFor(target.state, target.retryCount),
+            ...(target.reason ? {reason: target.reason} : {}),
+            peerId: target.peerId,
+            peerName: target.peerName || peerName(snapshot, target.peerId),
+            retryCount: target.retryCount,
+            retryLimit: target.retryLimit || retryLimit,
+            size: item.size,
+            transferredBytes: target.bytesDone,
+            updatedAtMs: target.updatedAtMs || item.updatedAtMs,
+            ...(target.nextTryMs > 0 ? {nextAttemptAtMs: target.nextTryMs} : {}),
           });
         }
-      } else if (entry.deliveryState) {
-        const state = deliveryStateFromReason(
-          entry.deliveryState, entry.deliveryReason,
-        ) ?? entry.deliveryState;
-        const bucket = bucketFor(state, 0);
+      } else if (item.deliveryState) {
         tasks.push({
-          key: `out:${entry.id}`,
+          key: `file:${item.transferId}`,
+          entryId,
+          direction: 'out',
+          contentKind: 'file',
+          category,
+          name: item.name,
+          state: item.deliveryState,
+          bucket: bucketFor(item.deliveryState, 0),
+          ...(item.deliveryReason ? {reason: item.deliveryReason} : {}),
+          retryCount: 0,
+          retryLimit,
+          size: item.size,
+          transferredBytes: item.bytesDone,
+          updatedAtMs: item.updatedAtMs,
+        });
+      }
+    } else if (item.receiveState) {
+      const state = incomingState(item.receiveState);
+      tasks.push({
+        key: `file:${item.transferId}`,
+        entryId,
+        direction: 'in',
+        contentKind: 'file',
+        category,
+        name: item.name,
+        state,
+        bucket: bucketFor(state, 0),
+        ...(item.error || item.receiveReason ? {reason: item.receiveReason ?? item.error} : {}),
+        ...(item.sender ? {peerId: item.sender} : {}),
+        ...(item.senderName ? {peerName: item.senderName} : {}),
+        retryCount: 0,
+        retryLimit,
+        size: item.size,
+        updatedAtMs: item.updatedAtMs,
+      });
+    }
+  }
+
+  for (const entry of snapshot.history) {
+    if (entry.kind === 'file' || entry.direction !== 'out') continue;
+    const category = contentCategoryOf(entry);
+    const records = Object.entries(entry.deliveryPeers ?? {});
+    if (records.length > 0) {
+      for (const [peerId, record] of records) {
+        const stored = deliveryStateFromReason(record.state, record.reason) ??
+          record.state ?? 'pending';
+        const retryCount = Math.min(record.retryCount ?? 0, retryLimit);
+        const bucket = bucketFor(stored, retryCount);
+        tasks.push({
+          key: `out:${entry.id}:${peerId}`,
           entryId: entry.id,
           direction: 'out',
           contentKind: entry.kind,
           category,
           name: taskName(entry),
-          state,
+          state: stored,
           bucket,
-          ...(entry.deliveryReason ? {reason: entry.deliveryReason} : {}),
-          retryCount: 0,
+          ...(record.reason ? {reason: record.reason} : {}),
+          peerId,
+          peerName: peerName(snapshot, peerId),
+          retryCount,
           retryLimit,
           ...(entry.size !== undefined ? {size: entry.size} : {}),
-          ...(retryScheduled && bucket === 'retrying' && retryAtMs
-            ? {nextAttemptAtMs: retryAtMs}
-            : {}),
-          updatedAtMs: entry.deliveryUpdatedAtMs ?? entry.atMs,
+          updatedAtMs: record.updatedAtMs ?? entry.deliveryUpdatedAtMs ?? entry.atMs,
         });
       }
-    } else if (entry.direction === 'in' && entry.kind === 'file' && entry.receiveState) {
-      const state = incomingState(entry.receiveState);
+    } else if (entry.deliveryState) {
+      const state = deliveryStateFromReason(
+        entry.deliveryState, entry.deliveryReason,
+      ) ?? entry.deliveryState;
       tasks.push({
-        key: `in:${entry.id}`,
+        key: `out:${entry.id}`,
         entryId: entry.id,
-        direction: 'in',
-        contentKind: 'file',
+        direction: 'out',
+        contentKind: entry.kind,
         category,
         name: taskName(entry),
         state,
         bucket: bucketFor(state, 0),
-        ...(entry.receiveReason ? {reason: entry.receiveReason} : {}),
-        ...(entry.from ? {peerId: entry.from} : {}),
-        peerName: historySourceName(snapshot, entry),
+        ...(entry.deliveryReason ? {reason: entry.deliveryReason} : {}),
         retryCount: 0,
         retryLimit,
         ...(entry.size !== undefined ? {size: entry.size} : {}),
-        updatedAtMs: entry.atMs,
+        updatedAtMs: entry.deliveryUpdatedAtMs ?? entry.atMs,
       });
     }
   }

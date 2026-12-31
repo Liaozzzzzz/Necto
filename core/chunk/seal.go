@@ -12,24 +12,30 @@ import (
 // ErrBadChunk means chunk parameters or encrypted data are invalid.
 var ErrBadChunk = errors.New("chunk: invalid chunk")
 
-// AADLength is the fixed size of the chunk AEAD AAD:
-// transfer_id(16) ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4).
-const AADLength = 16 + 8 + 8 + 4
+// AADDomain prefixes the v2 chunk AAD.
+const AADDomain = "necto/2/chunk-aad"
 
-// AAD builds the chunk AEAD additional authenticated data from transfer.md §3:
+// AADLength is the fixed size of the chunk AEAD AAD:
+// domain(17) ‖ content_id(32) ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4).
+// The proposal's "51 bytes" is an arithmetic typo: its own fields total 69.
+const AADLength = len(AADDomain) + 32 + 8 + 8 + 4
+
+// AAD builds the v2 file-level chunk AAD:
 //
-//	transfer_id ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4)
+//	"necto/2/chunk-aad" ‖ content_id(32) ‖ index(LE8) ‖ offset(LE8) ‖ chunk_len(LE4)
 //
 // chunkLen is the ciphertext length including the 16-byte tag.
-func AAD(transferID []byte, index uint32, offset uint64, chunkLen uint32) ([]byte, error) {
-	if len(transferID) != 16 {
-		return nil, fmt.Errorf("%w: transfer_id is %d bytes, want 16", ErrBadChunk, len(transferID))
+func AAD(contentID []byte, index uint32, offset uint64, chunkLen uint32) ([]byte, error) {
+	if len(contentID) != 32 {
+		return nil, fmt.Errorf("%w: content_id is %d bytes, want 32", ErrBadChunk, len(contentID))
 	}
 	out := make([]byte, AADLength)
-	copy(out[:16], transferID)
-	binary.LittleEndian.PutUint64(out[16:24], uint64(index))
-	binary.LittleEndian.PutUint64(out[24:32], offset)
-	binary.LittleEndian.PutUint32(out[32:36], chunkLen)
+	copy(out, AADDomain)
+	copy(out[len(AADDomain):], contentID)
+	at := len(AADDomain) + 32
+	binary.LittleEndian.PutUint64(out[at:at+8], uint64(index))
+	binary.LittleEndian.PutUint64(out[at+8:at+16], offset)
+	binary.LittleEndian.PutUint32(out[at+16:at+20], chunkLen)
 	return out, nil
 }
 
@@ -41,14 +47,17 @@ type Sealed struct {
 	PlainLen   uint32 // size of the plaintext passed to AEAD
 }
 
-// Seal encrypts one chunk with the convergent key derived from its plaintext.
+// Seal encrypts one chunk with the file-level key.
 //
 // The XChaCha20-Poly1305 nonce is always 24 zero bytes. This is safe here (and
 // is the one place such a nonce is allowed) because chunk_key is derived from
-// the full plaintext and a given plaintext is encrypted only once for a given
-// key/epoch. A random nonce would destroy deterministic deduplication.
-func Seal(groupKey, transferID []byte, index uint32, offset uint64, plaintext []byte) (Sealed, error) {
+// the file key plus the full plaintext CID, and the file-level AAD binds the
+// chunk's position. A random nonce would destroy deterministic deduplication.
+func Seal(fileKey, contentID []byte, index uint32, offset uint64, plaintext []byte) (Sealed, error) {
 	var zero Sealed
+	if len(fileKey) != crypto.KeySize {
+		return zero, fmt.Errorf("%w: file_key is %d bytes, want %d", ErrBadChunk, len(fileKey), crypto.KeySize)
+	}
 	if len(plaintext) == 0 {
 		return zero, fmt.Errorf("%w: empty chunk", ErrBadChunk)
 	}
@@ -56,13 +65,13 @@ func Seal(groupKey, transferID []byte, index uint32, offset uint64, plaintext []
 		return zero, fmt.Errorf("%w: plaintext is %d bytes, max %d", ErrBadChunk, len(plaintext), MaxSize)
 	}
 	cid := ids.CID(uint32(len(plaintext)), plaintext)
-	key, err := crypto.DeriveChunkKey(groupKey, cid)
+	key, err := crypto.DeriveChunkKey(fileKey, cid)
 	if err != nil {
 		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
 	defer crypto.Wipe(key)
 	chunkLen := uint32(len(plaintext) + crypto.TagSize)
-	aad, err := AAD(transferID, index, offset, chunkLen)
+	aad, err := AAD(contentID, index, offset, chunkLen)
 	if err != nil {
 		return zero, err
 	}
@@ -80,9 +89,12 @@ func Seal(groupKey, transferID []byte, index uint32, offset uint64, plaintext []
 }
 
 // Open authenticates/decrypts one chunk and verifies that the decrypted bytes
-// match plainLen and the convergent cid from the encrypted manifest. The caller
-// must additionally verify BLAKE3(ciphertext) == manifest.ChunkID before use.
-func Open(groupKey, transferID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+// match plainLen and the CID from the encrypted manifest. The caller must
+// additionally verify BLAKE3(ciphertext) == manifest.ChunkID before use.
+func Open(fileKey, contentID []byte, index uint32, offset uint64, ciphertext, cid []byte, plainLen uint32) ([]byte, error) {
+	if len(fileKey) != crypto.KeySize {
+		return nil, fmt.Errorf("%w: file_key is %d bytes, want %d", ErrBadChunk, len(fileKey), crypto.KeySize)
+	}
 	if len(cid) != 32 {
 		return nil, fmt.Errorf("%w: cid is %d bytes, want 32", ErrBadChunk, len(cid))
 	}
@@ -95,12 +107,12 @@ func Open(groupKey, transferID []byte, index uint32, offset uint64, ciphertext, 
 	if int(plainLen) > MaxSize {
 		return nil, fmt.Errorf("%w: plain_len %d exceeds max", ErrBadChunk, plainLen)
 	}
-	key, err := crypto.DeriveChunkKey(groupKey, cid)
+	key, err := crypto.DeriveChunkKey(fileKey, cid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
 	defer crypto.Wipe(key)
-	aad, err := AAD(transferID, index, offset, uint32(len(ciphertext)))
+	aad, err := AAD(contentID, index, offset, uint32(len(ciphertext)))
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +150,7 @@ func SealContent(groupKey, plaintext []byte) (Sealed, error) {
 		return zero, fmt.Errorf("%w: plaintext is %d bytes, max %d", ErrBadChunk, len(plaintext), MaxSize)
 	}
 	cid := ids.CID(uint32(len(plaintext)), plaintext)
-	key, err := crypto.DeriveChunkKey(groupKey, cid)
+	key, err := crypto.DeriveContentChunkKey(groupKey, cid)
 	if err != nil {
 		return zero, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}
@@ -172,7 +184,7 @@ func OpenContent(groupKey, ciphertext, cid []byte, plainLen uint32) ([]byte, err
 	if int(plainLen) > MaxSize {
 		return nil, fmt.Errorf("%w: plain_len %d exceeds max", ErrBadChunk, plainLen)
 	}
-	key, err := crypto.DeriveChunkKey(groupKey, cid)
+	key, err := crypto.DeriveContentChunkKey(groupKey, cid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadChunk, err)
 	}

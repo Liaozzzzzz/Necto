@@ -47,6 +47,7 @@ apps/mobile/ios/DerivedData/
 # --- Wails generated ---
 cmd/necto-desktop/build/
 apps/desktop/build/bin/
+apps/desktop/build/darwin/Info.dev.plist
 apps/desktop/frontend/package.json.md5
 
 # --- Runtime data / local config (never commit) ---

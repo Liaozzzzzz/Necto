@@ -97,11 +97,18 @@ type FileConfig struct {
 	AutoAccept      bool   `toml:"auto_accept"`
 	DownloadDir     string `toml:"download_dir"`
 	ChunkCacheBytes int64  `toml:"chunk_cache_bytes"`
-	MaxFileBytes    int64  `toml:"max_file_bytes"`
+	// SpoolMaxBytes bounds the transfer-owned local ciphertext spool by unique
+	// chunk bytes. SpoolTTLHours is the sliding no-progress retention window.
+	SpoolMaxBytes int64 `toml:"spool_max_bytes"`
+	SpoolTTLHours int   `toml:"spool_ttl_hours"`
+	MaxFileBytes  int64 `toml:"max_file_bytes"`
 	// MaxConcurrentIncoming is the number of incoming files that may download
 	// at the same time. Further offers are accepted but wait in a queue. Zero
 	// means unlimited.
 	MaxConcurrentIncoming int `toml:"max_concurrent_incoming"`
+	// MaxConcurrentOutgoing bounds simultaneous outgoing file group copies.
+	// Zero means unlimited.
+	MaxConcurrentOutgoing int `toml:"max_concurrent_outgoing"`
 }
 
 type SecurityConfig struct {
@@ -240,7 +247,8 @@ func Default() Config {
 		},
 		File: FileConfig{
 			UploadPolicy: "eager", AutoAccept: true,
-			ChunkCacheBytes: 5 << 30, MaxFileBytes: 0, MaxConcurrentIncoming: 3,
+			ChunkCacheBytes: 5 << 30, SpoolMaxBytes: 1024 << 20, SpoolTTLHours: 24,
+			MaxFileBytes: 128 << 20, MaxConcurrentIncoming: 3, MaxConcurrentOutgoing: 3,
 		},
 		Security: SecurityConfig{RequirePairing: true, RotateIntervalDays: 90},
 		Queue: QueueConfig{
@@ -388,6 +396,18 @@ func (c *Config) Validate() error {
 	}
 	if c.File.MaxConcurrentIncoming < 0 || c.File.MaxConcurrentIncoming > 32 {
 		return errors.New("file.max_concurrent_incoming must be between 0 and 32")
+	}
+	if c.File.MaxConcurrentOutgoing < 0 || c.File.MaxConcurrentOutgoing > 32 {
+		return errors.New("file.max_concurrent_outgoing must be between 0 and 32")
+	}
+	if c.File.MaxFileBytes < 0 {
+		return errors.New("file.max_file_bytes must not be negative")
+	}
+	if c.File.SpoolMaxBytes < 64<<20 || c.File.SpoolMaxBytes > 8<<30 || c.File.SpoolMaxBytes%(64<<20) != 0 {
+		return errors.New("file.spool_max_bytes must be 64 MiB..8 GiB in 64 MiB steps")
+	}
+	if c.File.SpoolTTLHours < 1 || c.File.SpoolTTLHours > 720 {
+		return errors.New("file.spool_ttl_hours must be between 1 and 720")
 	}
 	if c.Web.Admin == "" {
 		return errors.New("web.admin must be \"embed\", \"off\", or a directory")

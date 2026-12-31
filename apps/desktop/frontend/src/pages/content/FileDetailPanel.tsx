@@ -161,6 +161,12 @@ export function FileDetailPanel({
           )}
         </div>
 
+        {awaitingConfirmation && (
+          <p className="mt-3 text-[11px] leading-relaxed text-muted">
+            {t("pages-file-history-page:the-file-has-been-uploaded-and-is-waiting-for-the-other-device-t")}
+          </p>
+        )}
+
         {showPreview ? (
           <figure className="mt-4" data-testid="file-detail-preview">
             <img
@@ -174,7 +180,7 @@ export function FileDetailPanel({
           <div className="mt-4 h-32 animate-pulse rounded-[16px] bg-paper-deep" aria-hidden="true" />
         ) : null}
 
-        {inProgress && (
+        {incoming && inProgress && (
           <div className="mt-4">
             <div
               className="h-1.5 overflow-hidden rounded-full bg-paper-deep"
@@ -201,9 +207,7 @@ export function FileDetailPanel({
               )}
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-muted">
-              {awaitingConfirmation
-                ? t("pages-file-history-page:the-file-has-been-uploaded-and-is-waiting-for-the-other-device-t")
-                : meta.hint}
+              {meta.hint}
               {item.bytes_done > 0 && item.bytes_done < item.size_bytes && (
                 <span className="ml-1.5 tabular-nums">
                   {t("pages-file-history-page:transferred")}{" "}{formatBytes(item.bytes_done)} / {formatBytes(item.size_bytes)}
@@ -286,6 +290,11 @@ export function FileDetailPanel({
                 const cancellable = target.state === "pending" || target.state === "sending";
                 const retrying = retryingTarget === key;
                 const reason = fileFailureReasonText(target.reason);
+                const targetBytes = target.bytes_done ?? 0;
+                const targetProgress = target.state === "sending" && item.size_bytes > 0 && targetBytes > 0;
+                const targetPercent = item.size_bytes > 0
+                  ? Math.max(0, Math.min(100, Math.floor((targetBytes / item.size_bytes) * 100)))
+                  : 0;
                 return (
                   <li
                     key={target.peer_id}
@@ -346,6 +355,26 @@ export function FileDetailPanel({
                         </button>
                       ) : null}
                     </span>
+                    {targetProgress && (
+                      <span className="col-span-3 flex items-center gap-2">
+                        <span
+                          role="progressbar"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={targetPercent}
+                          aria-label={t("pages-file-history-page:file-transfer-progress")}
+                          className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-paper-deep"
+                        >
+                          <span
+                            className="block h-full rounded-full bg-vermilion"
+                            style={{ width: `${Math.max(2, targetPercent)}%` }}
+                          />
+                        </span>
+                        <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-faint">
+                          {targetPercent}%
+                        </span>
+                      </span>
+                    )}
                   </li>
                 );
               })}

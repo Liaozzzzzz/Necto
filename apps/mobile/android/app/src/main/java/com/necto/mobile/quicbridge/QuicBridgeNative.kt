@@ -20,7 +20,12 @@ object QuicBridgeNative {
     @JvmStatic external fun nativeExportKeyingMaterial(conn: Long, label: String, length: Int): ByteArray
     @JvmStatic external fun nativeClose(handle: Long)
     @JvmStatic external fun nativeCloseAll()
-    @JvmStatic external fun nativeFileOpen(path: String, groupKeyBase64: String, transferIDBase64: String): String
+    @JvmStatic external fun nativeFileOpen(
+        path: String,
+        fileKeyBase64: String,
+        contentIdBase64: String,
+        transferIDBase64: String,
+    ): String
     @JvmStatic external fun nativeFileNext(handle: Long): String?
     @JvmStatic external fun nativeFileFinish(handle: Long, name: String, mime: String, epoch: Int, createdAtMs: Long): String
     @JvmStatic external fun nativeFileClose(handle: Long)
@@ -28,8 +33,8 @@ object QuicBridgeNative {
     @JvmStatic external fun nativeFileCancelUpload(handle: Long)
     @JvmStatic external fun nativeFileUploadProgress(handle: Long): String
     @JvmStatic external fun nativeChunkOpen(
-        groupKeyBase64: String,
-        transferIDBase64: String,
+        fileKeyBase64: String,
+        contentIdBase64: String,
         index: Int,
         offset: Long,
         ciphertextBase64: String,
@@ -46,7 +51,8 @@ object QuicBridgeNative {
     @JvmStatic external fun nativeReceiveOpen(
         dir: String,
         transferIDBase64: String,
-        groupKeyBase64: String,
+        fileKeyBase64: String,
+        contentIdBase64: String,
         manifestBase64: String,
     ): String?
     @JvmStatic external fun nativeReceiveChunk(chunkFrameBase64: String): String?
@@ -65,4 +71,5 @@ object QuicBridgeNative {
         direction: Int,
     ): String
     @JvmStatic external fun nativeFrameReaderClose(stream: Long)
+    @JvmStatic external fun nativeTransferRequest(method: String, payload: String): String
 }

@@ -3,7 +3,7 @@ import {
   CHUNKER_FASTCDC, COMPRESS_NONE, CancelReason, DeviceSession, DeviceSessionError, SealedKind, blobId, decodeChunkFrame,
   decodeEnvelope, decodeFileOffer, decodeManifest, encodeChunkFrame, encodeControl,
   encodeManifest, fastCdcSplit, openChunk, openEnvelope, sealChunk,
-  type DeviceClipRecord, type DeviceFileRecord, type DeviceFileResumeStore, type DevicePeerRecord,
+  type DeviceClipRecord, type DeviceFileRecord, type DeviceIncomingChunkSpool, type DevicePeerRecord,
   type MemberTransport, type PreparedFileChunks, type PreparedFileContext,
   type SealedMessage,
 } from "../src";
@@ -271,7 +271,7 @@ describe("DeviceSession direct peer mode", () => {
       const parts = fastCdcSplit(data);
       let offset = 0;
       const frames = parts.map((part, index) => {
-        const sealed = sealChunk(context.groupKey, context.transferId, index, offset, part);
+        const sealed = sealChunk(context.fileKey, context.contentId, index, offset, part);
         const frame = encodeChunkFrame({
           transferId: context.transferId, index, offset,
           chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
@@ -318,7 +318,7 @@ describe("DeviceSession direct peer mode", () => {
     };
 
     const sending = a.sendPreparedFile(open, "prepared-direct.bin", {
-      timeoutMs: 3000, mime: "application/octet-stream",
+      contentId: blobId(data), timeoutMs: 3000, mime: "application/octet-stream",
     });
     expect(a.isSendingFile).toBe(true);
     const sent = await sending;
@@ -349,7 +349,8 @@ describe("DeviceSession direct peer mode", () => {
     const received: DeviceFileRecord[] = [];
     const closedHandles: number[] = [];
     let openedManifest: Uint8Array | undefined;
-    let openedGroupKey: Uint8Array | undefined;
+    let openedFileKey: Uint8Array | undefined;
+    let openedContentId: Uint8Array | undefined;
     let chunks: Array<Uint8Array | undefined> = [];
     let consumeCalls = 0;
     const b = await DeviceSession.connect({
@@ -357,9 +358,10 @@ describe("DeviceSession direct peer mode", () => {
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport,
       directPeer: true, random: counterRandom(75), nowMs: () => 1_766_000_000_300, capabilities: 41,
       onFileReceived: (record) => { received.push(record); },
-      openIncomingFile: async (manifest, groupKey) => {
+      openIncomingFile: async (manifest, _groupKey, _transferId, fileKey, contentId) => {
         openedManifest = manifest;
-        openedGroupKey = groupKey.slice();
+        openedFileKey = fileKey?.slice();
+        openedContentId = contentId?.slice();
         const decoded = decodeManifest(manifest);
         chunks = new Array(decoded.chunks.length);
         return {handle: 77, size: decoded.size, path: "native-test.part"};
@@ -370,7 +372,7 @@ describe("DeviceSession direct peer mode", () => {
         const manifest = decodeManifest(openedManifest!);
         const ref = manifest.chunks[frame.index];
         const plain = openChunk(
-          openedGroupKey!, frame.transferId, frame.index, frame.offset,
+          openedFileKey!, openedContentId!, frame.index, frame.offset,
           frame.chunk, ref.cid, ref.plainLen,
         );
         chunks[frame.index] = plain;
@@ -438,6 +440,7 @@ describe("DeviceSession direct peer mode", () => {
     let receiverTransferId: Uint8Array | undefined;
     let uploadSawAbort = false;
     let declineStarted = false;
+    let finished: {ok: boolean; reason?: string} | undefined;
     const a = await DeviceSession.connect({
       identity: aId, hub: { url: "", deviceId: bId.deviceId, ed25519Public: bId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(bId)], transport: aTransport,
@@ -461,7 +464,7 @@ describe("DeviceSession direct peer mode", () => {
       const parts = fastCdcSplit(data);
       let offset = 0;
       const frames = parts.map((part, index) => {
-        const sealed = sealChunk(context.groupKey, context.transferId, index, offset, part);
+        const sealed = sealChunk(context.fileKey, context.contentId, index, offset, part);
         const frame = encodeChunkFrame({
           transferId: context.transferId, index, offset,
           chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
@@ -511,7 +514,8 @@ describe("DeviceSession direct peer mode", () => {
     };
 
     await expect(a.sendPreparedFile(open, "declined-prepared.bin", {
-      timeoutMs: 1000,
+      contentId: blobId(data), timeoutMs: 1000,
+      onFileFinished: (outcome) => { finished = outcome; },
       onBytesProgress: () => {
         if (declineStarted || !receiverTransferId) return;
         declineStarted = true;
@@ -520,6 +524,9 @@ describe("DeviceSession direct peer mode", () => {
     })).rejects.toThrow(/recipient_declined/);
     expect(declineStarted).toBe(true);
     expect(uploadSawAbort).toBe(true);
+    expect(finished?.ok).toBe(false);
+    expect(finished?.reason).toMatch(/recipient_declined|rejected/i);
+    expect(finished?.reason).not.toMatch(/cancel/i);
     await a.stop();
     await b.stop();
   });
@@ -606,7 +613,7 @@ describe("DeviceSession direct peer mode", () => {
     await b.stop();
   });
 
-  it("resumes a direct file in a new connection using FileAccept.have and the resume store", async () => {
+  it("resumes a direct file in a new connection using FileAccept.have and the durable chunk spool", async () => {
     const aId = generateIdentity(counterRandom(21));
     const bId = generateIdentity(counterRandom(41));
     const groupId = new Uint8Array(16).fill(0x24);
@@ -614,18 +621,13 @@ describe("DeviceSession direct peer mode", () => {
     const data = new Uint8Array(1500 << 10);
     for (let i = 0; i < data.length; i++) data[i] = (i * 19 + Math.floor(i / 233)) & 0xff;
     const transferId = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
-    const keyOf = (sender: Uint8Array, id: Uint8Array): string =>
-      [...sender, 0xff, ...id].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    const saved = new Map<string, { manifest: any; chunks: Map<number, Uint8Array> }>();
-    const resumeStore: DeviceFileResumeStore = {
-      load: (sender, id) => {
-        const found = saved.get(keyOf(sender, id));
-        return found ? { manifest: found.manifest, chunks: new Map(found.chunks) } : undefined;
+    const fileKey = new Uint8Array(32).fill(0x5a);
+    const spool = new Map<string, Uint8Array>();
+    const incomingChunkSpool: DeviceIncomingChunkSpool = {
+      read: async (chunkId) => spool.get(hex(chunkId)) ?? null,
+      write: async (_transferId, chunkId, ciphertext) => {
+        spool.set(hex(chunkId), ciphertext.slice());
       },
-      save: (sender, id, state) => {
-        saved.set(keyOf(sender, id), { manifest: state.manifest, chunks: new Map(state.chunks) });
-      },
-      remove: (sender, id) => { saved.delete(keyOf(sender, id)); },
     };
     const aTransport1 = new MemoryTransport(bId.deviceId, bId.ed25519Public);
     const bTransport1 = new MemoryTransport(aId.deviceId, aId.ed25519Public);
@@ -640,18 +642,18 @@ describe("DeviceSession direct peer mode", () => {
       identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport1,
       directPeer: true, random: counterRandom(80), nowMs: () => 1_766_000_100_000, capabilities: 41,
-      fileResumeStore: resumeStore,
+      incomingChunkSpool,
     });
     a1.start();
     b1.start();
     aTransport1.dropChunkFrames = 1;
     await expect(a1.sendFile(data, "resume.bin", {
-      transferId, timeoutMs: 1000, directRetries: 0, onProgress: () => undefined,
+      transferId, fileKey, timeoutMs: 1000, directRetries: 0, onProgress: () => undefined,
     })).rejects.toThrow(/FileDone/);
-    expect(saved.size).toBe(1);
-    const firstSaved = [...saved.values()][0];
-    expect(firstSaved.chunks.size).toBeGreaterThan(0);
-    expect(firstSaved.chunks.size).toBeLessThan((firstSaved.manifest as any).chunks.length);
+    const totalChunks = fastCdcSplit(data).length;
+    expect(spool.size).toBeGreaterThan(0);
+    expect(spool.size).toBeLessThan(totalChunks);
+    const savedChunks = spool.size;
     await a1.stop();
     await b1.stop();
 
@@ -669,13 +671,13 @@ describe("DeviceSession direct peer mode", () => {
       identity: bId, hub: { url: "", deviceId: aId.deviceId, ed25519Public: aId.ed25519Public, groupId },
       keys: [{ epoch: 1, key }], peers: [peerRecord(aId)], transport: bTransport2,
       directPeer: true, random: counterRandom(121), nowMs: () => 1_766_000_200_000, capabilities: 41,
-      fileResumeStore: resumeStore, onFileReceived: (record) => { files.push(record.data); },
+      incomingChunkSpool, onFileReceived: (record) => { files.push(record.data); },
     });
     a2.start();
     b2.start();
     const progress: number[] = [];
     const sent = await a2.sendFile(data, "resume.bin", {
-      transferId, timeoutMs: 2000, directRetries: 0,
+      transferId, fileKey, timeoutMs: 2000, directRetries: 0,
       onProgress: (uploaded) => { progress.push(uploaded); },
     });
     expect(sent.size).toBe(data.length);
@@ -683,8 +685,8 @@ describe("DeviceSession direct peer mode", () => {
     expect(files[0]).toEqual(data);
     // The sender skipped the saved prefix and its first progress value is
     // already past it, rather than restarting at one.
-    expect(progress[0]).toBeGreaterThan(firstSaved.chunks.size);
-    expect(saved.size).toBe(0);
+    expect(progress[0]).toBeGreaterThan(savedChunks);
+    expect(spool.size).toBe(totalChunks);
     await a2.stop();
     await b2.stop();
   });
@@ -726,7 +728,7 @@ describe("DeviceSession direct peer mode", () => {
       const parts = fastCdcSplit(data);
       let offset = 0;
       const frames = parts.map((part, index) => {
-        const sealed = sealChunk(context.groupKey, context.transferId, index, offset, part);
+        const sealed = sealChunk(context.fileKey, context.contentId, index, offset, part);
         const frame = encodeChunkFrame({
           transferId: context.transferId, index, offset,
           chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
@@ -763,7 +765,7 @@ describe("DeviceSession direct peer mode", () => {
       };
     };
     await a.sendPreparedFile(open, "retry-identity.bin", {
-      timeoutMs: 3000, mime: "application/octet-stream",
+      contentId: blobId(data), timeoutMs: 3000, mime: "application/octet-stream",
       transferId, fileCreatedAtMs: retryCreatedAtMs,
     });
     expect(offers.length).toBeGreaterThan(0);

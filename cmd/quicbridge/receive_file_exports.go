@@ -22,19 +22,20 @@ import (
 //
 //export nectoRecvOpen
 func nectoRecvOpen(
-	dir, transferIDB64, groupKeyB64, manifestB64 *C.char,
+	dir, transferIDB64, manifestB64, fileKeyB64, contentIDB64 *C.char,
 	outJSON **C.char, errOut **C.char,
 ) C.int {
-	if dir == nil || transferIDB64 == nil || groupKeyB64 == nil ||
+	if dir == nil || transferIDB64 == nil || fileKeyB64 == nil || contentIDB64 == nil ||
 		manifestB64 == nil || outJSON == nil {
-		setCError(errOut, errors.New("quicbridge: receive open requires dir, transfer id, group key and manifest"))
+		setCError(errOut, errors.New("quicbridge: receive open requires dir, transfer id, file key, content id and manifest"))
 		return -1
 	}
 	result, err := receiveFiles.open(
 		C.GoString(dir),
 		C.GoString(transferIDB64),
-		C.GoString(groupKeyB64),
 		C.GoString(manifestB64),
+		C.GoString(fileKeyB64),
+		C.GoString(contentIDB64),
 	)
 	if err != nil {
 		setCError(errOut, err)

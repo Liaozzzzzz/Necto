@@ -23,9 +23,9 @@ export function deriveManifestKey(groupKey: Uint8Array): Uint8Array {
 export function deriveMetaKey(groupKey: Uint8Array): Uint8Array {
   return hkdfExpand(groupKey, encoder.encode("necto/1/meta"));
 }
-export function deriveChunkKey(groupKey: Uint8Array, cidBytes: Uint8Array): Uint8Array {
+export function deriveChunkKey(fileKey: Uint8Array, cidBytes: Uint8Array): Uint8Array {
   if (cidBytes.length !== 32) throw new Error("deriveChunkKey: cid must be 32 bytes");
-  return hkdfExpand(groupKey, new Uint8Array([...encoder.encode("necto/1/chunk"), ...cidBytes]));
+  return hkdfExpand(fileKey, new Uint8Array([...encoder.encode("necto/2/chunk"), ...cidBytes]));
 }
 
 /** SAS = (BE32(BLAKE3("necto/1/sas" || transcript)[0..4]) % 1_000_000), zero-padded. */
@@ -35,20 +35,26 @@ export function sas(transcript: Uint8Array): string {
   return String(value % 1_000_000).padStart(6, "0");
 }
 
-/** necto/1 chunk AAD: transfer_id || index(LE8) || offset(LE8) || chunk_len(LE4). */
+/**
+ * v2 file-level chunk AAD:
+ * "necto/2/chunk-aad" || content_id(32) || index(LE8) || offset(LE8) || chunk_len(LE4).
+ * The resulting fixed length is 69 bytes (17 + 32 + 8 + 8 + 4).
+ */
 export function chunkAad(
-  transferId: Uint8Array,
+  contentId: Uint8Array,
   index: number | bigint,
   offset: number | bigint,
   chunkLen: number,
 ): Uint8Array {
-  if (transferId.length !== 16) throw new Error("chunkAad: transfer_id must be 16 bytes");
-  const out = new Uint8Array(16 + 8 + 8 + 4);
-  out.set(transferId, 0);
+  if (contentId.length !== 32) throw new Error("chunkAad: content_id must be 32 bytes");
+  const domain = encoder.encode("necto/2/chunk-aad");
+  const out = new Uint8Array(domain.length + 32 + 8 + 8 + 4);
+  out.set(domain, 0);
+  out.set(contentId, domain.length);
   const view = new DataView(out.buffer);
-  view.setBigUint64(16, BigInt(index), true);
-  view.setBigUint64(24, BigInt(offset), true);
-  view.setUint32(32, chunkLen, true);
+  view.setBigUint64(domain.length + 32, BigInt(index), true);
+  view.setBigUint64(domain.length + 40, BigInt(offset), true);
+  view.setUint32(domain.length + 48, chunkLen, true);
   return out;
 }
 
@@ -62,25 +68,25 @@ export interface SealedChunk {
 
 /** Deterministic convergent chunk sealing with a fixed all-zero 24-byte nonce. */
 export function sealChunk(
-  groupKey: Uint8Array,
-  transferId: Uint8Array,
+  fileKey: Uint8Array,
+  contentId: Uint8Array,
   index: number | bigint,
   offset: number | bigint,
   plaintext: Uint8Array,
 ): SealedChunk {
   const cidBytes = cid(plaintext.length, plaintext);
-  const chunkKey = deriveChunkKey(groupKey, cidBytes);
+  const chunkKey = deriveChunkKey(fileKey, cidBytes);
   // chunk_len is the ciphertext length (plaintext + 16-byte Poly1305 tag), not
   // the plaintext length. Go chunk.Seal uses the same convention.
-  const aad = chunkAad(transferId, index, offset, plaintext.length + TAG_SIZE);
+  const aad = chunkAad(contentId, index, offset, plaintext.length + TAG_SIZE);
   const ciphertext = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).encrypt(plaintext);
   return { cid: cidBytes, chunkKey, aad, ciphertext, chunkId: chunkId(ciphertext) };
 }
 
 /** Open a convergent chunk and verify both its plaintext length and CID. */
 export function openChunk(
-  groupKey: Uint8Array,
-  transferId: Uint8Array,
+  fileKey: Uint8Array,
+  contentId: Uint8Array,
   index: number | bigint,
   offset: number | bigint,
   ciphertext: Uint8Array,
@@ -90,8 +96,8 @@ export function openChunk(
   if (cidBytes.length !== 32) throw new Error("openChunk: cid must be 32 bytes");
   if (ciphertext.length <= TAG_SIZE || ciphertext.length > (512 << 10) + TAG_SIZE) throw new Error("openChunk: ciphertext length out of range");
   if (!Number.isInteger(plainLen) || plainLen <= 0 || plainLen > (512 << 10)) throw new Error("openChunk: plainLen out of range");
-  const chunkKey = deriveChunkKey(groupKey, cidBytes);
-  const aad = chunkAad(transferId, index, offset, ciphertext.length);
+  const chunkKey = deriveChunkKey(fileKey, cidBytes);
+  const aad = chunkAad(contentId, index, offset, ciphertext.length);
   let plain: Uint8Array;
   try { plain = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).decrypt(ciphertext); }
   catch { throw new Error("openChunk: decryption failed"); }

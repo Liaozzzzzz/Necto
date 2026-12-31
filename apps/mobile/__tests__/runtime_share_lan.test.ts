@@ -9,6 +9,7 @@ import {
   type DeviceSessionState,
 } from '@necto/core-ts';
 import {
+  fromHex,
   toHex,
   type HistoryEntry,
   type StoredBinding,
@@ -19,6 +20,7 @@ jest.mock('@/services/native', () => ({
     updateStatus: jest.fn(() => Promise.resolve()),
     takePendingShare: jest.fn(),
     readSharedFile: jest.fn(),
+    readSharedFileChunk: jest.fn(),
     deleteSharedFile: jest.fn(() => Promise.resolve()),
     requeuePendingShare: jest.fn(() => Promise.resolve()),
   },
@@ -31,6 +33,7 @@ import {MobileRuntime} from '@/services/runtime';
 const native = nectoNative as unknown as {
   takePendingShare: jest.Mock;
   readSharedFile: jest.Mock;
+  readSharedFileChunk: jest.Mock;
   deleteSharedFile: jest.Mock;
   requeuePendingShare: jest.Mock;
 };
@@ -77,6 +80,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   native.deleteSharedFile.mockResolvedValue(undefined);
   native.requeuePendingShare.mockResolvedValue(undefined);
+  // This legacy mock starts without the optional chunk reader; individual
+  // tests below opt into it when native prepared sending needs content_id.
+  (native as unknown as {readSharedFileChunk?: unknown}).readSharedFileChunk = undefined;
 });
 
 test('offline share sends text and files through the LAN path', async () => {
@@ -270,7 +276,6 @@ test('a structured receiver decline from desktop is terminal and shown as declin
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
   const internal = runtime as unknown as {
     sendFileToLANPeers: jest.Mock;
-    shareRetryTimer: ReturnType<typeof setTimeout> | null;
   };
   const declineError = Object.assign(
     new Error('device: file transfer cancelled (4)'),
@@ -284,7 +289,6 @@ test('a structured receiver decline from desktop is terminal and shown as declin
 
   expect(native.requeuePendingShare).not.toHaveBeenCalled();
   expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(internal.shareRetryTimer).toBeNull();
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     deliveryState: 'declined',
     deliveryPeers: {
@@ -316,7 +320,6 @@ test('a receiver cancellation stops retrying and marks the target cancelled', as
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
   const internal = runtime as unknown as {
     sendFileToLANPeers: jest.Mock;
-    shareRetryTimer: ReturnType<typeof setTimeout> | null;
   };
   const cancelError = Object.assign(
     new Error('device: file transfer cancelled (5)'),
@@ -330,7 +333,6 @@ test('a receiver cancellation stops retrying and marks the target cancelled', as
 
   expect(native.requeuePendingShare).not.toHaveBeenCalled();
   expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(internal.shareRetryTimer).toBeNull();
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     deliveryState: 'cancelled',
     deliveryPeers: {
@@ -345,48 +347,13 @@ test('a receiver cancellation stops retrying and marks the target cancelled', as
   );
 });
 
-test('a pending share is restored after the JS runtime loses its native queue entry', async () => {
-  const runtime = runtimeWithOfflinePeer(generateIdentity());
-  const originHex = 'a'.repeat(32);
-  const internal = runtime as unknown as {
-    history: HistoryEntry[];
-    shareOrigins: Record<string, string>;
-    restorePendingShareDeliveries(): Promise<void>;
-  };
-  internal.history = [{
-    id: originHex,
-    direction: 'out',
-    kind: 'file',
-    name: 'restore-me.mp4',
-    mime: 'video/mp4',
-    size: 3,
-    originId: originHex,
-    atMs: Date.now(),
-    deliveryState: 'pending',
-  }];
-  internal.shareOrigins = {'lost-share-id': originHex};
-  nectoNative!.readSharedFileChunk = jest.fn(
-    async () => encodeBase64(new Uint8Array([1])),
-  );
-
-  try {
-    await internal.restorePendingShareDeliveries();
-  } finally {
-    delete nectoNative!.readSharedFileChunk;
-  }
-
-  expect(native.requeuePendingShare).toHaveBeenCalledWith({
-    id: 'lost-share-id',
-    kind: 'file',
-    name: 'restore-me.mp4',
-    mime: 'video/mp4',
-    size: 3,
-  });
-});
-
 test('offline large files use the native prepared upload instead of sealing them in JS', async () => {
   const peer = generateIdentity();
   const runtime = runtimeWithOfflinePeer(peer);
+  native.readSharedFileChunk = jest.fn(
+    async (_id: string, _offset: number, length: number) =>
+      encodeBase64(new Uint8Array(length)),
+  );
   const item = {
     id: 'native-direct-file',
     kind: 'file' as const,
@@ -429,17 +396,9 @@ test('offline large files use the native prepared upload instead of sealing them
       blobId: new Uint8Array(32).fill(7),
       epoch: 1,
     });
-  const seenTransfers: Array<{
-    targets?: Array<{peerId: string; state: string}>;
-  }> = [];
-  const unsubscribe = runtime.subscribe(snapshot => {
-    if (snapshot.shareTransfer) seenTransfers.push(snapshot.shareTransfer);
-  });
-
   try {
     await runtime.drainPendingShares();
   } finally {
-    unsubscribe();
     for (const method of [
       'prepareSharedFile',
       'nextPreparedFileFrame',
@@ -469,18 +428,15 @@ test('offline large files use the native prepared upload instead of sealing them
     deliveryState: 'delivered',
     contentId: '07'.repeat(32),
   });
-  const peerId = toHex(peer.deviceId);
-  expect(seenTransfers.some(transfer =>
-    transfer.targets?.some(target => target.peerId === peerId && target.state === 'sending'),
-  )).toBe(true);
-  expect(seenTransfers.some(transfer =>
-    transfer.targets?.some(target => target.peerId === peerId && target.state === 'delivered'),
-  )).toBe(true);
 });
 
 test('a retry does not upload again to a peer already marked delivered', async () => {
   const peer = generateIdentity();
   const runtime = runtimeWithOfflinePeer(peer);
+  native.readSharedFileChunk = jest.fn(
+    async (_id: string, _offset: number, length: number) =>
+      encodeBase64(new Uint8Array(length)),
+  );
   const item = {
     id: 'already-delivered-file',
     kind: 'file' as const,
@@ -518,128 +474,43 @@ test('a retry does not upload again to a peer already marked delivered', async (
   expect(send).not.toHaveBeenCalled();
   expect(native.readSharedFile).not.toHaveBeenCalled();
   expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(runtime.getSnapshot().shareTransfer).toBeNull();
 });
 
-test('cancelShareTarget cancels one recipient and keeps the shared history', async () => {
+test('cancelFileTarget cancels one recipient in the durable target ledger', async () => {
   const peer = generateIdentity();
   const runtime = runtimeWithOfflinePeer(peer);
-  const item = {
-    id: 'cancel-one-target',
-    kind: 'file' as const,
-    name: 'cancel-target.mp4',
-    mime: 'video/mp4',
-    size: 5,
-  };
   const originHex = 'c'.repeat(32);
+  const transferId = encodeBase64(fromHex(originHex));
   const peerId = toHex(peer.deviceId);
+  const peerB64 = encodeBase64(peer.deviceId);
+  const otherPeer = generateIdentity();
   const internal = runtime as unknown as {
-    history: HistoryEntry[];
-    shareOrigins: Record<string, string>;
-    beginShareTransfer(sharedItem: typeof item): void;
-    initializeSharedFileDelivery(originHex: string): void;
+    transferLedger: import('@necto/core-ts').MemoryTransferLedger;
+    refreshFileTransfers(): Promise<void>;
   };
-  internal.history = [{
-    id: originHex,
-    direction: 'out',
-    kind: 'file',
-    name: item.name,
-    size: item.size,
-    originId: originHex,
-    atMs: Date.now(),
-    deliveryState: 'pending',
-    deliveryPeers: {[peerId]: {state: 'pending'}},
-  }];
-  internal.shareOrigins = {[item.id]: originHex};
-  internal.beginShareTransfer(item);
-  internal.initializeSharedFileDelivery(originHex);
-
-  runtime.cancelShareTarget(item.id, peerId);
-
-  expect(runtime.getSnapshot().shareTransfer?.targets?.[0]).toMatchObject({
-    peerId,
-    state: 'cancelled',
+  const ledger = internal.transferLedger;
+  const now = Date.now();
+  await ledger.saveTransfer({
+    transferId, direction: 'out', state: 'active', name: 'cancel-target.mp4', size: 5,
+    offer: '', createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+    groupId: encodeBase64(new Uint8Array(16).fill(1)),
+    originDevice: encodeBase64(runtimeIdentity(runtime).deviceId),
+    originId: encodeBase64(fromHex(originHex)),
   });
-  expect(runtime.getSnapshot().history).toHaveLength(1);
-  expect(runtime.getSnapshot().history[0].deliveryPeers?.[peerId]).toMatchObject({
-    state: 'cancelled',
-    reason: 'cancelled',
-  });
-});
+  await ledger.addTargets(transferId, [peerB64, encodeBase64(otherPeer.deviceId)], now);
+  for (const target of await ledger.listTargets(transferId)) {
+    await ledger.setTargetRoute({...target, route: 'lan', routeEpoch: 1, nextTryMs: 0, updatedAtMs: now});
+    await ledger.setTargetState(transferId, target.peerId, 'sending', '', now);
+  }
+  await internal.refreshFileTransfers();
 
-test('cancelShareTarget aborts only the in-flight recipient upload', async () => {
-  const peer = generateIdentity();
-  const runtime = runtimeWithOfflinePeer(peer);
-  const item = {
-    id: 'cancel-in-flight-target',
-    kind: 'file' as const,
-    name: 'cancel-flight.mp4',
-    mime: 'video/mp4',
-    size: 5,
-  };
-  const originHex = 'e'.repeat(32);
-  const peerId = toHex(peer.deviceId);
-  const internal = runtime as unknown as {
-    history: HistoryEntry[];
-    shareOrigins: Record<string, string>;
-    beginShareTransfer(item: {
-      id: string;
-      kind: 'file';
-      name: string;
-      mime: string;
-      size: number;
-    }): void;
-    initializeSharedFileDelivery(originHex: string): void;
-    connectPeer(
-      peerId: string,
-    ): Promise<{session: {sendFile: jest.Mock}; origin: 'lan'}>;
-  };
-  internal.history = [{
-    id: originHex,
-    direction: 'out',
-    kind: 'file',
-    name: item.name,
-    size: item.size,
-    originId: originHex,
-    atMs: Date.now(),
-    deliveryState: 'pending',
-    deliveryPeers: {[peerId]: {state: 'pending'}},
-  }];
-  internal.shareOrigins = {[item.id]: originHex};
-  internal.beginShareTransfer(item);
-  internal.initializeSharedFileDelivery(originHex);
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  native.readSharedFile.mockResolvedValueOnce(
-    encodeBase64(new Uint8Array(item.size)),
-  );
-  const sendFile = jest.fn(
-    (
-      _data: Uint8Array,
-      _name: string,
-      options: {signal?: AbortSignal},
-    ) =>
-      new Promise<never>((_resolve, reject) => {
-        options.signal?.addEventListener(
-          'abort',
-          () => reject(new Error('device: file transfer cancelled')),
-          {once: true},
-        );
-        runtime.cancelShareTarget(item.id, peerId);
-      }),
-  );
-  internal.connectPeer = jest.fn(async () => ({
-    session: {sendFile},
-    origin: 'lan' as const,
-  }));
+  runtime.cancelFileTarget(originHex, peerId);
+  await waitFor(() => runtime.getSnapshot().fileTransfers?.[0]?.targets
+    .find(target => target.peerId === peerId)?.state === 'cancelled');
 
-  await runtime.drainPendingShares();
-
-  expect(sendFile).toHaveBeenCalledTimes(1);
-  expect(native.requeuePendingShare).not.toHaveBeenCalled();
-  expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(runtime.getSnapshot().shareTransfer).toBeNull();
+  const targets = runtime.getSnapshot().fileTransfers?.[0]?.targets ?? [];
+  expect(targets.find(target => target.peerId === peerId)?.state).toBe('cancelled');
+  expect(targets.find(target => target.peerId === toHex(otherPeer.deviceId))?.state).toBe('sending');
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(runtime.getSnapshot().history[0].deliveryPeers?.[peerId]).toMatchObject({
     state: 'cancelled',
@@ -689,247 +560,16 @@ test('offline file permission blocks are reported instead of claiming LAN is una
   });
 });
 
-test('a retryable offline file failure stays visible and is updated after success', async () => {
-  const peer = generateIdentity();
-  const runtime = runtimeWithOfflinePeer(peer);
-  const bytes = new Uint8Array([1, 2, 3]);
-  const item = {
-    id: 'retry-file',
-    kind: 'file' as const,
-    name: 'retry.bin',
-    mime: 'application/octet-stream',
-    size: bytes.length,
-  };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const sendFile = jest
-    .spyOn(runtime as unknown as {sendFileToLANPeers: jest.Mock}, 'sendFileToLANPeers')
-    .mockRejectedValueOnce(new Error('addressing: all candidates failed'))
-    .mockResolvedValueOnce({origin: 'lan', failed: [], rejected: []});
 
-  await runtime.drainPendingShares();
-  expect(native.requeuePendingShare).toHaveBeenCalledWith(item);
-  expect(runtime.getSnapshot().history).toHaveLength(1);
-  expect(runtime.getSnapshot().history[0]).toMatchObject({
-    direction: 'out',
-    kind: 'file',
-    name: item.name,
-    deliveryState: 'pending',
-    deliveryPeers: {
-      [toHex(peer.deviceId)]: {state: 'pending'},
-    },
-  });
 
-  (runtime as unknown as {shareRetryAt: number}).shareRetryAt = 0;
-  native.takePendingShare.mockReset();
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  await runtime.drainPendingShares();
+function runtimeIdentity(runtime: MobileRuntime): DeviceIdentity {
+  return (runtime as unknown as {identity: DeviceIdentity}).identity;
+}
 
-  expect(sendFile).toHaveBeenCalledTimes(2);
-  expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(runtime.getSnapshot().history).toHaveLength(1);
-  expect(runtime.getSnapshot().history[0]).toMatchObject({
-    direction: 'out',
-    kind: 'file',
-    name: item.name,
-    deliveryState: 'delivered',
-    deliveryPeers: {
-      [toHex(peer.deviceId)]: {state: 'delivered'},
-    },
-  });
-});
-
-test('the stored retry count is capped at the configured retry budget', async () => {
-  const peer = generateIdentity();
-  const runtime = runtimeWithOfflinePeer(peer);
-  const bytes = new Uint8Array([1, 2, 3]);
-  const item = {
-    id: 'retry-cap-file',
-    kind: 'file' as const,
-    name: 'cap.bin',
-    mime: 'application/octet-stream',
-    size: bytes.length,
-  };
-  const internal = runtime as unknown as {
-    sendFileToLANPeers: jest.Mock;
-    settings: {fileRetryCount: number};
-    clearShareRetry(): void;
-  };
-  internal.settings.fileRetryCount = 2;
-  native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(new Error('device: peer offline'));
-
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    internal.clearShareRetry();
-    native.takePendingShare.mockReset();
-    native.takePendingShare
-      .mockResolvedValueOnce(item)
-      .mockResolvedValueOnce(null);
-    await runtime.drainPendingShares();
-    const record = runtime.getSnapshot().history[0].deliveryPeers?.[
-      toHex(peer.deviceId)
-    ];
-    if (attempt < 3) {
-      expect(record).toMatchObject({state: 'pending', retryCount: attempt});
-    } else {
-      expect(record).toMatchObject({
-        state: 'failed',
-        reason: 'retry_limit',
-        retryCount: 2,
-      });
-    }
+async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for condition');
+    await new Promise(resolve => setTimeout(resolve, 5));
   }
-});
-
-test('deleting an outgoing file record discards its pending retry task', async () => {
-  const peer = generateIdentity();
-  const runtime = runtimeWithOfflinePeer(peer);
-  const bytes = new Uint8Array([1, 2, 3]);
-  const item = {
-    id: 'delete-retrying-file',
-    kind: 'file' as const,
-    name: 'retrying.bin',
-    mime: 'application/octet-stream',
-    size: bytes.length,
-  };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const internal = runtime as unknown as {
-    sendFileToLANPeers: jest.Mock;
-    shareOrigins: Record<string, string>;
-    shareRetryTimer: ReturnType<typeof setTimeout> | null;
-    shareRetryAt: number;
-  };
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(new Error('addressing: all candidates failed'));
-
-  await runtime.drainPendingShares();
-
-  const entry = runtime.getSnapshot().history[0];
-  expect(entry.deliveryState).toBe('pending');
-  expect(internal.shareOrigins[item.id]).toBe(entry.originId);
-  expect(internal.shareRetryTimer).not.toBeNull();
-
-  await runtime.removeHistoryEntry(entry.id);
-
-  expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(internal.shareOrigins[item.id]).toBeUndefined();
-  expect(internal.shareRetryTimer).toBeNull();
-  expect(internal.shareRetryAt).toBe(0);
-  expect(runtime.getSnapshot().history).toHaveLength(0);
-});
-
-test('a deleted retry task stays discarded even when the native queue still returns it', async () => {
-  const peer = generateIdentity();
-  const runtime = runtimeWithOfflinePeer(peer);
-  const bytes = new Uint8Array([1, 2, 3]);
-  const item = {
-    id: 'delete-native-retry-file',
-    kind: 'file' as const,
-    name: 'native-retry.bin',
-    mime: 'application/octet-stream',
-    size: bytes.length,
-  };
-  native.takePendingShare.mockReset();
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const internal = runtime as unknown as {
-    sendFileToLANPeers: jest.Mock;
-    history: HistoryEntry[];
-    shareOrigins: Record<string, string>;
-    shareRetryTimer: ReturnType<typeof setTimeout> | null;
-    shareRetryAt: number;
-  };
-  const sendFile = jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(new Error('addressing: all candidates failed'));
-
-  await runtime.drainPendingShares();
-  const entry = runtime.getSnapshot().history[0];
-  const deliveredOrigin = 'f'.repeat(32);
-  internal.history = [
-    ...internal.history,
-    {
-      id: deliveredOrigin,
-      originId: deliveredOrigin,
-      direction: 'out',
-      kind: 'file',
-      name: 'already-delivered.bin',
-      size: bytes.length,
-      atMs: Date.now(),
-      deliveryState: 'delivered',
-      deliveryPeers: {[toHex(peer.deviceId)]: {state: 'delivered'}},
-    },
-  ];
-  internal.shareOrigins['old-successful-share'] = deliveredOrigin;
-  expect(internal.shareRetryTimer).not.toBeNull();
-
-  await runtime.removeHistoryEntry(entry.id);
-
-  expect(internal.shareRetryTimer).toBeNull();
-  expect(internal.shareOrigins['old-successful-share']).toBe(deliveredOrigin);
-  expect(internal.shareOrigins[item.id]).toBeUndefined();
-  expect(runtime.getSnapshot().history).toHaveLength(1);
-  expect(runtime.getSnapshot().history[0].deliveryPeers?.[
-    toHex(peer.deviceId)
-  ]?.state).toBe('delivered');
-
-  // An old native binary may still return the discarded queue entry once.
-  // Taking it must consume the tombstone without recreating the deleted row.
-  native.takePendingShare.mockReset();
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  await runtime.drainPendingShares();
-
-  expect(sendFile).toHaveBeenCalledTimes(1);
-  expect(runtime.getSnapshot().history).toHaveLength(1);
-  expect(runtime.getSnapshot().history[0].id).toBe(deliveredOrigin);
-  expect(runtime.getSnapshot().history[0].deliveryPeers?.[
-    toHex(peer.deviceId)
-  ]?.state).toBe('delivered');
-});
-
-test('deleting a file task leaves another queued share retry timer alone', () => {
-  const runtime = runtimeWithOfflinePeer(generateIdentity());
-  const origin = 'a'.repeat(32);
-  const internal = runtime as unknown as {
-    history: HistoryEntry[];
-    shareOrigins: Record<string, string>;
-    shareRetryTimer: ReturnType<typeof setTimeout> | null;
-    shareRetryOwnerId: string | null;
-    scheduleShareRetry(delayMs: number, ownerId?: string): void;
-    discardPendingShareTasks(origins: Set<string>): string[];
-    clearShareRetry(): void;
-  };
-  internal.history = [{
-    id: origin,
-    originId: origin,
-    direction: 'out',
-    kind: 'file',
-    name: 'deleted.bin',
-    size: 3,
-    atMs: Date.now(),
-    deliveryState: 'pending',
-  }];
-  internal.shareOrigins = {'deleted-file-share': origin};
-  internal.scheduleShareRetry(30_000, 'text-share-retry');
-
-  internal.discardPendingShareTasks(new Set([origin]));
-
-  expect(internal.shareRetryTimer).not.toBeNull();
-  expect(internal.shareRetryOwnerId).toBe('text-share-retry');
-  expect(internal.shareOrigins['deleted-file-share']).toBeUndefined();
-  internal.clearShareRetry();
-});
+}

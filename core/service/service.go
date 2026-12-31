@@ -295,6 +295,11 @@ type Options struct {
 	// fetch chunks at once. Further transfers are accepted and wait in a FIFO
 	// queue until a slot frees. Zero means unlimited.
 	MaxConcurrentIncomingFiles int
+	// MaxConcurrentOutgoingFiles bounds how many outgoing group-copy
+	// dispatches may run at once. Zero means unlimited.
+	MaxConcurrentOutgoingFiles int
+	// MaxFileBytes bounds one accepted incoming file when positive.
+	MaxFileBytes int64
 	// UploadPolicy selects when encrypted file chunks are uploaded: "eager"
 	// (before FileOffer) or "lazy" (after the receiver accepts). Empty selects
 	// eager.
@@ -305,7 +310,11 @@ type Options struct {
 	// FileRetryCount bounds automatic re-offers for a failed file recipient.
 	// Zero disables automatic retries.
 	FileRetryCount int
-	Hub            HubConfig
+	// FileTargetTTL is the sliding no-progress window after which a
+	// pending/sending target becomes terminal failed(reason=expired). Zero
+	// selects the 24h shared default.
+	FileTargetTTL time.Duration
+	Hub           HubConfig
 	// DeviceName is the display name announced to the hub in MemberProfile.
 	// Empty skips the announcement (embedded callers and unit tests).
 	DeviceName string
@@ -411,6 +420,15 @@ type Options struct {
 	// successful direct delivery marks all deliveries terminal and the held
 	// outbox row is pruned without ever being uploaded to the server.
 	LANAvailable func([][]byte) bool
+	// LANFileEndpoint returns a discovered, identity-pinned LAN endpoint for
+	// one peer, or "" when no direct route is currently known. It never
+	// returns a relay endpoint.
+	LANFileEndpoint func(peerID []byte) string
+	// SpoolCanAdmit reports whether the local transfer spool can admit the
+	// projected missing ciphertext bytes for a new FileOffer. False makes the
+	// receiver answer FileAccept(false, reason="storage_full"); nil disables
+	// the capacity gate for embedders that do not expose spool accounting.
+	SpoolCanAdmit func(requiredBytes int64) bool
 }
 
 // Service is one device's persistent sync runtime.
@@ -456,12 +474,17 @@ type Service struct {
 	versionRetentionDays int
 	onFoldersChanged     func()
 	lanAvailable         func([][]byte) bool
+	lanFileEndpoint      func([]byte) string
+	spoolCanAdmit        func(int64) bool
 	fileListMu           sync.Mutex
 	pendingFileLists     map[string]*pendingFileList
 	pendingBlobClips     map[string]*pendingBlobClip
 	uploadPolicy         string
 	fileRetry            time.Duration
 	fileRetryCount       int
+	fileTargetTTL        time.Duration
+	outgoingLimiter      *outgoingFileLimiter
+	maxIncomingFileBytes int64
 
 	mu                     sync.Mutex
 	client                 hubClient
@@ -500,6 +523,7 @@ type Service struct {
 	incomingFiles   map[string]*incomingFile
 	outgoingFiles   map[string]*outgoingFile
 	lanTransfers    map[string]*lanTransfer
+	memoryFileKeys  map[string][]byte
 	// The incoming file queue bounds concurrent chunk downloads. Both fields
 	// are guarded by filesMu.
 	incomingQueue          []string
@@ -659,6 +683,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	if fileRetry <= 0 {
 		fileRetry = 2 * time.Second
 	}
+	fileTargetTTL := opts.FileTargetTTL
+	if fileTargetTTL <= 0 {
+		fileTargetTTL = 24 * time.Hour
+	}
 	maxBlobBytes := opts.MaxBlobBytes
 	if maxBlobBytes == 0 {
 		maxBlobBytes = 64 << 20
@@ -695,7 +723,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		store: opts.Store, identity: opts.Identity, keys: opts.Keys, keyStore: opts.KeyStore,
 		chunks: opts.ChunkStore, downloadDir: opts.DownloadDir, autoAcceptFiles: opts.AutoAcceptFiles,
 		uploadPolicy: uploadPolicy, fileRetry: fileRetry, fileRetryCount: opts.FileRetryCount,
+		fileTargetTTL:   fileTargetTTL,
 		autoApplyMaxAge: opts.AutoApplyMaxAge, maxConcurrentIncoming: opts.MaxConcurrentIncomingFiles,
+		outgoingLimiter:        newOutgoingFileLimiter(opts.MaxConcurrentOutgoingFiles),
+		maxIncomingFileBytes:   opts.MaxFileBytes,
 		staleFileListTransfers: make(map[string]int64),
 		incomingFiles:          make(map[string]*incomingFile), outgoingFiles: make(map[string]*outgoingFile),
 		hub: opts.Hub, apply: opts.ApplyText, onEvent: opts.OnEvent,
@@ -722,6 +753,8 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		versionRetentionDays: versionRetentionDays,
 		onFoldersChanged:     opts.OnFoldersChanged,
 		lanAvailable:         opts.LANAvailable,
+		lanFileEndpoint:      opts.LANFileEndpoint,
+		spoolCanAdmit:        opts.SpoolCanAdmit,
 		onlinePeers:          make(map[string]bool),
 		directOnlinePeers:    make(map[string]bool),
 		catchUpEnabled:       true,
@@ -818,6 +851,49 @@ func (s *Service) SetMaxConcurrentIncomingFiles(limit int) {
 	if hasQueued {
 		go s.pumpIncomingQueue(context.Background())
 	}
+}
+
+// SetMaxConcurrentOutgoingFiles changes the simultaneous outgoing file-copy
+// limit. Waiters wake immediately when the limit is raised.
+func (s *Service) SetMaxConcurrentOutgoingFiles(limit int) {
+	if s.outgoingLimiter == nil {
+		s.outgoingLimiter = newOutgoingFileLimiter(limit)
+		return
+	}
+	s.outgoingLimiter.setLimit(limit)
+}
+
+// SetUploadPolicy changes the default hub upload strategy for future file
+// sends. LAN-first routing is unchanged; eager/lazy only applies after a hub
+// target is chosen.
+func (s *Service) SetUploadPolicy(policy string) error {
+	normalized := strings.ToLower(strings.TrimSpace(policy))
+	if normalized != "eager" && normalized != "lazy" {
+		return fmt.Errorf("unknown upload policy %q", policy)
+	}
+	s.filesMu.Lock()
+	s.uploadPolicy = normalized
+	s.filesMu.Unlock()
+	return nil
+}
+
+// SetAutoAcceptFiles changes whether incoming drop-mode FileOffers are
+// accepted automatically.
+func (s *Service) SetAutoAcceptFiles(enabled bool) {
+	s.filesMu.Lock()
+	s.autoAcceptFiles = enabled
+	s.filesMu.Unlock()
+}
+
+// SetMaxFileBytes changes the maximum accepted incoming file size. Zero
+// disables the limit.
+func (s *Service) SetMaxFileBytes(limit int64) {
+	if limit < 0 {
+		limit = 0
+	}
+	s.filesMu.Lock()
+	s.maxIncomingFileBytes = limit
+	s.filesMu.Unlock()
 }
 
 // Status returns a snapshot of the connection state.

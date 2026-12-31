@@ -31,8 +31,15 @@ type fakeLANFilePeer struct {
 	chunkCount uint32
 	chunks     int
 	holdDone   bool
-	closed     chan struct{}
-	closeOnce  sync.Once
+	reject     bool
+	rejectWhy  string
+	// cancelOnOffer makes the fake peer answer a FileOffer with
+	// FileCancel(CancelRejected), matching the App user declining the file.
+	cancelOnOffer bool
+	failAfter     int
+	afterChunk    func(index int)
+	closed        chan struct{}
+	closeOnce     sync.Once
 }
 
 func (f *fakeLANFilePeer) SendEnvelope(payload []byte) error {
@@ -58,9 +65,20 @@ func (f *fakeLANFilePeer) SendEnvelope(payload []byte) error {
 	if !bytes.Equal(offer.TransferID, f.transfer) {
 		f.t.Fatalf("transfer id changed between offers")
 	}
+	if f.cancelOnOffer {
+		f.sendCancel(transfer.CancelRejected)
+		return nil
+	}
 	accept := transfer.FileAccept{
-		TransferID: append([]byte(nil), offer.TransferID...), Accept: true,
+		TransferID: append([]byte(nil), offer.TransferID...), Accept: !f.reject,
 		NeedManifest: offer.Manifest == nil, Concurrency: 1,
+	}
+	if f.reject {
+		reason := f.rejectWhy
+		if reason == "" {
+			reason = "recipient_declined"
+		}
+		accept.Reason = &reason
 	}
 	acceptBody, err := accept.Encode()
 	if err != nil {
@@ -71,10 +89,16 @@ func (f *fakeLANFilePeer) SendEnvelope(payload []byte) error {
 }
 
 func (f *fakeLANFilePeer) SendChunkFrame(payload []byte) error {
+	if f.failAfter > 0 && f.chunks >= f.failAfter {
+		return errors.New("fake LAN link dropped")
+	}
 	if _, err := transfer.DecodeChunkFrame(payload); err != nil {
 		f.t.Fatalf("decode outgoing ChunkFrame: %v", err)
 	}
 	f.chunks++
+	if f.afterChunk != nil {
+		f.afterChunk(f.chunks)
+	}
 	if f.chunks > int(f.chunkCount) {
 		f.t.Fatalf("received %d chunks, want %d", f.chunks, f.chunkCount)
 	}
@@ -90,6 +114,15 @@ func (f *fakeLANFilePeer) SendChunkFrame(payload []byte) error {
 		f.inbox <- frame.Message{Kind: frame.SealedEnvelope, Payload: f.seal(protocol.MsgFileDone, body, f.transfer)}
 	}
 	return nil
+}
+
+func (f *fakeLANFilePeer) sendCancel(reason transfer.CancelReason) {
+	cancel := transfer.FileCancel{TransferID: append([]byte(nil), f.transfer...), Reason: reason}
+	body, err := cancel.Encode()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.inbox <- frame.Message{Kind: frame.SealedEnvelope, Payload: f.seal(protocol.MsgFileCancel, body, f.transfer)}
 }
 
 func (f *fakeLANFilePeer) seal(typ protocol.MessageType, body, threadID []byte) []byte {

@@ -61,4 +61,18 @@ describe("three-state addressing", () => {
     })).rejects.toThrow(/all candidates failed/);
     expect(attempts[0]).toMatch(/^relay:addressing: timeout/);
   });
+
+  it("bounds the whole candidate list with totalTimeoutMs (one shared LAN budget)", async () => {
+    const attempts: string[] = [];
+    const started = Date.now();
+    await expect(selectAddress(candidates, {
+      timeoutMs: 40,
+      totalTimeoutMs: 60,
+      tryCandidate: () => new Promise<void>(() => undefined),
+      onAttemptFailed: (attempt) => { attempts.push(attempt.error); },
+    })).rejects.toThrow(/all candidates failed/);
+    expect(Date.now() - started).toBeLessThan(60 + 100);
+    // The candidates share one 60 ms budget instead of getting 3 x 40 ms.
+    expect(attempts.length).toBeGreaterThanOrEqual(1);
+  });
 });

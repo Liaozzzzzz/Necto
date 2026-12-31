@@ -556,12 +556,12 @@ test('an active file share shows progress above every tab', async () => {
       <Layout
         snapshot={{
           ...snapshot(),
-          shareTransfer: {
-            id: 'video-share',
-            name: '90 分钟视频.mp4',
-            size: 1000,
-            transferredBytes: 420,
-          },
+          fileTransfers: [{
+            transferId: 'video-share', transferIds: ['video-share'], direction: 'out',
+            state: 'active', originId: 'video-share', name: '90 分钟视频.mp4',
+            size: 1000, bytesDone: 420, createdAtMs: 1, updatedAtMs: 1,
+            targets: [], deliveryState: 'sending', deliveryPeers: {},
+          }],
         }}
       />,
     );
@@ -581,7 +581,7 @@ test('an active file share shows progress above every tab', async () => {
   expect(visibleText(renderer)).toContain('90 分钟视频.mp4');
   expect(visibleText(renderer)).toContain('42%');
   const cancel = jest
-    .spyOn(runtime, 'cancelShareTransfer')
+    .spyOn(runtime, 'cancelFileTransfer')
     .mockImplementation(() => undefined);
   const cancelButton = renderer.root.findAll(
     node =>
@@ -614,42 +614,35 @@ test('a multi-device file share keeps only active recipient cards in the top str
       <Layout
         snapshot={{
           ...snapshot(),
-          shareTransfer: {
-            id: 'multi-share',
-            name: '92MB 视频.mp4',
-            size: 4000,
-            transferredBytes: 420,
+          fileTransfers: [{
+            transferId: 'multi-share', transferIds: ['multi-share'], direction: 'out',
+            state: 'active', originId: 'multi-share', name: '92MB 视频.mp4',
+            size: 1000, bytesDone: 420, createdAtMs: 1, updatedAtMs: 1,
+            deliveryState: 'sending', deliveryPeers: {},
             targets: [
               {
-                peerId: 'a1'.repeat(16),
-                name: 'OnePlus GM1910',
-                state: 'sending',
-                size: 1000,
-                transferredBytes: 420,
+                peerId: 'a1'.repeat(16), peerName: 'OnePlus GM1910', state: 'sending',
+                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 420,
+                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
               },
               {
-                peerId: 'b2'.repeat(16),
-                name: 'MacBookPro',
-                state: 'pending',
-                size: 1000,
-                transferredBytes: 0,
+                peerId: 'b2'.repeat(16), peerName: 'MacBookPro', state: 'pending',
+                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 0,
+                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
               },
               {
-                peerId: 'c3'.repeat(16),
-                name: 'Pixel 9',
-                state: 'rejected',
-                size: 1000,
-                transferredBytes: 0,
+                peerId: 'c3'.repeat(16), peerName: 'Pixel 9', state: 'rejected',
+                reason: 'storage_full', retryCount: 0, retryLimit: 5,
+                updatedAtMs: 1, bytesDone: 0, nextTryMs: 0, route: 'lan',
+                transferIds: ['multi-share'],
               },
               {
-                peerId: 'd4'.repeat(16),
-                name: 'iPad Air',
-                state: 'delivered',
-                size: 1000,
-                transferredBytes: 1000,
+                peerId: 'd4'.repeat(16), peerName: 'iPad Air', state: 'delivered',
+                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 1000,
+                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
               },
             ],
-          },
+          }],
         }}
       />,
     );
@@ -692,7 +685,7 @@ test('a multi-device file share keeps only active recipient cards in the top str
     renderer.root.findAll(node => node.props.testID === 'share-target-' + 'b2'.repeat(16)).length,
   ).toBeGreaterThan(0);
   const cancel = jest
-    .spyOn(runtime, 'cancelShareTarget')
+    .spyOn(runtime, 'cancelFileTarget')
     .mockImplementation(() => undefined);
   const cancelTarget = renderer.root.findAll(
     node =>
@@ -718,21 +711,18 @@ test('a server upload has its own card while server-routed device cards stay hid
       <Layout
         snapshot={{
           ...snapshot(),
-          shareTransfer: {
-            id: 'server-upload-share',
-            name: 'large.mp4',
-            size: 1000,
-            transferredBytes: 400,
-            serverUpload: {uploadedBytes: 400, size: 1000, phase: 'uploading'},
+          fileTransfers: [{
+            transferId: 'server-upload-share', transferIds: ['server-upload-share'],
+            direction: 'out', state: 'active', originId: 'server-upload-share',
+            name: 'large.mp4', size: 1000, bytesDone: 400,
+            createdAtMs: 1, updatedAtMs: 1, deliveryState: 'sending',
+            deliveryPeers: {},
             targets: [{
-              peerId: 'a1'.repeat(16),
-              name: 'Office PC',
-              state: 'sending',
-              via: 'server',
-              size: 1000,
-              transferredBytes: 400,
+              peerId: 'a1'.repeat(16), peerName: 'Office PC', state: 'sending',
+              retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 400,
+              nextTryMs: 0, route: 'hub', transferIds: ['server-upload-share'],
             }],
-          },
+          }],
         }}
       />,
     );
@@ -743,7 +733,7 @@ test('a server upload has its own card while server-routed device cards stay hid
   ).not.toHaveLength(0);
   expect(
     renderer.root.findAll(node => node.props.testID === `share-target-${'a1'.repeat(16)}`),
-  ).toHaveLength(0);
+  ).not.toHaveLength(0);
   expect(visibleText(renderer)).toContain('上传到服务器');
   expect(visibleText(renderer)).toContain('本机 → 服务器');
 

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { desktop, errorText } from "../lib/bridge";
 import { fileOutcome, outcomeMeta } from "../lib/content";
 import { formatBytes, shortDeviceId } from "../lib/format";
-import type { FileHistoryItem, ToastTone } from "../lib/types";
+import type { DesktopFileTarget, FileHistoryItem, ToastTone } from "../lib/types";
 import { DirectionChip } from "./DirectionChip";
 import { Icon } from "./Icon";
 
@@ -20,10 +20,14 @@ function DockItem({
   item,
   busy,
   onCancel,
+  target,
+  onCancelTarget,
 }: {
   item: FileHistoryItem;
   busy: boolean;
   onCancel: (item: FileHistoryItem) => void;
+  target?: DesktopFileTarget;
+  onCancelTarget?: (item: FileHistoryItem, target: DesktopFileTarget) => void;
 }) {
   const { t } = useTranslation();
   const incoming = item.direction === "in";
@@ -76,7 +80,7 @@ function DockItem({
         <button
           type="button"
           disabled={busy}
-          onClick={() => onCancel(item)}
+          onClick={() => (target && onCancelTarget ? onCancelTarget(item, target) : onCancel(item))}
           className="shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-muted transition hover:bg-paper-deep hover:text-ink disabled:opacity-50"
         >
           {incoming
@@ -116,7 +120,34 @@ export function TransferProgressDock({
   const [collapsed, setCollapsed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
-  if (items.length === 0) return null;
+  const rows: Array<{
+    key: string;
+    item: FileHistoryItem;
+    target?: DesktopFileTarget;
+  }> = items.flatMap((item) => {
+    if (item.direction !== "out" || !item.targets?.length) {
+      return [{ key: item.transfer_id, item }];
+    }
+    return item.targets
+      .filter((target) => target.state === "pending" || target.state === "sending")
+      .map((target) => ({
+        key: `${item.transfer_id}:${target.peer_id}`,
+        target,
+        item: {
+          ...item,
+          transfer_id: target.transfer_ids?.[0] ?? item.transfer_id,
+          transfer_ids: target.transfer_ids?.length
+            ? target.transfer_ids
+            : item.transfer_ids ?? [item.transfer_id],
+          delivery_state: target.state,
+          delivery_reason: target.reason,
+          bytes_done: target.bytes_done ?? 0,
+          targets: [target],
+        },
+      }));
+  });
+
+  if (rows.length === 0) return null;
 
   async function cancelItem(item: FileHistoryItem) {
     if (busy) return;
@@ -128,6 +159,31 @@ export function TransferProgressDock({
       for (const transferID of ids) {
         try {
           if (await desktop.cancelTransfer(transferID)) canceled += 1;
+        } catch (caught) {
+          lastError = caught;
+        }
+      }
+      if (canceled === 0 && lastError) throw lastError;
+      if (canceled > 0) {
+        onToast?.(t("pages-content-page:transfer-canceled"), "success");
+      }
+    } catch (caught) {
+      onToast?.(errorText(caught), "danger");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancelTarget(rowKey: string, item: FileHistoryItem, target: DesktopFileTarget) {
+    if (busy) return;
+    setBusy(rowKey);
+    try {
+      const ids = target.transfer_ids?.length ? target.transfer_ids : [item.transfer_id];
+      let canceled = 0;
+      let lastError: unknown = null;
+      for (const transferID of ids) {
+        try {
+          if (await desktop.cancelFileTarget(transferID, target.peer_id)) canceled += 1;
         } catch (caught) {
           lastError = caught;
         }
@@ -155,7 +211,7 @@ export function TransferProgressDock({
         <Icon name="upload" size={14} className="text-vermilion" />
         {t("pages-content-page:transfer-progress")}
         <span className="grid min-w-5 place-items-center rounded-full bg-vermilion-soft px-1.5 py-0.5 text-[10.5px] font-bold text-vermilion-dark">
-          {items.length}
+          {rows.length}
         </span>
       </button>
     );
@@ -176,7 +232,7 @@ export function TransferProgressDock({
               {t("pages-content-page:transfer-progress")}
             </p>
             <p className="mt-0.5 text-[11px] text-muted">
-              {t("pages-content-page:transfer-progress-summary", { 0: items.length })}
+              {t("pages-content-page:transfer-progress-summary", { 0: rows.length })}
             </p>
           </div>
           <button
@@ -191,12 +247,14 @@ export function TransferProgressDock({
         </div>
         <div className="max-h-[min(50vh,420px)] overflow-y-auto px-4 py-1">
           <ul className="divide-y divide-line/70">
-            {items.map((item) => (
+            {rows.map((row) => (
               <DockItem
-                key={item.transfer_id}
-                item={item}
-                busy={busy === item.transfer_id}
-                onCancel={(target) => void cancelItem(target)}
+                key={row.key}
+                item={row.item}
+                target={row.target}
+                busy={busy === row.key}
+                onCancel={(item) => void cancelItem(item)}
+                onCancelTarget={(item, target) => void cancelTarget(row.key, item, target)}
               />
             ))}
           </ul>

@@ -101,6 +101,9 @@ export interface SendFileOptions {
   /** Override the protocol's 512-chunk inline cutoff (1..512, mostly for tests). */
   inlineChunkLimit?: number;
   onProgress?: (uploadedChunks: number, totalChunks: number) => void;
+  contentId?: Uint8Array;
+  /** Random per-item content key; reusing it across group copies shares chunks. */
+  fileKey?: Uint8Array;
 }
 
 export const INLINE_CHUNK_LIMIT = 512;
@@ -367,12 +370,16 @@ export class MemberSession {
     const groupKey = this.keyForEpoch(epoch);
     const transferId = this.random(16);
     if (transferId.length !== 16) throw new MemberSessionError("member: random source returned too few bytes");
+    const contentIdValue = options.contentId ? options.contentId.slice() : blobId(data);
+    if (contentIdValue.length !== 32) throw new MemberSessionError("member: content_id must be 32 bytes");
+    const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
+    if (fileKey.length !== 32) throw new MemberSessionError("member: file_key must be 32 bytes");
     const parts = fastCdcSplit(data);
     const refs: ChunkRef[] = [];
     let offset = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const sealed = sealChunk(groupKey, transferId, i, offset, part);
+      const sealed = sealChunk(fileKey, contentIdValue, i, offset, part);
       const frame = encodeChunkFrame({
         transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
@@ -398,7 +405,7 @@ export class MemberSession {
       transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
       chunks: inline ? refs : undefined, manifest: inline ? manifestBytes : undefined,
       compress: COMPRESS_NONE, mode: 0, keepSeed: options.keepSeed ?? false, ttlMs: 0,
-      originId: this.random(16), contentId: blobId(data),
+      originId: this.random(16), contentId: contentIdValue, fileKey,
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
@@ -463,12 +470,17 @@ export class MemberSession {
     const groupKey = this.keyForEpoch(epoch);
     const transferId = this.random(16);
     if (transferId.length !== 16) throw new MemberSessionError("member: random source returned too few bytes");
+    if (!options.contentId) throw new MemberSessionError("member: file send requires content_id");
+    const contentIdValue = options.contentId.slice();
+    if (contentIdValue.length !== 32) throw new MemberSessionError("member: content_id must be 32 bytes");
+    const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
+    if (fileKey.length !== 32) throw new MemberSessionError("member: file_key must be 32 bytes");
     const chunker = new StreamingFastCdc();
     const refs: ChunkRef[] = [];
     let offset = 0;
     let index = 0;
     const upload = async (part: Uint8Array) => {
-      const sealed = sealChunk(groupKey, transferId, index, offset, part);
+      const sealed = sealChunk(fileKey, contentIdValue, index, offset, part);
       const frame = encodeChunkFrame({
         transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
       });
@@ -502,6 +514,7 @@ export class MemberSession {
       transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
       chunks: inline ? refs : undefined, manifest: inline ? manifestBytes : undefined,
       compress: COMPRESS_NONE, mode: 0, keepSeed: options.keepSeed ?? false, ttlMs: 0,
+      contentId: contentIdValue, fileKey,
     };
     const offerBody = encodeFileOffer(offer);
     const msgId = uuidV7(now, this.random(10));
