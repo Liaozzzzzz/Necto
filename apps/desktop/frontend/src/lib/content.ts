@@ -225,6 +225,28 @@ export function outcomeMeta(state: FileRowOutcome | undefined): {
   }
 }
 
+/** Text-only status emphasis for compact list metadata. */
+export function outcomeTextClassName(state: FileRowOutcome | undefined): string {
+  switch (state) {
+    case "delivered":
+    case "received":
+      return "text-moss";
+    case "pending":
+    case "sending":
+    case "receiving":
+    case "partial_delivered":
+      return "text-gold";
+    case "failed":
+    case "rejected":
+    case "declined":
+    case "expired":
+    case "partial_expired":
+      return "text-danger";
+    default:
+      return "text-muted";
+  }
+}
+
 /** Clipboard kind → the same content-type icon used by the timeline. */
 export function clipIconName(kind: number): "copy" | "globe" | "palette" | "file" | "folder" {
   switch (kind) {

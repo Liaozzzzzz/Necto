@@ -6,6 +6,7 @@ import {
   fileIsInFlight,
   fileOutcome,
   outcomeMeta,
+  outcomeTextClassName,
   type HistoryPanelProps,
 } from "../../lib/content";
 import { formatBytes, formatRelativeTime, shortDeviceId } from "../../lib/format";
@@ -678,7 +679,7 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
     <div
       className="animate-fade-up"
       style={{ "--wails-drop-target": "drop" } as CSSProperties}
-    >
+                              >
       <PageHeader
         title={tr("common:content")}
         description={tr("pages-content-page:clipboard-records-and-file-transfers-in-one-timeline")}
@@ -1099,20 +1100,6 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                   textClassName="text-[13px] leading-[21px] text-ink-soft"
                                 />
                               </span>
-                              {rowStatus && (
-                                <span
-                                  className={cn(
-                                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                                    outcomeMeta(rowStatus).className,
-                                  )}
-                                  aria-label={rowStatusAriaLabel}
-                                  data-testid={`content-row-status-${row.key}`}
-                                >
-                                  <span className={cn("size-1.5 rounded-full bg-current", rowStatusInFlight && "animate-pulse-dot")} />
-                                  {rowStatusLabel}
-                                  {rowCountText ? <span className="tabular-nums">{rowCountText}</span> : null}
-                                </span>
-                              )}
                             </span>
                             <span
                               className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint"
@@ -1139,6 +1126,23 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                                 <span className="inline-flex items-center gap-1 text-gold">
                                   <Icon name="pinFilled" size={10} /> {tr("common:pinned")}
                                 </span>
+                              )}
+                              {rowStatus && (
+                                <>
+                                  <span className="size-0.5 rounded-full bg-faint/70" />
+                                  <span
+                                    className={cn(
+                                      "inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold",
+                                      outcomeTextClassName(rowStatus),
+                                    )}
+                                    aria-label={rowStatusAriaLabel}
+                                    data-testid={`content-row-status-${row.key}`}
+                                  >
+                                    <span className={cn("size-1.5 rounded-full bg-current", rowStatusInFlight && "animate-pulse-dot")} />
+                                    {rowStatusLabel}
+                                    {rowCountText ? <span className="tabular-nums">{rowCountText}</span> : null}
+                                  </span>
+                                </>
                               )}
                             </span>
                           </span>

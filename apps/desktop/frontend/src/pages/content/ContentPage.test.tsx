@@ -180,7 +180,7 @@ describe("ContentPage", () => {
     expect(rows[3]).toContain("最旧文字");
   });
 
-  it("keeps the metadata line full width by putting file status and actions on the title line", async () => {
+  it("keeps file status at the end of the metadata line while actions stay on the title line", async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: "layout-file",
@@ -197,14 +197,15 @@ describe("ContentPage", () => {
     const metaLine = screen.getByTestId("content-meta-line-file:layout-file");
     const actions = screen.getByTestId("content-row-actions-file:layout-file");
 
-    expect(titleLine).toContainElement(status);
-    expect(titleLine).not.toContainElement(metaLine);
+    expect(metaLine).toContainElement(status);
+    expect(titleLine).not.toContainElement(status);
     expect(metaLine.parentElement).toBe(titleLine.parentElement);
     expect(actions).toHaveClass("absolute");
     expect(actions.parentElement).toBe(titleLine.closest("li"));
+    expect(status).toHaveClass("text-gold");
   });
 
-  it("shows compact recipient counts in the outgoing file status pill", async () => {
+  it("shows compact recipient counts in the outgoing file status text", async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: "partial-file",
@@ -234,6 +235,19 @@ describe("ContentPage", () => {
     expect(status).toHaveTextContent("部分送达");
     expect(status).toHaveTextContent("1/2");
     expect(status).toHaveAttribute("aria-label", "已送达 1/2");
+  });
+
+  it("emphasizes list status text by outcome", async () => {
+    installContentBridge([
+      makeFileItem({transfer_id: "status-delivered", name: "送达.bin", delivery_state: "delivered"}),
+      makeFileItem({transfer_id: "status-failed", name: "失败.bin", delivery_state: "failed"}),
+    ]);
+    renderPage();
+
+    const delivered = await screen.findByTestId("content-row-status-file:status-delivered");
+    const failed = screen.getByTestId("content-row-status-file:status-failed");
+    expect(delivered).toHaveClass("text-moss");
+    expect(failed).toHaveClass("text-danger");
   });
 
   it("filters the merged timeline by the shared content categories", async () => {
