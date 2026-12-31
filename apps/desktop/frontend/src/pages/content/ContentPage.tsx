@@ -993,6 +993,12 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                     row.type === "clip" ? taskCategoryForClip(row.event) : taskCategoryForFile(row.item);
                   const rowColor =
                     rowCategory === "color" && row.type === "clip" ? row.event.preview.trim() : "";
+                  const fileStatus = row.type === "file" ? fileOutcome(row.item) : undefined;
+                  const fileStatusLabel = row.type === "file" && fileStatus
+                    ? awaitingConfirmation(row.item)
+                      ? tr("pages-file-history-page:waiting-for-confirmation")
+                      : outcomeMeta(fileStatus).label
+                    : "";
                   return (
                     <li
                       key={row.key}
@@ -1029,16 +1035,41 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <ClampedTitle
-                              text={
-                                row.type === "clip"
-                                  ? row.event.preview || tr("common:empty-content")
-                                  : row.item.name || tr("pages-file-history-page:unnamed-file")
-                              }
-                              prefix={<DirectionChip direction={direction} size="sm" />}
-                              textClassName="text-[13px] leading-[21px] text-ink-soft"
-                            />
-                            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                            <span
+                              className={cn(
+                                "flex min-w-0 items-center gap-2",
+                                row.type === "clip" ? "pr-[122px]" : "pr-[92px]",
+                              )}
+                              data-testid={`content-title-line-${row.key}`}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <ClampedTitle
+                                  text={
+                                    row.type === "clip"
+                                      ? row.event.preview || tr("common:empty-content")
+                                      : row.item.name || tr("pages-file-history-page:unnamed-file")
+                                  }
+                                  prefix={<DirectionChip direction={direction} size="sm" />}
+                                  textClassName="text-[13px] leading-[21px] text-ink-soft"
+                                />
+                              </span>
+                              {row.type === "file" && fileStatus && (
+                                <span
+                                  className={cn(
+                                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                                    outcomeMeta(fileStatus).className,
+                                  )}
+                                  data-testid={`content-file-status-${row.key}`}
+                                >
+                                  <span className={cn("size-1.5 rounded-full bg-current", fileIsInFlight(row.item) && "animate-pulse-dot")} />
+                                  {fileStatusLabel}
+                                </span>
+                              )}
+                            </span>
+                            <span
+                              className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint"
+                              data-testid={`content-meta-line-${row.key}`}
+                            >
                               <span>{tr(TASK_CATEGORY_LABEL_KEYS[rowCategory])}</span>
                               <span className="size-0.5 rounded-full bg-faint/70" />
                               <span>{row.type === "clip" ? `${row.event.size_bytes} ${tr("pages-history-page:bytes")}` : formatBytes(row.item.size_bytes)}</span>
@@ -1081,20 +1112,10 @@ export function ContentPage({ status, draft, onDraftChange, onToast, history, re
                           </span>
                         </span>
                       </button>
-                      {row.type === "file" && (
-                        <span
-                          className={cn(
-                            "mt-3.5 inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                            outcomeMeta(fileOutcome(row.item)).className,
-                          )}
-                        >
-                          <span className={cn("size-1.5 rounded-full bg-current", fileIsInFlight(row.item) && "animate-pulse-dot")} />
-                          {awaitingConfirmation(row.item)
-                            ? tr("pages-file-history-page:waiting-for-confirmation")
-                            : outcomeMeta(fileOutcome(row.item)).label}
-                        </span>
-                      )}
-                      <div className="pointer-events-none flex shrink-0 items-center gap-0.5 pt-3 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                      <div
+                        className="pointer-events-none absolute right-2 top-3 z-10 flex items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                        data-testid={`content-row-actions-${row.key}`}
+                      >
                         {row.type === "clip" && (
                           <button
                             type="button"

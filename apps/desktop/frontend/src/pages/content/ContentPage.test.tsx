@@ -180,6 +180,30 @@ describe("ContentPage", () => {
     expect(rows[3]).toContain("最旧文字");
   });
 
+  it("keeps the metadata line full width by putting file status and actions on the title line", async () => {
+    installContentBridge([
+      makeFileItem({
+        transfer_id: "layout-file",
+        name: "布局测试.bin",
+        size_bytes: 2048,
+        bytes_done: 1024,
+        delivery_state: "sending",
+      }),
+    ]);
+    renderPage();
+
+    const titleLine = await screen.findByTestId("content-title-line-file:layout-file");
+    const status = screen.getByTestId("content-file-status-file:layout-file");
+    const metaLine = screen.getByTestId("content-meta-line-file:layout-file");
+    const actions = screen.getByTestId("content-row-actions-file:layout-file");
+
+    expect(titleLine).toContainElement(status);
+    expect(titleLine).not.toContainElement(metaLine);
+    expect(metaLine.parentElement).toBe(titleLine.parentElement);
+    expect(actions).toHaveClass("absolute");
+    expect(actions.parentElement).toBe(titleLine.closest("li"));
+  });
+
   it("filters the merged timeline by the shared content categories", async () => {
     installContentBridge([makeFileItem({ name: "季度报告.pdf" })]);
     const user = userEvent.setup();
