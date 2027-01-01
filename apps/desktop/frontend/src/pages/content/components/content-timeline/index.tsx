@@ -278,7 +278,7 @@ export function ContentTimeline({
                       {rowStatus && (
                         <span
                           className={cn(
-                            'mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line/70 bg-paper px-2.5 py-1 text-caption font-semibold',
+                            'inline-flex shrink-0 items-center gap-1 self-center whitespace-nowrap rounded-full border border-line/70 bg-paper px-2.5 py-1 text-caption font-semibold',
                             outcomeTextClassName(rowStatus),
                           )}
                           aria-label={rowStatusAriaLabel}
@@ -294,7 +294,7 @@ export function ContentTimeline({
                     </span>
                   </button>
                   <div
-                    className="flex shrink-0 items-center gap-0.5 self-center"
+                    className="flex w-[118px] shrink-0 items-center justify-end gap-0.5 self-center"
                     data-testid={`content-row-actions-${row.key}`}
                   >
                     {row.type === 'clip' && (

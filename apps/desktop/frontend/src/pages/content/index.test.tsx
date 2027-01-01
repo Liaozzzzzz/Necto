@@ -201,9 +201,12 @@ describe('ContentPage', () => {
     expect(titleLine).not.toContainElement(status);
     expect(metaLine.parentElement).toBe(titleLine.parentElement);
     expect(actions).not.toHaveClass('absolute');
+    // A fixed-width action rail keeps the status pill at the same right edge.
+    expect(actions).toHaveClass('w-[118px]', 'justify-end');
     expect(actions.parentElement).toBe(titleLine.closest('li'));
     expect(status).toHaveClass('text-gold');
     expect(status).toHaveClass('rounded-full');
+    expect(status).toHaveClass('self-center');
     // Content previews can span two lines; long text no longer truncates to one.
     expect(titleLine.firstElementChild).toHaveClass('line-clamp-2');
   });
