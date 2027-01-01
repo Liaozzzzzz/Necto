@@ -15,8 +15,7 @@ import { ConfirmModal } from '@/components/confirm-modal';
 import { Modal } from '@/components/modal';
 import { TaskManagerModal } from '@/pages/content/components/task-manager-modal';
 import { taskCategoryForClip, taskCategoryForFile, type TaskCategory } from '@/lib/tasks';
-import { DetailPanel, type ContentDetailTarget, type DetailPanelData } from '@/pages/content/components/detail-panel';
-import { DetailPanelContext } from '@/pages/content/components/detail-panel/context';
+import { DetailPanel, type ContentDetailTarget } from '@/pages/content/components/detail-panel';
 import { useHistoryData } from '@/hooks/useHistoryData';
 import { ContentHeader } from '@/pages/content/components/content-header';
 import { ContentTimeline, type ContentRow } from '@/pages/content/components/content-timeline';
@@ -412,49 +411,29 @@ export function ContentView({
     setDetailTarget(null);
   }
 
-  // The detail receives only the selected target. Its data and operations are
-  // provided once through DetailPanelContext instead of a long prop list.
-  const detailChrome = detailDrawer ? { embedded: true, titleId: DETAIL_DRAWER_TITLE_ID } : { embedded: false };
-  const detailPanelData: DetailPanelData | null = showClipDetail
-    ? {
-        kind: 'clip',
-        ...detailChrome,
-        detail: history.detail,
-        detailLoading: history.detailLoading,
-        deliveries: history.deliveries,
-        localDeviceId: history.localDeviceId,
-        originLabels: history.originLabels,
-        onClose: closeDetail,
-        onApply: history.onApply,
-        onShare: history.onShare,
-        onTogglePin: history.onTogglePin,
-        onDelete: history.onDelete,
-        onRetryDelivery: history.onRetryDelivery,
-        onFilterRecipient: history.onFilterRecipient,
-      }
-    : selectedFile
-      ? {
-          kind: 'file',
-          ...detailChrome,
-          item: selectedFile,
-          onClose: closeDetail,
-          onCancel: (item) => cancelFile(item),
-          onCancelTarget: (item, target) => cancelFileTarget(item, target),
-          onRetryTarget: (item, target) => retryFileTarget(item, target),
-          onCopyPath: (item) => copyFilePath(item),
-          onOpenFile: (item) => openFile(item),
-          onRevealFile: (item) => revealFile(item),
-          onTogglePin: (item) => toggleFilePin(item),
-          onDelete: (item) => setPendingFileDelete(item),
-        }
-      : null;
-
+  // The detail receives the selected target plus the two page-owned data
+  // sources; it resolves the current record by the target id itself.
   function renderDetailPanel() {
-    if (!detailTarget || !detailPanelData) return null;
+    if (!detailTarget) return null;
     return (
-      <DetailPanelContext.Provider value={detailPanelData}>
-        <DetailPanel target={detailTarget} />
-      </DetailPanelContext.Provider>
+      <DetailPanel
+        target={detailTarget}
+        history={history}
+        files={{
+          items: fileItems,
+          onCancel: cancelFile,
+          onCancelTarget: cancelFileTarget,
+          onRetryTarget: retryFileTarget,
+          onCopyPath: copyFilePath,
+          onOpenFile: openFile,
+          onRevealFile: revealFile,
+          onTogglePin: toggleFilePin,
+          onDelete: setPendingFileDelete,
+        }}
+        embedded={detailDrawer}
+        titleId={detailDrawer ? DETAIL_DRAWER_TITLE_ID : undefined}
+        onClose={closeDetail}
+      />
     );
   }
 

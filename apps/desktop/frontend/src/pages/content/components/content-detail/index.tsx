@@ -18,11 +18,11 @@ interface ContentDetailFrameProps {
   swatchColor?: string;
   closeLabel: string;
   onClose: () => void;
-  /** Pin / delete utility buttons, rendered before the close button. */
+  /** Pin / delete utility buttons, rendered in the header toolbar before close. */
   utilities?: ReactNode;
-  /** Marker chips under the title (pinned / sensitive); direction and status live in Basic info. */
+  /** Summary chips under the title: direction and aggregate delivery state. */
   chips?: ReactNode;
-  /** The page's primary actions, in a dedicated bar at the end of the panel. */
+  /** Main / secondary content actions, at the start of the footer action bar. */
   actions?: ReactNode;
   /** Side-sheet mode: fill the sheet, no card frame, body scrolls in place. */
   embedded?: boolean;
@@ -33,8 +33,8 @@ interface ContentDetailFrameProps {
 
 /**
  * Content-first detail shell: identity lives in the header; the body carries
- * the content hero, the delivery ledger and quiet metadata; primary actions
- * close the panel in their own bar.
+ * the content hero, the delivery ledger and quiet metadata; content actions
+ * live in the footer bar, and pin/delete utilities sit in the header toolbar.
  */
 export function ContentDetailFrame({
   testId,
@@ -69,13 +69,17 @@ export function ContentDetailFrame({
             {eyebrowText}
           </p>
           <div className="flex shrink-0 items-center gap-0.5">
-            {utilities}
+            {utilities ? (
+              <div className="flex items-center gap-0.5" data-testid="content-detail-utilities">
+                {utilities}
+              </div>
+            ) : null}
             <button
               type="button"
               aria-label={closeLabel}
               title={closeLabel}
               onClick={onClose}
-              className="grid size-8 place-items-center rounded-full text-muted transition hover:bg-paper-deep hover:text-ink"
+              className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-paper-deep hover:text-ink"
             >
               <Icon name="close" size={14} />
             </button>
@@ -421,7 +425,7 @@ export function ContentDetailPeerRow({
   );
 }
 
-/** Small utility icon button used in the detail header (pin / delete). */
+/** Small utility icon button used in the detail action bar (pin / delete). */
 export function ContentDetailUtility({
   label,
   tooltip,

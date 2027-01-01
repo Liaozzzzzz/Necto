@@ -388,7 +388,7 @@ describe('DetailPanel file details', () => {
     expect(onDelete).toHaveBeenCalledWith(received);
   });
 
-  it('offers open and reveal as primary actions, and copy on the saved-path card', async () => {
+  it('offers open, reveal and copy path in the bottom action bar', async () => {
     const user = userEvent.setup();
     const received = makeFileItem({
       transfer_id: '019b3dc0-0000-7000-8000-000000000110',
@@ -404,8 +404,9 @@ describe('DetailPanel file details', () => {
     const rail = screen.getByTestId('content-detail-actions');
     await user.click(within(rail).getByRole('button', { name: '打开文件' }));
     await user.click(within(rail).getByRole('button', { name: '在文件夹中显示' }));
+    await user.click(within(rail).getByRole('button', { name: '复制路径' }));
     const pathCard = screen.getByTestId('file-detail-saved-path');
-    await user.click(within(pathCard).getByRole('button', { name: '复制路径' }));
+    expect(within(pathCard).queryByRole('button')).not.toBeInTheDocument();
     expect(onCopyPath).toHaveBeenCalledWith(received);
     expect(onOpenFile).toHaveBeenCalledWith(received);
     expect(onRevealFile).toHaveBeenCalledWith(received);

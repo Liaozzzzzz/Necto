@@ -98,7 +98,7 @@ loading 保留按钮宽度并阻止重复提交。旧代码的 `buttonPrimary/Se
 - 通过 `createPortal` 渲染到 body，`position: fixed` + 四向定位；`role="tooltip"`；
 - 把 `aria-describedby` 挂回触发元素，打开/关闭时自动添加/移除；
 - 160ms fade-in，`pointer-events: none` 不影响 hover 离开；
-- 示例已用于详情头部的置顶/删除按钮（移除原生 `title`，避免双 tooltip）。
+- 示例已用于详情底部操作栏的置顶/删除按钮（移除原生 `title`，避免双 tooltip）。
 
 ## 使用约定
 

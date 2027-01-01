@@ -105,7 +105,7 @@ describe('DetailPanel clipboard previews', () => {
 });
 
 describe('DetailPanel clipboard delivery ledger', () => {
-  it('shows direction and aggregate delivery state under the title alongside the pinned marker', () => {
+  it('keeps only direction and aggregate state in the summary row', () => {
     const local = '11111111111111111111111111111111';
     const detail = makeDetail({
       ...makeEvent({ origin: local, pinned: true, sent_to_device: true, preview: 'summary' }),
@@ -121,7 +121,9 @@ describe('DetailPanel clipboard delivery ledger', () => {
     expect(within(summary).getByText('发送')).toBeInTheDocument();
     expect(within(summary).getByText('部分送达')).toBeInTheDocument();
     expect(within(summary).getByText('1/2')).toBeInTheDocument();
-    expect(within(summary).getByText('已置顶')).toBeInTheDocument();
+    expect(within(summary).queryByText('已置顶')).not.toBeInTheDocument();
+    expect(within(summary).queryByText('敏感')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消置顶' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('content-detail-actions')).toBeInTheDocument();
   });
 
@@ -186,7 +188,7 @@ describe('DetailPanel clipboard delivery ledger', () => {
     expect(within(deliveredRow).getByText('-')).toBeInTheDocument();
     // A failed recipient keeps its retry action; an unknown time shows a dash.
     const failedRow = screen.getByText('书房手机').closest('tr') as HTMLElement;
-    expect(within(failedRow).getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(within(failedRow).getByRole('button', { name: '重试发给 书房手机' })).toBeInTheDocument();
     expect(within(failedRow).getByText('—')).toBeInTheDocument();
   });
 
@@ -214,7 +216,7 @@ describe('DetailPanel clipboard delivery ledger', () => {
     expect(screen.queryByText('敏感内容已送达；等待对方在历史中手动放回剪贴板。')).not.toBeInTheDocument();
     expect(screen.queryByText(/manual confirmation/)).not.toBeInTheDocument();
     expect(screen.queryByText(/尝试 1 次/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^重试/ })).not.toBeInTheDocument();
   });
 
   it('retries only the chosen recipient', async () => {
@@ -233,8 +235,29 @@ describe('DetailPanel clipboard delivery ledger', () => {
     ];
     const retry = vi.fn();
     renderPanel(detail, rows, { onRetryDelivery: retry });
-    await user.click(screen.getByRole('button', { name: '重试' }));
+    await user.click(screen.getByRole('button', { name: '重试发给 客厅电脑' }));
     expect(retry).toHaveBeenCalledWith(event.id, rows[0].peer_id);
+  });
+
+  it('offers retry only for queued, sent and failed clipboard copies', () => {
+    const rows: DesktopDelivery[] = [
+      { peer_id: '11111111111111111111111111111111', peer_name: '待发送设备', state: 'pending', updated_at_ms: 0 },
+      { peer_id: '22222222222222222222222222222222', peer_name: '发送中设备', state: 'sending', updated_at_ms: 0 },
+      { peer_id: '33333333333333333333333333333333', peer_name: '过期设备', state: 'expired', updated_at_ms: 0 },
+      { peer_id: '44444444444444444444444444444444', peer_name: '已取消设备', state: 'cancelled', updated_at_ms: 0 },
+      {
+        peer_id: '55555555555555555555555555555555',
+        peer_name: '部分过期设备',
+        state: 'partial_expired',
+        updated_at_ms: 0,
+      },
+    ];
+    renderPanel(makeDetail({ text: 'retry rules' }), rows);
+    expect(screen.getByRole('button', { name: '重试发给 待发送设备' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试发给 发送中设备' })).toBeInTheDocument();
+    for (const name of ['过期设备', '已取消设备', '部分过期设备']) {
+      expect(screen.queryByRole('button', { name: `重试发给 ${name}` })).not.toBeInTheDocument();
+    }
   });
 
   it('offers a recipient filter from a delivery ledger row', async () => {
@@ -258,7 +281,7 @@ describe('DetailPanel clipboard delivery ledger', () => {
 });
 
 describe('DetailPanel clipboard details and actions', () => {
-  it('shows sensitive and degraded badges and uses the manual share action', async () => {
+  it('shows sensitive and degraded notices and uses the manual share action', async () => {
     const detail = makeDetail({
       kind: 1,
       sensitive: true,
@@ -274,6 +297,7 @@ describe('DetailPanel clipboard details and actions', () => {
     const notice = screen.getByText(/敏感内容：默认只保存在本机/).closest('[role="note"]') as HTMLElement;
     const basicInfo = screen.getByRole('region', { name: '基础信息' });
     expect(notice.compareDocumentPosition(basicInfo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId('content-detail-summary')).queryByText('敏感')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /确认发送/ }));
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
@@ -296,7 +320,7 @@ describe('DetailPanel clipboard details and actions', () => {
     expect(screen.queryByRole('button', { name: '确认发送' })).not.toBeInTheDocument();
   });
 
-  it('keeps primary actions in the bottom bar and pin/delete as header utilities', () => {
+  it('keeps content actions in the bottom bar and pin/delete in the header toolbar', () => {
     const detail = makeDetail({ sensitive: true, text: 'password = hidden' });
     renderPanel(detail, [], { onShare: vi.fn() });
     const apply = screen.getByRole('button', { name: '放回剪贴板' });
@@ -310,12 +334,15 @@ describe('DetailPanel clipboard details and actions', () => {
     expect(apply.parentElement).toBe(rail);
     expect(share.parentElement).toBe(rail);
 
-    // The action bar sits after the body; pin and delete stay header utilities.
+    // The action bar sits after the body; pin/delete stay in the header toolbar.
     const panel = screen.getByTestId('clip-detail');
     const header = panel.querySelector('header') as HTMLElement;
     expect(header.contains(rail)).toBe(false);
-    const pin = within(header).getByRole('button', { name: '置顶' });
-    const remove = within(header).getByRole('button', { name: '删除这条记录' });
+    expect(within(header).getByRole('button', { name: '关闭详情' })).toBeInTheDocument();
+    const utilities = within(header).getByTestId('content-detail-utilities');
+    const pin = within(utilities).getByRole('button', { name: '置顶' });
+    const remove = within(utilities).getByRole('button', { name: '删除这条记录' });
+    expect(rail.contains(utilities)).toBe(false);
     expect(rail.contains(pin)).toBe(false);
     expect(rail.contains(remove)).toBe(false);
     expect(pin).toHaveAttribute('aria-pressed', 'false');

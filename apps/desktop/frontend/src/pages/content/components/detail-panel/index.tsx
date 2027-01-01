@@ -13,7 +13,7 @@ import type {
   HistoryDetail,
   HistoryEvent,
 } from '@/lib/types';
-import { buttonGhost } from '@/lib/ui';
+import type { HistoryPanelProps } from '@/lib/content';
 import { Button } from '@/components/button';
 import {
   TASK_CATEGORY_LABEL_KEYS,
@@ -24,7 +24,6 @@ import {
   taskCategoryForKind,
   type TaskCategory,
 } from '@/lib/tasks';
-import { useDetailPanelContext } from '@/pages/content/components/detail-panel/context';
 import { useFilePreview } from '@/pages/content/hooks/useFilePreview';
 import { ClipPreview } from '@/pages/content/components/clip-preview';
 import {
@@ -51,6 +50,13 @@ function targetKey(item: FileHistoryItem, target: DesktopFileTarget): string {
 function avatarLetter(name: string): string {
   return (name.trim().charAt(0) || '?').toUpperCase();
 }
+
+/**
+ * Mirrors RetryRetryableDelivery: only queued, sent and failed group copies
+ * can be reset. Delivered, skipped, rejected, cancelled and expired copies
+ * are terminal, so they must not offer retry.
+ */
+const CLIP_RETRYABLE_STATES: ReadonlySet<DeliveryOutcome> = new Set(['pending', 'sending', 'failed']);
 
 interface ContentDetailChromeProps {
   /** Side-sheet mode: the panel fills a right-side drawer instead of the inline column. */
@@ -89,17 +95,18 @@ interface FileContentDetailProps extends ContentDetailChromeProps {
   onRetryTarget?: (item: FileHistoryItem, target: DesktopFileTarget) => void | Promise<void>;
 }
 
-export type DetailPanelData = ClipContentDetailProps | FileContentDetailProps;
+/** Props of the pure detail view; `kind` narrows the per-content branch. */
+export type DetailPanelViewProps = ClipContentDetailProps | FileContentDetailProps;
 
 /**
  * The desktop content detail, redesigned around three pillars: the content
- * itself, its delivery status, and the page's primary actions. Identity and
- * primary actions sit in the header; the body opens with the content hero,
- * then the per-recipient delivery ledger, and closes with quiet metadata.
- * Clipboard and file records share the shell; only their content renderer
- * and delivery-row semantics vary.
+ * itself, its delivery status, and the page's actions. Identity sits in the
+ * header; the body opens with quiet metadata, then the content hero and the
+ * per-recipient delivery ledger; content actions share the footer bar while
+ * pin/delete sit in the header toolbar. Clipboard and file records share the
+ * shell; only their content renderer and delivery-row semantics vary.
  */
-export function DetailPanelView(props: DetailPanelData) {
+export function DetailPanelView(props: DetailPanelViewProps) {
   const { t: tr } = useTranslation();
   const clip = props.kind === 'clip' ? props : null;
   const file = props.kind === 'file' ? props : null;
@@ -207,7 +214,6 @@ export function DetailPanelView(props: DetailPanelData) {
       : null;
   const fileStatusLabel = awaitingConfirmation ? tr('pages-file-history-page:waiting-for-confirmation') : meta.label;
   const fileCounts = item ? fileDeliveryCounts(item) : undefined;
-  const pinned = clip ? detail?.pinned : item?.pinned;
 
   const statusChip = clip
     ? deliverySummary
@@ -297,7 +303,7 @@ export function DetailPanelView(props: DetailPanelData) {
     }
   }
 
-  // Header utilities: pin and delete stay out of the primary action rail.
+  // Header utilities: pin and delete sit in the header toolbar beside close.
   const utilities = clip ? (
     detail ? (
       <>
@@ -344,23 +350,13 @@ export function DetailPanelView(props: DetailPanelData) {
     </>
   ) : null;
 
-  // Direction and aggregate status live directly under the title, alongside
-  // the pinned / sensitive markers.
+  // Direction and aggregate status live directly under the title. Pinned and
+  // sensitive states already show in the pin button and the notice above.
   const chips =
     summaryDirection && (!clip || detail) ? (
       <>
         {directionBadge}
         {statusBadge}
-        {pinned ? (
-          <ContentDetailBadge toneClassName="bg-gold-soft text-gold" icon="pinFilled">
-            {tr('common:pinned')}
-          </ContentDetailBadge>
-        ) : null}
-        {clip && detail?.sensitive ? (
-          <ContentDetailBadge toneClassName="bg-danger-soft text-danger" icon="shield">
-            {tr('common:sensitive')}
-          </ContentDetailBadge>
-        ) : null}
       </>
     ) : null;
 
@@ -433,6 +429,16 @@ export function DetailPanelView(props: DetailPanelData) {
               {pending === `reveal:${item.transfer_id}`
                 ? tr('pages-file-history-page:showing-in-folder')
                 : tr('pages-file-history-page:show-in-folder')}
+            </Button>
+          )}
+          {file.onCopyPath && (
+            <Button
+              icon="copy"
+              loading={pending === `copy:${item.transfer_id}`}
+              className="whitespace-nowrap"
+              onClick={() => void runAction(`copy:${item.transfer_id}`, () => file.onCopyPath?.(item))}
+            >
+              {tr('pages-file-history-page:copy-path')}
             </Button>
           )}
         </>
@@ -530,12 +536,7 @@ export function DetailPanelView(props: DetailPanelData) {
                 <ContentDetailPeerList>
                   {clip.deliveries.map((delivery) => {
                     const stateMeta = outcomeMeta(delivery.state);
-                    const retryable =
-                      delivery.state !== 'delivered' &&
-                      delivery.state !== 'skipped' &&
-                      delivery.state !== 'rejected' &&
-                      delivery.state !== 'declined' &&
-                      delivery.state !== 'cancelled';
+                    const retryable = CLIP_RETRYABLE_STATES.has(delivery.state);
                     const displayName = delivery.peer_name || shortDeviceId(delivery.peer_id);
                     return (
                       <ContentDetailPeerRow
@@ -559,6 +560,7 @@ export function DetailPanelView(props: DetailPanelData) {
                           retryable ? (
                             <button
                               type="button"
+                              aria-label={tr('content-detail:retry-to-recipient', { 0: displayName })}
                               className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
                               disabled={pending === `retry:${detail.id}:${delivery.peer_id}`}
                               onClick={() =>
@@ -785,16 +787,6 @@ export function DetailPanelView(props: DetailPanelData) {
                       {item.local_path}
                     </p>
                   </div>
-                  {file.onCopyPath && (
-                    <button
-                      type="button"
-                      className={cn(buttonGhost, 'shrink-0')}
-                      onClick={() => file.onCopyPath?.(item)}
-                    >
-                      <Icon name="copy" size={12} />
-                      {tr('pages-file-history-page:copy-path')}
-                    </button>
-                  )}
                 </div>
               </ContentDetailCard>
             </ContentDetailSection>
@@ -820,19 +812,80 @@ export function DetailPanelView(props: DetailPanelData) {
 /** A selection in the unified content detail (clipboard or file). */
 export type ContentDetailTarget = { kind: 'clip' | 'file'; id: string };
 
-/**
- * Single detail entry: the page only passes what is selected. All detail
- * data and operations come from DetailPanelContext, built once by the page.
- */
+/** The file-side source the page already owns: the list plus file actions. */
+export type DetailPanelFileSource = Pick<
+  FileContentDetailProps,
+  | 'onCancel'
+  | 'onCancelTarget'
+  | 'onRetryTarget'
+  | 'onCopyPath'
+  | 'onOpenFile'
+  | 'onRevealFile'
+  | 'onTogglePin'
+  | 'onDelete'
+> & { items: FileHistoryItem[] };
+
 export interface DetailPanelProps {
   target: ContentDetailTarget;
+  /** Clipboard data source (`useHistoryData` → `historyProps`). */
+  history: HistoryPanelProps;
+  /** File history source: items plus the page's file actions. */
+  files: DetailPanelFileSource;
+  embedded?: boolean;
+  titleId?: string;
+  onClose: () => void;
 }
 
-export function DetailPanel({ target }: DetailPanelProps) {
-  const props = useDetailPanelContext();
-  if (!props) return null;
-  if (props.kind !== target.kind) return null;
-  if (props.kind === 'clip' && props.detail?.id && props.detail.id !== target.id) return null;
-  if (props.kind === 'file' && props.item.transfer_id !== target.id) return null;
-  return <DetailPanelView {...props} />;
+/**
+ * Single detail entry: the page hands over the selected id plus the two data
+ * sources it already owns. The panel resolves the current record by the
+ * target id instead of receiving a pre-aggregated per-kind props object.
+ */
+export function DetailPanel({ target, history, files, embedded, titleId, onClose }: DetailPanelProps) {
+  if (target.kind === 'clip') {
+    // The clip detail is fetched asynchronously; while it is still the
+    // previous record, stay empty instead of flashing stale content.
+    if (history.detail && history.detail.id !== target.id) return null;
+    return (
+      <DetailPanelView
+        kind="clip"
+        embedded={embedded}
+        titleId={titleId}
+        detail={history.detail}
+        detailLoading={history.detailLoading}
+        deliveries={history.deliveries}
+        localDeviceId={history.localDeviceId}
+        originLabels={history.originLabels}
+        onClose={onClose}
+        onApply={history.onApply}
+        onShare={history.onShare}
+        onTogglePin={history.onTogglePin}
+        onDelete={history.onDelete}
+        onRetryDelivery={history.onRetryDelivery}
+        onFilterRecipient={history.onFilterRecipient}
+      />
+    );
+  }
+
+  const item = files.items.find(
+    (candidate) => candidate.transfer_id === target.id || candidate.transfer_ids?.includes(target.id),
+  );
+  if (!item) return null;
+  return (
+    <DetailPanelView
+      kind="file"
+      embedded={embedded}
+      titleId={titleId}
+      item={item}
+      onClose={onClose}
+      onCancel={files.onCancel}
+      onCancelTarget={files.onCancelTarget}
+      onTogglePin={files.onTogglePin}
+      onDelete={files.onDelete}
+      onCopyPath={files.onCopyPath}
+      onOpenFile={files.onOpenFile}
+      onRevealFile={files.onRevealFile}
+      onRetryTarget={files.onRetryTarget}
+    />
+  );
 }
