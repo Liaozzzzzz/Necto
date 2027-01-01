@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '@/App';
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from '@/test/fixtures';
-import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from '@/lib/types';
+import type {
+  DesktopPairRequest,
+  DesktopPairingPending,
+  DesktopStatus,
+  HistoryEvent,
+  HistoryQuery,
+  SettingsUpdate,
+} from '@/lib/types';
 
 const REMOTE_ORIGIN = 'fedcba9876543210fedcba9876543210';
 
@@ -131,8 +138,10 @@ function installFakeWails(
       },
     ];
   });
-  const PendingPairRequests = vi.fn(async () => []);
-  const PendingPairings = vi.fn(async () => []);
+  const PendingPairRequests = vi.fn(async (): Promise<DesktopPairRequest[]> => []);
+  const PendingPairings = vi.fn(async (): Promise<DesktopPairingPending[]> => []);
+  const AnswerPairRequest = vi.fn(async () => undefined);
+  const AnswerPairingConfirmation = vi.fn(async () => undefined);
   const ProbeLanPeer = vi.fn(async () => false);
   const UnpairLocalDevice = vi.fn(async () => undefined);
   const RemoveServerAccess = vi.fn(async () => currentStatus.epoch + 1);
@@ -188,6 +197,8 @@ function installFakeWails(
     JoinHub,
     PendingPairRequests,
     PendingPairings,
+    AnswerPairRequest,
+    AnswerPairingConfirmation,
     ProbeLanPeer,
     UnpairLocalDevice,
     RemoveServerAccess,
@@ -204,7 +215,7 @@ function installFakeWails(
     configurable: true,
     value: { EventsOn },
   });
-  return bindings;
+  return { ...bindings, EventsOn };
 }
 
 afterEach(() => {
@@ -601,5 +612,55 @@ describe('Necto desktop notification mirror', () => {
     await user.click(within(dialog).getByRole('option', { name: /文件夹同步/ }));
     expect(await screen.findByRole('heading', { name: '文件夹同步', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: '命令面板' })).not.toBeInTheDocument();
+  });
+  it('shows an incoming LAN pair request on any page', async () => {
+    const bindings = installFakeWails();
+    bindings.PendingPairRequests.mockResolvedValueOnce([
+      { device_id: 'c'.repeat(32), name: 'Pixel 9', requested_at_ms: Date.now() },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+
+    const nav = await screen.findByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: /内容/ }));
+    const dialog = await screen.findByRole('dialog', { name: '允许这台设备发起配对？' });
+    expect(within(dialog).getByText(/Pixel 9/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '允许配对' }));
+    await waitFor(() => expect(bindings.AnswerPairRequest).toHaveBeenCalledWith('c'.repeat(32), true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows a pending pairing SAS on any page', async () => {
+    const bindings = installFakeWails();
+    bindings.PendingPairings.mockResolvedValueOnce([{ device_id: 'c'.repeat(32), sas: '123456' }]);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByRole('navigation', { name: '主导航' });
+    const dialog = await screen.findByRole('dialog', { name: '请核对新设备的验证码' });
+    expect(within(dialog).getByText('123456')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '确认' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the join SAS event on any page', async () => {
+    const bindings = installFakeWails();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByRole('navigation', { name: '主导航' });
+    const subscription = (
+      bindings.EventsOn.mock.calls as unknown as [string, (payload: { sas: string; inviterName?: string }) => void][]
+    ).find((call) => call[0] === 'pairing:join-sas');
+    expect(subscription).toBeDefined();
+    act(() => {
+      subscription![1]({ sas: '654321', inviterName: 'Pixel 9' });
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: '核对另一台设备上的验证码' });
+    expect(within(dialog).getByText('654321')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '确认一致' }));
+    await waitFor(() => expect(bindings.AnswerPairingConfirmation).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

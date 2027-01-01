@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DevicesPage } from '@/pages/devices';
+import { DevicesPage as DevicesPageBase } from '@/pages/devices';
+import { PairingPromptsProvider } from '@/pairing-context';
+import type { ComponentProps } from 'react';
 import { makeStatus } from '@/test/fixtures';
 import type { DesktopDevice } from '@/lib/types';
 import { CONTENT_MASK_ALL } from '@/lib/content';
@@ -100,6 +102,15 @@ function installBindings(overrides: Record<string, unknown> = {}) {
     SetPeerPermissions,
     EventsOn,
   };
+}
+
+/** Pairing prompts are global now: the page test mounts their provider alongside it. */
+function DevicesPage(props: ComponentProps<typeof DevicesPageBase>) {
+  return (
+    <PairingPromptsProvider showToast={props.onToast}>
+      <DevicesPageBase {...props} />
+    </PairingPromptsProvider>
+  );
 }
 
 afterEach(() => {
@@ -470,11 +481,8 @@ describe('DevicesPage', () => {
 
   it('clears and explains an invitation after the phone loses or cancels the pairing', async () => {
     const user = userEvent.setup();
-    let poll = 0;
-    const PendingPairings = vi.fn(async () => {
-      poll += 1;
-      return poll === 1 ? [{ device_id: 'candidate-id', sas: '123456' }] : [];
-    });
+    let waiting = false;
+    const PendingPairings = vi.fn(async () => (waiting ? [{ device_id: 'candidate-id', sas: '123456' }] : []));
     installBindings({ PendingPairings });
     const onToast = vi.fn();
     render(
@@ -483,6 +491,7 @@ describe('DevicesPage', () => {
 
     await screen.findByText('1 台设备');
     await openNetworkTab();
+    waiting = true;
     await user.click(screen.getByRole('button', { name: /生成.*配对码/ }));
     await waitFor(() => expect(screen.getByText('123456')).toBeInTheDocument(), { timeout: 3000 });
     const sasDialog = screen.getByRole('dialog', { name: '请核对新设备的验证码' });
@@ -492,6 +501,7 @@ describe('DevicesPage', () => {
         .map((button) => button.textContent),
     ).toEqual(['确认']);
     await user.click(within(sasDialog).getByRole('button', { name: '确认' }));
+    waiting = false;
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '查看验证码' })).toBeInTheDocument();
 
@@ -505,11 +515,8 @@ describe('DevicesPage', () => {
 
   it('shows the new SAS when the same candidate retries the pairing', async () => {
     const user = userEvent.setup();
-    let poll = 0;
-    const PendingPairings = vi.fn(async () => {
-      poll += 1;
-      return [{ device_id: 'candidate-id', sas: poll === 1 ? '123456' : '654321' }];
-    });
+    let sas = '123456';
+    const PendingPairings = vi.fn(async () => [{ device_id: 'candidate-id', sas }]);
     installBindings({ PendingPairings });
     render(
       <DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} onToast={vi.fn()} />,
@@ -526,6 +533,7 @@ describe('DevicesPage', () => {
 
     // A retry creates a fresh transcript (and SAS) for the same candidate
     // instead of leaving the old acknowledgement suppressing the prompt.
+    sas = '654321';
     expect(await screen.findByText('654321', undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: '请核对新设备的验证码' })).toBeInTheDocument();
   });

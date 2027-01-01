@@ -1,4 +1,4 @@
-import type { DesktopDevice, DesktopPairingPending } from '@/lib/types';
+import type { DesktopDevice } from '@/lib/types';
 import type { IconName } from '@/components/icon';
 import { t } from '@/i18n';
 
@@ -16,10 +16,6 @@ export const platformNames: Record<number, string> = {
   4: 'pages-devices:device-meta.server',
   5: 'pages-devices:device-meta.browser',
 };
-
-export function pairingSasKey(item: DesktopPairingPending): string {
-  return `${item.device_id}:${item.sas}`;
-}
 
 export function devicePlatform(platform: number): string {
   const name = platformNames[platform];

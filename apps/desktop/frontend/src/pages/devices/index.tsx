@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { desktop, errorText } from '@/lib/bridge';
-import { shortDeviceId } from '@/lib/format';
-import type {
-  DesktopDevice,
-  DesktopInvitation,
-  DesktopPairRequest,
-  DesktopPairingPending,
-  DesktopStatus,
-  ToastTone,
-} from '@/lib/types';
+import type { DesktopDevice, DesktopInvitation, DesktopStatus, ToastTone } from '@/lib/types';
 import { PageHeader } from '@/components/page-header';
 import { Icon } from '@/components/icon';
 import { cn } from '@/lib/cn';
@@ -18,7 +10,8 @@ import { LocalDeviceCard } from '@/pages/devices/components/local-device-card';
 import { PairDialogs } from '@/pages/devices/components/pair-dialogs';
 import { PeerList } from '@/pages/devices/components/peer-list';
 import { ServerPanel } from '@/pages/devices/components/server-panel';
-import { pairingSasKey, type PendingSecurityAction } from '@/pages/devices/utils/deviceMeta';
+import { type PendingSecurityAction } from '@/pages/devices/utils/deviceMeta';
+import { usePairingPrompts } from '@/pairing-context';
 
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
@@ -35,20 +28,12 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const [loading, setLoading] = useState(true);
   const [uri, setUri] = useState('');
   const [joining, setJoining] = useState(false);
-  const [joinSas, setJoinSas] = useState<string | null>(null);
-  const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
-  const [joinViaInvitation, setJoinViaInvitation] = useState(false);
-  const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
   const [inviteScope, setInviteScope] = useState<'server' | 'local' | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [localInviteBusy, setLocalInviteBusy] = useState(false);
   const [localQrOpen, setLocalQrOpen] = useState(false);
   const [pairingLAN, setPairingLAN] = useState<string | null>(null);
-  const [pending, setPending] = useState<DesktopPairingPending[]>([]);
-  const [pairRequests, setPairRequests] = useState<DesktopPairRequest[]>([]);
-  const [pairRequestBusy, setPairRequestBusy] = useState(false);
-  const [acknowledgedSas, setAcknowledgedSas] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [securityAction, setSecurityAction] = useState<PendingSecurityAction | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
@@ -67,6 +52,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   const baselineCount = useRef(0);
   const pendingSeen = useRef(false);
   const emptyPendingPolls = useRef(0);
+  const { pending, activeSas, reviewSas, clearAcknowledgedSas, setJoinViaInvitation } = usePairingPrompts();
 
   useEffect(() => {
     try {
@@ -91,56 +77,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   useEffect(() => {
     void loadDevices();
   }, [loadDevices, status.paired, status.online]);
-
-  useEffect(() => {
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const next = await desktop.pendingPairRequests();
-        if (!stopped) setPairRequests(next);
-      } catch {
-        // A transient runtime error must not leave a stale approval prompt.
-      }
-    };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 1000);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [status.paired]);
-
-  async function answerPairRequest(accept: boolean) {
-    const request = pairRequests[0];
-    if (!request || pairRequestBusy) return;
-    setPairRequestBusy(true);
-    try {
-      await desktop.answerPairRequest(request.device_id, accept);
-      setPairRequests((current) => current.filter((item) => item.device_id !== request.device_id));
-      onToast(
-        accept
-          ? t('pages-devices-page:allowed-the-pairing-request-from', {
-              0: request.name || shortDeviceId(request.device_id),
-            })
-          : t('pages-devices-page:pairing-request-declined'),
-        accept ? 'success' : 'info',
-      );
-    } catch (caught) {
-      onToast(errorText(caught), 'danger');
-    } finally {
-      setPairRequestBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    // JoinHub blocks while the user compares this SAS. The native Windows
-    // message box ignores custom button labels, so this modal lives in the app.
-    return desktop.onPairingJoinSas((sas, inviterName) => {
-      setJoinConfirmBusy(false);
-      setJoinSas(sas);
-      setJoinInviterName(inviterName ?? null);
-    });
-  }, []);
 
   const probeLan = useCallback(
     async (device: DesktopDevice) => {
@@ -188,72 +124,64 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
   useEffect(() => {
     setNow(Date.now());
     const ticker = window.setInterval(() => setNow(Date.now()), 1000);
-    const poller = window.setInterval(() => {
-      void (async () => {
-        try {
-          if (!invite) {
-            // A LAN click request creates its invitation without opening the
-            // QR card. Still poll pending SAS so the local user can compare
-            // the code before the candidate confirms.
-            setPending(await desktop.pendingPairings());
-            return;
-          }
-          const [nextDevices, nextPending] = await Promise.all([desktop.getDevices(), desktop.pendingPairings()]);
-          setDevices(nextDevices);
-          if (nextDevices.length > baselineCount.current) {
-            pendingSeen.current = false;
-            emptyPendingPolls.current = 0;
-            setInvite(null);
-            setInviteScope(null);
-            setLocalQrOpen(false);
-            setPending([]);
-            onToast(
-              t('pages-devices-page:the-new-device-has-joined-and-is-now-paired-you-can-send-it-clip'),
-              'success',
-            );
-            await onRefreshStatus();
-          } else if (pendingSeen.current && nextPending.length === 0) {
-            emptyPendingPolls.current += 1;
-            if (emptyPendingPolls.current >= 2) {
-              // The phone declined the SAS dialog, disconnected, or the
-              // invitation expired. Require two empty polls so the brief
-              // PairConfirm -> MemberAdmit transition cannot look like a cancel.
-              pendingSeen.current = false;
-              emptyPendingPolls.current = 0;
-              setInvite(null);
-              setInviteScope(null);
-              setLocalQrOpen(false);
-              setPending([]);
-              onToast(
-                t('pages-devices-page:the-new-device-declined-to-join-so-this-pairing-code-is-no-longe'),
-                'danger',
-              );
-            } else {
-              setPending(nextPending);
-            }
-          } else {
-            pendingSeen.current = nextPending.length > 0;
-            emptyPendingPolls.current = 0;
-            setPending(nextPending);
-          }
-        } catch {
-          // Keep the invitation visible; transient polling errors are not fatal.
+    return () => window.clearInterval(ticker);
+  }, []);
+
+  // While an invitation card is on screen, watch the device list for the
+  // newly joined device. Pairing prompts themselves are global (see
+  // PairingPromptsProvider); the card only needs its success signal.
+  useEffect(() => {
+    if (!invite) return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const nextDevices = await desktop.getDevices();
+        if (stopped) return;
+        setDevices(nextDevices);
+        if (nextDevices.length > baselineCount.current) {
+          pendingSeen.current = false;
+          setInvite(null);
+          setInviteScope(null);
+          setLocalQrOpen(false);
+          onToast(t('pages-devices-page:the-new-device-has-joined-and-is-now-paired-you-can-send-it-clip'), 'success');
+          await onRefreshStatus();
         }
-      })();
-    }, 1500);
+      } catch {
+        // Keep the invitation visible; transient polling errors are not fatal.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 1500);
     return () => {
-      window.clearInterval(ticker);
-      window.clearInterval(poller);
+      stopped = true;
+      window.clearInterval(timer);
     };
   }, [invite, onRefreshStatus, onToast, t]);
 
+  // The candidate disappeared from the pending list without the device count
+  // growing: the phone declined the SAS dialog, disconnected, or the
+  // invitation expired. Require two empty polls so the brief
+  // PairConfirm -> MemberAdmit transition is not mistaken for a cancel.
   useEffect(() => {
-    setAcknowledgedSas((current) => {
-      if (current.length === 0) return current;
-      const live = current.filter((key) => pending.some((item) => pairingSasKey(item) === key));
-      return live.length === current.length ? current : live;
-    });
-  }, [pending]);
+    if (!invite) {
+      emptyPendingPolls.current = 0;
+      return;
+    }
+    if (pending.length > 0) {
+      pendingSeen.current = true;
+      emptyPendingPolls.current = 0;
+      return;
+    }
+    if (!pendingSeen.current) return;
+    emptyPendingPolls.current += 1;
+    if (emptyPendingPolls.current < 2) return;
+    pendingSeen.current = false;
+    emptyPendingPolls.current = 0;
+    setInvite(null);
+    setInviteScope(null);
+    setLocalQrOpen(false);
+    onToast(t('pages-devices-page:the-new-device-declined-to-join-so-this-pairing-code-is-no-longe'), 'danger');
+  }, [invite, pending, onToast, t]);
 
   useEffect(() => {
     if (localQrOpen && pending.length > 0) setLocalQrOpen(false);
@@ -263,8 +191,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     const candidate = uri.trim();
     if (!candidate || joining) return;
     setJoining(true);
-    setJoinSas(null);
-    setJoinInviterName(null);
     setJoinViaInvitation(false);
     try {
       await desktop.joinHub(candidate);
@@ -276,9 +202,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       onToast(errorText(caught), 'danger');
     } finally {
       setJoining(false);
-      setJoinSas(null);
-      setJoinInviterName(null);
-      setJoinConfirmBusy(false);
+      setJoinViaInvitation(false);
     }
   }
 
@@ -295,19 +219,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     } finally {
       setPairingLAN(null);
       setJoinViaInvitation(false);
-    }
-  }
-
-  async function answerJoinSas(accept: boolean) {
-    if (joinConfirmBusy) return;
-    setJoinConfirmBusy(true);
-    setJoinSas(null);
-    try {
-      await desktop.answerPairingConfirmation(accept);
-    } catch (caught) {
-      onToast(errorText(caught), 'danger');
-    } finally {
-      setJoinConfirmBusy(false);
     }
   }
 
@@ -349,8 +260,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     baselineCount.current = devices.length;
     pendingSeen.current = false;
     emptyPendingPolls.current = 0;
-    setAcknowledgedSas([]);
-    setPending([]);
+    clearAcknowledgedSas();
     setInvite(next);
     setInviteScope(scope);
     setNow(Date.now());
@@ -475,24 +385,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             ? t('pages-devices-page:connecting')
             : t('common:not-connected');
   const lanDevices = status.lan_devices ?? [];
-  const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
   const remoteDevices = devices.filter((device) => !device.local);
   const permissionDevice = permissionDeviceID
     ? (devices.find((device) => device.device_id === permissionDeviceID) ?? null)
     : null;
-
-  function acknowledgeSas() {
-    if (!activeSas) return;
-    setAcknowledgedSas((keys) =>
-      keys.includes(pairingSasKey(activeSas)) ? keys : [...keys, pairingSasKey(activeSas)],
-    );
-  }
-
-  function reviewSas() {
-    const first = pending[0];
-    if (!first) return;
-    setAcknowledgedSas((keys) => keys.filter((key) => key !== pairingSasKey(first)));
-  }
 
   function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -645,15 +541,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         securityAction={securityAction}
         onCloseLocalQr={() => setLocalQrOpen(false)}
         onLocalInvite={() => void handleLocalInvite()}
-        joinSas={joinSas}
-        joinInviterName={joinInviterName}
-        joinViaInvitation={joinViaInvitation}
-        joinConfirmBusy={joinConfirmBusy}
-        onAnswerJoinSas={(accept) => void answerJoinSas(accept)}
-        pairRequests={pairRequests}
-        pairRequestBusy={pairRequestBusy}
-        onAnswerPairRequest={(accept) => void answerPairRequest(accept)}
-        onAcknowledgeSas={acknowledgeSas}
         securityBusy={securityBusy}
         epoch={status.epoch}
         onConfirmSecurity={() => void confirmSecurityAction()}

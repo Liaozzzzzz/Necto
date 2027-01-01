@@ -5,25 +5,14 @@ import { parsePairingURI, type DevicePeerRecord, type PairingPeerInfo } from '@n
 import { isLocalOnlyPairingURI, type LanDeviceInfo, type RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { nectoNative } from '@/services/native';
-import {
-  SasDialog,
-  Button,
-  deviceIconName,
-  Dialog,
-  Alert,
-  Icon,
-  Card,
-  PageHeader,
-  PageScroll,
-  Tag,
-  useToast,
-} from '@/components';
+import { Button, deviceIconName, Dialog, Alert, Icon, Card, PageHeader, PageScroll, Tag, useToast } from '@/components';
 import { C } from '@/constants/theme';
 import { errorText, hexOf, platformLabel, shortId } from '@/utils';
 import { ui } from '@/styles/common.styles';
 import styles from './styles';
 import { t } from '@/i18n';
 import { useHideOfflinePreference } from '@/services/device-list-preference';
+import { usePairingPrompts } from '@/pairing-prompts';
 import { useTranslation } from 'react-i18next';
 
 function localDeviceStatus(snapshot: RuntimeSnapshot): {
@@ -189,12 +178,7 @@ export function DevicesPage({
   const [lanError, setLanError] = useState<string | null>(null);
   const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
   const [pairingLanId, setPairingLanId] = useState<string | null>(null);
-  const [lanSasRequest, setLanSasRequest] = useState<{
-    sas: string;
-    inviterName?: string;
-    inviterId?: string;
-    resolve: (ok: boolean) => void;
-  } | null>(null);
+  const { requestJoinSas } = usePairingPrompts();
   const [hideOffline, setHideOffline] = useHideOfflinePreference();
   const lanScanningRef = useRef(false);
   const lanScanRun = useRef(0);
@@ -238,30 +222,13 @@ export function DevicesPage({
     if (pairingLanId) return;
     setPairingLanId(deviceId);
     try {
-      await runtime.pairLanDiscovered(
-        deviceId,
-        (sas, peer: PairingPeerInfo) =>
-          new Promise<boolean>((resolve) => {
-            setLanSasRequest({
-              sas,
-              inviterName: peer?.name,
-              inviterId: peer?.deviceId ? hexOf(peer.deviceId) : undefined,
-              resolve,
-            });
-          }),
-      );
+      await runtime.pairLanDiscovered(deviceId, (sas, peer: PairingPeerInfo) => requestJoinSas(sas, peer));
       showToast(t('pages-devices:index.lan-pairing-started-check-the-6-digit-verification-code'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
       setPairingLanId(null);
     }
-  };
-
-  const answerLanSas = (ok: boolean) => {
-    const request = lanSasRequest;
-    setLanSasRequest(null);
-    request?.resolve(ok);
   };
 
   const scanQr = async () => {
@@ -280,20 +247,13 @@ export function DevicesPage({
         showToast(t('common:the-scanned-content-is-not-a-valid-necto-pairing-code'), 'danger');
         return;
       }
-      const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-        new Promise<boolean>((resolve) => {
-          setLanSasRequest({
-            sas,
-            inviterName: peer?.name,
-            inviterId: peer?.deviceId ? hexOf(peer.deviceId) : undefined,
-            resolve,
-          });
-        });
       if (!isLocalOnlyPairingURI(scanned)) {
         showToast(t('pages-devices:index.use-the-server-pairing-code-in-server-connection-on-this-page'));
         return;
       }
-      await runtime.pair(scanned, confirmSAS, { allowLocalGroup: true });
+      await runtime.pair(scanned, (sas, peer: PairingPeerInfo) => requestJoinSas(sas, peer), {
+        allowLocalGroup: true,
+      });
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -540,15 +500,6 @@ export function DevicesPage({
           </Text>
         </View>
       </Card>
-
-      <SasDialog
-        mode="join"
-        sas={lanSasRequest?.sas ?? null}
-        inviterName={lanSasRequest?.inviterName ?? null}
-        inviterId={lanSasRequest?.inviterId ?? null}
-        onCancel={() => answerLanSas(false)}
-        onConfirm={() => answerLanSas(true)}
-      />
     </PageScroll>
   );
 }
@@ -564,7 +515,7 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
-  const [acknowledgedSas, setAcknowledgedSas] = useState<string | null>(null);
+  const { acknowledgedSas, reviewSas } = usePairingPrompts();
   const [visible, setVisible] = useState(false);
   const handledOutcome = useRef<number | null>(null);
 
@@ -580,7 +531,6 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
     if (!outcome || outcome.id === handledOutcome.current) return;
     handledOutcome.current = outcome.id;
     setInvite(null);
-    setAcknowledgedSas(null);
     setError(null);
     setVisible(false);
   }, [snapshot.pairingOutcome]);
@@ -618,7 +568,6 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
         return;
       }
       setInvite({ ...created, png });
-      setAcknowledgedSas(null);
       setNowMs(Date.now());
     } catch (caught) {
       setError(errorText(caught));
@@ -691,7 +640,7 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t('common:view-verification-code')}
-                      onPress={() => setAcknowledgedSas(null)}
+                      onPress={reviewSas}
                       hitSlop={8}
                     >
                       <Text style={styles.reviewLink}>{t('common:view-verification-code')}</Text>
@@ -723,15 +672,6 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
         />
         <Button label={t('common:close')} onPress={close} disabled={busy} block style={styles.fullButton} />
       </Dialog>
-      <SasDialog
-        mode="invite"
-        sas={sas && !sasAcknowledged ? sas : null}
-        candidateId={snapshot.pairingCandidateId}
-        candidateName={snapshot.pairingCandidateName}
-        onConfirm={() => {
-          if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
-        }}
-      />
     </>
   );
 }

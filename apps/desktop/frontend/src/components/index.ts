@@ -11,7 +11,7 @@ export { ConfirmModal } from '@/components/confirm-modal';
 export { DirectionTag, type ContentDirection } from '@/components/direction-tag';
 export { Icon, type IconName } from '@/components/icon';
 export { Input, type InputProps, type InputSize, type InputStatus } from '@/components/input';
-export { JoinSasModal } from '@/pages/devices/components/join-sas-modal';
+export { JoinSasModal } from '@/components/join-sas-modal';
 export { AlertModal } from '@/components/alert-modal';
 export { Modal } from '@/components/modal';
 export { Notification } from '@/components/notification';

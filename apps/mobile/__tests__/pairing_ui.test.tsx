@@ -5,6 +5,7 @@ import Layout from '@/Layout';
 import { ServerSection } from '@/pages/settings/ServerSettings';
 import OnboardingPage from '@/pages/onboarding';
 import type { LanDeviceInfo, RuntimeSnapshot } from '@/services/runtime';
+import { PairingPromptsProvider, usePairingPrompts } from '@/pairing-prompts';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
   uri: 'necto://pair?group=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
@@ -15,6 +16,8 @@ const mockScanLanDevices = jest.fn(async (..._args: unknown[]): Promise<LanDevic
 const mockPair = jest.fn();
 const mockPairLanDiscovered = jest.fn(async (..._args: unknown[]) => undefined);
 const mockScanQrCode = jest.fn(async () => null as string | null);
+const mockAnswerPendingJoinSas = jest.fn();
+const mockAnswerLanPairRequest = jest.fn();
 
 jest.mock('@/services/app-runtime', () => ({
   mobileRuntime: {
@@ -23,6 +26,8 @@ jest.mock('@/services/app-runtime', () => ({
     scanLanDevices: (...args: unknown[]) => mockScanLanDevices(...args),
     pair: (...args: unknown[]) => mockPair(...args),
     pairLanDiscovered: (...args: unknown[]) => mockPairLanDiscovered(...args),
+    answerPendingJoinSas: (...args: unknown[]) => mockAnswerPendingJoinSas(...args),
+    answerLanPairRequest: (...args: unknown[]) => mockAnswerLanPairRequest(...args),
     reconnectNow: jest.fn(async () => undefined),
   },
 }));
@@ -56,6 +61,22 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   };
 }
 
+function ServerWithPrompts({ snapshot: snap }: { snapshot: RuntimeSnapshot }) {
+  return (
+    <PairingPromptsProvider snapshot={snap}>
+      <ServerSection snapshot={snap} onBack={() => undefined} />
+    </PairingPromptsProvider>
+  );
+}
+
+function OnboardingWithPrompts({ snapshot: snap }: { snapshot: RuntimeSnapshot }) {
+  return (
+    <PairingPromptsProvider snapshot={snap}>
+      <OnboardingPage snapshot={snap} />
+    </PairingPromptsProvider>
+  );
+}
+
 function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
     (node) =>
@@ -72,7 +93,7 @@ async function flush(): Promise<void> {
 test('the phone inviter shows the SAS dialog, then closes the code and reports success', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<ServerSection snapshot={snapshot()} onBack={() => undefined} />);
+    renderer = ReactTestRenderer.create(<ServerWithPrompts snapshot={snapshot()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -90,7 +111,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
     pairingInviteExpiresAtMs: Date.now() + 300_000,
   });
   await act(async () => {
-    renderer!.update(<ServerSection snapshot={pending} onBack={() => undefined} />);
+    renderer!.update(<ServerWithPrompts snapshot={pending} />);
   });
   expect(JSON.stringify(renderer.toJSON())).toContain('请核对新设备的验证码');
   expect(JSON.stringify(renderer.toJSON())).toContain('123456');
@@ -113,7 +134,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
 
   await act(async () => {
     renderer!.update(
-      <ServerSection
+      <ServerWithPrompts
         snapshot={snapshot({
           pairingOutcome: {
             id: 1,
@@ -121,7 +142,6 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
             message: '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。',
           },
         })}
-        onBack={() => undefined}
       />,
     );
   });
@@ -139,7 +159,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
 test('closing the pairing code cancels the runtime invitation', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<ServerSection snapshot={snapshot()} onBack={() => undefined} />);
+    renderer = ReactTestRenderer.create(<ServerWithPrompts snapshot={snapshot()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
   mockCancelPairingInvitation.mockClear();
@@ -210,7 +230,9 @@ test('the unpaired pairing page lists LAN devices and pairs without pre-creating
   mockPairLanDiscovered.mockClear();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<OnboardingPage snapshot={snapshot({ phase: 'unpaired', paired: false })} />);
+    renderer = ReactTestRenderer.create(
+      <OnboardingWithPrompts snapshot={snapshot({ phase: 'unpaired', paired: false })} />,
+    );
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -250,7 +272,7 @@ test('the join SAS dialog names the device that sent the invitation', async () =
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <OnboardingPage
+      <OnboardingWithPrompts
         snapshot={snapshot({
           phase: 'unpaired',
           paired: false,
@@ -297,7 +319,9 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
 
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<OnboardingPage snapshot={snapshot({ phase: 'unpaired', paired: false })} />);
+    renderer = ReactTestRenderer.create(
+      <OnboardingWithPrompts snapshot={snapshot({ phase: 'unpaired', paired: false })} />,
+    );
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -318,6 +342,139 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
     button(renderer!, '不一致，取消').props.onPress();
     await flush();
   });
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the invitation SAS dialog is shown by the shell without a discovery flag', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Layout
+        snapshot={snapshot({
+          pairingSas: '123456',
+          pairingCandidateId: 'b'.repeat(32),
+          pairingCandidateName: '新手机',
+        })}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('请核对新设备的验证码');
+  expect(page).toContain('123456');
+  expect(page).toContain('新手机');
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('a background LAN invitation SAS is shown by the shell and can be cancelled', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Layout
+        snapshot={snapshot({
+          phase: 'unpaired',
+          paired: false,
+          pendingJoinSas: '654321',
+          pendingJoinInviterName: '书房电脑',
+          pendingJoinInviterId: 'b'.repeat(32),
+        })}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('来自 书房电脑 的邀请');
+  expect(page).toContain('654321');
+
+  await act(async () => {
+    button(renderer!, '不一致，取消').props.onPress();
+  });
+  expect(mockAnswerPendingJoinSas).toHaveBeenCalledWith(false);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('the shell shows an incoming pair request and answers through the runtime', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Layout
+        snapshot={snapshot({
+          lanPairRequest: {
+            deviceId: 'c'.repeat(32),
+            deviceName: 'Pixel 9',
+            requestedAtMs: Date.now(),
+          },
+        })}
+      />,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const page = JSON.stringify(renderer.toJSON());
+  expect(page).toContain('允许这台设备配对？');
+  expect(page).toContain('Pixel 9');
+
+  await act(async () => {
+    button(renderer!, '允许这台设备配对').props.onPress();
+  });
+  expect(mockAnswerLanPairRequest).toHaveBeenCalledWith(true);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+function JoinPromptStarter({ onPrompt }: { onPrompt: (pending: Promise<boolean>) => void }) {
+  const { requestJoinSas } = usePairingPrompts();
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    onPrompt(
+      requestJoinSas('112233', {
+        deviceId: Uint8Array.from({ length: 16 }, (_, index) => index + 1),
+        name: 'Pixel 9',
+      }),
+    );
+  }, [onPrompt, requestJoinSas]);
+  return null;
+}
+
+test('a join SAS prompt started by a page stays global after the page unmounts', async () => {
+  let pending: Promise<boolean> | undefined;
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <PairingPromptsProvider snapshot={snapshot()}>
+        <JoinPromptStarter onPrompt={(value) => (pending = value)} />
+      </PairingPromptsProvider>,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(JSON.stringify(renderer.toJSON())).toContain('112233');
+
+  // The page that started pairing goes away; the prompt is owned by the app.
+  await act(async () => {
+    renderer!.update(<PairingPromptsProvider snapshot={snapshot()} />);
+  });
+  expect(JSON.stringify(renderer.toJSON())).toContain('112233');
+
+  await act(async () => {
+    button(renderer!, '确认一致').props.onPress();
+  });
+  await expect(pending).resolves.toBe(true);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('112233');
+
   await act(async () => {
     renderer?.unmount();
   });

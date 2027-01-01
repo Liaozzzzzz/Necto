@@ -3,11 +3,12 @@ import { Image, Pressable, Text, View } from 'react-native';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { nectoNative } from '@/services/native';
-import { Button, ConfirmDialog, Alert, Card, SasDialog, Select, StatusBadge, useToast } from '@/components';
+import { Button, ConfirmDialog, Alert, Card, Select, StatusBadge, useToast } from '@/components';
 import { C } from '@/constants/theme';
 import { errorText, shortId } from '@/utils';
 import { ui } from '@/styles/common.styles';
 import { PairingCard } from '@/pages/onboarding';
+import { usePairingPrompts } from '@/pairing-prompts';
 import { SettingsSectionShell } from '@/pages/settings/components/settings-section-shell';
 import styles from './ServerSettings.styles';
 
@@ -254,7 +255,7 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
   const [copied, setCopied] = useState(false);
-  const [acknowledgedSas, setAcknowledgedSas] = useState<string | null>(null);
+  const { acknowledgedSas, reviewSas } = usePairingPrompts();
   const handledOutcome = useRef<number | null>(null);
 
   useEffect(() => {
@@ -279,7 +280,6 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
     if (!outcome || outcome.id === handledOutcome.current) return;
     handledOutcome.current = outcome.id;
     setInvite(null);
-    setAcknowledgedSas(null);
     setError(null);
     setCopied(false);
   }, [snapshot.pairingOutcome]);
@@ -300,7 +300,6 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
         }
       }
       setInvite({ ...created, png });
-      setAcknowledgedSas(null);
       setNowMs(Date.now());
     } catch (caught) {
       setError(errorText(caught));
@@ -312,7 +311,6 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const close = () => {
     runtime.cancelPairingInvitation();
     setInvite(null);
-    setAcknowledgedSas(null);
     setError(null);
   };
 
@@ -390,7 +388,7 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t('common:view-verification-code')}
-                  onPress={() => setAcknowledgedSas(null)}
+                  onPress={reviewSas}
                   hitSlop={8}
                 >
                   <Text style={styles.reviewLink}>{t('common:view-verification-code')}</Text>
@@ -415,15 +413,6 @@ function AddDevicePanel({ snapshot }: { snapshot: RuntimeSnapshot }) {
       <Text style={ui.footnote}>
         {t('pages-settings:server-settings.the-pairing-code-is-kept-on-this-device-for-5-minutes-only-and-c')}
       </Text>
-      <SasDialog
-        mode="invite"
-        sas={sas && !sasAcknowledged ? sas : null}
-        candidateId={snapshot.pairingCandidateId}
-        candidateName={snapshot.pairingCandidateName}
-        onConfirm={() => {
-          if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
-        }}
-      />
     </Card>
   );
 }

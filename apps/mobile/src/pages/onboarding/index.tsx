@@ -1,24 +1,18 @@
 import { useAppPreferences } from '@/preferences';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, Text, View } from 'react-native';
-import { parsePairingURI, type PairingPeerInfo } from '@necto/core-ts';
-import { Button, Alert, Card, SasDialog, StatusBadge, Input } from '@/components';
+import { parsePairingURI } from '@necto/core-ts';
+import { Button, Alert, Card, StatusBadge, Input } from '@/components';
 import { C } from '@/constants/theme';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { nectoNative } from '@/services/native';
 import type { LanDeviceInfo, RuntimeSnapshot } from '@/services/runtime';
-import { errorText, hexOf, shortId } from '@/utils';
+import { errorText, shortId } from '@/utils';
 import { ui } from '@/styles/common.styles';
 import styles from './styles';
 import { t } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-
-interface SasRequest {
-  sas: string;
-  inviterName?: string;
-  inviterId?: string;
-  resolve: (ok: boolean) => void;
-}
+import { usePairingPrompts } from '@/pairing-prompts';
 
 /** Keep protocol errors out of the pairing screen's user-facing copy. */
 function pairingErrorText(caught: unknown): string {
@@ -54,24 +48,8 @@ export function LanPairingCard({ onPaired }: { onPaired: () => void }) {
   const [lanScanning, setLanScanning] = useState(false);
   const [lanError, setLanError] = useState<string | null>(null);
   const [pairingLanId, setPairingLanId] = useState<string | null>(null);
-  const [sasRequest, setSasRequest] = useState<SasRequest | null>(null);
+  const { requestJoinSas } = usePairingPrompts();
   const lanSupported = typeof nectoNative?.discoverLanDevices === 'function';
-
-  const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-    new Promise<boolean>((resolve) => {
-      setSasRequest({
-        sas,
-        inviterName: peer?.name,
-        inviterId: peer?.deviceId ? hexOf(peer.deviceId) : undefined,
-        resolve,
-      });
-    });
-
-  const answerSAS = (ok: boolean) => {
-    const request = sasRequest;
-    setSasRequest(null);
-    request?.resolve(ok);
-  };
 
   async function scanLan() {
     if (!lanSupported || lanScanning) return;
@@ -98,7 +76,7 @@ export function LanPairingCard({ onPaired }: { onPaired: () => void }) {
     setPairingLanId(deviceId);
     setLanError(null);
     try {
-      await runtime.pairLanDiscovered(deviceId, confirmSAS);
+      await runtime.pairLanDiscovered(deviceId, requestJoinSas);
       onPaired();
     } catch (caught) {
       setLanError(pairingErrorText(caught));
@@ -170,14 +148,6 @@ export function LanPairingCard({ onPaired }: { onPaired: () => void }) {
           {t('pages-onboarding:index.this-version-doesnt-support-lan-device-discovery-so-lan-pairing')}
         </Text>
       )}
-      <SasDialog
-        mode="join"
-        sas={sasRequest?.sas ?? null}
-        inviterName={sasRequest?.inviterName ?? null}
-        inviterId={sasRequest?.inviterId ?? null}
-        onCancel={() => answerSAS(false)}
-        onConfirm={() => answerSAS(true)}
-      />
     </Card>
   );
 }
@@ -196,23 +166,7 @@ export function PairingCard({
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sasRequest, setSasRequest] = useState<SasRequest | null>(null);
-
-  const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-    new Promise<boolean>((resolve) => {
-      setSasRequest({
-        sas,
-        inviterName: peer?.name,
-        inviterId: peer?.deviceId ? hexOf(peer.deviceId) : undefined,
-        resolve,
-      });
-    });
-
-  const answerSAS = (ok: boolean) => {
-    const request = sasRequest;
-    setSasRequest(null);
-    request?.resolve(ok);
-  };
+  const { requestJoinSas } = usePairingPrompts();
 
   const pasteFromClipboard = async () => {
     setError(null);
@@ -279,7 +233,7 @@ export function PairingCard({
           Keyboard.dismiss();
         });
       }
-      await runtime.pair(candidate, confirmSAS);
+      await runtime.pair(candidate, requestJoinSas);
       setUri('');
       onPaired();
     } catch (caught) {
@@ -341,15 +295,6 @@ export function PairingCard({
       <Text style={ui.footnote}>
         {t('pages-onboarding:index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se')}
       </Text>
-
-      <SasDialog
-        mode="join"
-        sas={sasRequest?.sas ?? null}
-        inviterName={sasRequest?.inviterName ?? null}
-        inviterId={sasRequest?.inviterId ?? null}
-        onCancel={() => answerSAS(false)}
-        onConfirm={() => answerSAS(true)}
-      />
     </>
   );
   return embedded ? <View style={styles.embeddedCard}>{content}</View> : <Card>{content}</Card>;
@@ -358,7 +303,6 @@ export function PairingCard({
 export default function OnboardingPage({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const { t } = useTranslation();
   useAppPreferences();
-  const [acknowledgedSas, setAcknowledgedSas] = useState<string | null>(null);
   return (
     <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
@@ -396,24 +340,6 @@ export default function OnboardingPage({ snapshot }: { snapshot: RuntimeSnapshot
       )}
 
       <Text style={styles.version}>{t('pages-onboarding:index.necto-mobile-local-first-end-to-end-encrypted')}</Text>
-      <SasDialog
-        mode="invite"
-        sas={snapshot.pairingSas && snapshot.pairingSas !== acknowledgedSas ? snapshot.pairingSas : null}
-        candidateId={snapshot.pairingCandidateId}
-        candidateName={snapshot.pairingCandidateName}
-        onConfirm={() => {
-          if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
-        }}
-      />
-      <SasDialog
-        mode="join"
-        sas={snapshot.pendingJoinSas ?? null}
-        inviterName={snapshot.pendingJoinInviterName ?? null}
-        inviterId={snapshot.pendingJoinInviterId ?? null}
-        viaInvitation
-        onCancel={() => runtime.answerPendingJoinSas(false)}
-        onConfirm={() => runtime.answerPendingJoinSas(true)}
-      />
     </ScrollView>
   );
 }

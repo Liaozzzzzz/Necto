@@ -110,6 +110,13 @@
 | 传输进度                 | `TransferProgressStrip` / `ShareProgressBanner` / `IncomingFileProgressBanner` | 发送/接收进度与取消；操作按目标状态裁剪                                                                                  |
 | 输入控件                 | `Input` / `InputNumber` / `Select` / `Checkbox` / `Switch`                     | 统一焦点样式、可访问角色与控件高度                                                                                       |
 
+## 全局配对提示
+
+配对请求、邀请方 SAS、加入方 SAS（含页面发起配对时的确认）统一由
+`PairingPromptsProvider` 在 `Layout` 顶层渲染，页面通过 `usePairingPrompts()`
+发起加入方提示并读取邀请方 SAS 的确认状态。弹窗不随页面切换或卸载消失，不要在
+页面内再挂一份 `SasDialog` / `PairRequestDialog`。
+
 ## 使用约定
 
 1. 交互控件先查 `@/components`，不要为同一种状态再写一套 `Pressable` 样式。

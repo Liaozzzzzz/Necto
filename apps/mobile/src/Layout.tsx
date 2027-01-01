@@ -1,5 +1,5 @@
 import { useAppPreferences } from '@/preferences';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -20,11 +20,12 @@ import {
 } from '@react-navigation/native-stack';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
-import { ToastProvider, useToast, ClipboardSyncDialog, Icon, SasDialog, TransferProgressStrip } from '@/components';
+import { ToastProvider, useToast, ClipboardSyncDialog, Icon, TransferProgressStrip } from '@/components';
 import { C, createThemedStyleSheet } from '@/constants/theme';
 import { CONNECTED_TABS, type ConnectedTab } from '@/constants/tabs';
 import { ConnectedProvider, useConnectedSnapshot, useSendDraft } from '@/connected-context';
 import { useClipboardPrompt } from '@/hooks';
+import { PairingPromptsProvider } from '@/pairing-prompts';
 import { DevicesPage } from '@/pages/devices';
 import { DeviceDetailScreen } from '@/pages/devices/DeviceDetail';
 import { ContentDetailScreen, ContentPage } from '@/pages/history';
@@ -201,7 +202,9 @@ function ConnectedNavigator() {
 export function Layout({ snapshot }: { snapshot: RuntimeSnapshot }) {
   return (
     <ToastProvider>
-      <LayoutContent snapshot={snapshot} />
+      <PairingPromptsProvider snapshot={snapshot}>
+        <LayoutContent snapshot={snapshot} />
+      </PairingPromptsProvider>
     </ToastProvider>
   );
 }
@@ -210,7 +213,6 @@ function LayoutContent({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const { t } = useTranslation();
   useAppPreferences();
   const { showToast } = useToast();
-  const [acknowledgedDiscoverySas, setAcknowledgedDiscoverySas] = useState<string | null>(null);
   const seenOutcome = useRef<number | null>(null);
   const clipboardPrompt = useClipboardPrompt(snapshot, () => showToast(t('common:current-clipboard-content-synced')), {
     skipInitial: snapshot.pairingOutcome?.tone === 'success',
@@ -247,19 +249,6 @@ function LayoutContent({ snapshot }: { snapshot: RuntimeSnapshot }) {
             error={clipboardPrompt.error}
             onSync={() => void clipboardPrompt.sync()}
             onDismiss={clipboardPrompt.dismiss}
-          />
-          <SasDialog
-            mode="invite"
-            sas={
-              snapshot.pairingFromDiscovery && snapshot.pairingSas && snapshot.pairingSas !== acknowledgedDiscoverySas
-                ? snapshot.pairingSas
-                : null
-            }
-            candidateId={snapshot.pairingCandidateId}
-            candidateName={snapshot.pairingCandidateName}
-            onConfirm={() => {
-              if (snapshot.pairingSas) setAcknowledgedDiscoverySas(snapshot.pairingSas);
-            }}
           />
         </View>
       </ConnectedProvider>

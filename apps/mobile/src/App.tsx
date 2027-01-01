@@ -8,8 +8,6 @@ import { C } from '@/constants/theme';
 import { useNectoRuntime } from '@/hooks';
 import styles from '@/styles/app.styles';
 import Layout from './Layout';
-import { PairRequestDialog } from '@/components';
-import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { AppPreferencesProvider, useAppPreferences } from '@/preferences';
 
 export default function App(): React.JSX.Element {
@@ -38,11 +36,6 @@ function AppShell(): React.JSX.Element {
     >
       <StatusBar barStyle="dark-content" backgroundColor={C.bg} />
       <Layout snapshot={snapshot} />
-      <PairRequestDialog
-        request={snapshot.lanPairRequest ?? null}
-        onAccept={() => runtime.answerLanPairRequest(true)}
-        onReject={() => runtime.answerLanPairRequest(false)}
-      />
     </SafeAreaView>
   );
 }

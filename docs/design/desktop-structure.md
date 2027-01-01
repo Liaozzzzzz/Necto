@@ -15,7 +15,7 @@ apps/desktop/frontend/src/
 │   │   └── index.test.tsx
 │   ├── input/  checkbox/  tooltip/ …
 │   ├── select/  switch/           # 基础控件
-│   ├── modal/ confirm-modal/ alert-modal/
+│   ├── modal/ confirm-modal/ alert-modal/ join-sas-modal/
 │   ├── page-header/ sidebar/ app-header/ …
 │   └── icon/ …
 ├── pages/
@@ -33,7 +33,7 @@ apps/desktop/frontend/src/
 │   ├── devices/
 │   │   ├── index.tsx
 │   │   ├── utils/deviceMeta.ts
-│   │   └── components/{local-device-card,pair-dialogs,peer-list,server-panel,join-sas-modal,lan-candidates-notice}/index.tsx
+│   │   └── components/{local-device-card,pair-dialogs,peer-list,server-panel,lan-candidates-notice}/index.tsx
 │   ├── settings/
 │   │   ├── index.tsx
 │   │   ├── draft.ts
@@ -45,6 +45,13 @@ apps/desktop/frontend/src/
 ├── lib/                           # 纯函数 / bridge / format / tasks
 └── test/                          # 测试夹具
 ```
+
+## 全局配对提示
+
+配对请求、双方 SAS 核对（邀请方与加入方）由 `src/pairing-context.tsx` 的
+`PairingPromptsProvider` 在 App 顶层统一监听并渲染，页面通过
+`usePairingPrompts()` 读取待核对列表和确认状态；不要再把提示状态或
+`desktop.pendingPairings()` / `desktop.onPairingJoinSas` 监听放回设备页。
 
 ## 放置规则
 
@@ -99,7 +106,7 @@ apps/desktop/frontend/src/
   并入 `components/{button,input,checkbox,tooltip}`。
 - 页面私有组件迁移到 `pages/<page>/components/`：
   content 4 个、devices 6 个、settings 10 个；`deviceMeta.ts` 收拢到 `devices/utils/`。
-- 只被单页使用的 `FormRow`（settings）、`JoinSasModal`、`LanCandidatesNotice`（devices）从全局 components 移入对应页面。
+- 只被单页使用的 `FormRow`（settings）、`LanCandidatesNotice`（devices）从全局 components 移入对应页面；`JoinSasModal` 因配对提示全局化保留在全局 components。
 - 5 个页面入口由 `XxxPage.tsx` 改为 `pages/<page>/index.tsx`（与移动端一致）。
 - 相对 import 全部重新计算，`tsc --noEmit` 与桌面端测试保持通过。
 

@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 
 /**
  * In-app confirmation of the pairing SAS for the candidate (joining) device.
- * The DevicesPage access flows render it, so no platform-dependent native
- * message box is involved.
+ * The global pairing prompt host renders it on every page, so no
+ * platform-dependent native message box is involved.
  */
 export function JoinSasModal({
   sas,

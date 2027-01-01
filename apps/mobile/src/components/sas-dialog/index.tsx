@@ -10,8 +10,8 @@ import { useTranslation } from 'react-i18next';
 
 /**
  * The six-digit short-authentication-string prompt used on both sides of
- * pairing. The desktop renders the same dialog in JoinSasDialog and
- * DevicesPage; wording and available actions follow those two flows.
+ * pairing. The global pairing prompt host renders it on every page; wording
+ * and available actions follow the invite and join flows.
  */
 export function SasDialog({
   mode,

@@ -6,6 +6,7 @@ import { ServerSection } from '@/pages/settings/ServerSettings';
 import { nectoNative } from '@/services/native';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { ToastProvider } from '@/components';
+import { PairingPromptsProvider } from '@/pairing-prompts';
 import { visibleText } from '../test-utils/visibility';
 
 jest.setTimeout(20_000);
@@ -106,7 +107,12 @@ function serverPairingURI(): string {
 async function render(overrides: Partial<RuntimeSnapshot> = {}) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<DevicesPage snapshot={snapshot(overrides)} />);
+    const snap = snapshot(overrides);
+    renderer = ReactTestRenderer.create(
+      <PairingPromptsProvider snapshot={snap}>
+        <DevicesPage snapshot={snap} />
+      </PairingPromptsProvider>,
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -116,7 +122,12 @@ async function render(overrides: Partial<RuntimeSnapshot> = {}) {
 async function renderServer(overrides: Partial<RuntimeSnapshot> = {}) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(<ServerSection snapshot={snapshot(overrides)} onBack={() => undefined} />);
+    const snap = snapshot(overrides);
+    renderer = ReactTestRenderer.create(
+      <PairingPromptsProvider snapshot={snap}>
+        <ServerSection snapshot={snap} onBack={() => undefined} />
+      </PairingPromptsProvider>,
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -345,7 +356,9 @@ test('the device-page scan rejects server pairing codes and points to the server
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <ToastProvider>
-        <DevicesPage snapshot={snapshot()} />
+        <PairingPromptsProvider snapshot={snapshot()}>
+          <DevicesPage snapshot={snapshot()} />
+        </PairingPromptsProvider>
       </ToastProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));

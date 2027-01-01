@@ -1,11 +1,9 @@
-import { shortDeviceId } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import type { DesktopInvitation, DesktopPairRequest, DesktopPairingPending } from '@/lib/types';
+import type { DesktopInvitation, DesktopPairingPending } from '@/lib/types';
 import { buttonSecondary } from '@/lib/ui';
 import { Icon } from '@/components/icon';
 import { ConfirmModal } from '@/components/confirm-modal';
 import { AlertModal } from '@/components/alert-modal';
-import { JoinSasModal } from '@/pages/devices/components/join-sas-modal';
 import type { PendingSecurityAction } from '@/pages/devices/utils/deviceMeta';
 
 import '@/i18n';
@@ -24,17 +22,6 @@ export interface PairDialogsProps {
   securityAction: PendingSecurityAction | null;
   onCloseLocalQr: () => void;
   onLocalInvite: () => void;
-  /** 加入服务器时的 SAS 核对弹窗 */
-  joinSas: string | null;
-  joinInviterName: string | null;
-  joinViaInvitation: boolean;
-  joinConfirmBusy: boolean;
-  onAnswerJoinSas: (accept: boolean) => void;
-  /** 局域网配对请求弹窗 */
-  pairRequests: DesktopPairRequest[];
-  pairRequestBusy: boolean;
-  onAnswerPairRequest: (accept: boolean) => void;
-  onAcknowledgeSas: () => void;
   /** 安全操作确认弹窗 */
   securityBusy: boolean;
   epoch: number;
@@ -42,7 +29,7 @@ export interface PairDialogsProps {
   onCancelSecurity: () => void;
 }
 
-/** 设备与连接页的全部弹窗：本机二维码、SAS 核对、配对请求与安全确认。 */
+/** 设备与连接页私有弹窗：本机二维码与安全确认；配对提示由全局宿主渲染。 */
 export function PairDialogs({
   localQrOpen,
   invite,
@@ -55,15 +42,6 @@ export function PairDialogs({
   securityAction,
   onCloseLocalQr,
   onLocalInvite,
-  joinSas,
-  joinInviterName,
-  joinViaInvitation,
-  joinConfirmBusy,
-  onAnswerJoinSas,
-  pairRequests,
-  pairRequestBusy,
-  onAnswerPairRequest,
-  onAcknowledgeSas,
   securityBusy,
   epoch,
   onConfirmSecurity,
@@ -129,70 +107,6 @@ export function PairDialogs({
             </button>
           </div>
         </div>
-      </AlertModal>
-
-      <JoinSasModal
-        sas={joinSas}
-        inviterName={joinInviterName}
-        viaInvitation={joinViaInvitation}
-        busy={joinConfirmBusy}
-        onAnswer={onAnswerJoinSas}
-      />
-
-      <AlertModal
-        open={pairRequests.length > 0 && securityAction === null}
-        title={t('pages-devices:pair-dialogs.allow-this-device-to-start-pairing')}
-        description={
-          pairRequests[0]
-            ? t('pages-devices:pair-dialogs.wants-to-pair-with-you-over-lan-confirm-that-the-device-id-below', {
-                0: pairRequests[0].name || t('common:unnamed-device'),
-              })
-            : undefined
-        }
-        confirmLabel={t('pages-devices:pair-dialogs.allow-pairing')}
-        cancelLabel={t('pages-devices:pair-dialogs.decline')}
-        busy={pairRequestBusy}
-        dismissible={false}
-        onConfirm={() => onAnswerPairRequest(true)}
-        onCancel={() => onAnswerPairRequest(false)}
-      >
-        {pairRequests[0] && (
-          <div className="mt-4 rounded-xl border border-line bg-paper px-3 py-2.5 text-center">
-            <p className="text-caption font-semibold uppercase tracking-[0.18em] text-faint">{t('common:device-id')}</p>
-            <p className="mt-1 break-all font-mono text-caption text-ink-soft">{pairRequests[0].device_id}</p>
-          </div>
-        )}
-      </AlertModal>
-
-      <AlertModal
-        open={activeSas !== null && securityAction === null}
-        title={t('pages-devices:pair-dialogs.verify-the-code-shown-on-the-new-device')}
-        description={
-          activeSas
-            ? t('pages-devices:pair-dialogs.new-device-wants-to-join-this-device-network-make-sure-the-6-dig', {
-                0: shortDeviceId(activeSas.device_id),
-              })
-            : undefined
-        }
-        dismissible={false}
-        onConfirm={onAcknowledgeSas}
-      >
-        {activeSas && (
-          <div className="mt-5 rounded-2xl border border-line bg-paper px-4 py-5 text-center">
-            <p className="text-caption font-semibold uppercase tracking-[0.2em] text-faint">
-              {t('pages-devices:pair-dialogs.one-time-verification-code')}
-            </p>
-            <p
-              aria-label={t('common:n-6-digit-code', { 0: activeSas.sas })}
-              className="mt-2 pl-[0.26em] font-mono text-hero font-semibold leading-none tracking-[0.26em] text-vermilion"
-            >
-              {activeSas.sas}
-            </p>
-            <p className="mt-3 text-caption text-muted">
-              {t('pages-devices:pair-dialogs.the-phone-shows-the-same-numbers-if-they-match-select-confirm')}
-            </p>
-          </div>
-        )}
       </AlertModal>
 
       <ConfirmModal
