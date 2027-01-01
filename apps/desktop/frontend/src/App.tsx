@@ -381,6 +381,7 @@ export default function App() {
         />
         <main
           ref={mainRef}
+          data-scroll-root=""
           onScroll={(event) => setShowScrollTop(event.currentTarget.scrollTop > 320)}
           className="min-h-0 flex-1 overflow-y-auto px-10 py-8 [scrollbar-gutter:stable]"
         >

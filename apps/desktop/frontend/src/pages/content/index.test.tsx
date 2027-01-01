@@ -129,6 +129,8 @@ function renderPage(
   opts: {
     draft?: string;
     history?: Partial<HistoryPanelProps>;
+    /** Render inside the shell's page scroller so scrolling can be exercised. */
+    scroller?: boolean;
   } = {},
 ) {
   const onToast = vi.fn();
@@ -144,7 +146,7 @@ function renderPage(
     onQueryChange,
     ...opts.history,
   });
-  const view = render(
+  const page = (
     <ContentPage
       status={status}
       draft={opts.draft ?? ''}
@@ -152,8 +154,9 @@ function renderPage(
       onToast={onToast}
       history={history}
       refreshToken={0}
-    />,
+    />
   );
+  const view = render(opts.scroller ? <main data-scroll-root="">{page}</main> : page);
   return { ...view, onToast, onSelect, onKindFilterChange, onQueryChange, onDraftChange, history };
 }
 
@@ -178,6 +181,52 @@ describe('ContentPage', () => {
     expect(rows[1]).toContain('中间图片');
     expect(rows[2]).toContain('旧文件.bin');
     expect(rows[3]).toContain('最旧文字');
+  });
+
+  it('only mounts the timeline window when the record list is very long', async () => {
+    installContentBridge([]);
+    const events = Array.from({ length: 1000 }, (_, index) =>
+      makeEvent({
+        id: `bulk-${index}`,
+        preview: `批量记录 ${index}`,
+        received_at_ms: 1_766_000_000_000 - index * 1000,
+      }),
+    );
+    renderPage({}, events);
+
+    const timeline = await screen.findByRole('region', { name: '内容流' });
+    await waitFor(() => expect(within(timeline).getAllByRole('listitem').length).toBeGreaterThan(0));
+
+    const rows = within(timeline).getAllByRole('listitem');
+    expect(rows.length).toBeLessThan(60);
+    expect(within(timeline).getByText('批量记录 0')).toBeInTheDocument();
+  });
+
+  it('advances the timeline window when the page scroller moves', async () => {
+    installContentBridge([]);
+    const events = Array.from({ length: 500 }, (_, index) =>
+      makeEvent({
+        id: `scroll-${index}`,
+        preview: `滚动记录 ${index}`,
+        received_at_ms: 1_766_000_000_000 - index * 1000,
+      }),
+    );
+    const { container } = renderPage({}, events, { scroller: true });
+
+    const timeline = await screen.findByRole('region', { name: '内容流' });
+    await waitFor(() => expect(within(timeline).getByText('滚动记录 0')).toBeInTheDocument());
+    const scroller = container.querySelector('main');
+    expect(scroller).not.toBeNull();
+
+    await act(async () => {
+      if (scroller) {
+        scroller.scrollTop = 3000;
+        scroller.dispatchEvent(new Event('scroll'));
+      }
+    });
+
+    await waitFor(() => expect(within(timeline).getByText('滚动记录 40')).toBeInTheDocument());
+    expect(within(timeline).queryByText('滚动记录 0')).not.toBeInTheDocument();
   });
 
   it('puts the file status in a right-side summary column and keeps quick actions out of the title', async () => {

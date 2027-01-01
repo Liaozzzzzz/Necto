@@ -1,4 +1,6 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { Icon } from '@/components/icon';
 import {
   fileDeliveryCounts,
@@ -20,6 +22,29 @@ import {
 import { buttonGhost, buttonSecondary, panel } from '@/lib/ui';
 import type { ContentDetailTarget } from '@/pages/content/components/detail-panel';
 import type { FileHistoryItem, HistoryEvent } from '@/lib/types';
+
+const SCROLL_ROOT_SELECTOR = '[data-scroll-root]';
+
+/**
+ * Row height used before the browser has measured a row. Rows can wrap their
+ * two-line preview and metadata, so the real value is measured per row and
+ * only this first guess has to be close.
+ */
+const ESTIMATED_ROW_HEIGHT = 88;
+const VIRTUAL_OVERSCAN = 6;
+const INITIAL_VIEWPORT = { width: 1200, height: 900 };
+
+/**
+ * A hidden or not-yet-laid-out scroller reports a 0×0 viewport, which would
+ * make the virtualizer render no rows at all. Keep the sensible initial
+ * viewport in that case and switch to real measurements as soon as the
+ * scroller has a size.
+ */
+const observeSizedElementRect: typeof defaultObserveElementRect = (instance, callback) =>
+  defaultObserveElementRect(instance, (rect) => {
+    if (rect.height === 0 && instance.options.initialRect.height > 0) return;
+    callback(rect);
+  });
 
 export type ContentRow =
   | { key: string; ts: number; type: 'clip'; event: HistoryEvent }
@@ -68,6 +93,77 @@ export function ContentTimeline({
   onDeleteFile,
 }: ContentTimelineProps) {
   const { t: tr } = useTranslation();
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [layoutTick, setLayoutTick] = useState(0);
+
+  // <main> is the page scroller. Looking it up from the list keeps this
+  // component independent from the shell; jsdom has no scroll parent, so the
+  // document scroll box is the fallback there.
+  const getScrollElement = () =>
+    listRef.current?.closest<HTMLElement>(SCROLL_ROOT_SELECTOR) ?? (document.scrollingElement as HTMLElement | null);
+
+  const virtualizer = useVirtualizer({
+    count: timeline.length,
+    getScrollElement,
+    getItemKey: (index) => timeline[index].key,
+    estimateSize: () => ESTIMATED_ROW_HEIGHT,
+    overscan: VIRTUAL_OVERSCAN,
+    scrollMargin,
+    initialRect: INITIAL_VIEWPORT,
+    observeElementRect: observeSizedElementRect,
+    // Write row transforms and the list height straight to the DOM while
+    // scrolling. The component then only re-renders when the visible index
+    // range changes instead of on every scroll event.
+    directDomUpdates: true,
+  });
+  const measureRow = useCallback(
+    (element: HTMLLIElement | null) => {
+      // jsdom (and a zero-height placeholder row) report an empty box; do not
+      // feed that back as a real row size or the virtualizer will oscillate.
+      if (element === null || element.offsetHeight > 0) virtualizer.measureElement(element);
+    },
+    [virtualizer],
+  );
+  const setListRef = useCallback(
+    (element: HTMLUListElement | null) => {
+      listRef.current = element;
+      virtualizer.containerRef(element);
+    },
+    [virtualizer],
+  );
+
+  // The list sits below the page header, filters and timeline heading. The
+  // virtualizer measures its range in scroll-container coordinates, so the
+  // distance from the scroller's top to this list has to be supplied as
+  // scrollMargin. Filters above the list can wrap or resize, so re-measure
+  // when the filter result, row count, window or section size changes.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const scroller = getScrollElement();
+    if (!list || !scroller) return;
+    const next = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    setScrollMargin((current) => (Math.abs(current - next) < 0.5 ? current : Math.max(0, next)));
+  }, [filtering, timeline.length, viewportWidth, layoutTick]);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Filters above the list can wrap when the window or sidebar changes, and
+  // the timeline section itself resizes as rows are measured. Re-run the
+  // margin measurement whenever that section changes size.
+  useEffect(() => {
+    const section = listRef.current?.closest('section');
+    if (!section || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setLayoutTick((value) => value + 1));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section className={cn(panel, 'min-h-[480px] overflow-hidden')} aria-label={tr('pages-content-page:timeline')}>
       <div className="flex min-h-[67px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
@@ -120,8 +216,9 @@ export function ContentTimeline({
         </div>
       ) : (
         <>
-          <ul className="divide-y divide-line/60">
-            {timeline.map((row) => {
+          <ul ref={setListRef} className="relative">
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const row = timeline[virtualRow.index];
               const clipSelected =
                 row.type === 'clip' && detailTarget?.kind === 'clip' && detailTarget.id === row.event.id;
               const fileSelected =
@@ -208,8 +305,17 @@ export function ContentTimeline({
               return (
                 <li
                   key={row.key}
+                  data-index={virtualRow.index}
+                  ref={measureRow}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                  }}
                   className={cn(
-                    'group relative flex items-start gap-1 pl-1 pr-2 transition-colors',
+                    'group flex items-start gap-1 pl-1 pr-2 transition-colors',
+                    virtualRow.index < timeline.length - 1 && 'border-b border-line/60',
                     clipSelected || fileSelected ? 'bg-vermilion-soft/45' : 'hover:bg-paper',
                   )}
                 >
