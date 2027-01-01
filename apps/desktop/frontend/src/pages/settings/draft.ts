@@ -1,4 +1,4 @@
-import type { DesktopSettings } from "../../lib/types";
+import type { DesktopSettings } from "@/lib/types";
 
 export interface SettingsDraft {
   device_name: string;

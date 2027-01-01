@@ -52,11 +52,11 @@
 `variant`、`compact` 和 `loadingLabel` 已移除；分别由 `color/fill`、`size` 和
 `loadingText` 取代。
 
-页头返回按钮由 `PageHeading` 内置，页面只控制是否展示并传入返回动作和可访问名，
+页头返回按钮由 `PageHeader` 内置，页面只控制是否展示并传入返回动作和可访问名，
 不再自行拼装 `Button` 或使用 `leading` 插槽：
 
 ```tsx
-<PageHeading
+<PageHeader
   eyebrow="CONTENT · 内容详情"
   title="内容详情"
   showBack
@@ -102,25 +102,25 @@
 
 | 场景 | 复用组件 | 说明 |
 | --- | --- | --- |
-| 分组卡片 | `Panel` | 已有圆角、边框、内边距和卡片间距 |
+| 分组卡片 | `Card` | 已有圆角、边框、内边距和卡片间距 |
 | 设置项、状态项、最近记录 | `List` / `ListItem` | 统一行高、说明文字、分隔线、按压反馈和可访问角色 |
 | 开关 | `Switch` | 统一为带状态轨道和可访问 `switch` 角色 |
 | 勾选行 | `Checkbox` | 支持整行可点击、自定义内容与禁用态 |
 | 状态或分类标记 | `Tag` | 使用 `tone` / `size` / `variant`，不新建局部徽章样式 |
 | 方向 / 状态 | `DirectionTag` / `StatusBadge` | 内容列表把方向放进第二行元信息，不再使用方向胶囊；详情和任务行仍共用 `DirectionTag` 与状态词汇，不直接拼标签样式 |
 | 图标 | `Icon` | 所有图标由 [icons](../../apps/mobile/src/components/icons/index.tsx) 统一定义，使用 `name` / `size` / `color` / `active` |
-| 页头与滚动容器 | `PageHeading` / `PageScroll` | 统一标题层级、吸顶折叠和底部固定操作区 |
+| 页头与滚动容器 | `PageHeader` / `PageScroll` | 统一标题层级、吸顶折叠和底部固定操作区 |
 | 侧滑操作 | `SwipeActionRow` | 原生左滑、上图标下文字；一次只展开一行，控制操作区宽度 |
-| 空态 / 错误 / Toast | `EmptyState` / `ErrorBanner` / `AppToastProvider` | 不自行复制空态、错误条和 Toast 样式 |
+| 空态 / 错误 / Toast | `Empty` / `Alert` / `ToastProvider` | 不自行复制空态、错误条和 Toast 样式 |
 | 专用弹窗 | `ClipboardSyncDialog` / `SasDialog` / `PairRequestDialog` / `ConfirmDialog` | 基于 `Dialog` 封装业务内容与操作按钮，不重复遮罩逻辑 |
 | 传输进度 | `TransferProgressStrip` / `ShareProgressBanner` / `IncomingFileProgressBanner` | 发送/接收进度与取消；操作按目标状态裁剪 |
-| 输入控件 | `TextField` / `NumberInput` / `Select` / `Checkbox` / `Switch` | 统一焦点样式、可访问角色与控件高度 |
+| 输入控件 | `Input` / `InputNumber` / `Select` / `Checkbox` / `Switch` | 统一焦点样式、可访问角色与控件高度 |
 
 ## 使用约定
 
 1. 交互控件先查 `@/components`，不要为同一种状态再写一套 `Pressable` 样式。
 2. 文字优先使用 `ui.body`、`ui.footnote`、`ui.sectionTitle` 或 `typeScale` 中已有的层级。
-3. 一段连续的可点击项放在 `List` 中；独立卡片使用 `Panel`。
+3. 一段连续的可点击项放在 `List` 中；独立卡片使用 `Card`。
 4. 弹窗必须复用 `Dialog`，操作按钮使用 `Button`，不要复制遮罩和底部按钮样式。
 5. 样式只写业务特有布局；颜色继续从 `C` 读取，保证六套主题可切换（`PALETTES` / `THEME_OPTIONS`）。
 6. 图标统一写成 `<Icon name="…" />`；不要在页面里内联 `<Svg>`，也不要用字符或 emoji 占位。设备平台图标通过 `deviceIconName(platform)` 映射。
@@ -130,3 +130,20 @@
 - 新增通用状态先查 `@/components`；若只是单页业务布局，不要为了“统一”抽象成全局组件。
 - 组件 API 变动时同步页面、测试与本文的属性表；不要把改名/删除过程写回规范。
 - 主题切换必须通过 `C` 与 `createThemedStyleSheet`；硬编码颜色会破坏六套主题。
+
+## 组件命名映射（与桌面端/ Ant 对齐）
+
+组件名描述 UI 原语，不用 App 前缀或实现词汇：
+
+| 旧名 | 新名 | 参考 |
+| --- | --- | --- |
+| `Panel` | **`Card`** | Ant `Card` |
+| `TextField` | **`Input`** | Ant `Input` |
+| `NumberInput` | **`InputNumber`** | Ant `InputNumber` |
+| `ErrorBanner` | **`Alert`** | Ant `Alert` |
+| `EmptyState` | **`Empty`** | Ant `Empty` |
+| `PageHeading` | **`PageHeader`** | Ant `PageHeader` |
+| `AppToastProvider` / `useAppToast` | **`ToastProvider` / `useToast`** | Ant Design Mobile `Toast` |
+
+导入仍然统一走 `@/components`（例如 `import { Card, Input, Empty, Alert } from '@/components'`）。
+组件 folder 同步为 `components/{card,input,input-number,alert,empty,page-header,toast}/`。

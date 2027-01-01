@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { desktop, errorText } from "../lib/bridge";
+import { desktop, errorText } from "@/lib/bridge";
 import type {
   DesktopDelivery,
   DesktopDevice,
   HistoryDetail,
   HistoryEvent,
   ToastTone,
-} from "../lib/types";
-import type { HistoryPanelProps } from "../lib/content";
-import { t } from "../i18n";
+} from "@/lib/types";
+import type { HistoryPanelProps } from "@/lib/content";
+import { t } from "@/i18n";
 
 const HISTORY_LIMIT = 200;
 

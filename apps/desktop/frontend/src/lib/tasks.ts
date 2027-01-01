@@ -1,11 +1,11 @@
-import type { IconName } from "../components/Icon";
-import { fileOutcome } from "./content";
+import type { IconName } from "@/components/icon";
+import { fileOutcome } from "@/lib/content";
 import type {
   DeliveryOutcome,
   DesktopDelivery,
   FileHistoryItem,
   HistoryEvent,
-} from "./types";
+} from "@/lib/types";
 
 export type TaskBucket = "active" | "retrying" | "completed" | "failed" | "cancelled";
 export type TaskState = DeliveryOutcome | "receiving" | "received";

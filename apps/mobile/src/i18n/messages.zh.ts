@@ -114,7 +114,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'view-verification-code': '查看验证码',
   },
   components: {
-    'app-toast.index.dismiss': '关闭提示',
+    'toast.index.dismiss': '关闭提示',
     'clipboard-sync-dialog.index.content-was-found-in-the-clipboard-that-isnt-in-recent-history-y':
       '检测到剪贴板里有尚未出现在最近记录中的内容。同步后会发送给同一设备网络的其他设备，并保存在剪贴板记录里。',
     'clipboard-sync-dialog.index.dont-sync': '暂不同步',
@@ -126,8 +126,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'clipboard-sync-dialog.index.sync-to-other-devices': '同步到其他设备',
     'clipboard-sync-dialog.index.syncing': '正在同步…',
     'direction-tag.index.received': '接收',
-    'number-input.index.decrease': '减少{0}',
-    'number-input.index.increase': '增加{0}',
+    'input-number.index.decrease': '减少{0}',
+    'input-number.index.increase': '增加{0}',
     'pair-request-dialog.index.allow-pairing': '允许配对',
     'pair-request-dialog.index.allow-this-device-to-pair': '允许这台设备配对',
     'pair-request-dialog.index.allow-this-device-to-pair-2':

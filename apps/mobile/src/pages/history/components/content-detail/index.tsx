@@ -23,12 +23,12 @@ import {
   Button,
   ConfirmDialog,
   DirectionTag,
-  EmptyState,
-  PageHeading,
+  Empty,
+  PageHeader,
   PageScroll,
-  Panel,
+  Card,
   Tag,
-  useAppToast,
+  useToast,
 } from '@/components';
 import {ui} from '@/styles/common.styles';
 import {useClipboardHistoryActions, useHistoryImageUri} from '@/hooks';
@@ -88,7 +88,7 @@ export function ContentDetail({
   onDeleted?: () => void;
 }) {
   const {t} = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const entry = snapshot.history.find(candidate => candidate.id === entryId);
   const actions = useClipboardHistoryActions();
   const imageUri = useHistoryImageUri(entry);
@@ -108,7 +108,7 @@ export function ContentDetail({
     return (
       <PageScroll
         header={
-          <PageHeading
+          <PageHeader
             eyebrow={t('pages-history:components.content-detail.index.clipboard-clipboard-details')}
             title={t('pages-history:components.content-detail.index.clipboard-details')}
             description={t('pages-history:components.content-detail.index.view-the-full-content-and-put-it-back-on-the-system-clipboard')}
@@ -117,13 +117,13 @@ export function ContentDetail({
             backLabel={t('common:back-to-content')}
           />
         }>
-        <Panel>
-          <EmptyState
+        <Card>
+          <Empty
             icon="inbox"
             title={t('pages-history:components.content-detail.index.this-record-is-no-longer-in-clipboard-history')}
             description={t('pages-history:components.content-detail.index.it-may-have-been-deleted-or-cleared-go-back-to-clipboard-history')}
           />
-        </Panel>
+        </Card>
       </PageScroll>
     );
   }
@@ -323,7 +323,7 @@ export function ContentDetail({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-history:components.content-detail.index.clipboard-clipboard-details')}
           title={t('pages-history:components.content-detail.index.clipboard-details')}
           description={
@@ -423,7 +423,7 @@ export function ContentDetail({
           </View>
         </View>
       }>
-      <Panel testID="content-detail-content">
+      <Card testID="content-detail-content">
         <View style={styles.badgeRow}>
           <DirectionTag
             outgoing={outgoing}
@@ -451,9 +451,9 @@ export function ContentDetail({
             ? t('pages-history:components.content-detail.index.file-actions-note')
             : t('pages-history:components.content-detail.index.copy-only-writes-to-the-system-clipboard-it-does-not-paste-into')}
         </Text>
-      </Panel>
+      </Card>
 
-      <Panel testID="content-detail-info">
+      <Card testID="content-detail-info">
         <View style={styles.metaBox}>
           <MetaRow
             label={t('pages-history:components.content-detail.index.source')}
@@ -486,10 +486,10 @@ export function ContentDetail({
             />
           ) : null}
         </View>
-      </Panel>
+      </Card>
 
       {liveIncoming ? (
-        <Panel testID="content-incoming-progress">
+        <Card testID="content-incoming-progress">
           <Text style={ui.eyebrow}>
             {liveIncoming.phase === 'saving'
               ? t('components:incoming-file-progress-banner.index.saving')
@@ -558,11 +558,11 @@ export function ContentDetail({
               onPress={() => void declineLiveIncoming()}
             />
           </View>
-        </Panel>
+        </Card>
       ) : null}
 
       {outgoing && (deliveryRows.length > 0 || deliveryLabel || liveFile) ? (
-        <Panel testID="content-delivery-records">
+        <Card testID="content-delivery-records">
           <View style={styles.deliveryHeader}>
             <Text style={ui.eyebrow}>
               {t('pages-history:components.content-detail.index.delivery-records')}
@@ -739,7 +739,7 @@ export function ContentDetail({
               </View>
             </View>
           )}
-        </Panel>
+        </Card>
       ) : null}
 
       <ConfirmDialog

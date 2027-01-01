@@ -5,7 +5,7 @@ import {DevicesPage} from '@/pages/devices';
 import {ServerSection} from '@/pages/settings/ServerSettings';
 import {nectoNative} from '@/services/native';
 import type {RuntimeSnapshot} from '@/services/runtime';
-import {AppToastProvider} from '@/components';
+import {ToastProvider} from '@/components';
 import {visibleText} from '../test-utils/visibility';
 
 jest.setTimeout(20_000);
@@ -370,9 +370,9 @@ test('the device-page scan rejects server pairing codes and points to the server
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <AppToastProvider>
+      <ToastProvider>
         <DevicesPage snapshot={snapshot()} />
-      </AppToastProvider>,
+      </ToastProvider>,
     );
     await new Promise(resolve => setTimeout(resolve, 0));
   });

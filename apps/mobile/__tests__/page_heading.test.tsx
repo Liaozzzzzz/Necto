@@ -1,12 +1,12 @@
 import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {Button, PageHeading} from '@/components';
+import {Button, PageHeader} from '@/components';
 
 function renderHeading(showBack: boolean, onBack: () => void) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   act(() => {
     renderer = ReactTestRenderer.create(
-      <PageHeading
+      <PageHeader
         eyebrow="TEST · 页面"
         title="页面标题"
         description="页面说明"
@@ -20,7 +20,7 @@ function renderHeading(showBack: boolean, onBack: () => void) {
   return renderer;
 }
 
-test('PageHeading owns the compact back control', async () => {
+test('PageHeader owns the compact back control', async () => {
   const onBack = jest.fn();
   const renderer = renderHeading(true, onBack);
 
@@ -53,7 +53,7 @@ test('PageHeading owns the compact back control', async () => {
   });
 });
 
-test('PageHeading hides the built-in back control unless requested', async () => {
+test('PageHeader hides the built-in back control unless requested', async () => {
   const renderer = renderHeading(false, jest.fn());
 
   expect(renderer.root.findAllByType(Button)).toHaveLength(0);

@@ -8,12 +8,12 @@ import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {
   Button,
   ConfirmDialog,
-  EmptyState,
+  Empty,
   PageScroll,
-  PageHeading,
-  Panel,
+  PageHeader,
+  Card,
   Switch,
-  useAppToast,
+  useToast,
 } from '@/components';
 import {C} from '@/constants/theme';
 import {useConnectedSnapshot} from '@/connected-context';
@@ -84,7 +84,7 @@ export function DeviceDetail({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [removeMode, setRemoveMode] = useState<'server' | 'local' | null>(null);
   const [removing, setRemoving] = useState(false);
   const id = deviceId.toLowerCase();
@@ -100,7 +100,7 @@ export function DeviceDetail({
     return (
       <PageScroll
         header={
-          <PageHeading
+          <PageHeader
             eyebrow={t('pages-devices:device-detail.devices-device-details')}
             title={t('pages-devices:device-detail.device-details')}
             description={t('pages-devices:device-detail.view-this-devices-status-info-and-sync-statistics')}
@@ -109,13 +109,13 @@ export function DeviceDetail({
             backLabel={t('pages-devices:device-detail.back-to-device-list')}
           />
         }>
-        <Panel>
-          <EmptyState
+        <Card>
+          <Empty
             icon="inbox"
             title={t('pages-devices:device-detail.this-device-is-no-longer-in-the-device-list')}
             description={t('pages-devices:device-detail.it-may-have-been-removed-from-the-device-network-go-back-to-the')}
           />
-        </Panel>
+        </Card>
       </PageScroll>
     );
   }
@@ -226,7 +226,7 @@ export function DeviceDetail({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-devices:device-detail.devices-device-details')}
           title={name}
           description={t('pages-devices:device-detail.view-this-devices-status-info-and-sync-statistics')}
@@ -236,7 +236,7 @@ export function DeviceDetail({
         />
       }>
 
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-devices:device-detail.status-device-status')}</Text>
         <View style={styles.statusRow}>
           <View style={[styles.statusDot, {backgroundColor: statusColor}]} />
@@ -253,9 +253,9 @@ export function DeviceDetail({
         </Text>
         <InfoRow label={t('pages-devices:device-detail.platform')} value={platformLabel(device.platform)} />
         <InfoRow label={t('common:device-id')} value={id} mono last />
-      </Panel>
+      </Card>
 
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-devices:device-detail.sync-control-sync-controls')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-devices:device-detail.sync-with-this-device')}</Text>
         <Text style={ui.body}>
@@ -334,9 +334,9 @@ export function DeviceDetail({
             );
           })}
         </View>
-      </Panel>
+      </Card>
 
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-devices:device-detail.sync-sync-data')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-devices:device-detail.records-from-this-device')}</Text>
         <View style={styles.statGrid}>
@@ -354,7 +354,7 @@ export function DeviceDetail({
         </View>
         <Text style={ui.footnote}>
           {t('pages-devices:device-detail.stats-come-from-the-sync-history-currently-kept-on-this-device-a')}</Text>
-      </Panel>
+      </Card>
 
       {canRemoveServer ? (
         <Button

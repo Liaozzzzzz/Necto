@@ -4,7 +4,7 @@ import {ContentType} from '@necto/core-ts';
 import type {RuntimeSnapshot, SyncPermissions} from '@/services/runtime';
 import {normalizeSyncPermissions} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {Switch, useAppToast, Panel} from '@/components';
+import {Switch, useToast, Card} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -39,7 +39,7 @@ export function PermissionSection({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [permissions, setPermissions] = useState<SyncPermissions>(() =>
     normalizeSyncPermissions(snapshot.syncPermissions),
   );
@@ -75,7 +75,7 @@ export function PermissionSection({
       title={t('common:sync-permissions')}
       description={t('pages-settings:permission-settings.these-are-global-settings-applied-to-all-paired-devices-on-this')}
       onBack={onBack}>
-      <Panel>
+      <Card>
         <View style={styles.headRow}>
           <Text style={[styles.headLabel, styles.flex]}>{t('common:content-types')}</Text>
           <Text style={styles.headColumn}>{t('common:send')}</Text>
@@ -110,7 +110,7 @@ export function PermissionSection({
         })}
         <Text style={ui.footnote}>
           {t('pages-settings:permission-settings.sending-requires-this-device-to-allow-sending-and-the-other-devi')}</Text>
-      </Panel>
+      </Card>
     </SettingsSectionShell>
   );
 }

@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {useAppToast, Button, Checkbox, Panel, Select} from '@/components';
+import {useToast, Button, Checkbox, Card, Select} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -21,7 +21,7 @@ export function SyncSection({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [busy, setBusy] = useState<'pause' | 'catchup' | null>(null);
   const [pauseMinutes, setPauseMinutes] = useState(60);
   const [lanInterfaces, setLanInterfaces] = useState<LanInterfaceInfo[]>([]);
@@ -123,7 +123,7 @@ export function SyncSection({
       title={t('common:sync-lan')}
       description={t('pages-settings:sync-settings.manage-sync-switches-lan-direct-connections-and-reconnect-catch')}
       onBack={onBack}>
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-settings:sync-settings.sync-this-device-sync')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-settings:sync-settings.sync-switch')}</Text>
         <Text style={ui.body}>
@@ -167,8 +167,8 @@ export function SyncSection({
           block
           style={styles.fullButton}
         />
-      </Panel>
-      <Panel>
+      </Card>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-settings:sync-settings.lan-lan-direct')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-settings:sync-settings.lan-mode')}</Text>
         <Text style={ui.body}>
@@ -247,8 +247,8 @@ export function SyncSection({
               {t('pages-settings:sync-settings.the-checked-list-and-port-are-live-values-your-selections-are-ke')}</Text>
           </>
         ) : null}
-      </Panel>
-      <Panel>
+      </Card>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-settings:sync-settings.catch-up-reconnect-catch-up')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-settings:sync-settings.catch-up-on-missed-content')}</Text>
         <Text style={ui.body}>
@@ -266,8 +266,8 @@ export function SyncSection({
           block
           style={styles.fullButton}
         />
-      </Panel>
-      <Panel>
+      </Card>
+      <Card>
         <Text style={ui.eyebrow}>
           {t('pages-settings:sync-settings.device-list-devices')}
         </Text>
@@ -286,7 +286,7 @@ export function SyncSection({
             {t('pages-devices:index.hide-offline-devices')}
           </Text>
         </Checkbox>
-      </Panel>
+      </Card>
     </SettingsSectionShell>
   );
 }

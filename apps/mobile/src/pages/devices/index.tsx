@@ -18,13 +18,13 @@ import {
   Button,
   deviceIconName,
   Dialog,
-  ErrorBanner,
+  Alert,
   Icon,
-  Panel,
-  PageHeading,
+  Card,
+  PageHeader,
   PageScroll,
   Tag,
-  useAppToast,
+  useToast,
 } from '@/components';
 import {C} from '@/constants/theme';
 import {errorText, hexOf, platformLabel, shortId} from '@/utils';
@@ -190,7 +190,7 @@ export function DevicesPage({
 }) {
   const { t } = useTranslation();
   useAppPreferences();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
   const [qrScanning, setQrScanning] = useState(false);
@@ -322,7 +322,7 @@ export function DevicesPage({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-devices:index.devices-devices')}
           title={t('common:devices')}
           description={t('pages-devices:index.manage-this-device-lan-devices-and-server-connections')}
@@ -337,7 +337,7 @@ export function DevicesPage({
           }
         />
       }>
-      <Panel>
+      <Card>
         <View style={styles.currentHead}>
           <View style={styles.deviceGlyph}>
             <Icon name="device-phone" size={24} color={C.card} />
@@ -373,9 +373,9 @@ export function DevicesPage({
             {snapshot.deviceId || '—'}
           </Text>
         </View>
-      </Panel>
+      </Card>
 
-      <Panel style={styles.peerPanel}>
+      <Card style={styles.peerPanel}>
         <View style={styles.peerHead}>
           <View style={styles.flex}>
             <Text style={ui.eyebrow}>{t('pages-devices:index.peers-device-list')}</Text>
@@ -424,10 +424,10 @@ export function DevicesPage({
             );
           })
         )}
-      </Panel>
+      </Card>
 
       {lanSupported ? (
-        <Panel>
+        <Card>
           <View style={styles.lanHead}>
             <View style={styles.flex}>
               <Text style={ui.eyebrow}>{t('pages-devices:index.nearby-nearby-devices')}</Text>
@@ -442,7 +442,7 @@ export function DevicesPage({
           </View>
           <Text style={ui.body}>
             {t('pages-devices:index.this-lists-nearby-devices-with-necto-open-on-the-same-wi-fi-tap')}</Text>
-          {lanError ? <ErrorBanner message={lanError} /> : null}
+          {lanError ? <Alert message={lanError} /> : null}
           {lanDevices === null ? (
             <View style={styles.lanEmpty}>
               <Text style={styles.lanEmptyTitle}>
@@ -522,10 +522,10 @@ export function DevicesPage({
               {t('pages-devices:index.last-scan')}{new Date(lanScannedAt).toLocaleTimeString()} {t('pages-devices:index.found-now')}{' '}
               {lanDevices?.length ?? 0} {t('pages-devices:index.unit-devices')}</Text>
           ) : null}
-        </Panel>
+        </Card>
       ) : null}
 
-      <Panel>
+      <Card>
         <View style={styles.serverHead}>
           <View style={styles.flex}>
             <Text style={ui.eyebrow}>{t('pages-devices:index.server-server-connection')}</Text>
@@ -555,7 +555,7 @@ export function DevicesPage({
             {serverStatus.hint}
           </Text>
         </View>
-      </Panel>
+      </Card>
 
       <SasDialog
         mode="join"
@@ -674,7 +674,7 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
         description={t(
           'pages-devices:index.open-necto-on-another-device-tap-scan-in-the-top-right-and-scan',
         )}>
-        {error ? <ErrorBanner message={error} /> : null}
+        {error ? <Alert message={error} /> : null}
         <View style={styles.qrStage} testID="local-qr-stage">
           {busy || !invite ? (
             <Text style={styles.qrModalStatus} role="status">

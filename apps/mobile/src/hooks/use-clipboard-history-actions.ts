@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {shareLocalFile} from '@/services/share';
-import {useAppToast} from '@/components';
+import {useToast} from '@/components';
 import type {HistoryEntry} from '@/services/serialization';
 import {errorText} from '@/utils';
 import { t } from '@/i18n';
@@ -24,7 +24,7 @@ export interface ClipboardHistoryActions {
  * duplicating the runtime calls.
  */
 export function useClipboardHistoryActions(): ClipboardHistoryActions {
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
   const copyEntry = async (entry: HistoryEntry): Promise<boolean> => {

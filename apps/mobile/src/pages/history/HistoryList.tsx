@@ -6,14 +6,14 @@ import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {
   Button,
   ConfirmDialog,
-  EmptyState,
+  Empty,
   Icon,
   ListItem,
-  PageHeading,
+  PageHeader,
   PageScroll,
-  Panel,
-  TextField,
-  useAppToast,
+  Card,
+  Input,
+  useToast,
 } from '@/components';
 import {useClipboardHistoryActions} from '@/hooks';
 import {
@@ -73,7 +73,7 @@ export function HistoryListPage({
   onOpenTasks?: () => void;
 }) {
   const {t} = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [category, setCategory] = useState<ContentFilter>('all');
   const [query, setQuery] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
@@ -199,7 +199,7 @@ export function HistoryListPage({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('common:content-content')}
           title={t('common:content')}
           description={t('pages-history:content-list.description')}
@@ -227,7 +227,7 @@ export function HistoryListPage({
         />
       }>
       {onOpenTasks ? (
-        <Panel style={styles.taskEntryPanel}>
+        <Card style={styles.taskEntryPanel}>
           <ListItem
             testID="content-open-task-manager"
             title={t('pages-history:content-list.task-manager')}
@@ -244,11 +244,11 @@ export function HistoryListPage({
             accessibilityLabel={t('pages-history:content-list.open-task-manager')}
             onPress={onOpenTasks}
           />
-        </Panel>
+        </Card>
       ) : null}
       <View style={styles.toolbar} testID="content-search-toolbar">
         <View style={styles.searchWrap}>
-          <TextField
+          <Input
             style={styles.search}
             value={query}
             onChangeText={value => {
@@ -355,9 +355,9 @@ export function HistoryListPage({
         })}
       </ScrollView>
 
-      <Panel style={styles.listPanel}>
+      <Card style={styles.listPanel}>
         {filtered.length === 0 ? (
-          <EmptyState
+          <Empty
             icon={filtering ? 'search' : 'inbox'}
             title={
               entries.length === 0
@@ -406,7 +406,7 @@ export function HistoryListPage({
             </View>
           ))
         )}
-      </Panel>
+      </Card>
 
       <View style={styles.clearRow}>
         <Button

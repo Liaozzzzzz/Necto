@@ -24,8 +24,8 @@ import type {
   HistoryQuery,
   SettingsUpdate,
   SpoolReport,
-} from "./types";
-import { t } from "../i18n";
+} from "@/lib/types";
+import { t } from "@/i18n";
 
 type Unsubscribe = () => void;
 

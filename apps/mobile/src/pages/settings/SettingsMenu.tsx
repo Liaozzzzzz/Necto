@@ -10,7 +10,7 @@ import {
   type IconName,
   List,
   ListItem,
-  PageHeading,
+  PageHeader,
   PageScroll,
   Tag,
 } from '@/components';
@@ -181,7 +181,7 @@ export function SettingsMenu({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-settings:settings-menu.settings-settings')}
           title={t('common:settings')}
           description={t('pages-settings:settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen')}

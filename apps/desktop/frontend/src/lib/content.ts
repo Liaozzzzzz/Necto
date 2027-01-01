@@ -1,11 +1,11 @@
-import { t } from "../i18n";
+import { t } from "@/i18n";
 import type {
   DeliveryOutcome,
   DesktopDelivery,
   FileHistoryItem,
   HistoryDetail,
   HistoryEvent,
-} from "./types";
+} from "@/lib/types";
 
 export const CONTENT_TYPES = [
   { key: "text", label: "common:text", detailKey: "text", mask: 1 << 0 },

@@ -6,7 +6,7 @@ import {
   kindLabel,
   platformLabel,
   shortDeviceId,
-} from "./format";
+} from "@/lib/format";
 
 describe("desktop formatting helpers", () => {
   const now = new Date(2026, 11, 18, 12, 0, 0).getTime();

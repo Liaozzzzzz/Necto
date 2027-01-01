@@ -8,7 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import { DEFAULT_LOCALE, isLocale, setActiveLocale, type Locale } from "./i18n";
+import { DEFAULT_LOCALE, isLocale, setActiveLocale, type Locale } from "@/i18n";
 
 /**
  * Desktop appearance + language preferences. These are device-local UI

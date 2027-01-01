@@ -2,7 +2,7 @@ import React from 'react';
 import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {useAppToast, Button, Panel} from '@/components';
+import {useToast, Button, Card} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -19,7 +19,7 @@ export function BatterySection({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const openBatterySettings = async () => {
     try {
       await runtime.openBatterySettings();
@@ -34,7 +34,7 @@ export function BatterySection({
       title={t('common:background-operation')}
       description={t('pages-settings:battery-settings.ignoring-battery-optimization-reduces-the-chance-of-being-suspen')}
       onBack={onBack}>
-      <Panel>
+      <Card>
         <View style={[ui.rowBetween, styles.permissionRow]}>
           <View style={styles.flex}>
             <Text style={styles.permissionLabel}>{t('pages-settings:battery-settings.battery-optimization')}</Text>
@@ -54,7 +54,7 @@ export function BatterySection({
         </View>
         <Text style={ui.footnote}>
           {t('pages-settings:battery-settings.even-if-the-system-suspends-it-the-server-keeps-text-and-files-s')}</Text>
-      </Panel>
+      </Card>
     </SettingsSectionShell>
   );
 }

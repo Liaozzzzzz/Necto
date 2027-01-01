@@ -21,8 +21,8 @@ import {
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {
-  AppToastProvider,
-  useAppToast,
+  ToastProvider,
+  useToast,
   ClipboardSyncDialog,
   Icon,
   SasDialog,
@@ -235,16 +235,16 @@ function ConnectedNavigator() {
  */
 export function Layout({snapshot}: {snapshot: RuntimeSnapshot}) {
   return (
-    <AppToastProvider>
+    <ToastProvider>
       <LayoutContent snapshot={snapshot} />
-    </AppToastProvider>
+    </ToastProvider>
   );
 }
 
 function LayoutContent({snapshot}: {snapshot: RuntimeSnapshot}) {
   const { t } = useTranslation();
   useAppPreferences();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [acknowledgedDiscoverySas, setAcknowledgedDiscoverySas] = useState<
     string | null
   >(null);

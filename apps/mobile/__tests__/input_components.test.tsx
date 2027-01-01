@@ -1,14 +1,14 @@
 import React, {useState} from 'react';
 import {StyleSheet, TextInput} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
-import {NumberInput, TextField} from '@/components';
+import {InputNumber, Input} from '@/components';
 import {C} from '@/constants/theme';
 
-test('TextField swaps to the desktop-style focus border on focus and blur', async () => {
+test('Input swaps to the desktop-style focus border on focus and blur', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <TextField accessibilityLabel="设备名称" value="书房电脑" />,
+      <Input accessibilityLabel="设备名称" value="书房电脑" />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -29,12 +29,12 @@ test('TextField swaps to the desktop-style focus border on focus and blur', asyn
   });
 });
 
-test('NumberInput steppers clamp to min and max like the desktop control', async () => {
+test('InputNumber steppers clamp to min and max like the desktop control', async () => {
   const onChange = jest.fn();
   function Harness() {
     const [value, setValue] = useState(2);
     return (
-      <NumberInput
+      <InputNumber
         label="同时接收的文件数量"
         value={value}
         min={0}

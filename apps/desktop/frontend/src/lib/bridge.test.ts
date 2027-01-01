@@ -1,5 +1,5 @@
-import { desktop, errorText, hasDesktopBridge } from "./bridge";
-import type { DesktopStatus, HistoryEvent } from "./types";
+import { desktop, errorText, hasDesktopBridge } from "@/lib/bridge";
+import type { DesktopStatus, HistoryEvent } from "@/lib/types";
 
 const statusFixture = {
   version: "0.1.0-dev",

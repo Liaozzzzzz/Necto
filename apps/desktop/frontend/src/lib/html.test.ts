@@ -1,4 +1,4 @@
-import { formatHtmlSource } from "./html";
+import { formatHtmlSource } from "@/lib/html";
 
 describe("formatHtmlSource", () => {
   it("indents nested markup while keeping inline content together", () => {

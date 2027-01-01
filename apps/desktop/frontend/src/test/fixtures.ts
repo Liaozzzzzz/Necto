@@ -5,7 +5,7 @@ import type {
   FileHistoryResult,
   HistoryDetail,
   HistoryEvent,
-} from "../lib/types";
+} from "@/lib/types";
 
 export function makeStatus(overrides: Partial<DesktopStatus> = {}): DesktopStatus {
   const status: DesktopStatus = {

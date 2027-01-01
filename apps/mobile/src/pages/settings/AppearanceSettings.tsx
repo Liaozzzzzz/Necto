@@ -8,7 +8,7 @@ import {
 } from '@/constants/theme';
 import { LOCALES, type Locale } from '@/i18n';
 import {useAppPreferences} from '@/preferences';
-import {Icon, Panel} from '@/components';
+import {Icon, Card} from '@/components';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
 import styles from './AppearanceSettings.styles';
@@ -101,7 +101,7 @@ export function AppearanceSection({onBack}: {onBack: () => void}) {
       title={t('common:appearance-language')}
       description={t('pages-settings:appearance-settings.theme-and-language-are-saved-only-on-this-device-and-take-effect')}
       onBack={onBack}>
-      <Panel>
+      <Card>
         <View style={styles.block}>
           <View style={styles.blockHeader}>
             <Text style={styles.blockTitle}>{t('pages-settings:appearance-settings.theme')}</Text>
@@ -139,7 +139,7 @@ export function AppearanceSection({onBack}: {onBack: () => void}) {
             {theme: themeLabel, locale: localeLabel},
           )}
         </Text>
-      </Panel>
+      </Card>
     </SettingsSectionShell>
   );
 }

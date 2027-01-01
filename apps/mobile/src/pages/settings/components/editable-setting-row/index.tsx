@@ -26,7 +26,7 @@ export function EditableSettingRow({
   value: string;
   onPress: () => void;
   divider?: boolean;
-  /** Drop the horizontal list padding when the row sits in a Panel. */
+  /** Drop the horizontal list padding when the row sits in a Card. */
   flush?: boolean;
 }) {
   const {t} = useTranslation();

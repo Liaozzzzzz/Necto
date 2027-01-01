@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
-import { AppPreferencesProvider, DEFAULT_PREFERENCES, loadPreferences } from "./preferences";
-import { setActiveLocale, translate } from "./i18n";
-import { SettingsPage } from "./pages/settings/SettingsPage";
-import { makeSettings } from "./test/fixtures";
+import { AppPreferencesProvider, DEFAULT_PREFERENCES, loadPreferences } from "@/preferences";
+import { setActiveLocale, translate } from "@/i18n";
+import { SettingsPage } from "@/pages/settings";
+import { makeSettings } from "@/test/fixtures";
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import App from "./App";
-import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "./test/fixtures";
-import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "./lib/types";
+import App from "@/App";
+import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "@/test/fixtures";
+import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "@/lib/types";
 
 const REMOTE_ORIGIN = "fedcba9876543210fedcba9876543210";
 
@@ -96,7 +96,7 @@ function installFakeWails(options: {
     summary: { sent: 1, received: 0, active: 0, failed: 0 },
   }));
   const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
-  const GetPendingNotifications = vi.fn(async () => [] as import("./lib/types").DesktopNotification[]);
+  const GetPendingNotifications = vi.fn(async () => [] as import("@/lib/types").DesktopNotification[]);
   const ReplyNotification = vi.fn(async () => true);
   const GetDevices = vi.fn(async () => {
     const localId = currentStatus.device_id;

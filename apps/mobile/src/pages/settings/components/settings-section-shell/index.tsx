@@ -1,6 +1,6 @@
 import {t} from '@/i18n';
 import React, {type PropsWithChildren} from 'react';
-import {PageHeading, PageScroll, Panel} from '@/components';
+import {PageHeader, PageScroll, Card} from '@/components';
 
 /** Shared back header for the settings sub-pages opened from the menu. */
 export function SettingsSectionShell({
@@ -24,7 +24,7 @@ export function SettingsSectionShell({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={eyebrow}
           title={title}
           description={description}
@@ -34,7 +34,7 @@ export function SettingsSectionShell({
         />
       }>
       {card ? (
-        <Panel testID="settings-section-card">{children}</Panel>
+        <Card testID="settings-section-card">{children}</Card>
       ) : (
         children
       )}

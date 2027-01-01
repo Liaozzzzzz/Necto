@@ -10,11 +10,11 @@ import {
 import {parsePairingURI, type PairingPeerInfo} from '@necto/core-ts';
 import {
   Button,
-  ErrorBanner,
-  Panel,
+  Alert,
+  Card,
   SasDialog,
   StatusBadge,
-  TextField,
+  Input,
 } from '@/components';
 import {C} from '@/constants/theme';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
@@ -124,7 +124,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
   };
 
   return (
-    <Panel>
+    <Card>
       <Text style={ui.eyebrow}>{t('pages-onboarding:index.lan-lan-pairing')}</Text>
       <Text style={ui.sectionTitle}>{t('pages-onboarding:index.scan-for-nearby-devices-to-pair-over-lan')}</Text>
       <Text style={ui.body}>
@@ -148,7 +148,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
             />
           </View>
           {lanError ? (
-            <ErrorBanner message={lanError} />
+            <Alert message={lanError} />
           ) : null}
           {lanDevices === null ? (
             <Text style={styles.lanEmpty}>
@@ -195,7 +195,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
         onCancel={() => answerSAS(false)}
         onConfirm={() => answerSAS(true)}
       />
-    </Panel>
+    </Card>
   );
 }
 
@@ -312,7 +312,7 @@ export function PairingCard({
       <Text style={ui.sectionTitle}>{t('common:server-remote-access')}</Text>
       <Text style={ui.body}>
         {t('pages-onboarding:index.joining-a-server-device-network-requires-a-pairing-code-generate')}</Text>
-      <TextField
+      <Input
         accessibilityLabel={t('pages-onboarding:index.pairing-code')}
         style={styles.mono}
         value={uri}
@@ -324,7 +324,7 @@ export function PairingCard({
         multiline
       />
       {error ? (
-        <ErrorBanner message={error} />
+        <Alert message={error} />
       ) : null}
       <View style={styles.row}>
         {showScan ? (
@@ -372,7 +372,7 @@ export function PairingCard({
   return embedded ? (
     <View style={styles.embeddedCard}>{content}</View>
   ) : (
-    <Panel>{content}</Panel>
+    <Card>{content}</Card>
   );
 }
 
@@ -406,16 +406,16 @@ export default function OnboardingPage({
       ) : (
         <>
           {snapshot.phase === 'error' ? (
-            <Panel>
+            <Card>
               <Text style={ui.sectionTitle}>{t('pages-onboarding:index.initialization-failed')}</Text>
-              <ErrorBanner message={snapshot.error || t('pages-onboarding:index.unknown-error')} />
-            </Panel>
+              <Alert message={snapshot.error || t('pages-onboarding:index.unknown-error')} />
+            </Card>
           ) : null}
           {snapshot.revoked ? (
-            <Panel>
+            <Card>
               <Text style={ui.sectionTitle}>{t('pages-onboarding:index.this-device-has-been-removed')}</Text>
-              <ErrorBanner message={t('common:this-phone-was-removed-from-the-device-network-and-its-server-co')} />
-            </Panel>
+              <Alert message={t('common:this-phone-was-removed-from-the-device-network-and-its-server-co')} />
+            </Card>
           ) : null}
           <LanPairingCard onPaired={() => undefined} />
           <PairingCard onPaired={() => undefined} />

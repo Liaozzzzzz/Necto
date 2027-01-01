@@ -6,12 +6,12 @@ import {nectoNative} from '@/services/native';
 import {
   Button,
   ConfirmDialog,
-  ErrorBanner,
-  Panel,
+  Alert,
+  Card,
   SasDialog,
   Select,
   StatusBadge,
-  useAppToast,
+  useToast,
 } from '@/components';
 import {C} from '@/constants/theme';
 import {errorText, shortId} from '@/utils';
@@ -46,7 +46,7 @@ export function ServerSection({
   backLabel?: string;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmLeaveShared, setConfirmLeaveShared] = useState(false);
@@ -136,7 +136,7 @@ export function ServerSection({
         </>
       ) : (
         <>
-          <Panel>
+          <Card>
             <View style={ui.rowBetween}>
               <View style={styles.flex}>
                 <Text style={ui.eyebrow}>{t('pages-settings:server-settings.server-remote-server-access')}</Text>
@@ -145,8 +145,8 @@ export function ServerSection({
               <StatusBadge snapshot={snapshot} />
             </View>
 
-            {snapshot.error ? <ErrorBanner message={snapshot.error} /> : null}
-            {error ? <ErrorBanner message={error} /> : null}
+            {snapshot.error ? <Alert message={snapshot.error} /> : null}
+            {error ? <Alert message={error} /> : null}
             {snapshot.phase === 'paused' ? (
               <Text style={ui.footnote}>
                 {t('pages-settings:server-settings.sync-is-paused-resume-sync-in-overview-first')}</Text>
@@ -168,11 +168,11 @@ export function ServerSection({
               block
               style={styles.fullButton}
             />
-          </Panel>
+          </Card>
 
           <AddDevicePanel snapshot={snapshot} />
 
-          <Panel>
+          <Card>
             <Text style={ui.eyebrow}>{t('pages-settings:server-settings.reconnect-auto-reconnect')}</Text>
             <Text style={ui.sectionTitle}>{t('pages-settings:server-settings.offline-reconnect')}</Text>
             <Text style={ui.body}>
@@ -212,7 +212,7 @@ export function ServerSection({
                 />
               </View>
             )}
-          </Panel>
+          </Card>
 
           <ConfirmDialog
             visible={confirmLeaveShared}
@@ -321,7 +321,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
   };
 
   return (
-    <Panel>
+    <Card>
       <Text style={ui.eyebrow}>{t('pages-settings:server-settings.server-server-device-management')}</Text>
       <Text style={ui.sectionTitle}>{t('pages-settings:server-settings.server-device-management')}</Text>
       <Text style={ui.body}>
@@ -333,7 +333,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
             : t('pages-settings:server-settings.connect-to-the-server-to-generate-a-server-invite-local-use-is-u')}
         </Text>
       ) : null}
-      {error ? <ErrorBanner message={error} /> : null}
+      {error ? <Alert message={error} /> : null}
       <Button
         label={invite ? t('pages-settings:server-settings.regenerate-pairing-code') : busy ? t('common:generating') : t('pages-settings:server-settings.generate-pairing-code')}
         onPress={() => void create()}
@@ -405,7 +405,7 @@ function AddDevicePanel({snapshot}: {snapshot: RuntimeSnapshot}) {
           if (snapshot.pairingSas) setAcknowledgedSas(snapshot.pairingSas);
         }}
       />
-    </Panel>
+    </Card>
   );
 }
 

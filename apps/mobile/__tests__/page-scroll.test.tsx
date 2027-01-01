@@ -1,7 +1,7 @@
 import React from 'react';
 import {Animated, ScrollView, StyleSheet, Text} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
-import {PageHeading, PageScroll} from '@/components';
+import {PageHeader, PageScroll} from '@/components';
 
 type Renderer = ReactTestRenderer.ReactTestRenderer;
 type HeaderVariant = 'expanded' | 'compact';
@@ -20,7 +20,7 @@ function pageElement(collapseHeader = true) {
     <PageScroll
       collapseHeader={collapseHeader}
       header={
-        <PageHeading
+        <PageHeader
           eyebrow="TEST · 页面"
           title="页面标题"
           description="页面说明"
@@ -130,8 +130,8 @@ async function measureHeaders(page: Page, expanded = 120, compact = 40) {
 test('the page header shares the ScrollView and stays pinned at its top', () => {
   const page = render();
   const scroll = page.renderer.root.findByType(ScrollView);
-  expect(page.renderer.root.findAllByType(PageHeading)).toHaveLength(2);
-  expect(scroll.findAllByType(PageHeading)).toHaveLength(2);
+  expect(page.renderer.root.findAllByType(PageHeader)).toHaveLength(2);
+  expect(scroll.findAllByType(PageHeader)).toHaveLength(2);
   expect(scroll.props.stickyHeaderIndices).toEqual([0]);
 });
 
@@ -227,7 +227,7 @@ test('collapsing uses the native scroll mapping and removes the footer step', as
 test('a page can opt out of collapsing its header', async () => {
   const page = render(false);
   await scrollTo(page, 200);
-  expect(page.renderer.root.findAllByType(PageHeading)).toHaveLength(1);
+  expect(page.renderer.root.findAllByType(PageHeader)).toHaveLength(1);
   expect(
     page.renderer.root.findAll(
       node => node.props.testID === 'page-header-expanded',
@@ -259,7 +259,7 @@ test('remeasuring the header updates the scroll mapping without restarting', asy
 test('both header variants stay mounted and hidden layers are inert', async () => {
   const page = render();
   await measureHeaders(page);
-  expect(page.renderer.root.findAllByType(PageHeading)).toHaveLength(2);
+  expect(page.renderer.root.findAllByType(PageHeader)).toHaveLength(2);
 
   await scrollTo(page, 80);
   expect(

@@ -8,11 +8,11 @@ import {useAppPreferences} from '@/preferences';
 import type {RootStackParamList} from '@/types';
 import {
   DirectionTag,
-  EmptyState,
+  Empty,
   Icon,
-  PageHeading,
+  PageHeader,
   PageScroll,
-  Panel,
+  Card,
   Tag,
   type IconName,
   type TagTone,
@@ -232,7 +232,7 @@ export function SyncTasksPage({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-tasks:index.eyebrow')}
           title={t('pages-tasks:index.title')}
           description={t('pages-tasks:index.description')}
@@ -278,19 +278,19 @@ export function SyncTasksPage({
           })}
         </Text>
         {visible.length === 0 ? (
-          <Panel>
-            <EmptyState
+          <Card>
+            <Empty
               icon="sync"
               title={t('pages-tasks:index.no-tasks')}
               description={t('pages-tasks:index.no-tasks-description')}
             />
-          </Panel>
+          </Card>
         ) : (
-          <Panel style={styles.listPanel}>
+          <Card style={styles.listPanel}>
             {visible.map((task, index) => (
               <TaskRow key={task.key} task={task} t={t} first={index === 0} />
             ))}
-          </Panel>
+          </Card>
         )}
       </View>
     </PageScroll>

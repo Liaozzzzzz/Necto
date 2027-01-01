@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {Text} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {Button, Dialog, TextField, useAppToast} from '@/components';
+import {Button, Dialog, Input, useToast} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {InfoRow} from '@/pages/settings/components/info-row';
@@ -21,7 +21,7 @@ export function DeviceSection({
   onBack: () => void;
 }) {
   const {t} = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(snapshot.deviceName);
   const [saving, setSaving] = useState(false);
@@ -114,7 +114,7 @@ export function DeviceSection({
             />
           </>
         }>
-        <TextField
+        <Input
           accessibilityLabel={t('pages-settings:device-settings.device-name')}
           value={draft}
           onChangeText={setDraft}

@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {Button, List, useAppToast} from '@/components';
+import {Button, List, useToast} from '@/components';
 import {errorText, formatBytes} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -33,7 +33,7 @@ export function LimitsSection({
   onBack: () => void;
 }) {
   const {t} = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [editing, setEditing] = useState<LimitEditor | null>(null);
   const [busy, setBusy] = useState(false);
   const [cleaning, setCleaning] = useState(false);

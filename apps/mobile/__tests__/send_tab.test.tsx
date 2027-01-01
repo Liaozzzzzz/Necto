@@ -2,7 +2,7 @@ import React from 'react';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {SendPage} from '@/pages/send';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {AppToastProvider} from '@/components';
+import {ToastProvider} from '@/components';
 import type {RuntimeSnapshot} from '@/services/runtime';
 
 function snapshot(): RuntimeSnapshot {
@@ -48,13 +48,13 @@ test('the content composer sends composed text and clears the draft', async () =
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <AppToastProvider>
+      <ToastProvider>
         <SendPage
           snapshot={snapshot()}
           draft="hello phone"
           onDraftChange={onDraftChange}
         />
-      </AppToastProvider>,
+      </ToastProvider>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -80,13 +80,13 @@ test('sensitive composed text stays local and keeps the draft', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <AppToastProvider>
+      <ToastProvider>
         <SendPage
           snapshot={snapshot()}
           draft="password: hunter2"
           onDraftChange={onDraftChange}
         />
-      </AppToastProvider>,
+      </ToastProvider>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -113,13 +113,13 @@ test('send errors use the toast host instead of a top-of-page banner', async () 
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <AppToastProvider>
+      <ToastProvider>
         <SendPage
           snapshot={snapshot()}
           draft="hello phone"
           onDraftChange={jest.fn()}
         />
-      </AppToastProvider>,
+      </ToastProvider>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');

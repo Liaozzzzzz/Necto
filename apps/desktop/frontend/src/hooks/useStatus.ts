@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { desktop, errorText, hasDesktopBridge } from "../lib/bridge";
+import { desktop, errorText, hasDesktopBridge } from "@/lib/bridge";
 import type {
   DesktopSettings,
   DesktopStatus,
   HistoryEvent,
   SettingsUpdate,
   ToastTone,
-} from "../lib/types";
-import { t } from "../i18n";
+} from "@/lib/types";
+import { t } from "@/i18n";
 
 const RECENT_LIMIT = 5;
 

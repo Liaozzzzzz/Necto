@@ -2,7 +2,7 @@ import React from 'react';
 import {Text} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {useAppToast, Button, Panel} from '@/components';
+import {useToast, Button, Card} from '@/components';
 import {errorText} from '@/utils';
 import {ui} from '@/styles/common.styles';
 import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
@@ -18,7 +18,7 @@ export function NotificationsSection({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const notificationsOn = snapshot.notificationListenerEnabled === true;
   const title =
     snapshot.notificationListenerEnabled === null
@@ -41,7 +41,7 @@ export function NotificationsSection({
       title={t('common:notification-sync')}
       description={t('pages-settings:notification-settings.when-enabled-notifications-received-on-the-phone-are-encrypted-a')}
       onBack={onBack}>
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-settings:notification-settings.notify-notification-sync')}</Text>
         <Text style={ui.sectionTitle}>{title}</Text>
         <Text style={ui.body}>
@@ -50,7 +50,7 @@ export function NotificationsSection({
           label={notificationsOn ? t('pages-settings:notification-settings.manage-notification-access') : t('pages-settings:notification-settings.enable-notification-access')}
           onPress={() => void openNotificationSettings()}
         />
-      </Panel>
+      </Card>
     </SettingsSectionShell>
   );
 }

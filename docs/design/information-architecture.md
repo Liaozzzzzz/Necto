@@ -98,7 +98,7 @@
 
 | 界面 | 入口/页面 | 详情/任务 |
 | --- | --- | --- |
-| 桌面 | `apps/desktop/frontend/src/App.tsx`、`components/Sidebar.tsx`、`pages/{overview,content,folders,devices,settings}` | `pages/content/{ClipDetailPanel,FileDetailPanel,TaskManagerDialog}.tsx` |
+| 桌面 | `apps/desktop/frontend/src/App.tsx`、`components/sidebar/`、`pages/{overview,content,folders,devices,settings}/` | `pages/content/components/{detail-panel,task-manager-modal}/` |
 | Android | `apps/mobile/src/Layout.tsx`、`constants/tabs.ts`、`pages/{overview,history,devices,settings}` | `pages/history/components/content-detail/`、`pages/tasks/`、`pages/send/` |
 | 管理台 | `apps/admin/src/App.tsx`、`components/AppShell.tsx`、`pages/*` | `pages/SendPage.tsx`、`pages/QueueProgressDialog.tsx` |
 

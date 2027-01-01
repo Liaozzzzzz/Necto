@@ -8,13 +8,13 @@ import {historySourceText, errorText, formatBytes, formatWhen} from '@/utils';
 import {
   Button,
   DirectionTag,
-  EmptyState,
-  ErrorBanner,
+  Empty,
+  Alert,
   Icon,
   ListItem,
   PageScroll,
-  Panel,
-  PageHeading,
+  Card,
+  PageHeader,
   Tag,
 } from '@/components';
 import {C} from '@/constants/theme';
@@ -264,7 +264,7 @@ export function OverviewPage({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-overview:index.overview-overview')}
           title={t('common:overview')}
           description={t('pages-overview:index.local-runtime-status-capture-cadence-and-recent-records')}
@@ -322,7 +322,7 @@ export function OverviewPage({
       </View>
 
       {actionError ? (
-        <ErrorBanner message={actionError} style={styles.errorBeforeStats} />
+        <Alert message={actionError} style={styles.errorBeforeStats} />
       ) : null}
 
       <View style={styles.dataGrid}>
@@ -346,7 +346,7 @@ export function OverviewPage({
         />
       </View>
 
-      <Panel style={styles.pulsePanel}>
+      <Card style={styles.pulsePanel}>
         <View style={styles.panelHead}>
           <View>
             <Text style={ui.eyebrow}>{t('pages-overview:index.rhythm-capture-rhythm')}</Text>
@@ -402,9 +402,9 @@ export function OverviewPage({
           <Text style={styles.chartEmptyHint}>
             {t('pages-overview:index.once-you-receive-or-send-content-daily-capture-counts-will-appea')}</Text>
         ) : null}
-      </Panel>
+      </Card>
 
-      <Panel style={styles.runtimePanel}>
+      <Card style={styles.runtimePanel}>
         <View style={styles.panelHead}>
           <View>
             <Text style={ui.eyebrow}>{t('pages-overview:index.runtime-runtime-info')}</Text>
@@ -441,9 +441,9 @@ export function OverviewPage({
             last
           />
         </View>
-      </Panel>
+      </Card>
 
-      <Panel style={styles.recentPanel}>
+      <Card style={styles.recentPanel}>
         <View style={styles.recentHead}>
           <View style={styles.recentHeadCopy}>
             <Text style={ui.eyebrow}>{t('pages-overview:index.recent-recent')}</Text>
@@ -462,7 +462,7 @@ export function OverviewPage({
           </View>
         </View>
         {recent.length === 0 ? (
-          <EmptyState
+          <Empty
             icon="inbox"
             title={t('pages-overview:index.no-records-yet')}
             description={t('pages-overview:index.once-you-receive-or-send-content-recent-records-will-appear-here')}
@@ -478,7 +478,7 @@ export function OverviewPage({
             />
           ))
         )}
-      </Panel>
+      </Card>
     </PageScroll>
   );
 }

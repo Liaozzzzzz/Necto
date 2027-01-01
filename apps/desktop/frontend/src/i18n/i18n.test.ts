@@ -6,7 +6,7 @@ import {
   setActiveLocale,
   t,
   translate,
-} from "./index";
+} from "@/i18n";
 
 afterEach(() => setActiveLocale(DEFAULT_LOCALE));
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { desktop } from "../lib/bridge";
-import { fileIsInFlight } from "../lib/content";
-import type { FileHistoryItem } from "../lib/types";
+import { desktop } from "@/lib/bridge";
+import { fileIsInFlight } from "@/lib/content";
+import type { FileHistoryItem } from "@/lib/types";
 
 /** The in-flight file transfers shown by the global bottom-right progress dock. */
 export function useActiveTransfers(enabled: boolean): FileHistoryItem[] {

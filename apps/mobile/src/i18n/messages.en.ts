@@ -115,7 +115,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'view-verification-code': 'View verification code',
   },
   components: {
-    'app-toast.index.dismiss': 'Dismiss',
+    'toast.index.dismiss': 'Dismiss',
     'clipboard-sync-dialog.index.content-was-found-in-the-clipboard-that-isnt-in-recent-history-y':
       "Content was found in the clipboard that isn't in recent history yet. Once synced, it will be sent to other devices in the same device network and saved in clipboard history.",
     'clipboard-sync-dialog.index.dont-sync': "Don't sync",
@@ -129,8 +129,8 @@ export const enResources: Record<string, Record<string, string>> = {
       'Sync to other devices',
     'clipboard-sync-dialog.index.syncing': 'Syncing…',
     'direction-tag.index.received': 'Received',
-    'number-input.index.decrease': 'Decrease {0}',
-    'number-input.index.increase': 'Increase {0}',
+    'input-number.index.decrease': 'Decrease {0}',
+    'input-number.index.increase': 'Increase {0}',
     'pair-request-dialog.index.allow-pairing': 'Allow pairing',
     'pair-request-dialog.index.allow-this-device-to-pair':
       'Allow this device to pair',

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { desktop, errorText } from "../lib/bridge";
-import type { DesktopNotification, ToastTone } from "../lib/types";
-import { t } from "../i18n";
+import { desktop, errorText } from "@/lib/bridge";
+import type { DesktopNotification, ToastTone } from "@/lib/types";
+import { t } from "@/i18n";
 
 interface UseNotificationsOptions {
   bridgeMissing: boolean;

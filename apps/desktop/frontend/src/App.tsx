@@ -1,30 +1,30 @@
 import { useEffect, useRef, useState } from "react";
-import "./i18n";
+import "@/i18n";
 import { useTranslation } from "react-i18next";
-import { desktop } from "./lib/bridge";
-import { THEMES, usePreferences } from "./preferences";
-import { LOCALES } from "./i18n";
-import type { PageKey } from "./lib/types";
-import { buttonPrimary, buttonSecondary } from "./lib/ui";
-import { cn } from "./lib/cn";
-import { Icon } from "./components/Icon";
-import { NotificationCard } from "./components/NotificationCard";
-import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
-import { Sidebar } from "./components/Sidebar";
-import { Toast } from "./components/Toast";
-import { TopBar } from "./components/TopBar";
-import { WindowChromeOverlay } from "./components/WindowChrome";
-import { useNotifications } from "./hooks/useNotifications";
-import { useActiveTransfers } from "./hooks/useActiveTransfers";
-import { useHistoryData } from "./hooks/useHistoryData";
-import { useStatus } from "./hooks/useStatus";
-import { useToasts } from "./hooks/useToasts";
-import { ContentPage, type ContentCommandKind } from "./pages/content/ContentPage";
-import { TransferProgressDock } from "./components/TransferProgressDock";
-import { DevicesPage } from "./pages/devices/DevicesPage";
-import { FoldersPage } from "./pages/folders/FoldersPage";
-import { OverviewPage } from "./pages/overview/OverviewPage";
-import { SettingsPage } from "./pages/settings/SettingsPage";
+import { desktop } from "@/lib/bridge";
+import { THEMES, usePreferences } from "@/preferences";
+import { LOCALES } from "@/i18n";
+import type { PageKey } from "@/lib/types";
+import { buttonPrimary, buttonSecondary } from "@/lib/ui";
+import { cn } from "@/lib/cn";
+import { Icon } from "@/components/icon";
+import { Notification } from "@/components/notification";
+import { CommandPalette, type PaletteCommand } from "@/components/command-palette";
+import { Sidebar } from "@/components/sidebar";
+import { Message } from "@/components/message";
+import { AppHeader } from "@/components/app-header";
+import { WindowChromeOverlay } from "@/components/window-chrome";
+import { useNotifications } from "@/hooks/useNotifications";
+import { useActiveTransfers } from "@/hooks/useActiveTransfers";
+import { useHistoryData } from "@/hooks/useHistoryData";
+import { useStatus } from "@/hooks/useStatus";
+import { useToasts } from "@/hooks/useToasts";
+import { ContentPage, type ContentCommandKind } from "@/pages/content";
+import { ProgressDock } from "@/components/progress-dock";
+import { DevicesPage } from "@/pages/devices";
+import { FoldersPage } from "@/pages/folders";
+import { OverviewPage } from "@/pages/overview";
+import { SettingsPage } from "@/pages/settings";
 
 function FullScreenState({
   title,
@@ -53,8 +53,8 @@ function FullScreenState({
 
 /**
  * App shell: hook composition, page routing, full-screen error/loading
- * states, and the global Toast / notification card. Everything else lives
- * in hooks, TopBar/Sidebar and the six pages.
+ * states, and the global Message / notification card. Everything else lives
+ * in hooks, AppHeader/Sidebar and the six pages.
  */
 export default function App() {
   // react-i18next subscribes the shell to languageChanged events; the
@@ -388,7 +388,7 @@ export default function App() {
     <div className="relative z-10 flex h-full min-h-0">
       <Sidebar page={page} onNavigate={setPage} status={status} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
+        <AppHeader
           status={status}
           pauseBusy={pauseBusy}
           refreshing={refreshing}
@@ -447,7 +447,7 @@ export default function App() {
         </main>
       </div>
       {notifications.active && (
-        <NotificationCard
+        <Notification
           notification={notifications.active}
           queuedCount={notifications.queuedCount}
           draft={notifications.draft}
@@ -458,8 +458,8 @@ export default function App() {
           onDismiss={notifications.dismiss}
         />
       )}
-      <Toast toast={toast} onClose={hideToast} />
-      <TransferProgressDock items={activeTransfers} onToast={showToast} />
+      <Message toast={toast} onClose={hideToast} />
+      <ProgressDock items={activeTransfers} onToast={showToast} />
       {showScrollTop && (
         <button
           type="button"

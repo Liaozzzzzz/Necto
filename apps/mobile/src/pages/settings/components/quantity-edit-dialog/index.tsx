@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {Text, View} from 'react-native';
-import {Button, Dialog, TextField} from '@/components';
+import {Button, Dialog, Input} from '@/components';
 import styles from './styles';
 
 import '@/i18n';
@@ -117,7 +117,7 @@ export function QuantityEditDialog({
             style={[styles.field, index > 0 && styles.fieldSpacing]}>
             <Text style={styles.label}>{field.label}</Text>
             <View style={styles.inputRow}>
-              <TextField
+              <Input
                 accessibilityLabel={field.label}
                 value={drafts[field.key] ?? ''}
                 onChangeText={text =>

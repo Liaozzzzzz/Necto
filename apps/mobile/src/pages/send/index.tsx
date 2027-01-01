@@ -4,12 +4,12 @@ import {Text, View} from 'react-native';
 import type {RuntimeSnapshot} from '@/services/runtime';
 import {mobileRuntime as runtime} from '@/services/app-runtime';
 import {
-  useAppToast,
+  useToast,
   Button,
-  PageHeading,
+  PageHeader,
   PageScroll,
-  Panel,
-  TextField,
+  Card,
+  Input,
 } from '@/components';
 import {nectoNative} from '@/services/native';
 import {C} from '@/constants/theme';
@@ -33,7 +33,7 @@ export function SendPage({
 }) {
   const { t } = useTranslation();
   useAppPreferences();
-  const {showToast} = useAppToast();
+  const {showToast} = useToast();
   const [sending, setSending] = useState(false);
   const hasTarget = snapshot.paired && !snapshot.revoked;
   const canSend =
@@ -89,7 +89,7 @@ export function SendPage({
   return (
     <PageScroll
       header={
-        <PageHeading
+        <PageHeader
           eyebrow={t('pages-send:index.send-send-content')}
           title={t('common:content-to-send')}
           description={t('pages-send:index.type-text-or-share-files-from-the-share-menu-clipboard-content-s')}
@@ -98,12 +98,12 @@ export function SendPage({
           backLabel={t('common:back-to-content')}
         />
       }>
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('pages-send:index.text-send-text')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-send:index.send-text')}</Text>
         <Text style={ui.body}>
           {t('pages-send:index.sent-as-soon-as-you-type-it-sent-items-will-appear-in-clipboard')}</Text>
-        <TextField
+        <Input
           accessibilityLabel={t('pages-send:index.text-to-send')}
           style={styles.composer}
           value={draft}
@@ -139,16 +139,16 @@ export function SendPage({
             style={styles.flexButton}
           />
         </View>
-      </Panel>
+      </Card>
 
-      <Panel>
+      <Card>
         <Text style={ui.eyebrow}>{t('common:files-files')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-send:index.send-files-from-the-share-menu')}</Text>
         <Text style={ui.body}>
           {t('pages-send:index.tap-share-in-photos-files-or-another-app-and-choose-necto-to-sen')}</Text>
         <Text style={ui.footnote}>
           {t('pages-send:index.files-are-sent-over-the-encrypted-file-channel-and-added-to-file')}</Text>
-      </Panel>
+      </Card>
     </PageScroll>
   );
 }

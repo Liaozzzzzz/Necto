@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { makeFileItem } from "../test/fixtures";
-import { buildFileTasks } from "./tasks";
+import { makeFileItem } from "@/test/fixtures";
+import { buildFileTasks } from "@/lib/tasks";
 
 describe("buildFileTasks", () => {
   it("keeps independent upload progress for every multi-recipient target", () => {

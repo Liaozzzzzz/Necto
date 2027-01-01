@@ -10,8 +10,8 @@
  */
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
-import { enResources } from "./messages.en";
-import { zhResources } from "./messages.zh";
+import { enResources } from "@/i18n/messages.en";
+import { zhResources } from "@/i18n/messages.zh";
 
 export type Locale = "zh-CN" | "en-US";
 

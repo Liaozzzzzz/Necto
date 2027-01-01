@@ -1,5 +1,5 @@
-import type { DesktopDevice, DesktopDeviceAccess, DesktopDeviceRoute } from "./types";
-import { t } from "../i18n";
+import type { DesktopDevice, DesktopDeviceAccess, DesktopDeviceRoute } from "@/lib/types";
+import { t } from "@/i18n";
 
 /**
  * The durable access rows are the source of truth. Older test fixtures and

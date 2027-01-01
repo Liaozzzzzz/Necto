@@ -36,9 +36,9 @@
 
 ### 桌面端通用详情组件
 
-`pages/content/ContentDetailPanel.tsx` 是唯一的桌面对外详情组件，用 `kind: "clip" | "file"` 区分内容分支。`pages/content/ContentDetail.tsx` 只提供布局原语，不读取业务数据：
+`pages/content/components/detail-panel/index.tsx` 是唯一的桌面对外详情组件，用 `kind: "clip" | "file"` 区分内容分支。`pages/content/components/content-detail/index.tsx` 只提供布局原语，不读取业务数据：
 
-- `ContentDetailFrame`：外框与 `aria-labelledby`；头部依次是类型/时间副标题 + 工具按钮（置顶/删除/关闭）、图标 + 标题（图标与列表同源、标题最多两行、图标与标题垂直居中）、标题栏下的方向/聚合状态/置顶/敏感徽标行（`content-detail-summary`）；正文之后是主操作栏（`content-detail-actions`，`footer`）。`swatchColor` 让颜色内容沿用列表的色块。`embedded` 为抽屉模式（去掉卡片外框、填满抽屉、正文内部滚动）；`titleId` 让外层 `ModalShell` 的 `aria-labelledby` 指向标题。
+- `ContentDetailFrame`：外框与 `aria-labelledby`；头部依次是类型/时间副标题 + 工具按钮（置顶/删除/关闭）、图标 + 标题（图标与列表同源、标题最多两行、图标与标题垂直居中）、标题栏下的方向/聚合状态/置顶/敏感徽标行（`content-detail-summary`）；正文之后是主操作栏（`content-detail-actions`，`footer`）。`swatchColor` 让颜色内容沿用列表的色块。`embedded` 为抽屉模式（去掉卡片外框、填满抽屉、正文内部滚动）；`titleId` 让外层 `Modal` 的 `aria-labelledby` 指向标题。
 - `ContentDetailDirectionBadge`、`ContentDetailBadge`：方向、聚合状态（结果语义色 + 呼吸点 + `x/y` 计数）、置顶、敏感徽标；方向与聚合状态在标题栏下的徽标行展示。
 - `ContentDetailUtility`：头部的图标工具按钮（置顶/删除），带 `aria-label`/`title`，与主操作分离。
 - `DeliveryTrack`：投递总览条，每个逻辑收件人一段，按结果着色（moss 已送达 / gold 进行中 / danger 失败类终态），旁边保留精确的「已送达 x/y 位收件人」文字，不只靠颜色传达信息。
@@ -47,7 +47,7 @@
 - `ContentDetailMeta`：两列「基础信息」网格；字段为来源、大小、类型、记录时间、最近更新。若有敏感/格式提示，提示排在最顶部，基础信息在其下（而不是作为第一个节点）；提示与上下内容保持与其他分区一致的留白。
 - `ContentDetailNotice`：敏感、格式转换等附加提示。
 
-两种内容的分区标题统一为「基础信息」「内容预览」「投递状态」。预览是可选分区：剪贴板始终提供内容预览（`ClipContentPreview` 区分文本、图片、HTML、RTF、文件列表），文件有图片时复用同一分区。剪贴板 HTML 的沙箱与 CSP 约束留在预览器内，不进入通用布局。原先「放回」只写入系统剪贴板一类的说明文字不再展示。
+两种内容的分区标题统一为「基础信息」「内容预览」「投递状态」。预览是可选分区：剪贴板始终提供内容预览（`ClipPreview` 区分文本、图片、HTML、RTF、文件列表），文件有图片时复用同一分区。剪贴板 HTML 的沙箱与 CSP 约束留在预览器内，不进入通用布局。原先「放回」只写入系统剪贴板一类的说明文字不再展示。
 
 操作栏与内容分离：
 
@@ -59,7 +59,7 @@
 
 - 内容页使用更宽的页面容器（最大 1600px；其他页面仍为 1120px），为列表和内联详情同时留出空间。
 - 内联详情列宽 **640px**，列表列最小宽度 **520px**（`minmax(520px, 1fr)`），列间距 16px：容器实测宽度需 ≥ **1176px** 才并排展示。
-- 打开详情时，若测得列表+详情的容器宽不足 1176px，详情不挤压列表，而是从右侧以 **680px 抽屉**（`ModalShell placement="right"`）弹出：带遮罩、`role="dialog"` / `aria-modal`、焦点陷阱、Esc/遮罩关闭与关闭后焦点归还；列表保持全宽。窗口缩放跨过阈值时在两种形态间自动切换。
+- 打开详情时，若测得列表+详情的容器宽不足 1176px，详情不挤压列表，而是从右侧以 **680px 抽屉**（`Modal placement="right"`）弹出：带遮罩、`role="dialog"` / `aria-modal`、焦点陷阱、Esc/遮罩关闭与关闭后焦点归还；列表保持全宽。窗口缩放跨过阈值时在两种形态间自动切换。
 - 投递状态表格统一四列为 收件人 / 状态 / 时间 / 操作：表头「时间」「操作」分别对应最后变动时间与行内操作；列基准宽度为 收件人 `11rem`（已收窄）、状态 `8.5rem`、时间 `8.5rem`、操作 `3.75rem`，随表格宽度同比例放大；操作列内容与表头左对齐，无操作的行显示 `-`。
 - 顶部筛选栏始终单行（`flex-nowrap`）：搜索框使用 `flex: 1 1 200px`、`min-width: 140px`、`max-width: 430px` 自适应，时间/来源下拉可收缩并截断标签，不再换行。
 - 详情字号统一遵循 [桌面端字体规范](typography.md)：详情大标题 `text-heading` 24px、正文/字段值 `text-body` 14px、分组 eyebrow/表头/徽标/字段 label 等辅助信息 `text-caption` 12px（最小字号）。字段 label 用 `text-faint`，value 用 `text-ink`（见 [色彩规范](colors.md)）。
@@ -126,9 +126,9 @@
 
 | 能力 | 桌面端 | 移动端 |
 | --- | --- | --- |
-| 详情容器 | `pages/content/ContentDetailPanel.tsx`（单组件，`kind` 联合类型） | `pages/history/components/content-detail/index.tsx` |
-| 桌面端详情布局原语 | `pages/content/ContentDetail.tsx` | — |
-| 剪贴板内容渲染器 | `pages/content/ClipContentPreview.tsx` | 同一个内容详情页内的类型分支 |
+| 详情容器 | `pages/content/components/detail-panel/index.tsx`（单组件，`kind` 联合类型） | `pages/history/components/content-detail/index.tsx` |
+| 桌面端详情布局原语 | `pages/content/components/content-detail/index.tsx` | — |
+| 剪贴板内容渲染器 | `pages/content/components/clip-preview/index.tsx` | 同一个内容详情页内的类型分支 |
 | 文件预览 | 图片文件调用桥接读取 data URL | 复用 `useHistoryImageUri` |
 | 打开/显示路径 | Wails 桥接 `OpenLocalFile` / `RevealLocalFile` | 系统分享面板 |
 | 收件人重试 | `RetryFileTarget`，按 `target.transfer_ids` 逐个重试失败副本 | 仅显示状态与自动重试预算 |

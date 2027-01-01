@@ -3,7 +3,7 @@ import {Text, View} from 'react-native';
 import type {ClipboardSyncCandidate} from '@/services/clipboard-prompt';
 import {Button} from '../button';
 import {Dialog} from '../dialog';
-import {ErrorBanner} from '../error-banner';
+import {Alert} from '../alert';
 import styles from './styles';
 
 import '@/i18n';
@@ -82,7 +82,7 @@ export function ClipboardSyncDialog({
           'components:clipboard-sync-dialog.index.if-you-choose-dont-sync-this-device-will-remember-this-content-a',
         )}
       </Text>
-      {error ? <ErrorBanner message={error} style={styles.errorBox} /> : null}
+      {error ? <Alert message={error} style={styles.errorBox} /> : null}
     </Dialog>
   );
 }
