@@ -69,7 +69,12 @@ export function FilesSection({
         {t('pages-settings:files-section.file-receiving-save-location')}
       </h2>
       <div className="mt-4">
-        <FormRow title={t('pages-settings:files-section.files-received-at-once')}>
+        <FormRow
+          title={t('pages-settings:files-section.files-received-at-once')}
+          description={t(
+            'pages-settings:files-section.maximum-number-of-files-downloaded-at-a-time-files-over-the-limi',
+          )}
+        >
           <InputNumber
             label={t('pages-settings:files-section.files-received-at-once')}
             value={draft.max_concurrent_incoming}
@@ -79,7 +84,10 @@ export function FilesSection({
           />
         </FormRow>
         <div className="mt-4">
-          <FormRow title={t('pages-settings:files-section.max-file-size-mib')}>
+          <FormRow
+            title={t('pages-settings:files-section.max-file-size-mib')}
+            description={t('pages-settings:files-section.max-file-size-description')}
+          >
             <InputNumber
               label={t('pages-settings:files-section.max-file-size-mib')}
               value={draft.max_file_bytes_mib}
@@ -90,7 +98,12 @@ export function FilesSection({
           </FormRow>
         </div>
         <div className="mt-4">
-          <FormRow title={t('pages-settings:files-section.files-sent-at-once')}>
+          <FormRow
+            title={t('pages-settings:files-section.files-sent-at-once')}
+            description={t(
+              'pages-settings:files-section.maximum-number-of-file-copies-sent-at-a-time-excess-tasks-wait-for-a-slot',
+            )}
+          >
             <InputNumber
               label={t('pages-settings:files-section.files-sent-at-once')}
               value={draft.max_concurrent_outgoing}
@@ -101,7 +114,10 @@ export function FilesSection({
           </FormRow>
         </div>
         <div className="mt-4">
-          <FormRow title={t('pages-settings:files-section.upload-policy')}>
+          <FormRow
+            title={t('pages-settings:files-section.upload-policy')}
+            description={t('pages-settings:files-section.upload-policy-description')}
+          >
             <button
               type="button"
               className={buttonSecondary}
@@ -118,7 +134,10 @@ export function FilesSection({
           </FormRow>
         </div>
         <div className="mt-4">
-          <FormRow title={t('pages-settings:files-section.auto-accept-files')}>
+          <FormRow
+            title={t('pages-settings:files-section.auto-accept-files')}
+            description={t('pages-settings:files-section.auto-accept-files-description')}
+          >
             <button
               type="button"
               className={buttonSecondary}
@@ -135,7 +154,12 @@ export function FilesSection({
           </FormRow>
         </div>
         <div className="mt-4">
-          <FormRow title={t('pages-settings:files-section.outgoing-file-retry-count')}>
+          <FormRow
+            title={t('pages-settings:files-section.outgoing-file-retry-count')}
+            description={t(
+              'pages-settings:files-section.after-a-file-share-fails-it-retries-automatically-with-growing-intervals',
+            )}
+          >
             <InputNumber
               label={t('pages-settings:files-section.outgoing-file-retry-count')}
               value={draft.file_retry_count}
@@ -150,6 +174,9 @@ export function FilesSection({
         <label htmlFor="download-dir" className="text-body font-medium text-ink-soft">
           {t('pages-settings:files-section.save-received-files-to')}
         </label>
+        <p className="mt-1 max-w-[620px] text-caption leading-relaxed text-muted">
+          {t('pages-settings:files-section.uses-the-system-downloads-folder-by-default-already-received-fil')}
+        </p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             id="download-dir"
@@ -201,6 +228,9 @@ export function FilesSection({
             <h3 className="text-body font-semibold text-ink-soft">
               {t('pages-settings:files-section.storage-management')}
             </h3>
+            <p className="mt-1 max-w-[620px] text-caption leading-relaxed text-muted">
+              {t('pages-settings:files-section.storage-management-description')}
+            </p>
           </div>
           {onCleanupStorage && (
             <button
@@ -237,7 +267,10 @@ export function FilesSection({
             </p>
           </div>
         </div>
-        <FormRow title={t('pages-settings:files-section.spool-limit')}>
+        <FormRow
+          title={t('pages-settings:files-section.spool-limit')}
+          description={t('pages-settings:files-section.spool-limit-description')}
+        >
           <InputNumber
             label={t('pages-settings:files-section.spool-limit')}
             value={draft.spool_max_mib}
@@ -247,7 +280,10 @@ export function FilesSection({
             onChange={(value) => setDraft((current) => ({ ...current, spool_max_mib: value }))}
           />
         </FormRow>
-        <FormRow title={t('pages-settings:files-section.spool-ttl')}>
+        <FormRow
+          title={t('pages-settings:files-section.spool-ttl')}
+          description={t('pages-settings:files-section.spool-ttl-description')}
+        >
           <InputNumber
             label={t('pages-settings:files-section.spool-ttl')}
             value={draft.spool_ttl_hours}
@@ -262,6 +298,12 @@ export function FilesSection({
           </p>
         )}
       </div>
+      <p className="mt-4 flex items-start gap-2 text-caption leading-relaxed text-faint">
+        <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
+        <span>
+          {t('pages-settings:files-section.file-contents-are-always-transferred-end-to-end-encrypted-this-l')}
+        </span>
+      </p>
     </section>
   );
 }

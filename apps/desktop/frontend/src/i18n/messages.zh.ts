@@ -959,6 +959,7 @@ export const zhResources: Record<string, Record<string, string>> = {
       'Necto 检查剪贴板变化的间隔。间隔越短响应越快，耗电也越多（300–2000 毫秒）。',
     'clipboard-section.listen-watching': 'LISTEN · 监听',
     'clipboard-section.min': '分钟',
+    'clipboard-section.pausing-watching-note': '暂停监听后不会读取新内容；已有历史和置顶条目不受影响。',
     'clipboard-section.this-version-supports-text-only-pausing-watching-stops-new-conte':
       '当前版本仅支持文本。暂停监听后不会读取新内容；已有历史和置顶条目不受影响。',
     'clipboard-section.watch-system-clipboard-automatically': '自动监听系统剪贴板',
@@ -979,7 +980,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'sync-permissions-section.per-device-direction-switches-stay-in-place': '每台设备的发送/接收总开关不受影响。',
     'sync-permissions-section.saved': '已保存。',
     'data-location-section.after-editing-the-config-file-manually-restart-necto-saving-this':
-      '手动修改配置文件后需重启 Necto。此页保存只会更新设备名称、剪贴板监听、检查间隔和文件保存位置，不会覆盖其他高级配置。',
+      '手动修改配置文件后需重启 Necto 才能生效。',
     'data-location-section.config-file': '配置文件',
     'data-location-section.data-directory': '数据目录',
     'data-location-section.disabled': '已禁用',

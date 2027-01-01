@@ -33,7 +33,7 @@ export function SystemSection({
           title={t('pages-settings:system-section.launch-at-login')}
           description={
             settings.autostart_supported
-              ? undefined
+              ? t('pages-settings:system-section.at-login-necto-starts-automatically-and-stays-in-the-system-tray')
               : t('pages-settings:system-section.this-platform-doesnt-support-setting-launch-at-login-in-the-app')
           }
         >
@@ -45,6 +45,11 @@ export function SystemSection({
           />
         </FormRow>
       </div>
+      {trayAvailable && (
+        <p className="mt-2 text-caption leading-relaxed text-faint">
+          {t('pages-settings:system-section.when-you-close-the-main-window-necto-stays-in-the-tray-and-keeps')}
+        </p>
+      )}
       {!trayAvailable && (
         <p className="mt-2 rounded-xl border border-gold/20 bg-gold-soft/60 px-3 py-2.5 text-caption leading-relaxed text-ink-soft">
           {t('pages-settings:system-section.the-system-tray-isnt-available-in-this-environment-closing-the-m')}

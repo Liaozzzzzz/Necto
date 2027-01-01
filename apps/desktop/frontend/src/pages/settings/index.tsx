@@ -194,6 +194,7 @@ export function SettingsPage({
     <div className="animate-fade-up">
       <PageHeader
         title={t('common:settings')}
+        description={t('pages-settings-page:monitoring-launch-and-background-file-receiving-and-local-data-p')}
         actions={
           dirty ? (
             <>
@@ -245,6 +246,11 @@ export function SettingsPage({
               );
             })}
           </div>
+          {dirty && (
+            <p className="mt-3 hidden rounded-[14px] border border-vermilion/15 bg-vermilion-soft/70 px-3 py-2.5 text-caption leading-relaxed text-vermilion-dark lg:block">
+              {t('pages-settings-page:you-have-unsaved-changes-saving-applies-them-immediately-device')}
+            </p>
+          )}
         </aside>
 
         <div role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`} className="min-w-0">
@@ -307,6 +313,9 @@ export function SettingsPage({
                 className="mt-5 flex items-center justify-end gap-2 rounded-[20px] border border-line-strong/70 bg-paper-raised px-4 py-3"
                 data-testid="settings-save-bar"
               >
+                <span role="status" className="mr-auto text-caption text-faint">
+                  {dirty ? t('pages-settings-page:unsaved-changes') : t('pages-settings-page:all-settings-saved')}
+                </span>
                 <button type="button" className={buttonSecondary} disabled={!dirty || saving} onClick={reset}>
                   {t('pages-settings-page:reset')}
                 </button>

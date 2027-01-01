@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { cn } from '@/lib/cn';
 import type { DesktopSettings } from '@/lib/types';
 import { eyebrow, panel } from '@/lib/ui';
+import { Icon } from '@/components/icon';
 import { InputNumber } from '@/components/input-number';
 import { Select } from '@/components/select';
 import { FormRow } from '@/pages/settings/components/form-row';
@@ -32,14 +33,24 @@ export function ClipboardSection({
         {t('pages-settings:clipboard-section.clipboard-watching')}
       </h2>
       <div className="mt-4">
-        <FormRow title={t('pages-settings:clipboard-section.watch-system-clipboard-automatically')}>
+        <FormRow
+          title={t('pages-settings:clipboard-section.watch-system-clipboard-automatically')}
+          description={t(
+            'pages-settings:clipboard-section.when-on-newly-copied-text-is-added-to-this-devices-history-autom',
+          )}
+        >
           <Switch
             label={t('pages-settings:clipboard-section.watch-system-clipboard-automatically')}
             checked={draft.clipboard_enabled}
             onChange={(value) => setDraft((current) => ({ ...current, clipboard_enabled: value }))}
           />
         </FormRow>
-        <FormRow title={t('common:check-interval')}>
+        <FormRow
+          title={t('common:check-interval')}
+          description={t(
+            'pages-settings:clipboard-section.how-often-necto-checks-for-clipboard-changes-shorter-intervals-r',
+          )}
+        >
           <Select
             label={t('pages-settings:clipboard-section.clipboard-check-interval')}
             value={draft.poll_interval_ms}
@@ -48,7 +59,12 @@ export function ClipboardSection({
             className="w-[150px]"
           />
         </FormRow>
-        <FormRow title={t('pages-settings:clipboard-section.catch-up-sync-only-auto-applies-recent-clipboard-content')}>
+        <FormRow
+          title={t('pages-settings:clipboard-section.catch-up-sync-only-auto-applies-recent-clipboard-content')}
+          description={t(
+            'pages-settings:clipboard-section.when-a-device-reconnects-and-catches-up-clipboard-content-older',
+          )}
+        >
           <div className="flex items-center gap-2">
             <InputNumber
               label={t('pages-settings:clipboard-section.auto-apply-clipboard-from-the-last-minutes')}
@@ -60,7 +76,12 @@ export function ClipboardSection({
             <span className="text-caption text-muted">{t('pages-settings:clipboard-section.min')}</span>
           </div>
         </FormRow>
-        <FormRow title={t('pages-settings:clipboard-section.catch-up-on-missed-content-after-reconnecting')}>
+        <FormRow
+          title={t('pages-settings:clipboard-section.catch-up-on-missed-content-after-reconnecting')}
+          description={t(
+            'pages-settings:clipboard-section.when-on-server-or-lan-reconnect-receives-clipboard-content-and-f',
+          )}
+        >
           <Switch
             label={t('pages-settings:clipboard-section.catch-up-on-missed-content-after-reconnecting')}
             checked={draft.catch_up_enabled}
@@ -68,6 +89,10 @@ export function ClipboardSection({
           />
         </FormRow>
       </div>
+      <p className="mt-4 flex items-start gap-2 rounded-[12px] bg-pine-100/60 px-3.5 py-3 text-caption leading-relaxed text-pine-700">
+        <Icon name="shield" size={14} className="mt-0.5 shrink-0" />
+        <span>{t('pages-settings:clipboard-section.pausing-watching-note')}</span>
+      </p>
     </section>
   );
 }

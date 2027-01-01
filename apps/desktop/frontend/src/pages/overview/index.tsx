@@ -244,7 +244,10 @@ export function OverviewPage({
 
   return (
     <div className="animate-fade-up">
-      <PageHeader title={t('common:overview')} />
+      <PageHeader
+        title={t('common:overview')}
+        description={t('pages-overview-page:from-watching-status-to-the-last-seven-days-of-captures-see-this')}
+      />
 
       {status.last_error && (
         <div className="mb-4 flex items-start gap-2.5 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-body text-danger">

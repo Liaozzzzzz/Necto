@@ -28,6 +28,9 @@ export function RetentionSection({ settings }: { settings: DesktopSettings }) {
           </dd>
         </div>
       </dl>
+      <p className="mt-4 text-caption leading-relaxed text-faint">
+        {t('pages-settings:retention-section.adjustable-in-the-config-file-pinned-entries-arent-removed-autom')}
+      </p>
     </section>
   );
 }

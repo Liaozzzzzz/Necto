@@ -36,6 +36,9 @@ export function DataLocationSection({ settings }: { settings: DesktopSettings })
           }
         />
       </dl>
+      <p className="mt-4 text-caption leading-relaxed text-faint">
+        {t('pages-settings:data-location-section.after-editing-the-config-file-manually-restart-necto-saving-this')}
+      </p>
     </section>
   );
 }

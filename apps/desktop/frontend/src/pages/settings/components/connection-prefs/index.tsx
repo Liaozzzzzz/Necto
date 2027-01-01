@@ -114,9 +114,15 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
       >
         {t('pages-devices:connection-prefs.connection-preferences')}
       </h2>
+      <p className="mt-2 max-w-[720px] text-caption leading-relaxed text-muted">
+        {t('pages-devices:connection-prefs.lan-direct-and-offline-reconnect-preferences-local-use-doesnt-de')}
+      </p>
 
       <div className="mt-4 border-t border-line/60 pt-4">
         <h3 className="text-body font-semibold text-ink-soft">{t('common:lan-direct')}</h3>
+        <p className="mt-1 text-caption leading-relaxed text-muted">
+          {t('pages-devices:connection-prefs.when-on-necto-listens-broadcasts-and-accepts-direct-connections')}
+        </p>
         {lanError && (
           <div
             className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-caption text-danger"
@@ -130,7 +136,12 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
         ) : (
           <>
             <div className="mt-3">
-              <FormRow title={t('common:lan-direct')}>
+              <FormRow
+                title={t('common:lan-direct')}
+                description={t(
+                  'pages-devices:connection-prefs.turning-this-off-immediately-stops-discovery-broadcasts-closes-c',
+                )}
+              >
                 <Switch
                   label={t('pages-devices:connection-prefs.enable-lan-direct')}
                   checked={lanSettings.enabled}
@@ -203,6 +214,9 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                 );
               })}
             </div>
+            <p className="mt-3 text-caption leading-relaxed text-faint">
+              {t('pages-devices:connection-prefs.the-port-is-the-actual-quic-udp-port-being-listened-on-listening')}
+            </p>
           </>
         )}
       </div>
@@ -212,6 +226,9 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
           <h3 className="text-body font-semibold text-ink-soft">
             {t('pages-devices:connection-prefs.offline-reconnect')}
           </h3>
+          <p className="mt-1 text-caption leading-relaxed text-muted">
+            {t('pages-devices:connection-prefs.after-a-disconnect-the-auto-reconnect-interval-starts-at-2-secon')}
+          </p>
           {reconnectPaused ? (
             <div className="mt-4 rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-caption">
               <p className="font-medium text-ink-soft">

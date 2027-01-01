@@ -176,4 +176,30 @@ describe('SettingsPage', () => {
       ),
     );
   });
+
+  it('keeps the helper copy that explains each setting and the save state', async () => {
+    const user = userEvent.setup();
+    render(
+      <SettingsPage settings={makeSettings()} onSave={vi.fn(async (input: SettingsUpdate) => makeSettings(input))} />,
+    );
+
+    expect(screen.getByText('仅作为显示名称，不参与身份或安全判定。')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('所有设置已保存');
+    expect(screen.getByText('登录后 Necto 会自动启动并留在系统托盘，不打开主窗口。')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: '剪贴板' }));
+    expect(
+      screen.getByText('开启后，新复制的文本会自动进入本机历史。系统标记为敏感的内容仍会被跳过。'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('暂停监听后不会读取新内容；已有历史和置顶条目不受影响。')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: '自动监听系统剪贴板' }));
+    expect(screen.getByRole('status')).toHaveTextContent('有未保存的更改');
+    expect(
+      screen.getByText('有尚未保存的更改。保存后立即生效；设备名称更新会同时出现在总览与托盘中。'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: '文件与数据' }));
+    expect(screen.getByText(/单个文件超过此大小时会拒绝接收/)).toBeInTheDocument();
+  });
 });

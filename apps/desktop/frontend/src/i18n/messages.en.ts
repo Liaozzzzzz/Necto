@@ -993,6 +993,8 @@ export const enResources: Record<string, Record<string, string>> = {
       'How often Necto checks for clipboard changes. Shorter intervals respond faster but use more power (300–2000 ms).',
     'clipboard-section.listen-watching': 'LISTEN · Watching',
     'clipboard-section.min': 'min',
+    'clipboard-section.pausing-watching-note':
+      'Pausing watching stops new content from being read; existing history and pinned entries are unaffected.',
     'clipboard-section.this-version-supports-text-only-pausing-watching-stops-new-conte':
       'This version supports text only. Pausing watching stops new content from being read; existing history and pinned entries are unaffected.',
     'clipboard-section.watch-system-clipboard-automatically': 'Watch system clipboard automatically',
@@ -1014,7 +1016,7 @@ export const enResources: Record<string, Record<string, string>> = {
       'Per-device send/receive master switches are not changed.',
     'sync-permissions-section.saved': 'Saved.',
     'data-location-section.after-editing-the-config-file-manually-restart-necto-saving-this':
-      'After editing the config file manually, restart Necto. Saving this page only updates the device name, clipboard monitoring, check interval, and file save location; other advanced settings are not overwritten.',
+      'After editing the config file manually, restart Necto for the changes to take effect.',
     'data-location-section.config-file': 'Config file',
     'data-location-section.data-directory': 'Data directory',
     'data-location-section.disabled': 'Disabled',

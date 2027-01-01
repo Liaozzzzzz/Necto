@@ -514,7 +514,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
 
   return (
     <div className="animate-fade-up">
-      <PageHeader title={t('common:devices-connections')} />
+      <PageHeader
+        title={t('common:devices-connections')}
+        description={t('pages-devices-page:this-devices-identity-lan-pairing-server-remote-access-and-conne')}
+      />
 
       <LocalDeviceCard
         status={status}

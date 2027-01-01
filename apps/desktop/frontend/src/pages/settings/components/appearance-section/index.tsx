@@ -63,6 +63,9 @@ export function AppearanceSection() {
           {t('pages-settings:appearance-section.appearance-language')}
         </h2>
       </div>
+      <p className="mt-1.5 text-caption text-muted">
+        {t('pages-settings:appearance-section.saved-on-this-device-only-changes-take-effect-immediately')}
+      </p>
 
       <div className="mt-5 flex flex-col gap-6">
         <div>
@@ -144,6 +147,9 @@ export function AppearanceSection() {
               );
             })}
           </div>
+          <p className="mt-2 text-caption leading-relaxed text-muted">
+            {t('pages-settings:appearance-section.the-interface-messages-and-time-format-switch-together-device-na')}
+          </p>
         </div>
       </div>
     </section>

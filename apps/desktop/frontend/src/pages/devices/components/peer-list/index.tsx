@@ -382,6 +382,9 @@ export function PeerList({
           </div>
         </div>
         <div className="px-5 py-5">
+          <p className="max-w-[760px] text-caption leading-relaxed text-muted">
+            {t('pages-devices:peer-list.nearby-devices-on-the-same-wi-fi-with-necto-open-are-listed-here')}
+          </p>
           {lanDevices.length === 0 ? (
             <div className="mt-4 rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-6 text-center">
               <p className="font-semibold text-ink-soft">{t('pages-devices:peer-list.no-lan-devices-found')}</p>
@@ -449,6 +452,9 @@ export function PeerList({
               })}
             </ul>
           )}
+          <p className="mt-3 text-caption leading-relaxed text-faint">
+            {t('pages-devices:peer-list.the-list-updates-automatically-with-lan-discovery-on-the-current')}
+          </p>
         </div>
       </section>
 
@@ -487,6 +493,11 @@ export function PeerList({
           </div>
         </div>
         <div className="px-5 py-5">
+          <p className="mb-4 max-w-[760px] text-caption leading-relaxed text-muted">
+            {t('pages-devices:peer-list.the-badge-beside-each-device-shows-its')}
+            <strong className="font-semibold text-ink-soft">{t('pages-devices:peer-list.connection-source')}</strong>
+            {t('pages-devices:peer-list.lan-pairing-or-server-remote-access-each-device-below-shows-its')}
+          </p>
           {remoteDevices.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-paper/50 px-5 py-9 text-center">
               <span className="grid size-14 place-items-center rounded-2xl bg-paper-deep text-muted">
@@ -494,6 +505,9 @@ export function PeerList({
               </span>
               <p className="mt-4 font-display text-title font-semibold text-ink">
                 {t('pages-devices:peer-list.no-other-devices-yet')}
+              </p>
+              <p className="mt-1.5 max-w-[400px] text-caption leading-relaxed text-muted">
+                {t('pages-devices:peer-list.this-device-is-ready-to-use-to-sync-with-other-devices-pair-a-ne')}
               </p>
             </div>
           ) : visibleDevices.length === 0 ? (

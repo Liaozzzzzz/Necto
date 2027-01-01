@@ -36,6 +36,9 @@ export function ProfileSection({
           spellCheck={false}
           placeholder={t('pages-settings:profile-section.e-g-study-pc')}
         />
+        <span className="mt-1.5 block text-caption text-faint">
+          {t('pages-settings:profile-section.used-only-as-a-display-name-not-for-identity-or-security')}
+        </span>
       </label>
     </section>
   );

@@ -125,6 +125,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
     <div>
       <PageHeader
         title={t('common:folder-sync')}
+        description={t('pages-folders-page:two-way-sync-or-one-way-backup-on-conflicts-a-copy-is-kept-overw')}
         actions={
           <>
             <button type="button" className={buttonSecondary} onClick={() => void loadFolders()} disabled={loading}>

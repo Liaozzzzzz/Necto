@@ -516,6 +516,29 @@ describe('Necto desktop App', () => {
       ),
     );
   });
+
+  it('keeps the explanatory line under every desktop page title', async () => {
+    const user = userEvent.setup();
+    installFakeWails();
+    render(<App />);
+    expect(await screen.findByText('从监听状态到近七日收录，一屏掌握这台设备的剪贴板运行情况。')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+
+    await user.click(within(nav).getByRole('button', { name: /内容 剪贴板记录与文件传输/ }));
+    expect(
+      await screen.findByText('剪贴板记录与文件传输按时间汇入同一条流，与手机端的内容页一致。'),
+    ).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: /文件夹同步 增量同步、版本与回收站/ }));
+    expect(await screen.findByText(/双向同步或单向备份/)).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: /设备与连接 配对与远程接入/ }));
+    expect(await screen.findByText(/本机身份、局域网配对与服务器远程接入/)).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: /设置 监听、启动与保存偏好/ }));
+    expect(await screen.findByText(/监听、启动与后台、文件接收和本机数据偏好/)).toBeInTheDocument();
+  });
 });
 
 describe('Necto desktop notification mirror', () => {

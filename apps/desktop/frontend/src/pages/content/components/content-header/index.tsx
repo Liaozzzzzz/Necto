@@ -48,6 +48,7 @@ export function ContentHeader({
     <>
       <PageHeader
         title={tr('common:content')}
+        description={tr('pages-content-page:clipboard-records-and-file-transfers-in-one-timeline')}
         actions={
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex flex-wrap items-center justify-end gap-2">

@@ -70,6 +70,9 @@ export function SyncPermissionsSection({ status, onRefreshStatus }: SyncPermissi
       >
         {t('pages-settings:sync-permissions-section.global-content-permissions')}
       </h2>
+      <p className="mt-2 max-w-[720px] text-caption leading-relaxed text-muted">
+        {t('pages-settings:sync-permissions-section.defaults-for-every-device-changing-a-switch-resets-per-dev')}
+      </p>
       {error && (
         <div
           role="alert"
@@ -129,11 +132,11 @@ export function SyncPermissionsSection({ status, onRefreshStatus }: SyncPermissi
           );
         })}
       </div>
-      {saved && (
-        <p role="status" className="mt-3 text-caption leading-relaxed text-faint">
-          {t('pages-settings:sync-permissions-section.saved')}
-        </p>
-      )}
+      <p role="status" className="mt-3 text-caption leading-relaxed text-faint">
+        {saved
+          ? t('pages-settings:sync-permissions-section.saved')
+          : t('pages-settings:sync-permissions-section.per-device-direction-switches-stay-in-place')}
+      </p>
     </section>
   );
 }
