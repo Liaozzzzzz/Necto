@@ -1062,6 +1062,7 @@ test('colour rows open a detail page showing the colour itself', async () => {
   await openRow(renderer, 'color-1');
 
   expect(visibleText(renderer)).toContain('内容详情');
+  expect(visibleText(renderer)).toContain('颜色');
   expect(visibleText(renderer)).toContain('#d65a3a');
   const detailSwatch = renderer.root.findAll(
     node => node.props.testID === 'content-detail-color-swatch',

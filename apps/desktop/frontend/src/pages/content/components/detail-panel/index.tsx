@@ -13,7 +13,6 @@ import {
   formatBytes,
   formatDateTime,
   formatRelativeTime,
-  kindLabel,
   shortDeviceId,
 } from "@/lib/format";
 import type {
@@ -32,8 +31,11 @@ import {
   TASK_TYPE_TONES,
   taskCategoryForClip,
   taskCategoryForFile,
+  taskCategoryForKind,
   type TaskCategory,
 } from "@/lib/tasks";
+import { useDetailPanelContext } from "@/pages/content/components/detail-panel/context";
+import { useFilePreview } from "@/pages/content/hooks/useFilePreview";
 import { ClipPreview } from "@/pages/content/components/clip-preview";
 import {
   ContentDetailBadge,
@@ -72,42 +74,32 @@ interface ClipContentDetailProps extends ContentDetailChromeProps {
   detail: HistoryDetail | null;
   detailLoading: boolean;
   deliveries: DesktopDelivery[];
-  busy: string | null;
   localDeviceId?: string;
   originLabels?: Record<string, string>;
   onClose: () => void;
-  onApply: (id: string) => void;
-  onShare?: (id: string) => void;
-  onTogglePin: (event: HistoryEvent) => void;
+  onApply: (id: string) => void | Promise<void>;
+  onShare?: (id: string) => void | Promise<void>;
+  onTogglePin: (event: HistoryEvent) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
-  onRetryDelivery: (eventID: string, peerID: string) => void;
+  onRetryDelivery: (eventID: string, peerID: string) => void | Promise<void>;
   onFilterRecipient: (peerID: string, peerName: string) => void;
 }
 
 interface FileContentDetailProps extends ContentDetailChromeProps {
   kind: "file";
   item: FileHistoryItem;
-  cancelling: boolean;
-  cancellingTarget: string | null;
-  pinning: boolean;
-  deleting: boolean;
   onClose: () => void;
-  onCancel: (item: FileHistoryItem) => void;
-  onCancelTarget: (item: FileHistoryItem, target: DesktopFileTarget) => void;
-  onTogglePin: (item: FileHistoryItem) => void;
-  onDelete: (item: FileHistoryItem) => void;
-  onCopyPath?: (item: FileHistoryItem) => void;
-  onOpenFile?: (item: FileHistoryItem) => void;
-  onRevealFile?: (item: FileHistoryItem) => void;
-  onRetryTarget?: (item: FileHistoryItem, target: DesktopFileTarget) => void;
-  retryingTarget?: string | null;
-  openingFile?: boolean;
-  revealingFile?: boolean;
-  preview?: string | null;
-  previewLoading?: boolean;
+  onCancel: (item: FileHistoryItem) => void | Promise<void>;
+  onCancelTarget: (item: FileHistoryItem, target: DesktopFileTarget) => void | Promise<void>;
+  onTogglePin: (item: FileHistoryItem) => void | Promise<void>;
+  onDelete: (item: FileHistoryItem) => void | Promise<void>;
+  onCopyPath?: (item: FileHistoryItem) => void | Promise<void>;
+  onOpenFile?: (item: FileHistoryItem) => void | Promise<void>;
+  onRevealFile?: (item: FileHistoryItem) => void | Promise<void>;
+  onRetryTarget?: (item: FileHistoryItem, target: DesktopFileTarget) => void | Promise<void>;
 }
 
-export type DetailPanelProps = ClipContentDetailProps | FileContentDetailProps;
+export type DetailPanelData = ClipContentDetailProps | FileContentDetailProps;
 
 /**
  * The desktop content detail, redesigned around three pillars: the content
@@ -117,25 +109,37 @@ export type DetailPanelProps = ClipContentDetailProps | FileContentDetailProps;
  * Clipboard and file records share the shell; only their content renderer
  * and delivery-row semantics vary.
  */
-export function DetailPanel(props: DetailPanelProps) {
+export function DetailPanelView(props: DetailPanelData) {
   const { t: tr } = useTranslation();
   const clip = props.kind === "clip" ? props : null;
   const file = props.kind === "file" ? props : null;
   const detail = clip?.detail ?? null;
   const item = file?.item ?? null;
-  const [previewFailed, setPreviewFailed] = useState(false);
+  const { previewUrl, loading: previewLoading, failed: previewFailed, setFailed: setPreviewFailed } = useFilePreview(item);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
 
-  const previewUrl = file?.preview;
-  useEffect(() => {
-    setPreviewFailed(false);
-  }, [previewUrl]);
   const activeClipDetailId = clip?.detail?.id ?? null;
   useEffect(() => {
     setPendingDeleteId(null);
     setDeleting(false);
-  }, [activeClipDetailId]);
+    setPending(null);
+  }, [activeClipDetailId, file?.item.transfer_id]);
+
+  // Detail owns its operation loading state; page-level handlers return their
+  // promise so the button can show Ant-style loading without prop drilling.
+  async function runAction(key: string, action: () => void | Promise<void>) {
+    if (pending !== null) return;
+    setPending(key);
+    try {
+      await action();
+    } catch {
+      // Page handlers already surface bridge errors as toasts.
+    } finally {
+      setPending((current) => (current === key ? null : current));
+    }
+  }
 
   const deliverySummary = clip
     ? summarizeDeliveryOutcomes(clip.deliveries.map((delivery) => delivery.state))
@@ -173,25 +177,26 @@ export function DetailPanel(props: DetailPanelProps) {
   const deliveredTargets = targets.filter((target) => target.state === "delivered").length;
   const showSavedPath =
     Boolean(item) && incoming && item?.receive_state === "received" && Boolean(item.local_path?.trim());
-  const showPreview = Boolean(file?.preview) && !previewFailed;
+  const showPreview = Boolean(previewUrl) && !previewFailed;
 
-  const panelTitle = clip
-    ? detail
-      ? detail.preview?.replace(/\s+/g, " ").trim() || kindLabel(detail.kind)
-      : tr("pages-history-page:this-item")
-    : item ? item.name || tr("pages-file-history-page:unnamed-file") : "";
-  const panelEyebrow = clip
-    ? detail
-      ? `${kindLabel(detail.kind)} · ${formatRelativeTime(detail.received_at_ms)}`
-      : tr("pages-history-page:detail-details")
-    : item
-      ? `${tr("common:files")} · ${formatRelativeTime(item.updated_at_ms)}`
-      : tr("pages-history-page:detail-details");
-  // The header icon comes from the same content taxonomy as the list row, so
-  // both places show the same icon and tone for a given entry.
+  // Every content type shares one stable header. The actual content (text,
+  // image, HTML, file card, or an unavailable-preview hint) lives only in the
+  // Preview section below.
+  const panelTitle = tr("content-detail:detail-title");
+  // The header icon/eyebrow and the Basic info type field all come from the
+  // same list taxonomy, so a colour or link is never labelled as plain text.
   const panelCategory: TaskCategory = clip
     ? detail ? taskCategoryForClip(detail) : "text"
     : item ? taskCategoryForFile(item) : "file";
+  const panelEyebrow = clip
+    ? detail
+      ? `${tr(TASK_CATEGORY_LABEL_KEYS[panelCategory])} · ${formatRelativeTime(detail.received_at_ms)}`
+      : tr("pages-history-page:detail-details")
+    : item
+      ? `${tr(TASK_CATEGORY_LABEL_KEYS[panelCategory])} · ${formatRelativeTime(item.updated_at_ms)}`
+      : tr("pages-history-page:detail-details");
+  // The header icon comes from the same content taxonomy as the list row, so
+  // both places show the same icon and tone for a given entry.
   const panelIcon: IconName = TASK_TYPE_ICONS[panelCategory];
   const panelIconClass = TASK_TYPE_TONES[panelCategory];
   const panelSwatchColor =
@@ -302,14 +307,14 @@ export function DetailPanel(props: DetailPanelProps) {
           label={detail.pinned ? tr("common:unpin") : tr("common:pin")}
           icon={detail.pinned ? "pinFilled" : "pin"}
           active={detail.pinned}
-          disabled={clip.busy === `pin:${detail.id}`}
-          onClick={() => clip.onTogglePin(detail)}
+          disabled={pending === `pin:${detail.id}`}
+          onClick={() => void runAction(`pin:${detail.id}`, () => clip.onTogglePin(detail))}
         />
         <ContentDetailUtility
           label={tr("pages-history-page:delete-this-record")}
           icon="trash"
           tone="danger"
-          disabled={clip.busy === `delete:${detail.id}`}
+          disabled={pending !== null}
           onClick={() => setPendingDeleteId(detail.id)}
         />
       </>
@@ -320,20 +325,22 @@ export function DetailPanel(props: DetailPanelProps) {
         label={`${item.pinned ? tr("common:unpin") : tr("common:pin")} ${
           item.name || tr("pages-file-history-page:unnamed-file")
         }`}
+        tooltip={item.pinned ? tr("common:unpin") : tr("common:pin")}
         icon={item.pinned ? "pinFilled" : "pin"}
         active={item.pinned}
-        disabled={file.pinning || file.deleting}
-        onClick={() => file.onTogglePin(item)}
+        disabled={pending === `pin:${item.transfer_id}`}
+        onClick={() => void runAction(`pin:${item.transfer_id}`, () => file.onTogglePin(item))}
       />
       {!inProgress && (
         <ContentDetailUtility
           label={tr("pages-file-history-page:delete-record-2", {
             0: item.name || tr("pages-file-history-page:unnamed-file"),
           })}
+          tooltip={tr("pages-file-history-page:delete-record")}
           icon="trash"
           tone="danger"
-          disabled={file.pinning || file.deleting}
-          onClick={() => file.onDelete(item)}
+          disabled={pending !== null}
+          onClick={() => void runAction(`delete:${item.transfer_id}`, () => file.onDelete(item))}
         />
       )}
     </>
@@ -364,20 +371,20 @@ export function DetailPanel(props: DetailPanelProps) {
       <Button
         variant="primary"
         icon="copy"
-        loading={clip.busy === `apply:${detail.id}`}
+        loading={pending === `apply:${detail.id}`}
         className="min-w-0 flex-1 whitespace-nowrap"
-        onClick={() => clip.onApply(detail.id)}
+        onClick={() => void runAction(`apply:${detail.id}`, () => clip.onApply(detail.id))}
       >
         {tr("pages-history-page:put-back-in-clipboard")}
       </Button>
       {canShare && clip.onShare && (
         <Button
           icon="upload"
-          loading={clip.busy === `share:${detail.id}`}
+          loading={pending === `share:${detail.id}`}
           className="whitespace-nowrap"
-          onClick={() => clip.onShare?.(detail.id)}
+          onClick={() => void runAction(`share:${detail.id}`, () => clip.onShare?.(detail.id))}
         >
-          {clip.busy === `share:${detail.id}`
+          {pending === `share:${detail.id}`
             ? tr("pages-history-page:sending")
             : detail.sensitive
               ? tr("pages-history-page:confirm-sending")
@@ -390,14 +397,14 @@ export function DetailPanel(props: DetailPanelProps) {
       <Button
         danger
         icon="close"
-        loading={file.cancelling}
+        loading={pending === `cancel:${item.transfer_id}`}
         className="whitespace-nowrap"
-        onClick={() => file.onCancel(item)}
+        onClick={() => void runAction(`cancel:${item.transfer_id}`, () => file.onCancel(item))}
         aria-label={tr("pages-file-history-page:decline-transfer-2", {
           0: item.name || tr("pages-file-history-page:unnamed-file"),
         })}
       >
-        {file.cancelling
+        {pending === `cancel:${item.transfer_id}`
           ? tr("pages-file-history-page:declining")
           : tr("pages-file-history-page:decline-transfer")}
       </Button>
@@ -407,11 +414,11 @@ export function DetailPanel(props: DetailPanelProps) {
           <Button
             variant="primary"
             icon="file"
-            loading={file.openingFile}
+            loading={pending === `open:${item.transfer_id}`}
             className="whitespace-nowrap"
-            onClick={() => file.onOpenFile?.(item)}
+            onClick={() => void runAction(`open:${item.transfer_id}`, () => file.onOpenFile?.(item))}
           >
-            {file.openingFile
+            {pending === `open:${item.transfer_id}`
               ? tr("pages-file-history-page:opening")
               : tr("pages-file-history-page:open-file")}
           </Button>
@@ -419,11 +426,11 @@ export function DetailPanel(props: DetailPanelProps) {
         {file.onRevealFile && (
           <Button
             icon="folder"
-            loading={file.revealingFile}
+            loading={pending === `reveal:${item.transfer_id}`}
             className="whitespace-nowrap"
-            onClick={() => file.onRevealFile?.(item)}
+            onClick={() => void runAction(`reveal:${item.transfer_id}`, () => file.onRevealFile?.(item))}
           >
-            {file.revealingFile
+            {pending === `reveal:${item.transfer_id}`
               ? tr("pages-file-history-page:showing-in-folder")
               : tr("pages-file-history-page:show-in-folder")}
           </Button>
@@ -488,7 +495,7 @@ export function DetailPanel(props: DetailPanelProps) {
                 {detail.degraded_from ? (
                   <ContentDetailNotice tone="gold">
                     {tr("pages-history-page:format-converted-original-format-was")}{" "}
-                    {kindLabel(detail.degraded_from)}
+                    {tr(TASK_CATEGORY_LABEL_KEYS[taskCategoryForKind(detail.degraded_from)])}
                     {tr("pages-history-page:saved-in-a-compatible-format")}
                   </ContentDetailNotice>
                 ) : null}
@@ -550,10 +557,10 @@ export function DetailPanel(props: DetailPanelProps) {
                           <button
                             type="button"
                             className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
-                            disabled={clip.busy === `retry:${detail.id}:${delivery.peer_id}`}
-                            onClick={() => clip.onRetryDelivery(detail.id, delivery.peer_id)}
+                            disabled={pending === `retry:${detail.id}:${delivery.peer_id}`}
+                            onClick={() => void runAction(`retry:${detail.id}:${delivery.peer_id}`, () => clip.onRetryDelivery(detail.id, delivery.peer_id))}
                           >
-                            {clip.busy === `retry:${detail.id}:${delivery.peer_id}`
+                            {pending === `retry:${detail.id}:${delivery.peer_id}`
                               ? tr("pages-history-page:retrying")
                               : tr("common:retry")}
                           </button>
@@ -575,22 +582,47 @@ export function DetailPanel(props: DetailPanelProps) {
           <ContentDetailSection title={tr("content-detail:basic-info")}>
             <ContentDetailMeta items={baseInfo} />
           </ContentDetailSection>
-          {(showPreview || file.previewLoading) && (
-            <ContentDetailSection title={tr("content-detail:preview")}>
+          <ContentDetailSection title={tr("content-detail:preview")}>
+            <ContentDetailCard className="overflow-hidden">
+              <div className="flex items-center gap-2.5 px-3.5 py-3">
+                <span
+                  className={cn(
+                    "grid size-9 shrink-0 place-items-center rounded-[12px]",
+                    panelIconClass,
+                  )}
+                >
+                  <Icon name={panelIcon} size={16} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-all text-body font-medium text-ink">
+                    {item.name || tr("pages-file-history-page:unnamed-file")}
+                  </p>
+                  <p className="mt-0.5 text-caption text-faint">
+                    {formatBytes(item.size_bytes)}
+                    {item.mime ? ` · ${item.mime}` : ""}
+                  </p>
+                </div>
+              </div>
               {showPreview ? (
-                <figure data-testid="file-detail-preview">
+                <figure data-testid="file-detail-preview" className="border-t border-line/60 p-3">
                   <img
-                    src={file.preview ?? undefined}
+                    src={previewUrl ?? undefined}
                     alt={tr("pages-file-history-page:file-preview")}
                     className="max-h-[320px] w-full rounded-[16px] border border-line/70 bg-paper object-contain"
                     onError={() => setPreviewFailed(true)}
                   />
                 </figure>
+              ) : previewLoading ? (
+                <div className="h-32 border-t border-line/60 p-3" aria-hidden="true">
+                  <div className="h-full animate-pulse rounded-[16px] bg-paper-deep" />
+                </div>
               ) : (
-                <div className="h-32 animate-pulse rounded-[16px] bg-paper-deep" aria-hidden="true" />
+                <div className="border-t border-line/60 px-3.5 py-8 text-center text-body text-muted">
+                  {tr("content-detail:preview-unavailable")}
+                </div>
               )}
-            </ContentDetailSection>
-          )}
+            </ContentDetailCard>
+          </ContentDetailSection>
           {incoming && inProgress && (
             <ContentDetailSection ariaLabel={tr("pages-file-history-page:file-transfer-progress")}>
               <ContentDetailCard className="px-4 py-3.5">
@@ -661,7 +693,7 @@ export function DetailPanel(props: DetailPanelProps) {
                 {targets.map((target) => {
                   const key = targetKey(item, target);
                   const cancellable = target.state === "pending" || target.state === "sending";
-                  const retrying = file.retryingTarget === key;
+                  const retrying = pending === `retry:${key}`;
                   const targetBytes = target.bytes_done ?? 0;
                   const targetProgress = target.state === "sending" && item.size_bytes > 0 && targetBytes > 0;
                   const targetPercent = item.size_bytes > 0
@@ -709,13 +741,13 @@ export function DetailPanel(props: DetailPanelProps) {
                         <button
                           type="button"
                           className="text-caption font-medium text-danger hover:underline disabled:opacity-50"
-                          disabled={file.cancellingTarget === key}
-                          onClick={() => file.onCancelTarget(item, target)}
+                          disabled={pending === `target:${key}`}
+                          onClick={() => void runAction(`target:${key}`, () => file.onCancelTarget(item, target))}
                           aria-label={tr("pages-file-history-page:cancel-this-recipient", {
                             0: displayName,
                           })}
                         >
-                          {file.cancellingTarget === key
+                          {pending === `target:${key}`
                             ? tr("pages-file-history-page:canceling")
                             : tr("common:cancel")}
                         </button>
@@ -724,7 +756,7 @@ export function DetailPanel(props: DetailPanelProps) {
                           type="button"
                           className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
                           disabled={retrying}
-                          onClick={() => file.onRetryTarget?.(item, target)}
+                          onClick={() => void runAction(`retry:${key}`, () => file.onRetryTarget?.(item, target))}
                           aria-label={tr("pages-file-history-page:retry-recipient", {
                             0: displayName,
                           })}
@@ -781,4 +813,25 @@ export function DetailPanel(props: DetailPanelProps) {
       )}
     </ContentDetailFrame>
   );
+}
+
+
+/** A selection in the unified content detail (clipboard or file). */
+export type ContentDetailTarget = { kind: "clip" | "file"; id: string };
+
+/**
+ * Single detail entry: the page only passes what is selected. All detail
+ * data and operations come from DetailPanelContext, built once by the page.
+ */
+export interface DetailPanelProps {
+  target: ContentDetailTarget;
+}
+
+export function DetailPanel({target}: DetailPanelProps) {
+  const props = useDetailPanelContext();
+  if (!props) return null;
+  if (props.kind !== target.kind) return null;
+  if (props.kind === "clip" && props.detail?.id && props.detail.id !== target.id) return null;
+  if (props.kind === "file" && props.item.transfer_id !== target.id) return null;
+  return <DetailPanelView {...props} />;
 }

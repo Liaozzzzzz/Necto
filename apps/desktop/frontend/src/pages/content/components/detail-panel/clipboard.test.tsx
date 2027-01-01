@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DetailPanel } from "@/pages/content/components/detail-panel";
+import { DetailPanelView as DetailPanel } from "@/pages/content/components/detail-panel";
 import { makeDetail, makeEvent, makeFileItem } from "@/test/fixtures";
 import type { DesktopDelivery, HistoryDetail } from "@/lib/types";
 import { formatDateTime } from "@/lib/format";
@@ -32,7 +32,6 @@ function renderPanel(
       detail={detail}
       detailLoading={false}
       deliveries={deliveries}
-      busy={null}
       localDeviceId={opts.localDeviceId}
       originLabels={opts.originLabels}
       {...handlers}
@@ -42,11 +41,33 @@ function renderPanel(
 }
 
 describe("DetailPanel clipboard previews", () => {
+  it("uses the list content category in the detail eyebrow and type field", () => {
+    renderPanel(makeDetail({ ...makeEvent({ preview: "#c85a3e" }), text: "#c85a3e" }), []);
+    expect(screen.getByText(/颜色 · /)).toBeInTheDocument();
+    expect(screen.queryByText(/文本 · /)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "基础信息" })).getByText("颜色")).toBeInTheDocument();
+  });
+
   it("uses the list icon tone in the header and drops the old put-back hint", () => {
     renderPanel(makeDetail({ ...makeEvent({ kind: 1, preview: "网页内容" }), text: "" }), []);
-    const heading = screen.getByRole("heading", { name: "网页内容" });
+    const heading = screen.getByRole("heading", { name: "内容详情" });
     expect(heading.previousElementSibling).toHaveClass("bg-info-soft", "text-info");
     expect(screen.queryByText(/只会写入系统剪贴板/)).not.toBeInTheDocument();
+  });
+
+  it("shows 无法预览 inside Content preview when no content representation is available", () => {
+    renderPanel(makeDetail({ ...makeEvent({ kind: 4, preview: "" }), text: "" }), []);
+    const preview = screen.getByRole("region", { name: "内容预览" });
+    expect(within(preview).getByText("无法预览")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "内容详情" })).toBeInTheDocument();
+  });
+
+  it("renders a colour swatch and its value inside Content preview", () => {
+    renderPanel(makeDetail({ ...makeEvent({ preview: "#c85a3e" }), text: "#c85a3e" }), []);
+    const preview = screen.getByRole("region", { name: "内容预览" });
+    const swatch = within(preview).getByTestId("clip-detail-color-swatch");
+    expect(swatch).toHaveStyle({ backgroundColor: "#c85a3e" });
+    expect(within(preview).getByText("#c85a3e")).toBeInTheDocument();
   });
 
   it("renders a PNG preview from the on-demand event content", () => {
@@ -330,7 +351,6 @@ it("clears an open clipboard delete confirmation when the shared component switc
       detail={detail}
       detailLoading={false}
       deliveries={[]}
-      busy={null}
       {...handlers}
     />,
   );
@@ -341,10 +361,6 @@ it("clears an open clipboard delete confirmation when the shared component switc
     <DetailPanel
       kind="file"
       item={makeFileItem({direction: "in", receive_state: "received"})}
-      cancelling={false}
-      cancellingTarget={null}
-      pinning={false}
-      deleting={false}
       onClose={vi.fn()}
       onCancel={vi.fn()}
       onCancelTarget={vi.fn()}

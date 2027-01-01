@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DetailPanel } from "@/pages/content/components/detail-panel";
+import { DetailPanelView as DetailPanel } from "@/pages/content/components/detail-panel";
 import { makeFileItem } from "@/test/fixtures";
 import type { DesktopFileTarget, FileHistoryItem } from "@/lib/types";
 import { formatDateTime } from "@/lib/format";
@@ -16,11 +16,7 @@ function renderPanel(
     onOpenFile?: (item: FileHistoryItem) => void;
     onRevealFile?: (item: FileHistoryItem) => void;
     onRetryTarget?: (item: FileHistoryItem, target: DesktopFileTarget) => void;
-    retryingTarget?: string | null;
-    openingFile?: boolean;
-    revealingFile?: boolean;
     preview?: string | null;
-    previewLoading?: boolean;
   } = {},
 ) {
   const handlers = {
@@ -30,23 +26,26 @@ function renderPanel(
     onTogglePin: opts.onTogglePin ?? (() => undefined),
     onDelete: opts.onDelete ?? (() => undefined),
   };
+  if (opts.preview !== undefined) {
+    Object.defineProperty(window, "go", {
+      configurable: true,
+      value: {
+        main: {
+          DesktopApp: {
+            GetLocalFilePreview: vi.fn(async () => opts.preview ?? ""),
+          },
+        },
+      },
+    });
+  }
   const view = render(
     <DetailPanel
       kind="file"
       item={item}
-      cancelling={false}
-      cancellingTarget={null}
-      pinning={false}
-      deleting={false}
       onCopyPath={opts.onCopyPath}
       onOpenFile={opts.onOpenFile}
       onRevealFile={opts.onRevealFile}
       onRetryTarget={opts.onRetryTarget}
-      retryingTarget={opts.retryingTarget ?? null}
-      openingFile={opts.openingFile ?? false}
-      revealingFile={opts.revealingFile ?? false}
-      preview={opts.preview ?? null}
-      previewLoading={opts.previewLoading ?? false}
       {...handlers}
     />,
   );
@@ -236,7 +235,6 @@ describe("DetailPanel file details", () => {
         mime: "image/png",
         local_path: "/Users/me/Downloads/截图.png",
       }),
-      { preview: "data:image/png;base64,AAAA" },
     );
     const panel = screen.getByTestId("file-detail");
     const body = panel.querySelector("header")?.nextElementSibling;
@@ -326,6 +324,15 @@ describe("DetailPanel file details", () => {
     renderPanel(active, { onTogglePin });
     expect(screen.getByRole("button", { name: "置顶 进行中.bin" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "删除记录 进行中.bin" })).not.toBeInTheDocument();
+  });
+
+  it("shows only the action name in header tooltips, without the file name", async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFileItem({ name: "设计稿.zip", pinned: false }));
+    const pin = screen.getByRole("button", { name: "置顶 设计稿.zip" });
+    await user.hover(pin);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toBe("置顶");
   });
 
   it("pins and deletes a finished file item", async () => {
@@ -422,7 +429,24 @@ describe("DetailPanel file details", () => {
     expect(screen.getByText("已送达 1/2 位收件人")).toBeInTheDocument();
   });
 
-  it("shows an image preview and hides it when loading fails", () => {
+  it("keeps the file name inside Content preview and says when preview is unavailable", () => {
+    renderPanel(
+      makeFileItem({
+        direction: "in",
+        receive_state: "received",
+        name: "合同.pdf",
+        mime: "application/pdf",
+        size_bytes: 2_097_152,
+      }),
+    );
+    const preview = screen.getByRole("region", { name: "内容预览" });
+    expect(within(preview).getByText("合同.pdf")).toBeInTheDocument();
+    expect(within(preview).getByText(/application\/pdf/)).toBeInTheDocument();
+    expect(within(preview).getByText("无法预览")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "内容详情" })).toBeInTheDocument();
+  });
+
+  it("shows an image preview and hides it when loading fails", async () => {
     const item = makeFileItem({
       transfer_id: "019b3dc0-0000-7000-8000-000000000123",
       direction: "in",
@@ -432,7 +456,7 @@ describe("DetailPanel file details", () => {
       local_path: "/Users/me/Downloads/截图.png",
     });
     renderPanel(item, { preview: "data:image/png;base64,AAAA" });
-    const image = screen.getByRole("img", { name: "文件预览" });
+    const image = await screen.findByRole("img", { name: "文件预览" });
     expect(image).toHaveAttribute("src", "data:image/png;base64,AAAA");
     fireEvent.error(image);
     expect(screen.queryByRole("img", { name: "文件预览" })).not.toBeInTheDocument();

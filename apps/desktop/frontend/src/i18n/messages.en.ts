@@ -983,6 +983,8 @@ export const enResources: Record<string, Record<string, string>> = {
     "yuzu-description": "Citrus-cream paper and an olive-gold accent — fresh and distinct.",
   },
   "content-detail": {
+    "detail-title": "Content details",
+    "preview-unavailable": "No preview available",
     "action": "Action",
     "actions": "Primary actions",
     "basic-info": "Basic info",

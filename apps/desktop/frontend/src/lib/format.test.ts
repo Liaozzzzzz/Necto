@@ -3,7 +3,6 @@ import {
   formatPauseRemaining,
   formatRelativeTime,
   formatShortDate,
-  kindLabel,
   platformLabel,
   shortDeviceId,
 } from "@/lib/format";
@@ -41,8 +40,6 @@ describe("desktop formatting helpers", () => {
     expect(platformLabel("windows")).toBe("Windows");
     expect(platformLabel("darwin")).toBe("macOS");
     expect(platformLabel("plan9")).toBe("plan9");
-    expect(kindLabel(0)).toBe("文本");
-    expect(kindLabel(9)).toBe("内容");
     expect(shortDeviceId("0123456789abcdef0123456789abcdef")).toBe("01234567…cdef");
   });
 });

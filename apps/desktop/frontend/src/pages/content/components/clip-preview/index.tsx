@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { formatBytes, kindLabel } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { formatHtmlSource } from "@/lib/html";
+import { taskCategoryForClip } from "@/lib/tasks";
 import type { HistoryDetail } from "@/lib/types";
 import { useTranslation } from "react-i18next";
 
@@ -70,6 +71,22 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
       </>
     );
   }
+  if (taskCategoryForClip(detail) === "color") {
+    const value = detail.text?.trim() || detail.preview.trim();
+    return (
+      <div className="mt-4 flex items-center gap-4 rounded-[16px] border border-line/70 bg-paper p-4">
+        <span
+          data-testid="clip-detail-color-swatch"
+          aria-hidden="true"
+          className="block size-[84px] shrink-0 rounded-[20px] border border-line"
+          style={{backgroundColor: value}}
+        />
+        <code className="min-w-0 break-all font-mono text-subheading font-semibold text-ink">
+          {value}
+        </code>
+      </div>
+    );
+  }
   if (detail.kind === 4 && detail.files?.length) {
     return (
       <ul
@@ -93,12 +110,18 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
       </ul>
     );
   }
+  const fallbackText =
+    detail.kind === 2 && rtfContent ? rtfContent : detail.text || detail.preview;
+  if (!fallbackText) {
+    return (
+      <div className="mt-4 rounded-[16px] border border-dashed border-line/70 bg-paper px-4 py-8 text-center text-body text-muted">
+        {tr("content-detail:preview-unavailable")}
+      </div>
+    );
+  }
   return (
     <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-[16px] border border-line/70 bg-paper p-4 font-sans text-body leading-[1.8] text-ink-soft">
-      {detail.kind === 2 && rtfContent
-        ? rtfContent
-        : detail.text || detail.preview ||
-          tr("pages-history-page:content-no-text-preview", { 0: kindLabel(detail.kind) })}
+      {fallbackText}
     </pre>
   );
 }

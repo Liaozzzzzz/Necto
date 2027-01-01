@@ -383,13 +383,6 @@ export function useHistoryData({
     }
   }
 
-  function openEvent(id: string) {
-    setQuery("");
-    setPinnedOnly(false);
-    setRecipientFilter(null);
-    setSelectedId(id);
-  }
-
   function filterHistoryByRecipient(peerID: string, peerName: string) {
     setRecipientFilter({ peerID, peerName });
     setQuery("");
@@ -415,11 +408,11 @@ export function useHistoryData({
     onFilterRecipient: filterHistoryByRecipient,
     onSelect: setSelectedId,
     onCloseDetail: () => setSelectedId(null),
-    onApply: (id) => void applyEvent(id),
-    onTogglePin: (event) => void togglePin(event),
+    onApply: (id) => applyEvent(id),
+    onTogglePin: (event) => togglePin(event),
     onDelete: deleteEvent,
-    onRetryDelivery: (eventID, peerID) => void retryDelivery(eventID, peerID),
-    onShare: (id) => void shareEvent(id),
+    onRetryDelivery: (eventID, peerID) => retryDelivery(eventID, peerID),
+    onShare: (id) => shareEvent(id),
     kindFilter,
     onKindFilterChange: setKindFilter,
     originFilter,
@@ -435,5 +428,5 @@ export function useHistoryData({
     onLoadMore: () => void loadMore(),
   };
 
-  return { historyProps, openEvent, devices };
+  return { historyProps };
 }

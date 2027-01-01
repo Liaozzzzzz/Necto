@@ -83,25 +83,6 @@ export function platformLabel(platform: string): string {
   }
 }
 
-export function kindLabel(kind: number): string {
-  switch (kind) {
-    case 0:
-      return t("common:text");
-    case 1:
-      return t("common:web-content-html");
-    case 2:
-      return t("common:rich-text-rtf");
-    case 3:
-      return t("common:image");
-    case 4:
-      return t("common:files");
-    case 5:
-      return t("lib:format.binary");
-    default:
-      return t("common:content");
-  }
-}
-
 export function shortDeviceId(id: string): string {
   if (!id) return "—";
   return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;

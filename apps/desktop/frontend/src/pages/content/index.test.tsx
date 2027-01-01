@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ContentPage } from "@/pages/content";
+import { ContentView as ContentPage } from "@/pages/content";
 import type { HistoryPanelProps } from "@/lib/content";
 import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeStatus } from "@/test/fixtures";
 import type { FileHistoryItem, FileHistoryQuery } from "@/lib/types";
@@ -876,7 +876,9 @@ describe("ContentPage", () => {
       history: { selectedId: event.id, detail: makeDetail(event) },
     });
     const detail = await screen.findByTestId("clip-detail");
-    expect(within(detail).getByRole("heading", { name: "长列表里的内容" })).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "内容详情" })).toBeInTheDocument();
+    // The content preview stays in the Preview section, not as a 2-line title.
+    expect(within(detail).queryByRole("heading", { name: "长列表里的内容" })).not.toBeInTheDocument();
 
     const filters = screen.getByRole("region", { name: "筛选" });
     const timeline = screen.getByRole("region", { name: "内容流" });
@@ -908,7 +910,7 @@ describe("ContentPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     const detail = within(dialog).getByTestId("file-detail");
-    expect(within(detail).getByRole("heading", { name: "设计稿.zip" })).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "内容详情" })).toBeInTheDocument();
 
     // The list keeps the full width: no inline two-column grid while the sheet is open.
     const timeline = screen.getByRole("region", { name: "内容流" });

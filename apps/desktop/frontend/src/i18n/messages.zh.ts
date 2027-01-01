@@ -983,6 +983,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     "yuzu-description": "柚子奶白纸面与橄榄金强调色，清爽有个性。",
   },
   "content-detail": {
+    "detail-title": "内容详情",
+    "preview-unavailable": "无法预览",
     "action": "操作",
     "actions": "主操作",
     "basic-info": "基础信息",

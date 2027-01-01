@@ -314,9 +314,9 @@ describe("Necto desktop App", () => {
     const bindings = installFakeWails({ initialEvents: [...remoteEvents, localEvent] });
     render(<App />);
     await screen.findByText("本机同步已开启");
-    await waitFor(() => expect(bindings.GetDevices).toHaveBeenCalled());
 
     await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
+    await waitFor(() => expect(bindings.GetDevices).toHaveBeenCalled());
     expect(await screen.findByText("local old")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
     await user.click(await screen.findByRole("option", { name: /书房手机/ }));
@@ -362,7 +362,7 @@ describe("Necto desktop App", () => {
     await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
     expect(await screen.findByText("hello world")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /hello world/ }));
-    expect(await screen.findByRole("heading", { name: "hello world" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "内容详情" })).toBeInTheDocument();
     expect(await screen.findByText("hello world", { selector: "pre" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /放回剪贴板/ }));

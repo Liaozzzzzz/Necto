@@ -16,7 +16,6 @@ import { AppHeader } from "@/components/app-header";
 import { WindowChromeOverlay } from "@/components/window-chrome";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useActiveTransfers } from "@/hooks/useActiveTransfers";
-import { useHistoryData } from "@/hooks/useHistoryData";
 import { useStatus } from "@/hooks/useStatus";
 import { useToasts } from "@/hooks/useToasts";
 import { ContentPage, type ContentCommandKind } from "@/pages/content";
@@ -98,19 +97,6 @@ export default function App() {
     saveSettings,
   } = useStatus({ showToast });
 
-  const historyData = useHistoryData({
-    bridgeMissing,
-    localReady,
-    refreshNonce,
-    localDeviceId: status?.device_id ?? "",
-    recent,
-    setRecent,
-    showToast,
-    refreshStatusOnly,
-    refreshRecentOnly,
-    setGlobalError,
-  });
-
   const notifications = useNotifications({ bridgeMissing, localReady, showToast });
   const activeTransfers = useActiveTransfers(Boolean(status && settings));
 
@@ -120,7 +106,6 @@ export default function App() {
   }, [page]);
 
 	function openEvent(id: string) {
-		historyData.openEvent(id);
 		setPage("content");
 		setClipFocus((current) => ({ id, token: (current?.token ?? 0) + 1 }));
 	}
@@ -212,7 +197,13 @@ export default function App() {
 					draft={sendDraft}
 					onDraftChange={setSendDraft}
 					onToast={showToast}
-					history={historyData.historyProps}
+					recent={recent}
+					setRecent={setRecent}
+					bridgeMissing={bridgeMissing}
+					localReady={localReady}
+					refreshStatusOnly={refreshStatusOnly}
+					refreshRecentOnly={refreshRecentOnly}
+					setGlobalError={setGlobalError}
 					refreshToken={refreshNonce}
 					fileRetryCount={settings.file_retry_count}
 					clipFocus={clipFocus}

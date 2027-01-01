@@ -317,11 +317,11 @@ export interface HistoryPanelProps {
   onPinnedOnlyChange: (value: boolean) => void;
   onSelect: (id: string) => void;
   onCloseDetail?: () => void;
-  onApply: (id: string) => void;
-  onTogglePin: (event: HistoryEvent) => void;
+  onApply: (id: string) => void | Promise<void>;
+  onTogglePin: (event: HistoryEvent) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
-  onRetryDelivery: (eventID: string, peerID: string) => void;
-  onShare?: (id: string) => void;
+  onRetryDelivery: (eventID: string, peerID: string) => void | Promise<void>;
+  onShare?: (id: string) => void | Promise<void>;
   kindFilter?: number | null;
   onKindFilterChange?: (value: number | null) => void;
   originFilter?: string;

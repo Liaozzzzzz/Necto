@@ -472,13 +472,17 @@ export function ContentDetailPeerRow({
 /** Small utility icon button used in the detail header (pin / delete). */
 export function ContentDetailUtility({
   label,
+  tooltip,
   icon,
   onClick,
   disabled,
   tone = "neutral",
   active = false,
 }: {
+  /** Accessible name; may include the affected file name. */
   label: string;
+  /** Short hover text: only the action name. */
+  tooltip?: string;
   icon: IconName;
   onClick: () => void;
   disabled?: boolean;
@@ -486,7 +490,7 @@ export function ContentDetailUtility({
   active?: boolean;
 }) {
   return (
-    <Tooltip content={label}>
+    <Tooltip content={tooltip ?? label}>
       <button
         type="button"
         aria-label={label}

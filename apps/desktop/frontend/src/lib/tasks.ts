@@ -17,19 +17,24 @@ const TASK_COLOR_PATTERN =
 const TASK_LINK_PATTERN =
   /^(?:https?|ftp):\/\/(?:[^/?#\s@]+@)?(?:\[[0-9a-fA-F:.]+\]|[^/?#\s:@]+)(?::\d*)?(?:[/?#]\S*)?$/i;
 
-export function taskCategoryForClip(event: HistoryEvent): TaskCategory {
-  switch (event.kind) {
+/** The protocol kind → content category mapping (kind 0 additionally sniffs the preview). */
+export function taskCategoryForKind(kind: number): TaskCategory {
+  switch (kind) {
     case 1: return "html";
     case 2: return "rtf";
     case 3: return "image";
     case 4: return "file";
-    default: {
-      const preview = event.preview.trim();
-      if (TASK_COLOR_PATTERN.test(preview)) return "color";
-      if (!/\s/.test(preview) && TASK_LINK_PATTERN.test(preview)) return "link";
-      return "text";
-    }
+    default: return "text";
   }
+}
+
+export function taskCategoryForClip(event: HistoryEvent): TaskCategory {
+  const byKind = taskCategoryForKind(event.kind);
+  if (byKind !== "text") return byKind;
+  const preview = event.preview.trim();
+  if (TASK_COLOR_PATTERN.test(preview)) return "color";
+  if (!/\s/.test(preview) && TASK_LINK_PATTERN.test(preview)) return "link";
+  return "text";
 }
 
 export function taskCategoryForFile(item: FileHistoryItem): TaskCategory {
