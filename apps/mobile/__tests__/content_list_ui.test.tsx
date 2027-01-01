@@ -7,7 +7,7 @@ import type { RuntimeSnapshot } from '@/services/runtime';
 import { shareLocalFile } from '@/services/share';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { resolveLocalFileUri } from '@/services/local-file-uri';
-import { SWIPE_ACTION_WIDTH } from '@/components/swipe-action-row';
+import { SWIPE_ACTION_WIDTH } from '@/components/swipe-action';
 import { C } from '@/constants/theme';
 import { transferReceiveStatusColor, transferStatusColor } from '@/utils/transfer-status';
 import { isVisible, visibleText } from '../test-utils/visibility';
@@ -232,13 +232,6 @@ test('one content tab mixes clipboard types and files with three-column rows', a
   for (const id of ['text-1', 'link-1', 'color-1', 'image-1', 'file-1', 'out-1']) {
     expect(renderer.root.findAll((node) => node.props.testID === `content-row-${id}`)).not.toHaveLength(0);
     expect(renderer.root.findAll((node) => node.props.testID === `content-detail-arrow-${id}`)).not.toHaveLength(0);
-    expect(
-      renderer.root.findAll(
-        (node) =>
-          node.props.testID === (id === 'file-1' ? `content-share-${id}` : `content-copy-${id}`) &&
-          node.props.accessibilityRole === 'button',
-      ),
-    ).not.toHaveLength(0);
   }
   expect(visibleText(renderer)).toContain('普通文本');
   expect(visibleText(renderer)).toContain('报告.pdf');
@@ -262,6 +255,33 @@ test('one content tab mixes clipboard types and files with three-column rows', a
   expect(visibleText(renderer)).toContain('#d65a3a');
   expect(visibleText(renderer)).not.toContain('普通文本');
   expect(visibleText(renderer)).not.toContain('报告.pdf');
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('a long content list is virtualized by the built-in list instead of mounting every row', async () => {
+  const history: HistoryEntry[] = Array.from({ length: 1000 }, (_, index) => ({
+    id: `bulk-${index}`,
+    direction: 'local',
+    kind: 'text',
+    text: `批量记录 ${index}`,
+    atMs: NOW - index * 1000,
+  }));
+  const renderer = await renderHistory(history);
+  const mountedRows = new Set(
+    renderer.root
+      .findAll(
+        (node) => typeof node.props.testID === 'string' && node.props.testID.startsWith('content-row-body-bulk-'),
+      )
+      .map((node) => node.props.testID as string),
+  ).size;
+
+  expect(mountedRows).toBeGreaterThan(0);
+  expect(mountedRows).toBeLessThan(100);
+  expect(renderer.root.findAll((node) => node.props.testID === 'content-title-text-bulk-0')).not.toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'content-title-text-bulk-999')).toHaveLength(0);
 
   await act(async () => {
     renderer.unmount();
@@ -857,15 +877,13 @@ test('shared image files use the image visual and category instead of a file row
 
 test('swipe actions stay hidden until revealed and use share instead of copy for files', async () => {
   const renderer = await renderHistory();
-  const fileShare = findAction(renderer, 'content-share-file-1');
-  const textCopy = findAction(renderer, 'content-copy-text-1');
-  expect(fileShare).toBeTruthy();
-  expect(textCopy).toBeTruthy();
+  // Lazy tray: before any swipe the action buttons are not built at all.
+  expect(findAction(renderer, 'content-share-file-1')).toBeUndefined();
+  expect(findAction(renderer, 'content-copy-text-1')).toBeUndefined();
   expect(findAction(renderer, 'content-copy-file-1')).toBeUndefined();
-  expect(isVisible(fileShare)).toBe(false);
-  expect(isVisible(textCopy)).toBe(false);
 
   await revealActions(renderer, 'file-1');
+  expect(findAction(renderer, 'content-share-file-1')).toBeTruthy();
   expect(isVisible(findAction(renderer, 'content-share-file-1'))).toBe(true);
   expect(
     renderer.root.findAll(

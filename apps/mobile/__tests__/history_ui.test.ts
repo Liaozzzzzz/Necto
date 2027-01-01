@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import buttonStyles from '@/components/button/styles';
 import dialogStyles from '@/components/dialog/styles';
-import swipeRowStyles, { SWIPE_ACTION_WIDTH } from '@/components/swipe-action-row/styles';
+import swipeRowStyles, { SWIPE_ACTION_WIDTH } from '@/components/swipe-action/styles';
 import tagStyles from '@/components/tag/styles';
 import rowStyles from '@/pages/history/components/content-row/styles';
 import detailStyles from '@/pages/history/components/content-detail/styles';

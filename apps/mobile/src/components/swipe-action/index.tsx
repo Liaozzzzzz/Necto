@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, Pressable, Text, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { C } from '@/constants/theme';
 import styles, { SWIPE_ACTION_WIDTH } from './styles';
@@ -8,7 +8,8 @@ export { SWIPE_ACTION_WIDTH };
 
 export type SwipeActionTone = 'primary' | 'secondary' | 'gold' | 'danger';
 
-export interface SwipeAction {
+/** One button in the trailing action tray. */
+export interface SwipeActionItem {
   key: string;
   label: string;
   accessibilityLabel?: string;
@@ -38,7 +39,7 @@ function toneColors(tone: SwipeActionTone): {
   }
 }
 
-function SwipeActionButton({ action, width }: { action: SwipeAction; width: number }) {
+function SwipeActionButton({ action, width }: { action: SwipeActionItem; width: number }) {
   const colors = toneColors(action.tone ?? 'secondary');
 
   return (
@@ -65,33 +66,45 @@ function SwipeActionButton({ action, width }: { action: SwipeAction; width: numb
 }
 
 /**
- * Generic controlled swipe-to-reveal-action row. Gesture tracking and the
- * trailing action tray live here so other screens can reuse the same native
- * swipe behavior without reimplementing width measurement or open state.
+ * Ant-style swipe-to-reveal actions. The tray sits behind the row and is
+ * exposed by the row's own horizontal movement, so the buttons follow the
+ * finger exactly. Gesture tracking and the tray layout live here so screens
+ * can reuse the same native swipe behavior.
  */
-export function SwipeActionRow({
+export function SwipeAction({
   actions,
   open,
   onOpenChange,
+  onSwipeStart,
   actionsTestID,
   actionWidth = SWIPE_ACTION_WIDTH,
   children,
 }: {
-  actions: SwipeAction[];
+  actions: SwipeActionItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Fired once when an opening drag begins; used to collapse any other open row. */
+  onSwipeStart?: () => void;
   actionsTestID?: string;
   actionWidth?: number;
   children: ReactNode;
 }) {
   const swipeableRef = useRef<Swipeable>(null);
   const internallyOpenRef = useRef(false);
+  const dragStartedRef = useRef(false);
   const trayWidth = actions.length * actionWidth;
+  // Lazy tray: unswiped rows keep only the fixed-width container (needed for
+  // stable Swipeable geometry) and do not build the buttons or their SVGs.
+  // The buttons mount the moment a drag begins, while the row still covers
+  // them, so they are revealed by the row sliding — no pop, no opacity fade.
+  const [trayActive, setTrayActive] = useState(open);
+  const showTray = open || trayActive;
 
   useEffect(() => {
     if (open === internallyOpenRef.current) return;
     internallyOpenRef.current = open;
     if (open) {
+      setTrayActive(true);
       swipeableRef.current?.openRight();
     } else {
       swipeableRef.current?.close();
@@ -105,42 +118,75 @@ export function SwipeActionRow({
 
   const handleSwipeClose = useCallback(() => {
     internallyOpenRef.current = false;
+    dragStartedRef.current = false;
+    setTrayActive(false);
     onOpenChange(false);
   }, [onOpenChange]);
 
-  // Keep the tray element stable across Swipeable's internal animation-frame
-  // renders. Without this, every spring frame rebuilt all action Pressables,
-  // which made the gesture visibly stutter.
-  const actionTray = useMemo(
-    () => (
+  // Ant-style reveal: the tray lives behind the row and is exposed by the row's
+  // own horizontal movement. The buttons mount lazily at drag-start, so their
+  // opacity is ramped from the native swipe progress to mask the mount and keep
+  // the appearance synced to the finger (no hard pop, no JS-timed fade).
+  const renderActionTray = useCallback(
+    (progress: Parameters<NonNullable<React.ComponentProps<typeof Swipeable>['renderRightActions']>>[0]) => (
       <View
         testID={actionsTestID}
         style={[styles.actionTray, { width: trayWidth }]}
         accessibilityElementsHidden={!open}
         importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
       >
-        {actions.map((action) => (
-          <SwipeActionButton key={action.key} action={action} width={actionWidth} />
-        ))}
+        {showTray ? (
+          <Animated.View
+            style={[
+              styles.actionTrayContent,
+              {
+                opacity: progress.interpolate({
+                  inputRange: [0, 0.3],
+                  outputRange: [0, 1],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ]}
+          >
+            {actions.map((action) => (
+              <SwipeActionButton key={action.key} action={action} width={actionWidth} />
+            ))}
+          </Animated.View>
+        ) : null}
       </View>
     ),
-    [actions, actionsTestID, open, actionWidth, trayWidth],
+    [actions, actionsTestID, open, showTray, actionWidth, trayWidth],
   );
 
   return (
     <Swipeable
       ref={swipeableRef}
       overshootRight={false}
-      rightThreshold={trayWidth * 0.45}
+      // Snap open once the gesture passes half the tray; shorter gestures
+      // follow the finger and spring back on release.
+      rightThreshold={trayWidth * 0.5}
+      onSwipeableWillOpen={() => {
+        dragStartedRef.current = false;
+      }}
+      onSwipeableOpenStartDrag={() => {
+        // Collapse any other open row as soon as this row starts moving, but
+        // do NOT set open=true here: that would force openRight() instantly
+        // and defeat the finger-following gesture.
+        if (!dragStartedRef.current) {
+          dragStartedRef.current = true;
+          setTrayActive(true);
+          onSwipeStart?.();
+        }
+      }}
       // State updates start a parent-list re-render. Apply them only after the
       // native spring finishes so the snapping animation stays on the UI thread.
       onSwipeableOpen={handleSwipeOpen}
       onSwipeableClose={handleSwipeClose}
-      renderRightActions={() => actionTray}
+      renderRightActions={renderActionTray}
     >
       {children}
     </Swipeable>
   );
 }
 
-export default SwipeActionRow;
+export default SwipeAction;

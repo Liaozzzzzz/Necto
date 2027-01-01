@@ -45,7 +45,7 @@ const CONTENT_ICON_NAMES: Record<ContentCategory, IconName> = {
  * colours show the colour itself; every other type falls back to a local
  * vector glyph so no platform emoji or icon font is required.
  */
-export function ContentVisual({ entry, size = 44 }: { entry: HistoryEntry; size?: number }) {
+function ContentVisualImpl({ entry, size = 44 }: { entry: HistoryEntry; size?: number }) {
   const category = contentCategoryOf(entry);
   const imageUri = useHistoryImageUri(entry);
   const [imageFailed, setImageFailed] = useState(false);
@@ -109,5 +109,10 @@ export function ContentVisual({ entry, size = 44 }: { entry: HistoryEntry; size?
     </View>
   );
 }
+
+export const ContentVisual = React.memo(
+  ContentVisualImpl,
+  (previous, next) => previous.entry === next.entry && previous.size === next.size,
+);
 
 export default ContentVisual;

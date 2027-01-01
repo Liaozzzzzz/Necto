@@ -116,6 +116,12 @@ apps/mobile/src/
 5. admin 的公共组件通过 `@/components` 出口导入；组件内部互相引用不要走 barrel，避免循环依赖。
 6. 只迁结构不改行为；移动文件后必须跑对应端 `typecheck` + `lint` + 测试。
 
+## 长列表性能
+
+- 桌面端内容列表使用 `@tanstack/react-virtual`，在 `<main data-scroll-root>` 这个页面滚动容器内只挂载视口附近的记录；不要把它改成每页内部独立滚动。
+- 移动端内容列表使用 `components/page-list/index.tsx` 的 `PageList`（基于 RN 内置 `FlatList`）；它通过 `usePageHeaderChrome` 复用 `PageScroll` 的吸顶收起头部，把页面顶部/底部静态区块作为 `beforeList` / `afterList` 放进列表 data cells。不要再在 `ScrollView` 里手动 `map` 长列表，也不要同方向嵌套 `ScrollView` / `FlatList`（会让虚拟化失效）。页面头部用绝对定位 overlay 而不是 `stickyHeaderIndices`：后者会让 Android `ScrollView` 关闭 `removeClippedSubviews`，47 条内容就会明显卡顿。行使用固定高度（`PageList` 的 `itemHeight`），`PageList` 据此提供 `getItemLayout`，否则小窗口的 fling 只会滚动到已测量的尾部 spacer，并出现长时间白屏；`windowSize=7` / `maxToRenderPerBatch=20` / `updateCellsBatchingPeriod=0` 为 OnePlus GM1910 实测值。
+- 列表行（包括移动端的滑动操作、缩略图）数量大时，新增内容列表／记录列表应优先复用上述虚拟化能力，避免在页面里直接 `map` 全部记录。
+
 ## 提交规范
 
 采用 Conventional Commits，类型仅允许：

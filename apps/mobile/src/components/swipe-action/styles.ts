@@ -1,4 +1,4 @@
-import { C, createThemedStyleSheet } from '@/constants/theme';
+import { createThemedStyleSheet } from '@/constants/theme';
 
 /** Width of one revealed action; each caller sizes its tray from this. */
 export const SWIPE_ACTION_WIDTH = 58;
@@ -7,7 +7,13 @@ const styles = createThemedStyleSheet(() => ({
   actionTray: {
     height: '100%',
     flexDirection: 'row',
-    backgroundColor: C.card,
+    // Transparent so the empty (pre-mount) tray never flashes a card-colored
+    // block; the buttons themselves supply the color once they fade in.
+    backgroundColor: 'transparent',
+  },
+  actionTrayContent: {
+    height: '100%',
+    flexDirection: 'row',
   },
   swipeAction: {
     alignSelf: 'stretch',

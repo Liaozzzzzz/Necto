@@ -1,4 +1,5 @@
 import { C, createThemedStyleSheet } from '@/constants/theme';
+import { layout, radius } from '@/constants/design';
 
 const styles = createThemedStyleSheet(() => ({
   headActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -53,7 +54,33 @@ const styles = createThemedStyleSheet(() => ({
   filterText: { fontSize: 12, fontWeight: '600', color: C.muted },
   filterTextActive: { color: C.accent },
   listPanel: { padding: 0, marginTop: 12, overflow: 'hidden' },
-  entryBorder: { borderTopWidth: 1, borderTopColor: C.divider },
+  // FlatList rows cannot share one Card wrapper, so each row carries its
+  // column borders and the first/last row finish the rounded card surface.
+  // The height is fixed so PageList can publish a getItemLayout: FlatList then
+  // knows the full content height while only mounting the visible window.
+  listRow: {
+    height: 70,
+    backgroundColor: C.card,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: C.line,
+    borderBottomColor: C.divider,
+    overflow: 'hidden',
+  },
+  listRowFirst: {
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+  },
+  listRowLast: {
+    borderBottomColor: C.line,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
+  },
+  listTopGap: { height: 12 },
+  listBottomGap: { height: layout.cardGap },
   clearRow: { flexDirection: 'row', marginTop: 12 },
   footnote: {
     fontSize: 12,

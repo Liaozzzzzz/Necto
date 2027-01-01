@@ -104,7 +104,7 @@
 | 方向 / 状态              | `DirectionTag` / `StatusBadge`                                                 | 内容列表把方向放进第二行元信息，不再使用方向胶囊；详情和任务行仍共用 `DirectionTag` 与状态词汇，不直接拼标签样式         |
 | 图标                     | `Icon`                                                                         | 所有图标由 [icons](../../apps/mobile/src/components/icons/index.tsx) 统一定义，使用 `name` / `size` / `color` / `active` |
 | 页头与滚动容器           | `PageHeader` / `PageScroll`                                                    | 统一标题层级、吸顶折叠和底部固定操作区                                                                                   |
-| 侧滑操作                 | `SwipeActionRow`                                                               | 原生左滑、上图标下文字；一次只展开一行，控制操作区宽度                                                                   |
+| 侧滑操作                 | `SwipeAction`                                                                  | 原生左滑、上图标下文字；操作区随行位移跟手露出，一次只展开一行，控制操作区宽度                                           |
 | 空态 / 错误 / Toast      | `Empty` / `Alert` / `ToastProvider`                                            | 不自行复制空态、错误条和 Toast 样式                                                                                      |
 | 专用弹窗                 | `ClipboardSyncDialog` / `SasDialog` / `PairRequestDialog` / `ConfirmDialog`    | 基于 `Dialog` 封装业务内容与操作按钮，不重复遮罩逻辑                                                                     |
 | 传输进度                 | `TransferProgressStrip` / `ShareProgressBanner` / `IncomingFileProgressBanner` | 发送/接收进度与取消；操作按目标状态裁剪                                                                                  |

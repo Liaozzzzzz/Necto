@@ -6,6 +6,15 @@ export const PAGE_HEADER_TOP_PADDING = 15;
 const styles = createThemedStyleSheet(() => ({
   screen: { flex: 1, backgroundColor: C.bg },
   stickyHeader: {},
+  // PageList keeps the header outside its FlatList so Android can enable
+  // removeClippedSubviews. The overlay is inset like the old content padding.
+  headerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: layout.screenGutter,
+    right: layout.screenGutter,
+    zIndex: 2,
+  },
   stickyHeaderSolid: { backgroundColor: C.bg },
   headerInset: { height: PAGE_HEADER_TOP_PADDING, backgroundColor: C.bg },
   // Full-bleed paper sheet under the header. The content column is inset by

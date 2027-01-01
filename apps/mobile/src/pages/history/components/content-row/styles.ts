@@ -1,6 +1,7 @@
 import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
+  sensitiveTag: { minHeight: 18, paddingVertical: 0, borderWidth: 0 },
   swipeRow: {
     position: 'relative',
     overflow: 'hidden',

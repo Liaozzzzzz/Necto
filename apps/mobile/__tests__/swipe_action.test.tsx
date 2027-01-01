@@ -1,9 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { SwipeActionRow, SWIPE_ACTION_WIDTH, type SwipeAction } from '@/components/swipe-action-row';
+import { Swipeable } from 'react-native-gesture-handler';
+import { SwipeAction, SWIPE_ACTION_WIDTH, type SwipeActionItem } from '@/components/swipe-action';
 
-function actions(onPress: () => void): SwipeAction[] {
+function actions(onPress: () => void): SwipeActionItem[] {
   return [
     {
       key: 'first',
@@ -31,20 +32,21 @@ function actions(onPress: () => void): SwipeAction[] {
   ];
 }
 
-function renderRow(open: boolean, onPress: () => void) {
+function renderRow(open: boolean, onPress: () => void, onOpenChange = () => undefined, onSwipeStart?: () => void) {
   return (
-    <SwipeActionRow
+    <SwipeAction
       actions={actions(onPress)}
       open={open}
-      onOpenChange={() => undefined}
+      onOpenChange={onOpenChange}
+      onSwipeStart={onSwipeStart}
       actionsTestID="swipe-actions-tray"
     >
       <Text>内容</Text>
-    </SwipeActionRow>
+    </SwipeAction>
   );
 }
 
-test('the global swipe action row sizes its tray from the action count', async () => {
+test('the swipe action sizes its tray from the action count', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(renderRow(false, jest.fn()));
@@ -57,20 +59,23 @@ test('the global swipe action row sizes its tray from the action count', async (
     flexDirection: 'row',
   });
   expect(tray.props.accessibilityElementsHidden).toBe(true);
-  expect(renderer.root.findAll((node) => node.props.testID === 'swipe-action-first')).not.toHaveLength(0);
+  // Lazy tray: an unswiped row keeps the fixed-width container but does not
+  // build the action buttons or their icons.
+  expect(renderer.root.findAll((node) => node.props.testID === 'swipe-action-first')).toHaveLength(0);
 
   await act(async () => {
     renderer?.update(renderRow(true, jest.fn()));
   });
   const openTray = renderer.root.findAll((node) => node.props.testID === 'swipe-actions-tray')[0];
   expect(openTray.props.accessibilityElementsHidden).toBe(false);
+  expect(renderer.root.findAll((node) => node.props.testID === 'swipe-action-first')).not.toHaveLength(0);
 
   await act(async () => {
     renderer?.unmount();
   });
 });
 
-test('the global swipe action row runs the pressed action', async () => {
+test('the swipe action runs the pressed action', async () => {
   const onPress = jest.fn();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
@@ -78,6 +83,9 @@ test('the global swipe action row runs the pressed action', async () => {
   });
   if (!renderer) throw new Error('renderer was not created');
 
+  await act(async () => {
+    renderer?.update(renderRow(true, onPress));
+  });
   const action = renderer.root.findAll(
     (node) => node.props.testID === 'swipe-action-second' && typeof node.props.onPress === 'function',
   )[0];
@@ -85,6 +93,30 @@ test('the global swipe action row runs the pressed action', async () => {
     action.props.onPress();
   });
   expect(onPress).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('starting a drag collapses other rows without forcing this row open', async () => {
+  const onOpenChange = jest.fn();
+  const onSwipeStart = jest.fn();
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(renderRow(false, jest.fn(), onOpenChange, onSwipeStart));
+  });
+  if (!renderer) throw new Error('renderer was not created');
+
+  const swipeable = renderer.root.findByType(Swipeable);
+  await act(async () => {
+    swipeable.props.onSwipeableOpenStartDrag('right');
+  });
+
+  // The page is told to collapse any other open row, but this row must not be
+  // forced open — it has to keep following the finger.
+  expect(onSwipeStart).toHaveBeenCalledTimes(1);
+  expect(onOpenChange).not.toHaveBeenCalledWith(true);
 
   await act(async () => {
     renderer?.unmount();

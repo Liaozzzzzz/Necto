@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { HistoryEntry } from '@/services/serialization';
 import { CONTENT_CATEGORY_LABELS, contentCategoryOf, formatWhen } from '@/utils';
 import { C } from '@/constants/theme';
-import { Icon, SwipeActionRow, Tag, type SwipeAction } from '@/components';
+import { Icon, SwipeAction, Tag, type SwipeActionItem } from '@/components';
 import { ContentVisual } from '@/pages/history/components/content-visual';
 import {
   transferReceiveStatusColor,
@@ -18,38 +18,42 @@ import { useTranslation } from 'react-i18next';
 
 type ActionKind = 'copy' | 'share' | 'pin' | 'delete';
 
+interface ContentHistoryRowProps {
+  entry: HistoryEntry;
+  source: string;
+  busy: string | null;
+  actionsOpen: boolean;
+  onActionsOpenChange: (open: boolean) => void;
+  onActionsSwipeStart?: () => void;
+  onOpen?: () => void;
+  onCopy?: () => void;
+  onShare?: () => void;
+  onDelete: () => void;
+  onTogglePin: () => void;
+}
+
 function ActionGlyph({ kind, color, pinned = false }: { kind: ActionKind; color: string; pinned?: boolean }) {
   return <Icon name={kind} size={16} color={color} active={kind === 'pin' && pinned} />;
 }
 
 /**
  * Content-specific row content. The gesture, tray and action button layout
- * live in the shared SwipeActionRow; this component only supplies the content
+ * live in the shared SwipeAction; this component only supplies the content
  * visual, the three information rows and the content-specific actions.
  */
-export function ContentHistoryRow({
+function ContentHistoryRowImpl({
   entry,
   source,
   busy,
   actionsOpen,
   onActionsOpenChange,
+  onActionsSwipeStart,
   onOpen,
   onCopy,
   onShare,
   onDelete,
   onTogglePin,
-}: {
-  entry: HistoryEntry;
-  source: string;
-  busy: string | null;
-  actionsOpen: boolean;
-  onActionsOpenChange: (open: boolean) => void;
-  onOpen?: () => void;
-  onCopy?: () => void;
-  onShare?: () => void;
-  onDelete: () => void;
-  onTogglePin: () => void;
-}) {
+}: ContentHistoryRowProps) {
   const { t } = useTranslation();
   const isFile = entry.kind === 'file';
   const copyBusy = busy === `copy:${entry.id}`;
@@ -101,7 +105,7 @@ export function ContentHistoryRow({
   const firstActionDisabled =
     busy !== null || (isFile ? !entry.path || !onShare : (!entry.text && !entry.payloadBase64) || !onCopy);
 
-  const actions: SwipeAction[] = [
+  const actions: SwipeActionItem[] = [
     {
       key: isFile ? 'share' : 'copy',
       label: isFile ? t('common:share') : t('common:copy'),
@@ -189,7 +193,7 @@ export function ContentHistoryRow({
             </>
           ) : null}
           {entry.sensitive ? (
-            <Tag tone="danger" size="small">
+            <Tag tone="danger" size="small" style={styles.sensitiveTag}>
               {t('pages-history:components.content-row.index.sensitive')}
             </Tag>
           ) : null}
@@ -207,10 +211,11 @@ export function ContentHistoryRow({
 
   return (
     <View testID={`content-row-${entry.id}`} style={styles.swipeRow}>
-      <SwipeActionRow
+      <SwipeAction
         actions={actions}
         open={actionsOpen}
         onOpenChange={onActionsOpenChange}
+        onSwipeStart={onActionsSwipeStart}
         actionsTestID={`content-actions-${entry.id}`}
       >
         {onOpen ? (
@@ -249,9 +254,24 @@ export function ContentHistoryRow({
         ) : (
           <View style={styles.content}>{content}</View>
         )}
-      </SwipeActionRow>
+      </SwipeAction>
     </View>
   );
 }
+
+/**
+ * Runtime snapshots often update transfer state while the list is stationary.
+ * Keep unchanged rows out of that render pass; action callbacks are deliberately
+ * ignored because they are recreated by the page but always close over the
+ * same row id.
+ */
+export const ContentHistoryRow = React.memo(
+  ContentHistoryRowImpl,
+  (previous, next) =>
+    previous.entry === next.entry &&
+    previous.source === next.source &&
+    previous.busy === next.busy &&
+    previous.actionsOpen === next.actionsOpen,
+);
 
 export default ContentHistoryRow;

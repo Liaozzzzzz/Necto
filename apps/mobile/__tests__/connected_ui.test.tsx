@@ -6,7 +6,7 @@ import { DeviceDetail } from '@/pages/devices/DeviceDetail';
 import { C } from '@/constants/theme';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import type { RuntimeSnapshot } from '@/services/runtime';
-import { SWIPE_ACTION_WIDTH } from '@/components/swipe-action-row';
+import { SWIPE_ACTION_WIDTH } from '@/components/swipe-action';
 import { isVisible, visibleText } from '../test-utils/visibility';
 
 const PEER_ID = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
