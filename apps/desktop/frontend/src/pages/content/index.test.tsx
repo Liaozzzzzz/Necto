@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContentView as ContentPage } from '@/pages/content';
 import type { HistoryPanelProps } from '@/lib/content';
-import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeStatus } from '@/test/fixtures';
+import { makeEvent, makeFileHistoryResult, makeFileItem, makeStatus } from '@/test/fixtures';
 import type { FileHistoryItem, FileHistoryQuery } from '@/lib/types';
 import { formatDateTime } from '@/lib/format';
 
@@ -180,7 +180,7 @@ describe('ContentPage', () => {
     expect(rows[3]).toContain('最旧文字');
   });
 
-  it('keeps file status at the end of the metadata line while actions stay on the title line', async () => {
+  it('puts the file status in a right-side summary column and keeps quick actions out of the title', async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: 'layout-file',
@@ -197,12 +197,15 @@ describe('ContentPage', () => {
     const metaLine = screen.getByTestId('content-meta-line-file:layout-file');
     const actions = screen.getByTestId('content-row-actions-file:layout-file');
 
-    expect(metaLine).toContainElement(status);
+    expect(metaLine).not.toContainElement(status);
     expect(titleLine).not.toContainElement(status);
     expect(metaLine.parentElement).toBe(titleLine.parentElement);
-    expect(actions).toHaveClass('absolute');
+    expect(actions).not.toHaveClass('absolute');
     expect(actions.parentElement).toBe(titleLine.closest('li'));
     expect(status).toHaveClass('text-gold');
+    expect(status).toHaveClass('rounded-full');
+    // Content previews can span two lines; long text no longer truncates to one.
+    expect(titleLine.firstElementChild).toHaveClass('line-clamp-2');
   });
 
   it('shows compact recipient counts in the outgoing file status text', async () => {
@@ -558,6 +561,7 @@ describe('ContentPage', () => {
     const partial = await screen.findByTestId('content-row-status-clip:clip-partial');
     expect(partial).toHaveTextContent('部分送达');
     expect(partial).toHaveTextContent('1/2');
+    expect(partial.closest('button')).toHaveTextContent('发送给 2 台设备');
     const received = screen.getByTestId('content-row-status-clip:clip-received');
     expect(received).toHaveTextContent('已接收');
   });
@@ -900,32 +904,7 @@ describe('ContentPage', () => {
     expect(screen.queryByRole('button', { name: '清除搜索' })).not.toBeInTheDocument();
   });
 
-  it('renders the details inline in a wide layout with a minimum list width', async () => {
-    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
-    installContentBridge();
-    const event = makeEvent({ id: 'clip-scroll', preview: '长列表里的内容' });
-    renderPage({}, [event], {
-      history: { selectedId: event.id, detail: makeDetail(event) },
-    });
-    const detail = await screen.findByTestId('clip-detail');
-    expect(within(detail).getByRole('heading', { name: '内容详情' })).toBeInTheDocument();
-    // The content preview stays in the Preview section, not as a 2-line title.
-    expect(within(detail).queryByRole('heading', { name: '长列表里的内容' })).not.toBeInTheDocument();
-
-    const filters = screen.getByRole('region', { name: '筛选' });
-    const timeline = screen.getByRole('region', { name: '内容流' });
-    expect(filters).not.toHaveClass('lg:sticky');
-    expect(within(timeline).queryByTestId('content-timeline-scroll')).not.toBeInTheDocument();
-
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(detail.parentElement).toBe(timeline.parentElement);
-    // 520px minimum list column + 640px detail column.
-    expect(timeline.parentElement).toHaveClass('grid-cols-[minmax(520px,1fr)_640px]');
-    widthSpy.mockRestore();
-  });
-
-  it('turns the detail into a right-side sheet when the list minimum and wide detail no longer fit', async () => {
-    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+  it('opens the detail in a right-side dialog and keeps the list full width', async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: 'file-drawer',
@@ -942,7 +921,7 @@ describe('ContentPage', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const detail = within(dialog).getByTestId('file-detail');
-    expect(within(detail).getByRole('heading', { name: '内容详情' })).toBeInTheDocument();
+    expect(within(detail).getByRole('heading', { name: '设计稿.zip' })).toBeInTheDocument();
 
     // The list keeps the full width: no inline two-column grid while the sheet is open.
     const timeline = screen.getByRole('region', { name: '内容流' });
@@ -953,10 +932,9 @@ describe('ContentPage', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByTestId('file-detail')).not.toBeInTheDocument();
-    widthSpy.mockRestore();
   });
 
-  it('closes the inline file detail panel with Escape', async () => {
+  it('closes the file detail dialog with Escape', async () => {
     installContentBridge([
       makeFileItem({
         transfer_id: 'file-esc',

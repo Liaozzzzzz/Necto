@@ -4,7 +4,6 @@ import { Icon, type IconName } from '@/components/icon';
 import { cn } from '@/lib/cn';
 import type { DeliveryOutcome } from '@/lib/types';
 import { panel } from '@/lib/ui';
-import { Tooltip } from '@/components/tooltip';
 
 export type ContentDirection = 'received' | 'sent' | 'local';
 
@@ -77,7 +76,6 @@ export function ContentDetailFrame({
             <button
               type="button"
               aria-label={closeLabel}
-              title={closeLabel}
               onClick={onClose}
               className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-paper-deep hover:text-ink"
             >
@@ -100,7 +98,7 @@ export function ContentDetailFrame({
           )}
           <h2
             id={titleId}
-            className="line-clamp-2 min-w-0 flex-1 break-all font-display text-heading font-semibold leading-[1.35] tracking-[-0.02em] text-ink"
+            className="line-clamp-2 min-w-0 flex-1 break-words font-display text-heading font-semibold leading-[1.35] tracking-[-0.02em] text-ink"
             title={title}
           >
             {title}
@@ -428,7 +426,6 @@ export function ContentDetailPeerRow({
 /** Small utility icon button used in the detail action bar (pin / delete). */
 export function ContentDetailUtility({
   label,
-  tooltip,
   icon,
   onClick,
   disabled,
@@ -437,8 +434,6 @@ export function ContentDetailUtility({
 }: {
   /** Accessible name; may include the affected file name. */
   label: string;
-  /** Short hover text: only the action name. */
-  tooltip?: string;
   icon: IconName;
   onClick: () => void;
   disabled?: boolean;
@@ -446,24 +441,22 @@ export function ContentDetailUtility({
   active?: boolean;
 }) {
   return (
-    <Tooltip content={tooltip ?? label}>
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={active}
-        disabled={disabled}
-        onClick={onClick}
-        className={cn(
-          'grid size-8 place-items-center rounded-full outline-none transition-[color,background-color,transform] duration-150 ease-out active:scale-90 focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40',
-          tone === 'danger'
-            ? 'text-faint hover:bg-danger-soft hover:text-danger'
-            : active
-              ? 'text-gold hover:bg-paper-deep'
-              : 'text-muted hover:bg-paper-deep hover:text-ink',
-        )}
-      >
-        <Icon name={icon} size={14} />
-      </button>
-    </Tooltip>
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'grid size-8 place-items-center rounded-full outline-none transition-[color,background-color,transform] duration-150 ease-out active:scale-90 focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40',
+        tone === 'danger'
+          ? 'text-faint hover:bg-danger-soft hover:text-danger'
+          : active
+            ? 'text-gold hover:bg-paper-deep'
+            : 'text-muted hover:bg-paper-deep hover:text-ink',
+      )}
+    >
+      <Icon name={icon} size={14} />
+    </button>
   );
 }

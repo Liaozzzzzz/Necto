@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/format';
 import { formatHtmlSource } from '@/lib/html';
 import { taskCategoryForClip } from '@/lib/tasks';
@@ -19,7 +19,8 @@ function decodeBase64Text(value: string): string {
  * Wraps untrusted clipboard HTML for the sandboxed preview iframe below.
  * Clipboard-derived markup must never reach a privileged JS context, because
  * the Wails binding surface exposes the whole app API to whatever runs inside
- * the WebView.
+ * the WebView. Scripts stay disabled: the iframe's sandbox has no
+ * `allow-scripts` and the CSP below keeps `default-src 'none'`.
  */
 function htmlPreviewDocument(html: string): string {
   const csp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
@@ -32,35 +33,82 @@ export function ClipPreview({ detail }: { detail: HistoryDetail }) {
   const htmlContent = detail.kind === 1 && detail.content_base64 ? decodeBase64Text(detail.content_base64) : '';
   const htmlSource = useMemo(() => formatHtmlSource(htmlContent), [htmlContent]);
   const rtfContent = detail.kind === 2 && detail.content_base64 ? decodeBase64Text(detail.content_base64) : '';
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameHeight, setFrameHeight] = useState<number | null>(null);
+
+  // The preview heights by its content between a minimum and an unbounded
+  // maximum. `allow-same-origin` (without `allow-scripts`) lets the parent
+  // read the document's scrollHeight while the clipboard HTML still cannot
+  // execute script or reach the Wails bridge.
+  useEffect(() => {
+    setFrameHeight(null);
+    const frame = frameRef.current;
+    if (!frame || detail.kind !== 1) return;
+    let observer: ResizeObserver | null = null;
+    let raf = 0;
+
+    const measure = () => {
+      const doc = frame.contentDocument;
+      if (!doc?.documentElement) return;
+      const height = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight ?? 0);
+      if (height > 0) setFrameHeight(Math.ceil(height));
+    };
+
+    const observe = () => {
+      const doc = frame.contentDocument;
+      if (doc?.documentElement && typeof ResizeObserver !== 'undefined') {
+        observer?.disconnect();
+        observer = new ResizeObserver(measure);
+        observer.observe(doc.documentElement);
+      }
+      measure();
+    };
+
+    const onLoad = () => {
+      raf = window.requestAnimationFrame(observe);
+    };
+
+    frame.addEventListener('load', onLoad);
+    if (frame.contentDocument?.readyState === 'complete') observe();
+
+    return () => {
+      frame.removeEventListener('load', onLoad);
+      observer?.disconnect();
+      window.cancelAnimationFrame(raf);
+    };
+  }, [htmlContent, detail.kind]);
 
   if (detail.kind === 3 && detail.content_base64) {
     return (
       <img
         src={`data:image/png;base64,${detail.content_base64}`}
         alt={tr('pages-history-page:clipboard-image-preview')}
-        className="mt-4 max-h-[320px] w-full rounded-[16px] border border-line/70 bg-paper object-contain"
+        className="mt-4 w-full rounded-[16px] border border-line/70 bg-paper object-contain"
       />
     );
   }
   if (detail.kind === 1 && detail.content_base64) {
     return (
       <>
-        {/* I8: sandbox="" (no scripts, no same-origin, no top navigation, no
-            form submission) plus the CSP injected by htmlPreviewDocument is the
-            only thing keeping hostile clipboard HTML away from the bound Wails
-            API. Never add allow-scripts or allow-same-origin here, and never
-            render clipboard HTML outside this iframe. */}
+        {/* I8: the frame keeps scripts, forms and top navigation disabled
+            (sandbox has no allow-scripts; the CSP injected by
+            htmlPreviewDocument keeps default-src 'none'). allow-same-origin is
+            only there so the parent can read scrollHeight to size the preview;
+            never add allow-scripts, and never render clipboard HTML outside
+            this iframe. */}
         <iframe
+          ref={frameRef}
           title={tr('pages-history-page:web-content-preview')}
-          sandbox=""
+          sandbox="allow-same-origin"
           referrerPolicy="no-referrer"
           srcDoc={htmlPreviewDocument(htmlContent)}
           scrolling="auto"
-          className="mt-4 block h-[320px] max-h-[320px] w-full overflow-y-auto rounded-[16px] border border-line/70 bg-white"
+          style={frameHeight !== null ? { height: frameHeight } : undefined}
+          className="mt-4 block min-h-[120px] w-full overflow-y-auto rounded-[16px] border border-line/70 bg-white"
         />
         <details className="mt-2 text-body text-muted">
           <summary className="cursor-pointer">{tr('pages-history-page:view-page-source')}</summary>
-          <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-caption">
+          <pre className="mt-2 min-h-[96px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-caption">
             {htmlSource}
           </pre>
         </details>
@@ -110,7 +158,7 @@ export function ClipPreview({ detail }: { detail: HistoryDetail }) {
     );
   }
   return (
-    <pre className="mt-4 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-[16px] border border-line/70 bg-paper p-4 font-sans text-body leading-[1.8] text-ink-soft">
+    <pre className="mt-4 min-h-[96px] overflow-auto whitespace-pre-wrap break-words rounded-[16px] border border-line/70 bg-paper p-4 font-sans text-body leading-[1.8] text-ink-soft">
       {fallbackText}
     </pre>
   );

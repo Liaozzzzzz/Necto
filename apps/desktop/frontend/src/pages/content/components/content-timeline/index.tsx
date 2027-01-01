@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { EllipsisText } from '@/components/ellipsis-text';
 import { Icon } from '@/components/icon';
 import {
   fileDeliveryCounts,
@@ -149,8 +148,10 @@ export function ContentTimeline({
                       tr('common:unknown-device')
                     : history.originLabels?.[row.event.origin ?? ''] || tr('common:other-device');
               const outgoingRecipients =
-                row.type === 'file' && direction === 'sent'
-                  ? (row.item.targets?.length ?? Object.keys(row.item.delivery_peers ?? {}).length)
+                direction === 'sent'
+                  ? row.type === 'file'
+                    ? (row.item.targets?.length ?? Object.keys(row.item.delivery_peers ?? {}).length)
+                    : (row.event.delivery_total ?? 0)
                   : 0;
               const directionLabel =
                 direction === 'received'
@@ -200,6 +201,10 @@ export function ContentTimeline({
                 : rowStatusLabel;
               const rowStatusInFlight =
                 row.type === 'file' ? fileIsInFlight(row.item) : rowStatus === 'pending' || rowStatus === 'sending';
+              const rowTitle =
+                row.type === 'clip'
+                  ? row.event.preview || tr('common:empty-content')
+                  : row.item.name || tr('pages-file-history-page:unnamed-file');
               return (
                 <li
                   key={row.key}
@@ -234,22 +239,12 @@ export function ContentTimeline({
                         )}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            'flex min-w-0 items-center gap-2',
-                            row.type === 'clip' ? 'pr-[122px]' : 'pr-[92px]',
-                          )}
-                          data-testid={`content-title-line-${row.key}`}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <EllipsisText
-                              text={
-                                row.type === 'clip'
-                                  ? row.event.preview || tr('common:empty-content')
-                                  : row.item.name || tr('pages-file-history-page:unnamed-file')
-                              }
-                              textClassName="text-body leading-[21px] text-ink-soft"
-                            />
+                        <span className="flex min-w-0 items-start gap-2" data-testid={`content-title-line-${row.key}`}>
+                          <span
+                            className="line-clamp-2 min-w-0 flex-1 break-words text-body leading-[21px] text-ink-soft"
+                            title={rowTitle}
+                          >
+                            {rowTitle}
                           </span>
                         </span>
                         <span
@@ -278,34 +273,28 @@ export function ContentTimeline({
                               <Icon name="pinFilled" size={10} /> {tr('common:pinned')}
                             </span>
                           )}
-                          {rowStatus && (
-                            <>
-                              <span className="size-0.5 rounded-full bg-faint/70" />
-                              <span
-                                className={cn(
-                                  'inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold',
-                                  outcomeTextClassName(rowStatus),
-                                )}
-                                aria-label={rowStatusAriaLabel}
-                                data-testid={`content-row-status-${row.key}`}
-                              >
-                                <span
-                                  className={cn(
-                                    'size-1.5 rounded-full bg-current',
-                                    rowStatusInFlight && 'animate-pulse-dot',
-                                  )}
-                                />
-                                {rowStatusLabel}
-                                {rowCountText ? <span className="tabular-nums">{rowCountText}</span> : null}
-                              </span>
-                            </>
-                          )}
                         </span>
                       </span>
+                      {rowStatus && (
+                        <span
+                          className={cn(
+                            'mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line/70 bg-paper px-2.5 py-1 text-caption font-semibold',
+                            outcomeTextClassName(rowStatus),
+                          )}
+                          aria-label={rowStatusAriaLabel}
+                          data-testid={`content-row-status-${row.key}`}
+                        >
+                          <span
+                            className={cn('size-1.5 rounded-full bg-current', rowStatusInFlight && 'animate-pulse-dot')}
+                          />
+                          {rowStatusLabel}
+                          {rowCountText ? <span className="tabular-nums">{rowCountText}</span> : null}
+                        </span>
+                      )}
                     </span>
                   </button>
                   <div
-                    className="pointer-events-none absolute right-2 top-3 z-10 flex items-center gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                    className="flex shrink-0 items-center gap-0.5 self-center"
                     data-testid={`content-row-actions-${row.key}`}
                   >
                     {row.type === 'clip' && (

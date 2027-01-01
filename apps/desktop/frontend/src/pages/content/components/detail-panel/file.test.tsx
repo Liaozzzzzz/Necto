@@ -74,7 +74,7 @@ describe('DetailPanel file details', () => {
       error: 'receiver reported failure: disk full',
     });
     renderPanel(failed);
-    expect(screen.getByText('合同.docx')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '合同.docx' })).toBeInTheDocument();
     expect(screen.queryByText('失败原因')).not.toBeInTheDocument();
     expect(screen.queryByText(/disk full/)).not.toBeInTheDocument();
     expect(screen.getByText('来自 设计室 Mac')).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe('DetailPanel file details', () => {
       local_path: '/Users/me/Downloads/设计稿.zip',
     });
     renderPanel(received);
-    expect(screen.getByText('设计稿.zip')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '设计稿.zip' })).toBeInTheDocument();
     expect(screen.getByText('/Users/me/Downloads/设计稿.zip')).toBeInTheDocument();
   });
 
@@ -362,13 +362,13 @@ describe('DetailPanel file details', () => {
     expect(screen.queryByRole('button', { name: '删除记录 进行中.bin' })).not.toBeInTheDocument();
   });
 
-  it('shows only the action name in header tooltips, without the file name', async () => {
+  it('keeps header utility hover free of tooltip chrome', async () => {
     const user = userEvent.setup();
     renderPanel(makeFileItem({ name: '设计稿.zip', pinned: false }));
     const pin = screen.getByRole('button', { name: '置顶 设计稿.zip' });
     await user.hover(pin);
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toBe('置顶');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   it('pins and deletes a finished file item', async () => {
@@ -485,7 +485,7 @@ describe('DetailPanel file details', () => {
     expect(within(preview).getByText('合同.pdf')).toBeInTheDocument();
     expect(within(preview).getByText(/application\/pdf/)).toBeInTheDocument();
     expect(within(preview).getByText('无法预览')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '内容详情' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '合同.pdf' })).toBeInTheDocument();
   });
 
   it('shows an image preview and hides it when loading fails', async () => {

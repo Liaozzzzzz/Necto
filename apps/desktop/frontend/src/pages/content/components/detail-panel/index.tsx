@@ -177,10 +177,16 @@ export function DetailPanelView(props: DetailPanelViewProps) {
     Boolean(item) && incoming && item?.receive_state === 'received' && Boolean(item.local_path?.trim());
   const showPreview = Boolean(previewUrl) && !previewFailed;
 
-  // Every content type shares one stable header. The actual content (text,
-  // image, HTML, file card, or an unavailable-preview hint) lives only in the
-  // Preview section below.
-  const panelTitle = tr('content-detail:detail-title');
+  // The header repeats the list row's title (preview text or file name),
+  // clamped to two lines beside the type icon. The full content still lives
+  // in the Preview section at the end of the body.
+  const panelTitle = clip
+    ? detail
+      ? detail.preview || tr('common:empty-content')
+      : tr('content-detail:detail-title')
+    : item
+      ? item.name || tr('pages-file-history-page:unnamed-file')
+      : tr('content-detail:detail-title');
   // The header icon/eyebrow and the Basic info type field all come from the
   // same list taxonomy, so a colour or link is never labelled as plain text.
   const panelCategory: TaskCategory = clip
@@ -329,7 +335,6 @@ export function DetailPanelView(props: DetailPanelViewProps) {
         label={`${item.pinned ? tr('common:unpin') : tr('common:pin')} ${
           item.name || tr('pages-file-history-page:unnamed-file')
         }`}
-        tooltip={item.pinned ? tr('common:unpin') : tr('common:pin')}
         icon={item.pinned ? 'pinFilled' : 'pin'}
         active={item.pinned}
         disabled={pending === `pin:${item.transfer_id}`}
@@ -340,7 +345,6 @@ export function DetailPanelView(props: DetailPanelViewProps) {
           label={tr('pages-file-history-page:delete-record-2', {
             0: item.name || tr('pages-file-history-page:unnamed-file'),
           })}
-          tooltip={tr('pages-file-history-page:delete-record')}
           icon="trash"
           tone="danger"
           disabled={pending !== null}
@@ -511,9 +515,6 @@ export function DetailPanelView(props: DetailPanelViewProps) {
             <ContentDetailSection title={tr('content-detail:basic-info')}>
               <ContentDetailMeta items={baseInfo} />
             </ContentDetailSection>
-            <ContentDetailSection title={tr('content-detail:preview')}>
-              <ClipPreview detail={detail} />
-            </ContentDetailSection>
             {clip.deliveries.length > 0 && (
               <ContentDetailSection
                 title={tr('content-detail:delivery-status')}
@@ -581,6 +582,9 @@ export function DetailPanelView(props: DetailPanelViewProps) {
                 </ContentDetailPeerList>
               </ContentDetailSection>
             )}
+            <ContentDetailSection title={tr('content-detail:preview')}>
+              <ClipPreview detail={detail} />
+            </ContentDetailSection>
           </>
         ) : (
           <div className="py-5 text-center text-body text-muted">
@@ -591,42 +595,6 @@ export function DetailPanelView(props: DetailPanelViewProps) {
         <>
           <ContentDetailSection title={tr('content-detail:basic-info')}>
             <ContentDetailMeta items={baseInfo} />
-          </ContentDetailSection>
-          <ContentDetailSection title={tr('content-detail:preview')}>
-            <ContentDetailCard className="overflow-hidden">
-              <div className="flex items-center gap-2.5 px-3.5 py-3">
-                <span className={cn('grid size-9 shrink-0 place-items-center rounded-[12px]', panelIconClass)}>
-                  <Icon name={panelIcon} size={16} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="break-all text-body font-medium text-ink">
-                    {item.name || tr('pages-file-history-page:unnamed-file')}
-                  </p>
-                  <p className="mt-0.5 text-caption text-faint">
-                    {formatBytes(item.size_bytes)}
-                    {item.mime ? ` · ${item.mime}` : ''}
-                  </p>
-                </div>
-              </div>
-              {showPreview ? (
-                <figure data-testid="file-detail-preview" className="border-t border-line/60 p-3">
-                  <img
-                    src={previewUrl ?? undefined}
-                    alt={tr('pages-file-history-page:file-preview')}
-                    className="max-h-[320px] w-full rounded-[16px] border border-line/70 bg-paper object-contain"
-                    onError={() => setPreviewFailed(true)}
-                  />
-                </figure>
-              ) : previewLoading ? (
-                <div className="h-32 border-t border-line/60 p-3" aria-hidden="true">
-                  <div className="h-full animate-pulse rounded-[16px] bg-paper-deep" />
-                </div>
-              ) : (
-                <div className="border-t border-line/60 px-3.5 py-8 text-center text-body text-muted">
-                  {tr('content-detail:preview-unavailable')}
-                </div>
-              )}
-            </ContentDetailCard>
           </ContentDetailSection>
           {incoming && inProgress && (
             <ContentDetailSection ariaLabel={tr('pages-file-history-page:file-transfer-progress')}>
@@ -791,6 +759,42 @@ export function DetailPanelView(props: DetailPanelViewProps) {
               </ContentDetailCard>
             </ContentDetailSection>
           )}
+          <ContentDetailSection title={tr('content-detail:preview')}>
+            <ContentDetailCard className="overflow-hidden">
+              <div className="flex items-center gap-2.5 px-3.5 py-3">
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-[12px]', panelIconClass)}>
+                  <Icon name={panelIcon} size={16} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-all text-body font-medium text-ink">
+                    {item.name || tr('pages-file-history-page:unnamed-file')}
+                  </p>
+                  <p className="mt-0.5 text-caption text-faint">
+                    {formatBytes(item.size_bytes)}
+                    {item.mime ? ` · ${item.mime}` : ''}
+                  </p>
+                </div>
+              </div>
+              {showPreview ? (
+                <figure data-testid="file-detail-preview" className="border-t border-line/60 p-3">
+                  <img
+                    src={previewUrl ?? undefined}
+                    alt={tr('pages-file-history-page:file-preview')}
+                    className="w-full rounded-[16px] border border-line/70 bg-paper object-contain"
+                    onError={() => setPreviewFailed(true)}
+                  />
+                </figure>
+              ) : previewLoading ? (
+                <div className="h-32 border-t border-line/60 p-3" aria-hidden="true">
+                  <div className="h-full animate-pulse rounded-[16px] bg-paper-deep" />
+                </div>
+              ) : (
+                <div className="border-t border-line/60 px-3.5 py-8 text-center text-body text-muted">
+                  {tr('content-detail:preview-unavailable')}
+                </div>
+              )}
+            </ContentDetailCard>
+          </ContentDetailSection>
         </>
       ) : null}
       {clip && (

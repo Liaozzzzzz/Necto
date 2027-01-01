@@ -1,14 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
-import { cn } from '@/lib/cn';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import type { HistoryPanelProps } from '@/lib/content';
 import type { DesktopStatus, FileHistoryItem, HistoryEvent, ToastTone } from '@/lib/types';
 import { ConfirmModal } from '@/components/confirm-modal';
@@ -24,12 +14,6 @@ import { useFileHistory } from '@/pages/content/hooks/useFileHistory';
 import { useContentSend } from '@/pages/content/hooks/useContentSend';
 import { useTranslation } from 'react-i18next';
 
-/** The list column keeps at least this width, or the detail moves into a side sheet. */
-const CONTENT_LIST_MIN_WIDTH = 520;
-/** Inline detail column width: wide enough for the delivery table to stay readable. */
-const CONTENT_DETAIL_WIDTH = 640;
-const CONTENT_DETAIL_GAP = 16;
-const INLINE_DETAIL_MIN_WIDTH = CONTENT_LIST_MIN_WIDTH + CONTENT_DETAIL_WIDTH + CONTENT_DETAIL_GAP;
 const DETAIL_DRAWER_TITLE_ID = 'content-detail-drawer-title';
 
 const clipTs = (event: HistoryEvent) => event.received_at_ms || event.created_at_ms;
@@ -117,21 +101,6 @@ export function ContentView({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const layoutRef = useRef<HTMLDivElement | null>(null);
-  // Measured list/detail container width; null until the browser can measure it
-  // (tests and the first render treat the page as wide enough for inline detail).
-  const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
-
-  useLayoutEffect(() => {
-    const node = layoutRef.current;
-    if (!node) return;
-    const measure = () => setLayoutWidth(node.clientWidth > 0 ? node.clientWidth : null);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
 
   const canSend = status.paired;
   const {
@@ -401,10 +370,6 @@ export function ContentView({
     history.onTimeFilterChange?.('all');
   }
   const detailOpen = showClipDetail || selectedFile !== null;
-  // When the measured layout cannot fit the list minimum plus the wide detail
-  // column, the detail becomes a right-side sheet instead of squeezing both.
-  const detailInline = detailOpen && (layoutWidth === null || layoutWidth >= INLINE_DETAIL_MIN_WIDTH);
-  const detailDrawer = detailOpen && !detailInline;
 
   function closeDetail() {
     history.onCloseDetail?.();
@@ -430,8 +395,8 @@ export function ContentView({
           onTogglePin: toggleFilePin,
           onDelete: setPendingFileDelete,
         }}
-        embedded={detailDrawer}
-        titleId={detailDrawer ? DETAIL_DRAWER_TITLE_ID : undefined}
+        embedded
+        titleId={DETAIL_DRAWER_TITLE_ID}
         onClose={closeDetail}
       />
     );
@@ -471,10 +436,7 @@ export function ContentView({
         onClearUnpinned={() => setConfirmClear(true)}
       />
 
-      <div
-        ref={layoutRef}
-        className={cn('grid items-start gap-4', detailInline && 'grid-cols-[minmax(520px,1fr)_640px]')}
-      >
+      <div>
         <ContentTimeline
           history={history}
           timeline={timeline}
@@ -495,11 +457,9 @@ export function ContentView({
           onDeleteClip={setPendingClipDelete}
           onDeleteFile={setPendingFileDelete}
         />
-
-        {detailInline ? renderDetailPanel() : null}
       </div>
 
-      {detailDrawer ? (
+      {detailOpen ? (
         <Modal open placement="right" labelledBy={DETAIL_DRAWER_TITLE_ID} onDismiss={closeDetail}>
           {renderDetailPanel()}
         </Modal>

@@ -386,10 +386,9 @@ export default function App() {
         >
           <div
             className={cn(
-              'mx-auto w-full',
-              // The content page uses the room for a list beside a wide detail
-              // column; every other page keeps the reading-width container.
-              page === 'content' ? 'max-w-[1600px]' : 'max-w-[1120px]',
+              // The detail is always a right-side drawer, so every page keeps
+              // the same reading-width container and the list stays full width.
+              'mx-auto w-full max-w-[1120px]',
             )}
           >
             {globalError && (

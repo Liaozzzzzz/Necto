@@ -50,7 +50,7 @@ describe('DetailPanel clipboard previews', () => {
 
   it('uses the list icon tone in the header and drops the old put-back hint', () => {
     renderPanel(makeDetail({ ...makeEvent({ kind: 1, preview: '网页内容' }), text: '' }), []);
-    const heading = screen.getByRole('heading', { name: '内容详情' });
+    const heading = screen.getByRole('heading', { name: '网页内容' });
     expect(heading.previousElementSibling).toHaveClass('bg-info-soft', 'text-info');
     expect(screen.queryByText(/只会写入系统剪贴板/)).not.toBeInTheDocument();
   });
@@ -59,7 +59,7 @@ describe('DetailPanel clipboard previews', () => {
     renderPanel(makeDetail({ ...makeEvent({ kind: 4, preview: '' }), text: '' }), []);
     const preview = screen.getByRole('region', { name: '内容预览' });
     expect(within(preview).getByText('无法预览')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '内容详情' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '（空白内容）' })).toBeInTheDocument();
   });
 
   it('renders a colour swatch and its value inside Content preview', () => {
@@ -84,9 +84,12 @@ describe('DetailPanel clipboard previews', () => {
     const detail = makeDetail({ ...event, text: '', content_base64: 'PHA+aGVsbG8gPGI+cmljaDwvYj48L3A+' });
     renderPanel(detail);
     const frame = screen.getByTitle('网页内容预览');
-    expect(frame).toHaveAttribute('sandbox', '');
+    // Same-origin only for height measurement; scripts stay blocked.
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
     expect(frame).toHaveAttribute('scrolling', 'auto');
-    expect(frame.className).toContain('max-h-[320px]');
+    expect(frame.className).toContain('min-h-[120px]');
+    expect(frame.classList.contains('h-[320px]')).toBe(false);
+    expect(frame.className).not.toContain('max-h-[320px]');
     expect(frame.className).toContain('overflow-y-auto');
     expect(frame.getAttribute('srcdoc')).toContain('hello <b>rich</b>');
     expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'");
@@ -338,6 +341,7 @@ describe('DetailPanel clipboard details and actions', () => {
     const panel = screen.getByTestId('clip-detail');
     const header = panel.querySelector('header') as HTMLElement;
     expect(header.contains(rail)).toBe(false);
+    expect(header).toHaveClass('border-b');
     expect(within(header).getByRole('button', { name: '关闭详情' })).toBeInTheDocument();
     const utilities = within(header).getByTestId('content-detail-utilities');
     const pin = within(utilities).getByRole('button', { name: '置顶' });

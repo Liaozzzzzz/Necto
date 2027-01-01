@@ -398,7 +398,7 @@ describe('Necto desktop App', () => {
     await user.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: /内容/ }));
     expect(await screen.findByText('hello world')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /hello world/ }));
-    expect(await screen.findByRole('heading', { name: '内容详情' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'hello world' })).toBeInTheDocument();
     expect(await screen.findByText('hello world', { selector: 'pre' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /放回剪贴板/ }));
