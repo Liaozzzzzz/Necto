@@ -247,12 +247,13 @@ describe('Necto desktop App', () => {
     expect(screen.queryByRole('heading', { name: /连接这台电脑到设备网络/ })).not.toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: /设备/ }));
-    expect(await screen.findByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /附近设备/ })).toBeInTheDocument();
     expect(screen.getByText('还没有其他设备')).toBeInTheDocument();
     // 服务器接入分区在第二个页签里；默认显示设备列表。
-    expect(screen.getByLabelText('服务器配对码')).not.toBeVisible();
+    expect(screen.queryByLabelText('服务器配对码')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: '服务器接入' }));
     expect(screen.getByRole('heading', { name: '服务器远程接入' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '加入服务器设备网络' }));
     expect(screen.getByLabelText('服务器配对码')).toBeInTheDocument();
   });
 
@@ -303,13 +304,14 @@ describe('Necto desktop App', () => {
     const nav = await screen.findByRole('navigation', { name: '主导航' });
     await user.click(within(nav).getByRole('button', { name: /设备/ }));
     await user.click(screen.getByRole('tab', { name: '服务器接入' }));
+    await user.click(screen.getByRole('button', { name: '加入服务器设备网络' }));
     await user.type(await screen.findByLabelText('服务器配对码'), 'necto://pair?v=1&group=expired');
     await user.click(screen.getByRole('button', { name: '接入服务器设备网络' }));
 
     expect(await screen.findByText('配对码已过期')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /设备列表/ }));
-    expect(screen.getByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /附近设备/ })).toBeInTheDocument();
   });
 
   it('keeps the local shell usable after server access is revoked', async () => {
@@ -332,7 +334,7 @@ describe('Necto desktop App', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: '服务器接入' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('服务器接入已被移除');
     await userEvent.setup().click(screen.getByRole('tab', { name: /设备列表/ }));
-    expect(screen.getByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /附近设备/ })).toBeInTheDocument();
   });
 
   it('uses named source devices in history filters and can return to all sources', async () => {
@@ -511,7 +513,7 @@ describe('Necto desktop App', () => {
 
     await user.click(within(nav).getByRole('button', { name: /设置/ }));
     expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: '文件与数据' }));
+    await user.click(screen.getByRole('tab', { name: '文件与剪贴板' }));
     const downloadDir = screen.getByLabelText('接收文件保存位置');
     expect(downloadDir).toHaveValue('C:/Users/test/Downloads');
 
@@ -528,27 +530,30 @@ describe('Necto desktop App', () => {
     );
   });
 
-  it('keeps the explanatory line under every desktop page title', async () => {
+  it('keeps page titles free of manual-style subtitles', async () => {
     const user = userEvent.setup();
     installFakeWails();
     render(<App />);
-    expect(await screen.findByText('从监听状态到近七日收录，一屏掌握这台设备的剪贴板运行情况。')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '总览', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/从监听状态到近七日收录/)).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: '主导航' });
 
     await user.click(within(nav).getByRole('button', { name: /内容 剪贴板记录与文件传输/ }));
-    expect(
-      await screen.findByText('剪贴板记录与文件传输按时间汇入同一条流，与手机端的内容页一致。'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '内容', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/剪贴板记录与文件传输按时间汇入同一条流/)).not.toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: /文件夹同步 增量同步、版本与回收站/ }));
-    expect(await screen.findByText(/双向同步或单向备份/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '文件夹同步', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/双向同步或单向备份/)).not.toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: /设备与连接 配对与远程接入/ }));
-    expect(await screen.findByText(/本机身份、局域网配对与服务器远程接入/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '设备与连接', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/本机身份、局域网配对与服务器远程接入/)).not.toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: /设置 监听、启动与保存偏好/ }));
-    expect(await screen.findByText(/监听、启动与后台、文件接收和本机数据偏好/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '设置', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/监听、启动与后台、文件接收和本机数据偏好/)).not.toBeInTheDocument();
   });
 });
 

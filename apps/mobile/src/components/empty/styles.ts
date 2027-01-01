@@ -4,31 +4,27 @@ import { C, createThemedStyleSheet } from '@/constants/theme';
 const styles = createThemedStyleSheet(() => ({
   emptyState: {
     alignItems: 'center',
-    paddingHorizontal: 22,
-    paddingVertical: 30,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
   },
-  emptyGlyph: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
-    backgroundColor: C.bg,
+  emptyIllustration: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 13,
+    marginBottom: 10,
   },
   emptyTitle: {
-    ...typeScale.section,
+    ...typeScale.subtitle,
     fontWeight: '700',
     color: C.ink,
     textAlign: 'center',
   },
   emptyDescription: {
-    ...typeScale.body,
+    ...typeScale.footnote,
     color: C.muted,
     textAlign: 'center',
-    marginTop: 5,
+    marginTop: 4,
   },
-  emptyAction: { marginTop: 14 },
+  emptyAction: { marginTop: 12 },
 }));
 
 export default styles;

@@ -26,9 +26,6 @@ export function BatterySection({ snapshot, onBack }: { snapshot: RuntimeSnapshot
     <SettingsSectionShell
       eyebrow={t('pages-settings:battery-settings.settings-background-activity')}
       title={t('common:background-operation')}
-      description={t(
-        'pages-settings:battery-settings.ignoring-battery-optimization-reduces-the-chance-of-being-suspen',
-      )}
       onBack={onBack}
     >
       <Card>

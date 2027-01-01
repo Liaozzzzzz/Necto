@@ -74,9 +74,6 @@ export function PermissionSection({ snapshot, onBack }: { snapshot: RuntimeSnaps
     <SettingsSectionShell
       eyebrow={t('pages-settings:permission-settings.settings-sync-permissions')}
       title={t('common:sync-permissions')}
-      description={t(
-        'pages-settings:permission-settings.these-are-global-settings-applied-to-all-paired-devices-on-this',
-      )}
       onBack={onBack}
     >
       <Card>

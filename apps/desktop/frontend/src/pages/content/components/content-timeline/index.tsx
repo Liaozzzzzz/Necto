@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { observeElementRect as defaultObserveElementRect, useVirtualizer } from '@tanstack/react-virtual';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { Empty } from '@/components/empty';
 import { Icon } from '@/components/icon';
 import {
   fileDeliveryCounts,
@@ -19,7 +22,6 @@ import {
   taskCategoryForClip,
   taskCategoryForFile,
 } from '@/lib/tasks';
-import { buttonGhost, buttonSecondary, panel } from '@/lib/ui';
 import type { ContentDetailTarget } from '@/pages/content/components/detail-panel';
 import type { FileHistoryItem, HistoryEvent } from '@/lib/types';
 
@@ -165,7 +167,11 @@ export function ContentTimeline({
   }, []);
 
   return (
-    <section className={cn(panel, 'min-h-[480px] overflow-hidden')} aria-label={tr('pages-content-page:timeline')}>
+    <Card
+      className={cn('overflow-hidden', timeline.length > 0 && 'min-h-[480px]')}
+      bodyClassName={cn('flex flex-col', timeline.length > 0 && 'min-h-[480px]')}
+      aria-label={tr('pages-content-page:timeline')}
+    >
       <div className="flex min-h-[67px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h2 className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
@@ -192,28 +198,28 @@ export function ContentTimeline({
       </div>
 
       {timeline.length === 0 ? (
-        <div className="flex flex-col items-center justify-center px-7 py-16 text-center">
-          <span className="grid size-12 place-items-center rounded-2xl bg-paper-deep text-muted">
-            <Icon name={filtering ? 'search' : 'history'} size={21} />
-          </span>
-          <p className="mt-4 font-display text-heading font-semibold tracking-[-0.02em] text-ink">
-            {filtering ? tr('pages-history-page:no-matches-found') : tr('pages-content-page:no-content-yet')}
-          </p>
-          <p className="mt-2 max-w-[400px] text-body leading-relaxed text-muted">
-            {filtering
-              ? tr('pages-content-page:try-a-different-category-or-clear-the-filters')
-              : tr('pages-content-page:copied-text-and-file-transfers-appear-here-in-one-timeline')}
-          </p>
+        <Empty
+          illustration={filtering ? 'search' : 'content'}
+          title={filtering ? tr('pages-history-page:no-matches-found') : tr('pages-content-page:no-content-yet')}
+          description={
+            <>
+              {filtering
+                ? tr('pages-content-page:try-a-different-category-or-clear-the-filters')
+                : tr('pages-content-page:copied-text-and-file-transfers-appear-here-in-one-timeline')}
+              {filesError ? (
+                <span className="mt-2 block text-caption text-danger">
+                  {tr('pages-content-page:cant-read-file-records')}
+                </span>
+              ) : null}
+            </>
+          }
+        >
           {filtering && (
-            <button type="button" onClick={onClearFilters} className={cn(buttonSecondary, 'mt-4')}>
-              <Icon name="close" size={13} />
+            <Button icon="close" onClick={onClearFilters}>
               {tr('common:clear-search-and-filters')}
-            </button>
+            </Button>
           )}
-          {filesError && (
-            <p className="mt-2 text-caption text-danger">{tr('pages-content-page:cant-read-file-records')}</p>
-          )}
-        </div>
+        </Empty>
       ) : (
         <>
           <ul ref={setListRef} className="relative">
@@ -496,9 +502,8 @@ export function ContentTimeline({
           </ul>
           {(history.hasMore || fileHasMore) && (
             <div className="border-t border-line/60 px-5 py-4 text-center">
-              <button
-                type="button"
-                className={buttonGhost}
+              <Button
+                variant="text"
                 disabled={history.loadingMore || filesLoadingMore}
                 onClick={() => {
                   if (history.hasMore) history.onLoadMore();
@@ -506,12 +511,12 @@ export function ContentTimeline({
                 }}
               >
                 {history.loadingMore || filesLoadingMore ? tr('common:loading') : tr('common:load-earlier-records')}
-              </button>
+              </Button>
             </div>
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }
 

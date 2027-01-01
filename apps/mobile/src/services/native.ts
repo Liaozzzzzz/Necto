@@ -98,6 +98,8 @@ export interface NectoNativeModule {
   /** Whether an unpaired file share should show the in-app pairing prompt. */
   takeSharePairingPrompt?(): Promise<boolean>;
   getDeviceModel(): Promise<string>;
+  /** Installed app version, e.g. `1.0` for release or `1.0-dev` for dev builds. */
+  getAppVersion?(): Promise<string>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;
   isNotificationListenerEnabled(): Promise<boolean>;

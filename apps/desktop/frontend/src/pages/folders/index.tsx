@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { desktop, errorText } from '@/lib/bridge';
 import { formatBytes, formatDateTime } from '@/lib/format';
 import type { DesktopFileVersion, DesktopFolder, ToastTone } from '@/lib/types';
-import { buttonGhost, buttonPrimary, buttonSecondary, panel } from '@/lib/ui';
+import { buttonGhost, buttonPrimary, buttonSecondary } from '@/lib/ui';
 import { cn } from '@/lib/cn';
+import { Card } from '@/components/card';
+import { Empty } from '@/components/empty';
 import { Icon } from '@/components/icon';
 import { PageHeader } from '@/components/page-header';
 import { ConfirmModal } from '@/components/confirm-modal';
+import { Tag } from '@/components/tag';
 import { t } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 
@@ -124,8 +127,8 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
   return (
     <div>
       <PageHeader
+        eyebrow={t('pages-folders-page:eyebrow')}
         title={t('common:folder-sync')}
-        description={t('pages-folders-page:two-way-sync-or-one-way-backup-on-conflicts-a-copy-is-kept-overw')}
         actions={
           <>
             <button type="button" className={buttonSecondary} onClick={() => void loadFolders()} disabled={loading}>
@@ -154,47 +157,45 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
       )}
 
       {!loading && folders.length === 0 && (
-        <div className={cn(panel, 'flex items-start gap-4 p-6')}>
-          <span className="grid size-11 shrink-0 place-items-center rounded-[12px] bg-paper-deep text-muted">
-            <Icon name="folder" size={20} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="font-display text-title font-semibold tracking-[-0.02em] text-ink">
-              {t('pages-folders-page:empty-title')}
-            </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-muted">
-              {t('pages-folders-page:no-folders-configured-yet-in')}{' '}
-              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">
-                necto.toml
-              </code>{' '}
-              {t('pages-folders-page:add')}{' '}
-              <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">
-                [[folders]]
-              </code>{' '}
-              {t('pages-folders-page:entries')} {t('pages-folders-page:including')}{' '}
-              <code className="font-mono text-caption text-ink-soft">name</code>、
-              <code className="font-mono text-caption text-ink-soft">path</code> {t('pages-folders-page:and')}{' '}
-              <code className="font-mono text-caption text-ink-soft">mode</code>
-              {t('pages-folders-page:backup-mode-also-requires-setting')}{' '}
-              <code className="font-mono text-caption text-ink-soft">role</code>
-              {t('pages-folders-page:restart-necto-to-view-the-status-versions-and-trash-here')}
-            </p>
-          </div>
-        </div>
+        <Card>
+          <Empty
+            illustration="folder"
+            title={t('pages-folders-page:empty-title')}
+            description={
+              <>
+                {t('pages-folders-page:no-folders-configured-yet-in')}{' '}
+                <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">
+                  necto.toml
+                </code>{' '}
+                {t('pages-folders-page:add')}{' '}
+                <code className="rounded-[5px] bg-paper-deep px-1.5 py-0.5 font-mono text-caption text-ink-soft">
+                  [[folders]]
+                </code>{' '}
+                {t('pages-folders-page:entries')} {t('pages-folders-page:including')}{' '}
+                <code className="font-mono text-caption text-ink-soft">name</code>、
+                <code className="font-mono text-caption text-ink-soft">path</code> {t('pages-folders-page:and')}{' '}
+                <code className="font-mono text-caption text-ink-soft">mode</code>
+                {t('pages-folders-page:backup-mode-also-requires-setting')}{' '}
+                <code className="font-mono text-caption text-ink-soft">role</code>
+                {t('pages-folders-page:restart-necto-to-view-the-status-versions-and-trash-here')}
+              </>
+            }
+          />
+        </Card>
       )}
 
       <div className="grid gap-4">
         {folders.map((folder) => {
           const isActive = active === folder.name;
           return (
-            <div key={folder.folder_id} className={cn(panel, 'p-5')}>
+            <Card key={folder.folder_id} bodyClassName="p-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-title font-semibold tracking-[-0.02em] text-ink">{folder.name}</h2>
-                    <span className="rounded-full bg-pine-100 px-2 py-0.5 text-caption font-medium text-pine-700">
+                    <Tag size="small" tone="accent">
                       {modeLabel(folder)}
-                    </span>
+                    </Tag>
                   </div>
                   <p className="mt-1.5 break-all font-mono text-caption text-muted">{folder.path}</p>
                   <p className="mt-2 text-caption text-muted">
@@ -249,11 +250,14 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                     </button>
                   </div>
                   {versions.length === 0 ? (
-                    <p className="py-3 text-body text-muted">
-                      {trash
-                        ? t('pages-folders-page:the-trash-is-empty')
-                        : t('pages-folders-page:no-archived-versions-yet-they-appear-here-after-a-file-is-first')}
-                    </p>
+                    <Empty
+                      illustration="folder"
+                      title={
+                        trash
+                          ? t('pages-folders-page:the-trash-is-empty')
+                          : t('pages-folders-page:no-archived-versions-yet-they-appear-here-after-a-file-is-first')
+                      }
+                    />
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[680px] text-left text-caption">
@@ -305,7 +309,7 @@ export function FoldersPage({ onToast }: FoldersPageProps) {
                   )}
                 </div>
               )}
-            </div>
+            </Card>
           );
         })}
       </div>

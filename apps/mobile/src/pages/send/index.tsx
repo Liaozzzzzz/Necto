@@ -84,7 +84,6 @@ export function SendPage({
         <PageHeader
           eyebrow={t('pages-send:index.send-send-content')}
           title={t('common:content-to-send')}
-          description={t('pages-send:index.type-text-or-share-files-from-the-share-menu-clipboard-content-s')}
           showBack={onBack !== undefined}
           onBack={onBack}
           backLabel={t('common:back-to-content')}

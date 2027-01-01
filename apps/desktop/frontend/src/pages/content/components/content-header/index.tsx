@@ -1,9 +1,10 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
 import { PageHeader } from '@/components/page-header';
 import { cn } from '@/lib/cn';
-import { buttonGhost, buttonPrimary, buttonSecondary, inputClass, panel } from '@/lib/ui';
+import { buttonGhost, buttonPrimary, buttonSecondary, inputClass } from '@/lib/ui';
 
 export type SendBusy = 'text' | 'clipboard' | 'files' | null;
 
@@ -47,8 +48,8 @@ export function ContentHeader({
   return (
     <>
       <PageHeader
+        eyebrow={tr('pages-content-page:eyebrow')}
         title={tr('common:content')}
-        description={tr('pages-content-page:clipboard-records-and-file-transfers-in-one-timeline')}
         actions={
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -116,7 +117,7 @@ export function ContentHeader({
       ) : null}
 
       {showSendText && (
-        <section className={cn(panel, 'mb-3 shrink-0 p-4')} aria-label={tr('pages-content-page:send')}>
+        <Card className="mb-3 shrink-0" bodyClassName="p-4" aria-label={tr('pages-content-page:send')}>
           <textarea
             ref={composerRef}
             rows={3}
@@ -174,25 +175,27 @@ export function ContentHeader({
               </button>
             </div>
           </div>
-        </section>
+        </Card>
       )}
 
-      <button
-        type="button"
-        onClick={onOpenTaskManager}
-        className={cn(panel, 'mb-3 flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-paper')}
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-vermilion-soft text-vermilion-dark">
-          <Icon name="sync" size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-body font-semibold text-ink">{tr('pages-content-page:task-manager')}</span>
-          <span className="mt-0.5 block text-caption text-muted">
-            {tr('pages-content-page:task-manager-entry-description')}
+      <Card className="mb-3 overflow-hidden" bodyClassName="p-0" hoverable>
+        <button
+          type="button"
+          onClick={onOpenTaskManager}
+          className="flex w-full items-center gap-3 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vermilion/30"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-vermilion-soft text-vermilion-dark">
+            <Icon name="sync" size={16} />
           </span>
-        </span>
-        <Icon name="chevronRight" size={14} className="shrink-0 text-faint" />
-      </button>
+          <span className="min-w-0 flex-1">
+            <span className="block text-body font-semibold text-ink">{tr('pages-content-page:task-manager')}</span>
+            <span className="mt-0.5 block text-caption text-muted">
+              {tr('pages-content-page:task-manager-entry-description')}
+            </span>
+          </span>
+          <Icon name="chevronRight" size={14} className="shrink-0 text-faint" />
+        </button>
+      </Card>
     </>
   );
 }

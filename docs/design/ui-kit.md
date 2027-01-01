@@ -20,19 +20,57 @@
 
 `components/button/index.tsx`
 
-| 属性      | 取值                                    | 说明                                         |
-| --------- | --------------------------------------- | -------------------------------------------- |
-| `variant` | `primary` / `default` / `text` / `link` | 对应 Ant `type`                              |
-| `size`    | `sm` (32) / `md` (36) / `lg` (44)       | 高度与 padding 走统一刻度                    |
-| `danger`  | boolean                                 | 危险操作（实心红 / 红字 / 红边）             |
-| `loading` | boolean                                 | 显示旋转 spinner、设置 `aria-busy`、禁用点击 |
-| `icon`    | `IconName`                              | 前置图标；`loading` 时自动换成 spinner       |
-| `block`   | boolean                                 | 满宽按钮（`w-full`）                         |
+| 属性       | 取值                                    | 说明                                                |
+| ---------- | --------------------------------------- | --------------------------------------------------- |
+| `variant`  | `primary` / `default` / `text` / `link` | 对应 Ant `type`                                     |
+| `size`     | `sm` (32) / `md` (36) / `lg` (44)       | 高度与 padding 走统一刻度                           |
+| `danger`   | boolean                                 | 危险操作（实心红 / 红字 / 红边）                    |
+| `loading`  | boolean                                 | 显示旋转 spinner、设置 `aria-busy`、禁用点击        |
+| `icon`     | `IconName`                              | 前置图标；`loading` 时自动换成 spinner              |
+| `iconOnly` | boolean                                 | 方形纯图标按钮；用 `aria-label` 或 `title` 提供名称 |
+| `align`    | `center` / `start`                      | 菜单项等满宽按钮使用 `align="start"`                |
+| `block`    | boolean                                 | 满宽按钮（`w-full`）                                |
 
 状态与动画：150ms 颜色过渡；`active` 时 `scale(0.97)`；hover 提升背景/边框；
 `focus-visible` 2px `--n-color-border-focus` ring；disabled 统一 40% 透明度；
 loading 保留按钮宽度并阻止重复提交。旧代码的 `buttonPrimary/Secondary/Ghost`
 也改为由同一 `buttonClassName()` 产生，避免两套样式。
+
+## Card / Divider / Tag
+
+- `Card` 统一卡片边框、圆角、阴影与 header/body/footer 内边距。`title`、`description`、`eyebrow`、`extra` 组成头部，`footer`、`actions` 位于正文下方；页面不再重复拼 `section + panel`，也不自己给头部加下边框。
+- `Divider` 统一分隔线及其留白；水平默认 `my-6`，列表行之间使用 `spacing="small"`，垂直分隔使用 `type="vertical"`。
+- `Tag` 统一状态、分类和数量徽标；通过 `tone`、`size`、`variant`、`dot`、`shape` 选择语义，不在页面里重复拼 `rounded-full` 颜色和字号。纯数字计数使用 `shape="circle"` 保持圆形尺寸。
+
+```tsx
+import { Button, Card, Divider, Tag } from '@/components';
+
+<Card
+  eyebrow="THIS DEVICE"
+  title="MacBookPro"
+  extra={<Button variant="text" icon="info" iconOnly aria-label="更多信息" />}
+>
+  <Tag tone="success" dot>
+    运行中
+  </Tag>
+  <Divider spacing="small" />
+</Card>;
+```
+
+## Empty
+
+`components/empty/index.tsx` 参照 Ant Design `Empty` 的属性模型：
+
+| 属性           | 说明                                                                     |
+| -------------- | ------------------------------------------------------------------------ |
+| `illustration` | 内置插画：`inbox` / `content` / `devices` / `search` / `folder` / `link` |
+| `image`        | 自定义插画，优先于 `illustration`；传 `false` 可隐藏                     |
+| `imageStyle`   | 插画容器样式                                                             |
+| `description`  | Ant 的说明区；这里也提供可选的 `title` 用于需要独立标题的页面空态        |
+| `children`     | 主操作区，通常是 `Button`                                                |
+| 其余           | 透传原生 `div` 属性，可用 `className` 调整容器宽度                       |
+
+空态使用紧凑的插画和文案间距；页面级空态必须使用 `Empty`，不要再自行拼图标底板、居中文字或重置操作。
 
 ## Input
 
@@ -53,6 +91,7 @@ loading 保留按钮宽度并阻止重复提交。旧代码的 `buttonPrimary/Se
 
 `components/checkbox/index.tsx`
 
+- 16px 方形图标、4px 圆角，对齐 Ant Design Checkbox；
 - 真实 `<input type="checkbox">`（sr-only）保留表单语义、键盘与读屏；
 - `indeterminate` 支持（DOM `indeterminate` 属性）；
 - 150ms：勾选时 check 图标从 50% 缩放到 100%，背景/边框过渡；
@@ -103,13 +142,13 @@ loading 保留按钮宽度并阻止重复提交。旧代码的 `buttonPrimary/Se
 ## 使用约定
 
 ```tsx
-import { Button, Input, Checkbox, Tooltip } from "@/components";
+import { Button, Card, Checkbox, Divider, Empty, Input, Switch, Tag, Tooltip } from "@/components";
 
 <Button variant="primary" loading={saving} icon="check" onClick={save}>保存</Button>
 <Input aria-label="设备名称" value={name} onChange={(e) => set(name)} allowClear onClear={() => set("")} />
 <Checkbox checked={onlyPinned} onChange={(e) => setOnlyPinned(e.target.checked)}>仅看置顶</Checkbox>
 <Switch checked={on} onChange={setOn} label="自动同步" loading={saving} />
-<Tooltip content="帮助说明"><Button variant="text">?</Button></Tooltip>
+<Tooltip title="帮助说明"><Button variant="text">?</Button></Tooltip>
 ```
 
 已有页面里遗留的 `buttonPrimary` 等 class 字符串继续可用（同一 token 与状态样式），

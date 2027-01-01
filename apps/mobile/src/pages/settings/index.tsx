@@ -4,7 +4,6 @@ import { useNavigation, type CompositeNavigationProp } from '@react-navigation/n
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RuntimeSnapshot } from '@/services/runtime';
-import { AboutSection } from '@/pages/settings/AboutSettings';
 import { AppearanceSection } from '@/pages/settings/AppearanceSettings';
 import { BatterySection } from '@/pages/settings/BatterySettings';
 import { DeviceSection } from '@/pages/settings/DeviceSettings';
@@ -13,6 +12,7 @@ import { NotificationsSection } from '@/pages/settings/NotificationSettings';
 import { PermissionSection } from '@/pages/settings/PermissionSettings';
 import { ServerSection } from '@/pages/settings/ServerSettings';
 import { SettingsMenu, type SettingsSectionKey } from '@/pages/settings/SettingsMenu';
+import { StorageSection } from '@/pages/settings/StorageSettings';
 import { SyncSection } from '@/pages/settings/SyncSettings';
 import { useConnectedSnapshot } from '@/connected-context';
 import type { MainTabParamList, RootStackParamList } from '@/types';
@@ -45,14 +45,14 @@ function renderSection(section: SettingsSectionKey, snapshot: RuntimeSnapshot, o
       return <PermissionSection snapshot={snapshot} onBack={onBack} />;
     case 'limits':
       return <LimitsSection snapshot={snapshot} onBack={onBack} />;
+    case 'storage':
+      return <StorageSection snapshot={snapshot} onBack={onBack} />;
     case 'notifications':
       return <NotificationsSection snapshot={snapshot} onBack={onBack} />;
     case 'battery':
       return <BatterySection snapshot={snapshot} onBack={onBack} />;
     case 'appearance':
       return <AppearanceSection onBack={onBack} />;
-    case 'about':
-      return <AboutSection snapshot={snapshot} onBack={onBack} />;
     default:
       return null;
   }

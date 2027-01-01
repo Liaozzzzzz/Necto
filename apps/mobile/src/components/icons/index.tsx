@@ -40,6 +40,7 @@ export const ICON_NAMES = [
   'pin',
   'delete',
   'sync',
+  'refresh',
   'battery',
   'permissions',
   'notifications',
@@ -209,6 +210,8 @@ function iconContent(name: IconName, color: string, active: boolean): React.Reac
       return <Path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5" />;
     case 'sync':
       return <Path d="M20 11a8 8 0 00-14.9-4M4 4v4h4M4 13a8 8 0 0014.9 4M20 20v-4h-4" />;
+    case 'refresh':
+      return <Path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7" />;
     case 'battery':
       return (
         <>

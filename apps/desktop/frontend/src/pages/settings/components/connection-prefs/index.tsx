@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { desktop, errorText, hasDesktopBridge } from '@/lib/bridge';
 import { formatDateTime } from '@/lib/format';
-import { cn } from '@/lib/cn';
 import type { DesktopLanSettings, DesktopStatus } from '@/lib/types';
-import { buttonSecondary, eyebrow, panel } from '@/lib/ui';
-import { FormRow } from '@/pages/settings/components/form-row';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { Checkbox } from '@/components/checkbox';
 import { Select } from '@/components/select';
 import { Switch } from '@/components/switch';
+import { Tag } from '@/components/tag';
+import { FormRow } from '@/pages/settings/components/form-row';
 
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +28,7 @@ export interface ConnectionPrefsProps {
   onResumeReconnect?: () => Promise<DesktopStatus>;
 }
 
-/** 连接偏好：局域网直连开关与离线重连控制。展示于「设置 → 网络与重连」页签。 */
+/** 连接偏好：局域网直连与离线重连，按功能拆成独立卡片。 */
 export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }: ConnectionPrefsProps) {
   const { t } = useTranslation();
   const [lanSettings, setLanSettings] = useState<DesktopLanSettings | null>(null);
@@ -106,79 +108,58 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
   }
 
   return (
-    <section className={cn(panel, 'p-6')} aria-labelledby="connection-prefs-title">
-      <p className={eyebrow}>{t('pages-devices:connection-prefs.connection-preferences-2')}</p>
-      <h2
-        id="connection-prefs-title"
-        className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink"
+    <div className="space-y-5">
+      <Card
+        titleId="connection-prefs-title"
+        aria-labelledby="connection-prefs-title"
+        eyebrow={t('pages-devices:connection-prefs.lan-direct-eyebrow')}
+        title={t('common:lan-direct')}
       >
-        {t('pages-devices:connection-prefs.connection-preferences')}
-      </h2>
-      <p className="mt-2 max-w-[720px] text-caption leading-relaxed text-muted">
-        {t('pages-devices:connection-prefs.lan-direct-and-offline-reconnect-preferences-local-use-doesnt-de')}
-      </p>
-
-      <div className="mt-4 border-t border-line/60 pt-4">
-        <h3 className="text-body font-semibold text-ink-soft">{t('common:lan-direct')}</h3>
-        <p className="mt-1 text-caption leading-relaxed text-muted">
-          {t('pages-devices:connection-prefs.when-on-necto-listens-broadcasts-and-accepts-direct-connections')}
-        </p>
+        <FormRow title={t('pages-devices:connection-prefs.enable-lan-direct')}>
+          <Switch
+            label={t('pages-devices:connection-prefs.enable-lan-direct')}
+            checked={lanSettings?.enabled ?? false}
+            loading={lanBusy}
+            disabled={!lanSettings || lanBusy}
+            onChange={(enabled) => {
+              if (!lanSettings) return;
+              const ids = lanSettings.networks.filter((item) => item.selected).map((item) => item.id);
+              void applyLanSettings(enabled, ids);
+            }}
+          />
+        </FormRow>
         {lanError && (
           <div
-            className="mt-3 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-caption text-danger"
+            className="mb-3 flex items-start gap-2 rounded-xl border border-danger/15 bg-danger-soft px-3.5 py-2.5 text-caption text-danger"
             role="alert"
           >
             {lanError}
           </div>
         )}
         {!lanSettings ? (
-          <p className="mt-4 text-caption text-muted">{t('pages-devices:connection-prefs.reading-lan-settings')}</p>
-        ) : (
-          <>
-            <div className="mt-3">
-              <FormRow
-                title={t('common:lan-direct')}
-                description={t(
-                  'pages-devices:connection-prefs.turning-this-off-immediately-stops-discovery-broadcasts-closes-c',
-                )}
-              >
-                <Switch
-                  label={t('pages-devices:connection-prefs.enable-lan-direct')}
-                  checked={lanSettings.enabled}
-                  onChange={(enabled) => {
-                    const ids = lanSettings.networks.filter((item) => item.selected).map((item) => item.id);
-                    void applyLanSettings(enabled, ids);
-                  }}
-                />
-              </FormRow>
+          <p className="text-caption text-muted">{t('pages-devices:connection-prefs.reading-lan-settings')}</p>
+        ) : lanSettings.enabled ? (
+          <div className="mt-3 overflow-hidden rounded-[12px] border border-line">
+            <div className="flex items-center justify-between gap-3 border-b border-line bg-paper-deep px-3.5 py-2">
+              <p className="text-caption font-semibold text-ink-soft">
+                {t('pages-devices:connection-prefs.allowed-networks')}
+              </p>
+              <p className="text-caption text-faint">
+                {lanSettings.port > 0
+                  ? t('pages-devices:connection-prefs.udp-port', { 0: lanSettings.port })
+                  : t('pages-devices:connection-prefs.not-listening')}
+              </p>
             </div>
-            <div className="mt-3 max-h-[300px] overflow-y-auto rounded-[12px] border border-line [&>label:first-of-type]:border-t-0">
-              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-paper-deep px-3.5 py-2">
-                <p className="text-caption font-semibold text-ink-soft">
-                  {t('pages-devices:connection-prefs.allowed-networks')}
-                </p>
-                <p className="text-caption text-faint">
-                  {lanSettings.port > 0
-                    ? t('pages-devices:connection-prefs.udp-port', { 0: lanSettings.port })
-                    : t('pages-devices:connection-prefs.not-listening')}
-                </p>
-              </div>
+            <div className="divide-y divide-line/70">
               {lanSettings.networks.map((item) => {
                 const ids = lanSettings.networks
                   .filter((candidate) => candidate.selected)
                   .map((candidate) => candidate.id);
                 const nextIds = item.selected ? ids.filter((id) => id !== item.id) : [...ids, item.id];
                 return (
-                  <label
-                    key={item.id}
-                    className={cn(
-                      'flex cursor-pointer items-start gap-3 border-t border-line/60 px-3.5 py-3',
-                      !item.up && 'opacity-55',
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
+                  <div key={item.id} className={!item.up ? 'px-3.5 py-3 opacity-55' : 'px-3.5 py-3'}>
+                    <Checkbox
+                      className="w-full"
                       checked={item.selected}
                       disabled={lanBusy || !item.up}
                       onChange={() => {
@@ -187,50 +168,45 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                       aria-label={t('pages-devices:connection-prefs.allow-direct-lan-connections-on-network', {
                         0: item.name,
                       })}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-body font-semibold text-ink-soft">
-                          {item.kind} · {item.name}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-body font-semibold text-ink-soft">
+                            {item.kind} · {item.name}
+                          </span>
+                          <Tag size="small" tone={item.up ? 'success' : 'neutral'}>
+                            {item.up ? t('common:connected') : t('pages-devices:connection-prefs.waiting-for-network')}
+                          </Tag>
                         </span>
-                        <span className="rounded-full bg-paper-deep px-2 py-0.5 text-caption text-muted">
-                          {item.up ? t('common:connected') : t('pages-devices:connection-prefs.waiting-for-network')}
+                        <span className="mt-1 block font-mono text-caption leading-relaxed text-muted">
+                          {item.addresses.length === 0
+                            ? t('pages-devices:connection-prefs.no-address-yet')
+                            : item.addresses
+                                .map((address) => {
+                                  const host = address.includes(':') ? `[${address}]` : address;
+                                  return item.selected && lanSettings.enabled && lanSettings.port > 0
+                                    ? `${host}:${lanSettings.port}`
+                                    : address;
+                                })
+                                .join(' / ')}
                         </span>
                       </span>
-                      <span className="mt-1 block font-mono text-caption leading-relaxed text-muted">
-                        {item.addresses.length === 0
-                          ? t('pages-devices:connection-prefs.no-address-yet')
-                          : item.addresses
-                              .map((address) => {
-                                const host = address.includes(':') ? `[${address}]` : address;
-                                return item.selected && lanSettings.enabled && lanSettings.port > 0
-                                  ? `${host}:${lanSettings.port}`
-                                  : address;
-                              })
-                              .join(' / ')}
-                      </span>
-                    </span>
-                  </label>
+                    </Checkbox>
+                  </div>
                 );
               })}
             </div>
-            <p className="mt-3 text-caption leading-relaxed text-faint">
-              {t('pages-devices:connection-prefs.the-port-is-the-actual-quic-udp-port-being-listened-on-listening')}
-            </p>
-          </>
-        )}
-      </div>
+          </div>
+        ) : null}
+      </Card>
 
       {onPauseReconnect && onResumeReconnect && (
-        <div className="mt-5 border-t border-line/60 pt-4">
-          <h3 className="text-body font-semibold text-ink-soft">
-            {t('pages-devices:connection-prefs.offline-reconnect')}
-          </h3>
-          <p className="mt-1 text-caption leading-relaxed text-muted">
-            {t('pages-devices:connection-prefs.after-a-disconnect-the-auto-reconnect-interval-starts-at-2-secon')}
-          </p>
+        <Card
+          eyebrow={t('pages-devices:connection-prefs.offline-reconnect-eyebrow')}
+          title={t('pages-devices:connection-prefs.offline-reconnect')}
+        >
           {reconnectPaused ? (
-            <div className="mt-4 rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-caption">
+            <div className="rounded-xl border border-moss/20 bg-moss-soft/45 px-3.5 py-3 text-caption">
               <p className="font-medium text-ink-soft">
                 {t('pages-devices:connection-prefs.automatic-reconnect-paused')}
               </p>
@@ -238,19 +214,16 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                 {t('pages-devices:connection-prefs.to')} {formatDateTime(reconnectPausedUntil)}
                 {t('pages-devices:connection-prefs.lan-direct-connections-are-unaffected')}
               </p>
-              <button
-                type="button"
-                className={cn(buttonSecondary, 'mt-3')}
-                disabled={reconnectBusy}
-                onClick={() => void resumeReconnect()}
-              >
-                {reconnectBusy
-                  ? t('pages-devices:connection-prefs.resuming')
-                  : t('pages-devices:connection-prefs.resume-auto-reconnect')}
-              </button>
+              <div className="mt-3">
+                <Button loading={reconnectBusy} disabled={reconnectBusy} onClick={() => void resumeReconnect()}>
+                  {reconnectBusy
+                    ? t('pages-devices:connection-prefs.resuming')
+                    : t('pages-devices:connection-prefs.resume-auto-reconnect')}
+                </Button>
+              </div>
             </div>
           ) : (
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 label={t('pages-devices:connection-prefs.auto-reconnect-pause-duration')}
                 value={pauseMinutes}
@@ -258,16 +231,11 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
                 onChange={setPauseMinutes}
                 className="w-[150px]"
               />
-              <button
-                type="button"
-                className={buttonSecondary}
-                disabled={reconnectBusy}
-                onClick={() => void pauseReconnect()}
-              >
+              <Button loading={reconnectBusy} disabled={reconnectBusy} onClick={() => void pauseReconnect()}>
                 {reconnectBusy
                   ? t('pages-devices:connection-prefs.pausing')
                   : t('pages-devices:connection-prefs.pause-auto-reconnect')}
-              </button>
+              </Button>
             </div>
           )}
           {reconnectError && (
@@ -275,8 +243,8 @@ export function ConnectionPrefs({ status, onPauseReconnect, onResumeReconnect }:
               {reconnectError}
             </p>
           )}
-        </div>
+        </Card>
       )}
-    </section>
+    </div>
   );
 }

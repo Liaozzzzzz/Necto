@@ -351,7 +351,7 @@ export function HistoryListPage({
             {filtered.length === 0 ? (
               <Card style={styles.listPanel}>
                 <Empty
-                  icon={filtering ? 'search' : 'inbox'}
+                  illustration={filtering ? 'search' : 'content'}
                   title={
                     entries.length === 0
                       ? t('pages-history:content-list.no-content-yet')

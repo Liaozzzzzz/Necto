@@ -17,13 +17,13 @@ export function StatusBadge({ snapshot }: { snapshot: RuntimeSnapshot }) {
     snapshot.paired && snapshot.revoked
       ? 'danger'
       : snapshot.phase === 'online'
-        ? 'accent'
+        ? 'success'
         : snapshot.phase === 'connecting'
           ? 'gold'
           : snapshot.phase === 'error' || snapshot.phase === 'offline'
             ? 'danger'
             : 'neutral';
-  const color = tone === 'accent' ? C.accent : tone === 'gold' ? C.gold : tone === 'danger' ? C.danger : C.muted;
+  const color = tone === 'success' ? C.moss : tone === 'gold' ? C.gold : tone === 'danger' ? C.danger : C.muted;
   return (
     <Tag
       variant="outlined"

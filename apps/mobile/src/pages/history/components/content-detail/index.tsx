@@ -109,7 +109,7 @@ export function ContentDetail({
       >
         <Card>
           <Empty
-            icon="inbox"
+            illustration="content"
             title={t('pages-history:components.content-detail.index.this-record-is-no-longer-in-clipboard-history')}
             description={t(
               'pages-history:components.content-detail.index.it-may-have-been-deleted-or-cleared-go-back-to-clipboard-history',

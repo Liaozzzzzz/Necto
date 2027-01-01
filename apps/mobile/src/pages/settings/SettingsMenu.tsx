@@ -6,14 +6,21 @@ import { Icon, type IconName, List, ListItem, PageHeader, PageScroll, Tag } from
 import { C, THEME_OPTIONS } from '@/constants/theme';
 import { LOCALES, t } from '@/i18n';
 import { useAppPreferences } from '@/preferences';
-import { ui } from '@/styles/common.styles';
 import styles from './SettingsMenu.styles';
 import { useTranslation } from 'react-i18next';
 
 export type SettingsSectionKey =
-  'device' | 'sync' | 'server' | 'permissions' | 'limits' | 'notifications' | 'battery' | 'appearance' | 'about';
+  'device' | 'sync' | 'server' | 'permissions' | 'limits' | 'storage' | 'notifications' | 'battery' | 'appearance';
 
 type StatusTone = 'ok' | 'warn' | 'muted';
+type GlyphTone = 'accent' | 'moss' | 'gold' | 'info';
+
+const GLYPH_TONES: Record<GlyphTone, { background: string; icon: string }> = {
+  accent: { background: C.accentSoft, icon: C.accent },
+  moss: { background: C.mossSoft, icon: C.moss },
+  gold: { background: C.goldSoft, icon: C.gold },
+  info: { background: C.infoSoft, icon: C.info },
+};
 
 function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
   return (
@@ -43,27 +50,29 @@ function MenuRow({
   summary,
   last,
   status,
+  glyphTone = 'accent',
   onPress,
 }: {
   testID: string;
   icon: IconName;
   title: string;
-  summary: string;
+  summary?: string;
   last: boolean;
   status?: { label: string; tone: StatusTone };
+  glyphTone?: GlyphTone;
   onPress: () => void;
 }) {
   return (
     <ListItem
       testID={testID}
       prefix={
-        <View style={styles.glyph}>
-          <Icon name={icon} size={19} color={C.accent} />
+        <View style={[styles.glyph, { backgroundColor: GLYPH_TONES[glyphTone].background }]}>
+          <Icon name={icon} size={19} color={GLYPH_TONES[glyphTone].icon} />
         </View>
       }
       title={title}
       description={summary}
-      descriptionNumberOfLines={2}
+      descriptionNumberOfLines={1}
       extra={status ? <StatusPill label={status.label} tone={status.tone} /> : undefined}
       suffix={<Icon name="chevron-right" size={16} color={C.faint} />}
       divider={!last}
@@ -133,7 +142,6 @@ export function SettingsMenu({
   };
   const sync = syncStatus(snapshot);
   const fileLimit = snapshot.maxConcurrentIncomingFiles ?? 3;
-  const clipAge = snapshot.autoApplyMaxAgeMinutes ?? 10;
   const permissions = normalizeSyncPermissions(snapshot.syncPermissions);
   const count = (mask: number) =>
     Array.from({ length: ContentTypeCount }, (_, type) => type).filter((type) => ((mask >>> type) & 1) === 1).length;
@@ -143,21 +151,13 @@ export function SettingsMenu({
 
   return (
     <PageScroll
-      header={
-        <PageHeader
-          eyebrow={t('pages-settings:settings-menu.settings-settings')}
-          title={t('common:settings')}
-          description={t(
-            'pages-settings:settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen',
-          )}
-        />
-      }
+      header={<PageHeader eyebrow={t('pages-settings:settings-menu.settings-settings')} title={t('common:settings')} />}
     >
       <SettingsGroup label={t('pages-settings:settings-menu.this-device-connections')}>
         <MenuRow
           testID="settings-open-device"
           icon="device-phone"
-          title={t('common:this-phone')}
+          title={t('common:this-device-about')}
           summary={snapshot.deviceName}
           last={false}
           onPress={() => onOpen('device')}
@@ -165,8 +165,8 @@ export function SettingsMenu({
         <MenuRow
           testID="settings-open-sync"
           icon="sync"
+          glyphTone="moss"
           title={t('common:sync-lan')}
-          summary={t('pages-settings:settings-menu.sync-toggle-lan-direct-connection-and-reconnect-catch-up')}
           status={sync}
           last={false}
           onPress={() => onOpen('sync')}
@@ -174,8 +174,8 @@ export function SettingsMenu({
         <MenuRow
           testID="settings-open-battery"
           icon="battery"
+          glyphTone="gold"
           title={t('common:background-operation')}
-          summary={t('common:system-sleep-may-delay-incoming-messages')}
           status={batteryStatus}
           last
           onPress={() => onOpen('battery')}
@@ -187,16 +187,22 @@ export function SettingsMenu({
           testID="settings-open-limits"
           icon="file"
           title={t('common:files-clipboard')}
-          summary={t('pages-settings:settings-menu.receive-files-at-once-auto-apply-for-min', {
-            0: fileLimit,
-            1: clipAge,
-          })}
+          summary={t('pages-settings:settings-menu.receive-files-at-once', { 0: fileLimit })}
           last={false}
           onPress={() => onOpen('limits')}
         />
         <MenuRow
+          testID="settings-open-storage"
+          icon="delete"
+          glyphTone="gold"
+          title={t('common:storage-management')}
+          last={false}
+          onPress={() => onOpen('storage')}
+        />
+        <MenuRow
           testID="settings-open-permissions"
           icon="permissions"
+          glyphTone="moss"
           title={t('common:sync-permissions')}
           summary={permissionSummary}
           last={false}
@@ -205,8 +211,8 @@ export function SettingsMenu({
         <MenuRow
           testID="settings-open-notifications"
           icon="notifications"
+          glyphTone="gold"
           title={t('common:notification-sync')}
-          summary={t('common:phone-notifications-sync-encrypted-to-other-devices')}
           status={notificationStatus}
           last
           onPress={() => onOpen('notifications')}
@@ -217,24 +223,13 @@ export function SettingsMenu({
         <MenuRow
           testID="settings-open-appearance"
           icon="appearance"
+          glyphTone="info"
           title={t('common:appearance-language')}
           summary={appearanceSummary}
-          last={false}
+          last
           onPress={() => onOpen('appearance')}
         />
-        <MenuRow
-          testID="settings-open-about"
-          icon="info"
-          title={t('common:about-necto')}
-          summary={t('pages-settings:settings-menu.necto-mobile-tying-your-devices-together')}
-          last
-          onPress={() => onOpen('about')}
-        />
       </SettingsGroup>
-
-      <Text style={ui.footnote}>
-        {t('pages-settings:settings-menu.tap-a-category-to-view-or-change-settings-saved-changes-apply-im')}
-      </Text>
     </PageScroll>
   );
 }

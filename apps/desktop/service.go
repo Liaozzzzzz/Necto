@@ -1260,6 +1260,12 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	if input.AutoApplyMaxAgeMinutes < 0 || input.AutoApplyMaxAgeMinutes > 7*24*60 {
 		return DesktopSettings{}, errors.New("剪贴板自动应用时长必须在 0 到 10080 分钟之间。")
 	}
+	if input.RetainDays != nil && (*input.RetainDays < 0 || *input.RetainDays > 3650) {
+		return DesktopSettings{}, errors.New("保留天数需要在 0 到 3650 之间（0 表示不限制）。")
+	}
+	if input.RetainItems != nil && (*input.RetainItems < 0 || *input.RetainItems > 50000) {
+		return DesktopSettings{}, errors.New("条目上限需要在 0 到 50000 之间（0 表示不限制）。")
+	}
 	if input.MaxConcurrentIncoming < 0 || input.MaxConcurrentIncoming > 32 {
 		return DesktopSettings{}, errors.New("同时接收文件数必须在 0 到 32 之间。")
 	}
@@ -1292,6 +1298,14 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	a.mu.RLock()
 	oldCfg := a.cfg
 	a.mu.RUnlock()
+	retainDays := oldCfg.Retention.ClipMaxAgeDays
+	if input.RetainDays != nil {
+		retainDays = *input.RetainDays
+	}
+	retainItems := oldCfg.Retention.ClipMaxItems
+	if input.RetainItems != nil {
+		retainItems = *input.RetainItems
+	}
 	maxOutgoing := oldCfg.File.MaxConcurrentOutgoing
 	if input.MaxConcurrentOutgoing != nil {
 		maxOutgoing = *input.MaxConcurrentOutgoing
@@ -1352,6 +1366,8 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 		config.Value{Section: "file", Key: "max_file_bytes", Value: strconv.FormatInt(maxFileBytes, 10)},
 		config.Value{Section: "file", Key: "upload_policy", Value: config.QuoteTOML(uploadPolicy)},
 		config.Value{Section: "file", Key: "auto_accept", Value: strconv.FormatBool(autoAccept)},
+		config.Value{Section: "retention", Key: "clip_max_age_days", Value: strconv.Itoa(retainDays)},
+		config.Value{Section: "retention", Key: "clip_max_items", Value: strconv.Itoa(retainItems)},
 	)
 	if err != nil {
 		revertAutostart()
@@ -1390,6 +1406,20 @@ func (a *DesktopApp) UpdateSettings(input SettingsUpdate) (DesktopSettings, erro
 	a.mu.Lock()
 	a.cfg = newCfg
 	a.mu.Unlock()
+	if oldCfg.Retention.ClipMaxAgeDays != newCfg.Retention.ClipMaxAgeDays ||
+		oldCfg.Retention.ClipMaxItems != newCfg.Retention.ClipMaxItems {
+		if _, err := a.store.Prune(
+			context.Background(),
+			a.now().UnixMilli(),
+			newCfg.Retention.ClipMaxAgeDays,
+			newCfg.Retention.ClipMaxItems,
+		); err != nil {
+			a.setLastError(err)
+		} else {
+			a.setLastError(nil)
+			a.notifyHistory()
+		}
+	}
 	if oldCfg.Device.Name != newCfg.Device.Name {
 		if rt := a.syncRT.Load(); rt != nil && rt.service != nil {
 			if err := rt.service.SetDeviceName(newCfg.Device.Name); err != nil {

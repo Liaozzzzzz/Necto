@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { errorText } from '@/lib/bridge';
 import { cn } from '@/lib/cn';
 import { usePreferences } from '@/preferences';
 import type { DesktopSettings, DesktopStatus, SettingsUpdate, SpoolReport } from '@/lib/types';
-import { buttonPrimary, buttonSecondary } from '@/lib/ui';
+import { Button } from '@/components/button';
 import { Icon, type IconName } from '@/components/icon';
 import { PageHeader } from '@/components/page-header';
 import { AppearanceSection } from '@/pages/settings/components/appearance-section';
@@ -12,8 +12,8 @@ import { DataLocationSection } from '@/pages/settings/components/data-location-s
 import { FilesSection } from '@/pages/settings/components/files-section';
 import { ProfileSection } from '@/pages/settings/components/profile-section';
 import { RetentionSection } from '@/pages/settings/components/retention-section';
+import { StorageSection } from '@/pages/settings/components/storage-section';
 import { SyncPermissionsSection } from '@/pages/settings/components/sync-permissions-section';
-import { SystemSection } from '@/pages/settings/components/system-section';
 import { ConnectionPrefs } from '@/pages/settings/components/connection-prefs';
 import { draftFrom, type SettingsDraft } from '@/pages/settings/draft';
 
@@ -32,19 +32,19 @@ interface SettingsPageProps {
   onCleanupStorage?: () => Promise<SpoolReport>;
 }
 
-type SettingsTab = 'general' | 'appearance' | 'clipboard' | 'files' | 'sync' | 'connection';
+type SettingsTab = 'general' | 'appearance' | 'data' | 'storage' | 'permissions' | 'network';
 
 const SETTINGS_TABS: ReadonlyArray<{ key: SettingsTab; label: string; icon: IconName }> = [
   { key: 'general', label: 'pages-settings-page:tabs.general', icon: 'monitor' },
   { key: 'appearance', label: 'pages-settings-page:tabs.appearance', icon: 'palette' },
-  { key: 'clipboard', label: 'pages-settings-page:tabs.clipboard', icon: 'copy' },
-  { key: 'files', label: 'pages-settings-page:tabs.files', icon: 'folder' },
-  { key: 'sync', label: 'pages-settings-page:tabs.sync', icon: 'shield' },
-  { key: 'connection', label: 'pages-settings-page:tabs.connection', icon: 'globe' },
+  { key: 'data', label: 'pages-settings-page:tabs.data', icon: 'folder' },
+  { key: 'storage', label: 'pages-settings-page:tabs.storage', icon: 'database' },
+  { key: 'permissions', label: 'pages-settings-page:tabs.permissions', icon: 'shield' },
+  { key: 'network', label: 'pages-settings-page:tabs.network', icon: 'globe' },
 ];
 
 /**
- * Settings is split into six vertical tabs beside the page title. Device-local
+ * Settings is split into five vertical tabs beside the page title. Device-local
  * appearance and the LAN / reconnect controls live here too, so the devices
  * page only manages devices and pairing.
  */
@@ -89,15 +89,16 @@ export function SettingsPage({
     draft.catch_up_enabled !== (settings.catch_up_enabled ?? true) ||
     draft.file_retry_count !== (settings.file_retry_count ?? 5) ||
     draft.spool_max_mib !== Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024)) ||
-    draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24);
+    draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24) ||
+    draft.retain_days !== settings.retain_days ||
+    draft.retain_items !== settings.retain_items;
 
   function reset() {
     setDraft(draftFrom(settings));
     setFormError('');
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save() {
     if (saving || !dirty) return;
     setSaving(true);
     setFormError('');
@@ -128,6 +129,8 @@ export function SettingsPage({
         ...(draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24)
           ? { spool_ttl_hours: draft.spool_ttl_hours }
           : {}),
+        ...(draft.retain_days !== settings.retain_days ? { retain_days: draft.retain_days } : {}),
+        ...(draft.retain_items !== settings.retain_items ? { retain_items: draft.retain_items } : {}),
       });
     } catch (caught) {
       setFormError(errorText(caught));
@@ -154,12 +157,11 @@ export function SettingsPage({
 
   const draftDirty: Partial<Record<SettingsTab, boolean>> = {
     general: draft.device_name !== settings.device_name || draft.autostart_enabled !== settings.autostart_enabled,
-    clipboard:
+    data:
       draft.clipboard_enabled !== settings.clipboard_enabled ||
       draft.poll_interval_ms !== settings.poll_interval_ms ||
       draft.auto_apply_max_age_minutes !== settings.auto_apply_max_age_minutes ||
-      draft.catch_up_enabled !== (settings.catch_up_enabled ?? true),
-    files:
+      draft.catch_up_enabled !== (settings.catch_up_enabled ?? true) ||
       draft.download_dir !== settings.download_dir ||
       draft.max_concurrent_incoming !== settings.max_concurrent_incoming ||
       draft.max_concurrent_outgoing !== settings.max_concurrent_outgoing ||
@@ -167,6 +169,9 @@ export function SettingsPage({
       draft.upload_policy !== (settings.upload_policy ?? 'eager') ||
       draft.auto_accept !== (settings.auto_accept ?? true) ||
       draft.file_retry_count !== (settings.file_retry_count ?? 5) ||
+      draft.retain_days !== settings.retain_days ||
+      draft.retain_items !== settings.retain_items,
+    storage:
       draft.spool_max_mib !== Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024)) ||
       draft.spool_ttl_hours !== (settings.spool_ttl_hours ?? 24),
   };
@@ -192,23 +197,7 @@ export function SettingsPage({
 
   return (
     <div className="animate-fade-up">
-      <PageHeader
-        title={t('common:settings')}
-        description={t('pages-settings-page:monitoring-launch-and-background-file-receiving-and-local-data-p')}
-        actions={
-          dirty ? (
-            <>
-              <button type="button" className={buttonSecondary} disabled={saving} onClick={reset}>
-                {t('pages-settings-page:reset')}
-              </button>
-              <button type="submit" form="settings-form" className={buttonPrimary} disabled={saving}>
-                <Icon name={saving ? 'spinner' : 'check'} size={15} className={saving ? 'animate-spin' : ''} />
-                {saving ? t('pages-settings-page:saving') : t('pages-settings-page:save-changes')}
-              </button>
-            </>
-          ) : undefined
-        }
-      />
+      <PageHeader eyebrow={t('pages-settings-page:eyebrow')} title={t('common:settings')} />
 
       <div className="grid items-start gap-5 lg:grid-cols-[212px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-2">
@@ -246,11 +235,6 @@ export function SettingsPage({
               );
             })}
           </div>
-          {dirty && (
-            <p className="mt-3 hidden rounded-[14px] border border-vermilion/15 bg-vermilion-soft/70 px-3 py-2.5 text-caption leading-relaxed text-vermilion-dark lg:block">
-              {t('pages-settings-page:you-have-unsaved-changes-saving-applies-them-immediately-device')}
-            </p>
-          )}
         </aside>
 
         <div role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`} className="min-w-0">
@@ -266,7 +250,15 @@ export function SettingsPage({
 
           {tab === 'appearance' ? (
             <AppearanceSection />
-          ) : tab === 'connection' ? (
+          ) : tab === 'permissions' ? (
+            status ? (
+              <SyncPermissionsSection status={status} onRefreshStatus={onRefreshStatus} />
+            ) : (
+              <p className="rounded-[20px] border border-line bg-paper-raised p-6 text-body text-muted">
+                {t('pages-settings-page:tabs.needs-status')}
+              </p>
+            )
+          ) : tab === 'network' ? (
             status ? (
               <ConnectionPrefs
                 status={status}
@@ -279,20 +271,25 @@ export function SettingsPage({
               </p>
             )
           ) : (
-            <form id="settings-form" onSubmit={(event) => void save(event)}>
+            <form
+              id="settings-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
               {tab === 'general' && (
-                <div className="space-y-5">
-                  <ProfileSection draft={draft} setDraft={setDraft} />
-                  <SystemSection draft={draft} setDraft={setDraft} settings={settings} trayAvailable={trayAvailable} />
-                </div>
+                <ProfileSection
+                  draft={draft}
+                  setDraft={setDraft}
+                  settings={settings}
+                  status={status}
+                  trayAvailable={trayAvailable}
+                />
               )}
-              {tab === 'clipboard' && (
+              {tab === 'data' && (
                 <div className="space-y-5">
                   <ClipboardSection draft={draft} setDraft={setDraft} settings={settings} />
-                </div>
-              )}
-              {tab === 'files' && (
-                <div className="space-y-5">
                   <FilesSection
                     draft={draft}
                     setDraft={setDraft}
@@ -301,30 +298,37 @@ export function SettingsPage({
                     choosingDirectory={choosingDirectory}
                     saving={saving}
                     onChooseDirectory={() => void chooseDirectory()}
-                    onCleanupStorage={onCleanupStorage}
                   />
                   <DataLocationSection settings={settings} />
-                  <RetentionSection settings={settings} />
+                  <RetentionSection draft={draft} setDraft={setDraft} />
                 </div>
               )}
-              {tab === 'sync' && status && <SyncPermissionsSection status={status} onRefreshStatus={onRefreshStatus} />}
-
-              <div
-                className="mt-5 flex items-center justify-end gap-2 rounded-[20px] border border-line-strong/70 bg-paper-raised px-4 py-3"
-                data-testid="settings-save-bar"
-              >
-                <span role="status" className="mr-auto text-caption text-faint">
-                  {dirty ? t('pages-settings-page:unsaved-changes') : t('pages-settings-page:all-settings-saved')}
-                </span>
-                <button type="button" className={buttonSecondary} disabled={!dirty || saving} onClick={reset}>
-                  {t('pages-settings-page:reset')}
-                </button>
-                <button type="submit" className={buttonPrimary} disabled={!dirty || saving}>
-                  <Icon name={saving ? 'spinner' : 'check'} size={15} className={saving ? 'animate-spin' : ''} />
-                  {saving ? t('pages-settings-page:saving') : t('pages-settings-page:save-changes')}
-                </button>
-              </div>
+              {tab === 'storage' && (
+                <StorageSection
+                  draft={draft}
+                  setDraft={setDraft}
+                  settings={settings}
+                  saving={saving}
+                  onCleanupStorage={onCleanupStorage}
+                />
+              )}
             </form>
+          )}
+          {(tab === 'general' || tab === 'data' || tab === 'storage' || dirty) && (
+            <div
+              className="mt-5 flex items-center justify-end gap-2 rounded-[20px] border border-line-strong/70 bg-paper-raised px-4 py-3"
+              data-testid="settings-save-bar"
+            >
+              <span role="status" className="mr-auto text-caption text-faint">
+                {dirty ? t('pages-settings-page:unsaved-changes') : t('pages-settings-page:all-settings-saved')}
+              </span>
+              <Button disabled={!dirty || saving} onClick={reset}>
+                {t('pages-settings-page:reset')}
+              </Button>
+              <Button variant="primary" icon="check" loading={saving} disabled={!dirty} onClick={() => void save()}>
+                {saving ? t('pages-settings-page:saving') : t('pages-settings-page:save-changes')}
+              </Button>
+            </div>
           )}
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Button } from '@/components';
 import { C } from '@/constants/theme';
@@ -113,6 +113,31 @@ test('Button exposes pressed and hover styling hooks', async () => {
     buttonNode(renderer!, '保存').props.onHoverOut();
   });
   expect(styleFor(true).opacity).toBe(0.75);
+});
+
+test('Button centers the icon and label as one row', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<Button label="重新扫描" icon={<Text>I</Text>} onPress={jest.fn()} />);
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  const button = buttonNode(renderer, '重新扫描');
+  const content = button.findAllByType(View).find((node) => {
+    const style = StyleSheet.flatten(node.props.style);
+    return style?.flexDirection === 'row' && style?.gap === 4;
+  });
+  expect(content).toBeTruthy();
+  expect(StyleSheet.flatten(content!.props.style)).toMatchObject({
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  });
+  const label = button.findAllByType(Text).find((node) => node.props.children === '重新扫描');
+  expect(label).toBeTruthy();
+  expect(StyleSheet.flatten(label!.props.style)).toMatchObject({
+    textAlign: 'center',
+    textAlignVertical: 'center',
+  });
 });
 
 test('Button supports Ant-style color, fill, size, shape and block options', async () => {

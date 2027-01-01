@@ -15,12 +15,15 @@ export const enResources: Record<string, Record<string, string>> = {
     'back-to-clipboard': 'Back to clipboard',
     'background-operation': 'Background operation',
     cancel: 'Cancel',
+    save: 'Save',
+    saving: 'Saving…',
     clipboard: 'Clipboard',
     'clipboard-clipboard': 'CLIPBOARD · Clipboard',
     'clipboard-content': 'Clipboard content',
     close: 'Close',
     color: 'Color',
     'confirm-delete': 'Confirm delete',
+    confirm: 'Confirm',
     connected: 'Connected',
     connecting: 'Connecting',
     content: 'Content',
@@ -39,6 +42,7 @@ export const enResources: Record<string, Record<string, string>> = {
     details: 'Details',
     device: 'Device {0}',
     'device-id': 'Device ID',
+    'more-info': 'More info',
     devices: 'Devices',
     empty: '(empty)',
     'expired-generate-a-new-one': 'Expired. Generate a new one',
@@ -100,6 +104,9 @@ export const enResources: Record<string, Record<string, string>> = {
     'the-system-marked-this-clipboard-content-as-sensitive-so-it-was':
       'The system marked this clipboard content as sensitive, so it was skipped.',
     'this-device': 'This device',
+    'this-device-about': 'About this device',
+    'app-version': 'App version',
+    'storage-management': 'Storage',
     'this-feature-isnt-available-yet-update-necto': "This feature isn't available yet. Update Necto.",
     'this-phone': 'This phone',
     'this-phone-was-removed-from-the-device-network-and-its-server-co':
@@ -133,6 +140,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'pair-request-dialog.index.its-requesting-to-join-your-device-network-over-lan-allow-it-onl':
       "It's requesting to join your device network over LAN. Allow it only if you recognize this device, and first check the device ID below. After you allow it, a verification code will be shown that you'll need to check again.",
     'pair-request-dialog.index.pairing-lan-pairing': 'PAIRING · LAN pairing',
+    'picker.index.close': 'Close picker',
+    'picker.index.select': 'Select',
     'sas-dialog.index.check-the-new-devices-verification-code': "Check the new device's verification code",
     'sas-dialog.index.check-the-verification-code-on-the-other-device':
       'Check the verification code on the other device',
@@ -151,8 +160,6 @@ export const enResources: Record<string, Record<string, string>> = {
     'sas-dialog.index.they-match-confirm': 'They match — confirm',
     'sas-dialog.index.this-phone-is-joining-the-device-network-make-sure-the-6-digit-c':
       "This phone is joining the device network. Make sure the 6-digit code shown on the other device exactly matches the one below; if not, cancel so you don't connect to the wrong device.",
-    'select.index.close-dropdown-menu': 'Close dropdown menu',
-    'select.index.select': 'Select',
     'share-progress-banner.index.cancel-share': 'Cancel share',
     'share-progress-banner.index.cancelling': 'Cancelling…',
     'share-progress-banner.index.cancelling-share': 'Cancelling share',
@@ -302,6 +309,9 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.connecting-to-server': 'Connecting to server',
     'index.connection-source': 'Connection source: {0}',
     'index.current-connection': 'Current connection: {0}',
+    'index.local-history': 'Local history',
+    'index.other-devices': 'Other devices',
+    'index.recently-captured': 'Recently captured',
     'index.device-list': 'Device list',
     'index.devices': '{0} devices',
     'index.devices-devices': 'DEVICES · Devices',
@@ -313,6 +323,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.generate-this-devices-qr-code': "Generate this device's QR code",
     'index.generating-this-devices-qr-code': "Generating this device's QR code…",
     'index.hide-offline-devices': 'Hide offline devices',
+    'index.offline-devices-are-hidden': 'Offline devices are hidden. Show them to see them again.',
     'index.history-still-available': 'History still available',
     'index.if-the-other-device-also-has-necto-open-it-should-appear-here':
       'If the other device also has Necto open, it should appear here.',
@@ -376,11 +387,29 @@ export const enResources: Record<string, Record<string, string>> = {
     'index.this-version-doesnt-support-scanning-qr-codes-update-necto':
       "This version doesn't support scanning QR codes. Update Necto.",
     'index.unit-devices': 'devices',
+    'local-device-card.lan-devices': 'LAN devices',
+    'local-device-card.mobile': 'Mobile',
+    'local-device-card.online-devices': 'Online devices',
+    'local-device-card.server-access': 'Server access',
     'index.use-the-server-pairing-code-in-server-connection-on-this-page':
       'Use the server pairing code in “Server connection” on this page.',
     'index.view-device-details': 'View device details {0}',
     'index.waiting-for-a-lan-scan': 'Waiting for a LAN scan.',
     'index.waiting-for-another-device-to-scan': 'Waiting for another device to scan…',
+    'index.joined-the-server-device-network-starting-sync': 'Joined the server device network. Starting sync.',
+    'server-panel.ask-the-other-device-for-a-server-pairing-code': 'Ask the other device for a server pairing code.',
+    'server-panel.connect-to-server-device-network': 'Connect to server device network',
+    'server-panel.join-server-device-network': 'Join server device network',
+    'server-panel.joining': 'Joining…',
+    'server-panel.not-connected-description':
+      'Join a server device network to sync encrypted content with devices outside this network. Use the pairing code below to get started.',
+    'server-panel.paste-server-pairing-code': 'Paste server pairing code',
+    'server-panel.remote-server-remote-access': 'REMOTE · Server remote access',
+    'server-panel.server-access-has-been-removed-local-use-and-other-connections-a':
+      'Server access has been removed. Local use and other connections are unaffected.',
+    'server-panel.server-pairing-code': 'Server pairing code',
+    'server-panel.this-is-the-second-way-to-connect-a-device-use-a-pairing-code-ge':
+      'This is the second way to connect a device: use a pairing code generated by a device connected to a server to join the server device network and get remote reachability, relay, and offline delivery. No restart required, and LAN pairing is unaffected.',
   },
   'pages-history': {
     'components.content-detail.index.checksum-mismatch-reason': 'The file failed its integrity check.',
@@ -712,12 +741,14 @@ export const enResources: Record<string, Record<string, string>> = {
     'device-settings.device-name': 'Device name',
     'device-settings.device-name-saved-but-the-other-device-may-need-a-refresh':
       'Device name saved. Other devices may show the new name after their next refresh.',
+    'device-settings.device-name-saved': 'Device name saved.',
     'device-settings.rename-this-device-or-view-its-model-and-device-id':
       'Change how this device appears to paired devices, or view its model and device ID.',
     'device-settings.save-device-name': 'Save device name',
     'device-settings.save-name': 'Save name',
     'device-settings.saving': 'Saving…',
     'device-settings.settings-this-device': 'SETTINGS · This device',
+    'device-settings.settings-this-device-about': 'SETTINGS · About this device',
     'device-settings.the-device-key-does-not-change-and-the-existing-pairing-keeps-working':
       'The device key does not change and existing pairings keep working.',
     'device-settings.the-device-name-appears-in-other-devices-lists-the-device-key-is':
@@ -800,6 +831,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'limit-settings.upload-policy-eager': 'eager',
     'limit-settings.upload-policy-lazy': 'lazy',
     'limit-settings.upload-policy-saved': 'Upload policy changed.',
+    'storage-settings.settings-storage': 'SETTINGS · Storage',
+    'storage-settings.spool-policy': 'Spool policy',
     'limit-settings.auto-accept-files': 'Auto-accept files',
     'limit-settings.auto-accept-files-description':
       'When off, incoming files are rejected with "auto accept disabled".',
@@ -906,21 +939,22 @@ export const enResources: Record<string, Record<string, string>> = {
       'Waiting for a new device to connect with a pairing code…',
     'settings-menu.checking': 'Checking',
     'settings-menu.content-permissions': 'Content & permissions',
-    'settings-menu.global-sending-types': 'Global · Sending {0}/{1} types',
+    'settings-menu.global-sending-types': 'Sending {0}/{1}',
     'settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen':
       'Manage this device, sync, content permissions, and runtime preferences.',
     'settings-menu.necto-mobile-tying-your-devices-together': 'Necto Mobile · Tying your devices together.',
     'settings-menu.other': 'Other',
     'settings-menu.reading': 'Reading',
     'settings-menu.receive-files-at-once-auto-apply-for-min': 'Receive {0} files at once · Auto-apply for {1} min',
-    'settings-menu.receiving-types': '· Receiving {0}/{1} types',
+    'settings-menu.receive-files-at-once': 'Receives {0} files at once',
+    'settings-menu.receiving-types': ' · Receiving {0}/{1}',
     'settings-menu.settings-settings': 'SETTINGS · Settings',
     'settings-menu.sync-toggle-lan-direct-connection-and-reconnect-catch-up':
       'Sync toggle, LAN direct connection, and reconnect catch-up',
     'settings-menu.syncing': 'Syncing',
     'settings-menu.tap-a-category-to-view-or-change-settings-saved-changes-apply-im':
       'Tap a category to view or change settings; saved changes apply immediately to this device.',
-    'settings-menu.theme-language': 'Theme: {0} · Language: {1}',
+    'settings-menu.theme-language': '{0} · {1}',
     'settings-menu.this-device-connections': 'This device & connections',
     'sync-settings.active-now': ' · Active now',
     'sync-settings.actual-listening-port-udp': 'Actual listening port: UDP {0}.',
@@ -939,13 +973,14 @@ export const enResources: Record<string, Record<string, string>> = {
       'LAN direct connection is off. Server connections are unaffected.',
     'sync-settings.lan-direct-connection-is-on': 'LAN direct connection is on.',
     'sync-settings.lan-lan-direct': 'LAN · LAN direct',
-    'sync-settings.lan-mode': 'LAN mode',
+    'sync-settings.lan-mode': 'LAN direct',
     'sync-settings.manage-sync-switches-lan-direct-connections-and-reconnect-catch':
       'Manage sync switches, LAN direct connections, and reconnect catch-up. Server access, device invitations, and auto-reconnect are under “Server”.',
     'sync-settings.no-address-yet': 'No address yet',
     'sync-settings.no-network-is-available-or-this-version-cant-read-the-network-li':
       "No network is available, or this version can't read the network list.",
     'sync-settings.not-listening-on-a-lan-port-right-now': 'Not listening on a LAN port right now.',
+    'sync-settings.not-listening-short': 'Not listening',
     'sync-settings.pause-duration': 'Pause duration',
     'sync-settings.pause-for-1-hour': '1 hour',
     'sync-settings.pause-for-15-minutes': '15 minutes',
@@ -960,7 +995,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'sync-settings.sync-is-paused-saved-history-remains-on-this-phone':
       'Sync is paused. Saved history remains on this phone.',
     'sync-settings.sync-resumed': 'Sync resumed.',
-    'sync-settings.sync-switch': 'Sync switch',
+    'sync-settings.sync-switch': 'Sync',
     'sync-settings.sync-this-device-sync': 'SYNC · This device sync',
     'sync-settings.the-checked-list-and-port-are-live-values-your-selections-are-ke':
       'The checked list and port are live values; your selections are kept while the network is unavailable.',

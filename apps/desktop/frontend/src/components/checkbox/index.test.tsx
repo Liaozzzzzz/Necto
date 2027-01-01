@@ -13,6 +13,12 @@ describe('Checkbox', () => {
     expect(checkbox).toBeChecked();
   });
 
+  it('keeps the Ant 16px box with a 4px corner radius', () => {
+    const { container } = render(<Checkbox>排除敏感条目</Checkbox>);
+    const box = container.querySelector('label > span');
+    expect(box).toHaveClass('size-4', 'rounded-[4px]', 'border-line-strong', 'bg-paper-raised');
+  });
+
   it('supports the indeterminate state', () => {
     render(<Checkbox indeterminate>部分选择</Checkbox>);
     const checkbox = screen.getByRole('checkbox', { name: '部分选择' }) as HTMLInputElement;

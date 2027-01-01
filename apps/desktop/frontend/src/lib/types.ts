@@ -260,6 +260,8 @@ export interface SettingsUpdate {
   poll_interval_ms: number;
   autostart_enabled: boolean;
   download_dir: string;
+  retain_days?: number;
+  retain_items?: number;
   auto_apply_max_age_minutes: number;
   max_concurrent_incoming: number;
   max_concurrent_outgoing?: number;

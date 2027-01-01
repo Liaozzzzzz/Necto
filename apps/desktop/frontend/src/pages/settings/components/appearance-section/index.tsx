@@ -1,19 +1,10 @@
 import { cn } from '@/lib/cn';
-import { eyebrow, panel } from '@/lib/ui';
+import { Card } from '@/components/card';
 import { Icon } from '@/components/icon';
 import { LOCALES } from '@/i18n';
 import { THEMES, usePreferences, type ThemeName } from '@/preferences';
 import type { Locale } from '@/i18n';
 import { useTranslation } from 'react-i18next';
-
-const THEME_TAGLINES: Record<ThemeName, string> = {
-  pine: 'pages-settings:appearance-section.classic-paper',
-  blue: 'pages-settings:appearance-section.calm-mist-blue',
-  teal: 'pages-settings:appearance-section.clear-teal',
-  violet: 'pages-settings:appearance-section.short-violet',
-  cocoa: 'pages-settings:appearance-section.short-cocoa',
-  yuzu: 'pages-settings:appearance-section.short-yuzu',
-};
 
 /**
  * A miniature bento: the theme's canvas, an accent tile and three pastel
@@ -56,23 +47,21 @@ export function AppearanceSection() {
   const { preferences, setTheme, setLocale } = usePreferences();
 
   return (
-    <section className={cn(panel, 'p-5')} aria-labelledby="appearance-heading">
-      <p className={eyebrow}>{t('pages-settings:appearance-section.appearance-language-theme-language')}</p>
-      <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="appearance-heading" className="font-display text-heading font-semibold tracking-[-0.03em] text-ink">
-          {t('pages-settings:appearance-section.appearance-language')}
-        </h2>
-      </div>
-      <p className="mt-1.5 text-caption text-muted">
-        {t('pages-settings:appearance-section.saved-on-this-device-only-changes-take-effect-immediately')}
-      </p>
-
-      <div className="mt-5 flex flex-col gap-6">
+    <Card
+      titleId="appearance-heading"
+      aria-labelledby="appearance-heading"
+      eyebrow={t('pages-settings:appearance-section.appearance-language-theme-language')}
+      title={t('pages-settings:appearance-section.appearance-language')}
+    >
+      <div className="flex flex-col gap-6">
         <div>
           <div className="flex items-center gap-2">
             <Icon name="palette" size={15} className="text-vermilion-dark" />
             <h3 className="text-body font-semibold text-ink-soft">{t('pages-settings:appearance-section.theme')}</h3>
           </div>
+          <p className="mt-1.5 max-w-[620px] text-caption leading-relaxed text-muted">
+            {t('pages-settings:appearance-section.theme-description')}
+          </p>
           <div
             role="radiogroup"
             aria-label={t('pages-settings:appearance-section.theme')}
@@ -99,7 +88,7 @@ export function AppearanceSection() {
                   <ThemeSwatch theme={theme} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-body font-semibold text-ink">{t(theme.label)}</span>
-                    <span className="mt-0.5 block truncate text-caption text-muted">{t(THEME_TAGLINES[theme.id])}</span>
+                    <span className="mt-0.5 block text-caption leading-snug text-muted">{t(theme.description)}</span>
                   </span>
                   {selected && (
                     <span className="absolute right-2 top-2 grid size-4 place-items-center rounded-full bg-vermilion text-white">
@@ -119,6 +108,9 @@ export function AppearanceSection() {
               {t('pages-settings:appearance-section.display-language')}
             </h3>
           </div>
+          <p className="mt-1.5 max-w-[620px] text-caption leading-relaxed text-muted">
+            {t('pages-settings:appearance-section.the-interface-messages-and-time-format-switch-together-device-na')}
+          </p>
           <div
             role="radiogroup"
             aria-label={t('pages-settings:appearance-section.display-language')}
@@ -147,11 +139,11 @@ export function AppearanceSection() {
               );
             })}
           </div>
-          <p className="mt-2 text-caption leading-relaxed text-muted">
-            {t('pages-settings:appearance-section.the-interface-messages-and-time-format-switch-together-device-na')}
-          </p>
         </div>
       </div>
-    </section>
+      <p className="mt-5 border-t border-line/70 pt-3 text-caption text-faint">
+        {t('pages-settings:appearance-section.saved-on-this-device-only-changes-take-effect-immediately')}
+      </p>
+    </Card>
   );
 }

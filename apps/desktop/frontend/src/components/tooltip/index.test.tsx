@@ -4,7 +4,7 @@ import { Tooltip } from '@/components/tooltip';
 describe('Tooltip', () => {
   it('opens after hover, links the trigger with aria-describedby and closes on leave', async () => {
     render(
-      <Tooltip content="帮助说明" mouseEnterDelay={0} mouseLeaveDelay={0}>
+      <Tooltip title="帮助说明" mouseEnterDelay={0} mouseLeaveDelay={0}>
         <button type="button">触发</button>
       </Tooltip>,
     );
@@ -14,6 +14,7 @@ describe('Tooltip', () => {
     fireEvent.mouseEnter(trigger);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('帮助说明');
+    expect(screen.getByTestId('tooltip-arrow')).toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
 
     fireEvent.mouseLeave(trigger);
@@ -22,7 +23,7 @@ describe('Tooltip', () => {
 
   it('opens on focus and closes on Escape', async () => {
     render(
-      <Tooltip content="快捷键提示" mouseEnterDelay={0}>
+      <Tooltip title="快捷键提示" mouseEnterDelay={0}>
         <button type="button">聚焦我</button>
       </Tooltip>,
     );

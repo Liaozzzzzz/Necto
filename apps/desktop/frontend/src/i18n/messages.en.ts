@@ -33,6 +33,9 @@ export const enResources: Record<string, Record<string, string>> = {
     content: 'Content',
     declined: 'Declined',
     'device-id': 'Device ID',
+    'more-info': 'More info',
+    'zero-means-unlimited': '0 means unlimited',
+    'zero-means-no-retry': '0 means no retries',
     'devices-connections': 'Devices & connections',
     'empty-content': '(empty content)',
     entries: '{0} entries',
@@ -281,6 +284,7 @@ export const enResources: Record<string, Record<string, string>> = {
       "This content was identified as sensitive, so it's saved only in local history and hasn't been sent. Confirm sending from History.",
   },
   'pages-content-page': {
+    eyebrow: 'CONTENT · Content',
     'apply-to-local-clipboard': "Copy back to this device's clipboard",
     'cant-read-file-records': "File records can't be read right now",
     category: 'Category',
@@ -350,6 +354,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'connection-prefs.automatic-reconnect-paused': 'Automatic reconnect paused',
     'connection-prefs.connection-preferences': 'Connection preferences',
     'connection-prefs.connection-preferences-2': 'CONNECTION · Preferences',
+    'connection-prefs.lan-direct-eyebrow': 'LAN · LAN direct',
+    'connection-prefs.offline-reconnect-eyebrow': 'RECONNECT · Offline reconnect',
     'connection-prefs.enable-lan-direct': 'Enable LAN direct',
     'connection-prefs.lan-direct-and-offline-reconnect-preferences-local-use-doesnt-de':
       "LAN direct and offline reconnect preferences; local use doesn't depend on a server, and changes take effect immediately.",
@@ -383,9 +389,12 @@ export const enResources: Record<string, Record<string, string>> = {
     'local-device-card.devices': '{0} devices',
     'local-device-card.devices_one': '{0} device',
     'local-device-card.devices_other': '{0} devices',
+    'local-device-card.lan-devices': 'LAN devices',
+    'local-device-card.online-devices': 'Online devices',
     'local-device-card.opening': 'Opening',
     'local-device-card.other-devices': 'Other devices',
     'local-device-card.running': 'Running',
+    'local-device-card.server-access': 'Server access',
     'local-device-card.this-device': 'This device',
     'local-device-card.this-device-this-device': 'THIS DEVICE · This device',
     'local-device-card.this-devices-status': "This device's status",
@@ -464,6 +473,8 @@ export const enResources: Record<string, Record<string, string>> = {
       'Make sure the other device has Necto open and is on the same Wi-Fi as this computer (AP isolation disabled on the router).',
     'peer-list.manage-content-permissions-for': 'Manage content permissions for {0}',
     'peer-list.nearby-devices': 'Nearby devices',
+    'peer-list.paired-devices': 'Paired devices',
+    'peer-list.device-actions': 'Device actions',
     'peer-list.nearby-devices-on-the-same-wi-fi-with-necto-open-are-listed-here':
       'Nearby devices on the same Wi-Fi with Necto open are listed here. Select “Pair”; once the other device allows it and the 6-digit code is verified, LAN pairing is complete and direct sync starts. No server needed.',
     'peer-list.no-devices-yet': 'No devices yet',
@@ -496,8 +507,6 @@ export const enResources: Record<string, Record<string, string>> = {
     'peer-list.test-lan-direct-connection': 'Test LAN direct connection',
     'peer-list.test-lan-direct-connection-to': 'Test LAN direct connection to {0}',
     'peer-list.the-badge-beside-each-device-shows-its': 'The badge beside each device shows its ',
-    'peer-list.the-list-updates-automatically-with-lan-discovery-on-the-current':
-      'The list updates automatically with LAN discovery on the current Wi-Fi; addresses are only discovery hints, and device identity is still verified for direct connections.',
     'peer-list.the-other-device-isnt-allowing-this-content-yet': "The other device isn't allowing this content yet ",
     'peer-list.the-other-devices-most-recently-declared-receive-scope':
       "The other device's most recently declared receive scope: ",
@@ -526,6 +535,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'server-panel.new-devices-are-pairing-verify-the-6-digit-code-on-each-one_other':
       '{0} new devices are pairing. Verify the 6-digit code on each one.',
     'server-panel.no-longer-valid-generate-a-new-one': 'No longer valid. Generate a new one.',
+    'server-panel.not-connected-description':
+      'Join a server device network to sync encrypted content with devices outside this network. Use the pairing code below to get started.',
     'server-panel.pairing-qr-code': 'Pairing QR code',
     'server-panel.pairing-verify-the-6-digit-code': 'Pairing. Verify the 6-digit code.',
     'server-panel.paste-and-confirm-on-the-new-device': 'Paste and confirm on the new device.',
@@ -548,6 +559,7 @@ export const enResources: Record<string, Record<string, string>> = {
       'Waiting for a new device to connect with a pairing code…',
   },
   'pages-devices-page': {
+    eyebrow: 'DEVICES · Devices',
     'tabs.switch-sections': 'Switch device sections',
     'tabs.devices': 'Devices',
     'tabs.network': 'Server access',
@@ -733,6 +745,7 @@ export const enResources: Record<string, Record<string, string>> = {
       'Supports documents, images, archives, and any other format. Files are sent end-to-end encrypted to other devices in the same device network. Once the recipient confirms, they are saved to the file save location; duplicate names get a numeric suffix instead of overwriting the original file.',
   },
   'pages-folders-page': {
+    eyebrow: 'FOLDERS · Folder sync',
     'empty-title': 'Set up folder sync',
     actions: 'Actions',
     add: 'add',
@@ -893,6 +906,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'web-content-preview': 'Web content preview',
   },
   'pages-overview-page': {
+    eyebrow: 'OVERVIEW · Overview',
     'after-you-copy-content-daily-capture-counts-will-appear-here':
       'After you copy content, daily capture counts will appear here.',
     'after-you-copy-some-text-the-entry-appears-here-automatically':
@@ -983,6 +997,8 @@ export const enResources: Record<string, Record<string, string>> = {
     'appearance-section.the-interface-messages-and-time-format-switch-together-device-na':
       'The interface, messages, and time format switch together; device names and other content stay the same.',
     'appearance-section.theme': 'Theme',
+    'appearance-section.theme-description':
+      'Choose the surface, card and accent colors used across the interface. Changes apply immediately.',
     'clipboard-section.auto-apply-clipboard-from-the-last-minutes': 'Auto-apply clipboard from the last (minutes)',
     'clipboard-section.catch-up-on-missed-content-after-reconnecting': 'Catch up on missed content after reconnecting',
     'clipboard-section.catch-up-sync-only-auto-applies-recent-clipboard-content':
@@ -1012,6 +1028,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'sync-permissions-section.defaults-for-every-device-changing-a-switch-resets-per-dev':
       "Defaults for every device. Changing a switch resets per-device category overrides while keeping each device's send/receive master switches.",
     'sync-permissions-section.global-content-permissions': 'Global content permissions',
+    'sync-permissions-section.this-device-sync-permissions': "This device's sync permissions",
     'sync-permissions-section.per-device-direction-switches-stay-in-place':
       'Per-device send/receive master switches are not changed.',
     'sync-permissions-section.saved': 'Saved.',
@@ -1055,6 +1072,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'files-section.uses-the-system-downloads-folder-by-default-already-received-fil':
       "Uses the system “Downloads” folder by default. Already received files aren't moved; after you change this, files that finish receiving will be saved to the new location, effective immediately.",
     'files-section.storage-management': 'Storage management',
+    'files-section.storage-management-eyebrow': 'STORAGE · Storage management',
     'files-section.storage-management-description':
       "This device's temporary encrypted chunk spool. It is local only and never synced; clearing it does not affect files already received or sent.",
     'files-section.clean-now': 'Clean now',
@@ -1069,8 +1087,11 @@ export const enResources: Record<string, Record<string, string>> = {
     'files-section.spool-ttl-description': '1–720 hours of sliding retention since the last effective progress.',
     'files-section.spool-over-limit': 'Over the limit: new incoming files will be refused until space is reclaimed.',
     'profile-section.device-name': 'Device name',
+    'profile-section.device-system': 'System',
+    'profile-section.app-version': 'App version',
+    'profile-section.this-device-about': 'About this device',
     'profile-section.e-g-study-pc': 'e.g. Study PC',
-    'profile-section.profile-this-device': 'PROFILE · This device',
+    'profile-section.profile-this-device': 'ABOUT · About this device',
     'profile-section.used-only-as-a-display-name-not-for-identity-or-security':
       'Used only as a display name, not for identity or security.',
     'retention-section.adjustable-in-the-config-file-pinned-entries-arent-removed-autom':
@@ -1078,6 +1099,7 @@ export const enResources: Record<string, Record<string, string>> = {
     'retention-section.days': 'days',
     'retention-section.keep-unpinned-content-for-up-to': 'Keep unpinned content for up to',
     'retention-section.max-unpinned-items': 'Max unpinned items',
+    'retention-section.retention-hint': 'Pinned entries are never removed by these limits; 0 means unlimited.',
     'retention-section.retention-policy': 'Retention policy',
     'retention-section.retention-policy-eyebrow': 'RETENTION · Retention policy',
     'system-section.at-login-necto-starts-automatically-and-stays-in-the-system-tray':
@@ -1093,13 +1115,14 @@ export const enResources: Record<string, Record<string, string>> = {
       "When you close the main window, Necto stays in the tray and keeps watching; you can pause from the tray menu or here. Launch at login is set for the current user and doesn't need admin privileges.",
   },
   'pages-settings-page': {
+    eyebrow: 'SETTINGS · Settings',
     'tabs.nav-label': 'Settings sections',
-    'tabs.general': 'General',
+    'tabs.general': 'About this device',
     'tabs.appearance': 'Appearance & language',
-    'tabs.clipboard': 'Clipboard',
-    'tabs.files': 'Files & data',
-    'tabs.sync': 'Sync & permissions',
-    'tabs.connection': 'Network & reconnect',
+    'tabs.data': 'Files & clipboard',
+    'tabs.storage': 'Storage',
+    'tabs.permissions': 'Permissions',
+    'tabs.network': 'Network & reconnect',
     'tabs.needs-status': 'Connection settings need the local status first.',
     'all-settings-saved': 'All settings saved',
     'monitoring-launch-and-background-file-receiving-and-local-data-p':

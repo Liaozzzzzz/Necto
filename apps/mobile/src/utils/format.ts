@@ -16,6 +16,11 @@ export function shortId(hex: string | null | undefined): string {
   return hex ? `${hex.slice(0, 8)}…` : '';
 }
 
+export function shortDeviceId(hex: string | null | undefined): string {
+  if (!hex) return '—';
+  return hex.length <= 14 ? hex : `${hex.slice(0, 8)}…${hex.slice(-4)}`;
+}
+
 export function platformLabel(platform: number): string {
   switch (platform) {
     case 0:

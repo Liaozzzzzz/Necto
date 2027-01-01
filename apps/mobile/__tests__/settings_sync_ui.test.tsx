@@ -34,7 +34,10 @@ test('the allowed-network list is hidden after LAN direct mode is turned off', a
     renderer = ReactTestRenderer.create(<SyncSection snapshot={snapshot()} onBack={jest.fn()} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(JSON.stringify(renderer!.toJSON())).toContain('允许使用的网络');
+  const initialPage = JSON.stringify(renderer!.toJSON());
+  expect(initialPage).toContain('允许使用的网络');
+  expect(initialPage).toContain('settings-sync-switch');
+  expect(initialPage).not.toContain('设备列表显示');
 
   await act(async () => {
     renderer!.update(<SyncSection snapshot={snapshot({ lanEnabled: false })} onBack={jest.fn()} />);
@@ -42,7 +45,8 @@ test('the allowed-network list is hidden after LAN direct mode is turned off', a
   });
   const page = JSON.stringify(renderer!.toJSON());
   expect(page).not.toContain('允许使用的网络');
-  expect(page).toContain('开启局域网');
+  expect(page).toContain('settings-lan-switch');
+  expect(page).toContain('局域网直连');
 
   await act(async () => {
     renderer?.unmount();

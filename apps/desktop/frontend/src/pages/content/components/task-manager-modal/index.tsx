@@ -20,6 +20,7 @@ import type { DesktopDelivery, HistoryEvent } from '@/lib/types';
 import { buttonGhost, eyebrow } from '@/lib/ui';
 import { DirectionTag } from '@/components/direction-tag';
 import { EllipsisText } from '@/components/ellipsis-text';
+import { Empty } from '@/components/empty';
 import { Icon } from '@/components/icon';
 import { Modal } from '@/components/modal';
 
@@ -331,11 +332,12 @@ export function TaskManagerModal({
             {t('pages-content-page:task-loading')}
           </p>
         ) : visible.length === 0 ? (
-          <div className="grid place-items-center rounded-[16px] border border-dashed border-line px-5 py-10 text-center">
-            <Icon name="sync" size={22} className="text-faint" />
-            <p className="mt-3 text-body font-semibold text-ink">{t('pages-content-page:task-no-tasks')}</p>
-            <p className="mt-1 text-caption text-muted">{t('pages-content-page:task-no-tasks-description')}</p>
-          </div>
+          <Empty
+            className="rounded-[16px] border border-dashed border-line"
+            illustration="inbox"
+            title={t('pages-content-page:task-no-tasks')}
+            description={t('pages-content-page:task-no-tasks-description')}
+          />
         ) : (
           <ul className="space-y-2">
             {visible.map((task) => (

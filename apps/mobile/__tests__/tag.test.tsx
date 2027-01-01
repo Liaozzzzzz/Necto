@@ -80,3 +80,51 @@ test('DirectionTag delegates its appearance to the global Tag', async () => {
     renderer?.unmount();
   });
 });
+
+test('Tag can render a tone-coloured status dot', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Tag tone="success" dot testID="dot-tag">
+        已连接
+      </Tag>,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  const dot = renderer.root.findAll(
+    (node) => (node.type as unknown) === 'View' && StyleSheet.flatten(node.props.style)?.width === 6,
+  )[0];
+  expect(dot).toBeTruthy();
+  expect(StyleSheet.flatten(dot.props.style)).toMatchObject({
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: C.moss,
+  });
+  await act(async () => {
+    renderer?.unmount();
+  });
+});
+
+test('Tag can reserve a fixed circular footprint for numeric counters', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(
+      <Tag size="medium" shape="circle" testID="count-tag">
+        12
+      </Tag>,
+    );
+  });
+  if (!renderer) throw new Error('renderer was not created');
+  expect(StyleSheet.flatten(hostTag(renderer, 'count-tag').props.style)).toMatchObject({
+    width: 24,
+    height: 24,
+    minHeight: 24,
+    paddingHorizontal: 0,
+    borderRadius: 12,
+    justifyContent: 'center',
+  });
+  await act(async () => {
+    renderer?.unmount();
+  });
+});

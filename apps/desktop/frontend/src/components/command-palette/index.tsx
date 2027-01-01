@@ -1,5 +1,6 @@
 /* eslint-disable jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the palette keeps focus in its search input and handles arrow/Enter navigation on the listbox. */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Empty } from '@/components/empty';
 import { Icon, type IconName } from '@/components/icon';
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
@@ -155,10 +156,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         </div>
 
         {filtered.length === 0 ? (
-          <div className="px-5 py-12 text-center">
-            <p className="text-body font-medium text-ink-soft">{t('command-palette:no-results')}</p>
-            <p className="mt-1 text-caption text-faint">{t('command-palette:no-results-hint')}</p>
-          </div>
+          <Empty
+            illustration="search"
+            title={t('command-palette:no-results')}
+            description={t('command-palette:no-results-hint')}
+          />
         ) : (
           <div
             ref={listRef}

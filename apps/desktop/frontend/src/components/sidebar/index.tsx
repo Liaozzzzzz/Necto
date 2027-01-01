@@ -86,13 +86,15 @@ function SidebarItem({
       className={cn(
         'group flex h-10 w-full items-center rounded-full text-left transition-colors',
         collapsed ? 'justify-center px-0' : 'gap-3 px-3.5',
-        active ? 'bg-vermilion-soft text-vermilion-dark' : 'text-ink-soft hover:bg-paper hover:text-ink',
+        active
+          ? 'bg-vermilion text-white shadow-card hover:bg-vermilion-dark hover:text-white'
+          : 'text-ink-soft hover:bg-paper hover:text-ink',
       )}
     >
       <Icon
         name={item.icon}
         size={17}
-        className={cn('shrink-0 transition-colors', active ? 'text-vermilion' : 'text-faint group-hover:text-ink-soft')}
+        className={cn('shrink-0 transition-colors', active ? 'text-white' : 'text-faint group-hover:text-ink-soft')}
       />
       {/* 14px + semibold-when-active: Microsoft YaHei only ships Regular/Bold, so
           font-medium (500) silently renders as Regular on Windows. The larger
@@ -104,7 +106,7 @@ function SidebarItem({
           {t(item.label)}
         </span>
       )}
-      {active && !collapsed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-vermilion" />}
+      {active && !collapsed && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-white" />}
       <span className="sr-only">{description}</span>
     </button>
   );

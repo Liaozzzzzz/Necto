@@ -18,4 +18,4 @@ export const buttonGhost = buttonClassName({ variant: 'text', size: 'sm' });
 export const inputClass =
   'w-full rounded-[14px] border border-line bg-paper-raised px-3.5 py-2 text-body text-ink outline-none transition placeholder:text-faint focus:border-vermilion/60 focus:ring-2 focus:ring-vermilion/12 disabled:opacity-50';
 
-export const eyebrow = 'text-caption font-semibold uppercase tracking-[0.16em] text-faint';
+export const eyebrow = 'text-caption font-semibold uppercase tracking-[0.16em] text-muted';

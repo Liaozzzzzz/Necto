@@ -301,6 +301,9 @@ type SettingsUpdate struct {
 	PollIntervalMs   int    `json:"poll_interval_ms"`
 	AutostartEnabled bool   `json:"autostart_enabled"`
 	DownloadDir      string `json:"download_dir"`
+	// nil keeps the existing retention policy for older clients/tests.
+	RetainDays  *int `json:"retain_days,omitempty"`
+	RetainItems *int `json:"retain_items,omitempty"`
 	// Zero disables the limit (always apply / unlimited concurrent files).
 	AutoApplyMaxAgeMinutes int `json:"auto_apply_max_age_minutes"`
 	MaxConcurrentIncoming  int `json:"max_concurrent_incoming"`

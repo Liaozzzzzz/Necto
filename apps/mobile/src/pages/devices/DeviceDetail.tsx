@@ -84,7 +84,7 @@ export function DeviceDetail({
       >
         <Card>
           <Empty
-            icon="inbox"
+            illustration="devices"
             title={t('pages-devices:device-detail.this-device-is-no-longer-in-the-device-list')}
             description={t(
               'pages-devices:device-detail.it-may-have-been-removed-from-the-device-network-go-back-to-the',

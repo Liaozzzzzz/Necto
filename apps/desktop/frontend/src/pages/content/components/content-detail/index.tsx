@@ -1,9 +1,9 @@
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Card } from '@/components/card';
 import { Icon, type IconName } from '@/components/icon';
 import { cn } from '@/lib/cn';
 import type { DeliveryOutcome } from '@/lib/types';
-import { panel } from '@/lib/ui';
 
 export type ContentDirection = 'received' | 'sent' | 'local';
 
@@ -54,14 +54,8 @@ export function ContentDetailFrame({
   const { t } = useTranslation();
   const generatedId = useId();
   const titleId = explicitTitleId ?? generatedId;
-  return (
-    <aside
-      className={
-        embedded ? 'flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper-raised' : cn(panel, 'overflow-hidden')
-      }
-      data-testid={testId}
-      aria-labelledby={titleId}
-    >
+  const content = (
+    <>
       <header className="border-b border-line px-5 pb-4 pt-3.5">
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-caption font-semibold uppercase tracking-[0.16em] text-faint">
@@ -127,7 +121,25 @@ export function ContentDetailFrame({
           </div>
         </footer>
       ) : null}
-    </aside>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <aside
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper-raised"
+        data-testid={testId}
+        aria-labelledby={titleId}
+      >
+        {content}
+      </aside>
+    );
+  }
+
+  return (
+    <Card className="overflow-hidden" bodyClassName="p-0" data-testid={testId} aria-labelledby={titleId}>
+      {content}
+    </Card>
   );
 }
 

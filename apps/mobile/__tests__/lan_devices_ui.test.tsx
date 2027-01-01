@@ -5,7 +5,7 @@ import { DevicesPage } from '@/pages/devices';
 import { ServerSection } from '@/pages/settings/ServerSettings';
 import { nectoNative } from '@/services/native';
 import type { RuntimeSnapshot } from '@/services/runtime';
-import { ToastProvider } from '@/components';
+import { ToastProvider, TooltipProvider } from '@/components';
 import { PairingPromptsProvider } from '@/pairing-prompts';
 import { visibleText } from '../test-utils/visibility';
 
@@ -110,7 +110,9 @@ async function render(overrides: Partial<RuntimeSnapshot> = {}) {
     const snap = snapshot(overrides);
     renderer = ReactTestRenderer.create(
       <PairingPromptsProvider snapshot={snap}>
-        <DevicesPage snapshot={snap} />
+        <TooltipProvider>
+          <DevicesPage snapshot={snap} />
+        </TooltipProvider>
       </PairingPromptsProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -125,7 +127,9 @@ async function renderServer(overrides: Partial<RuntimeSnapshot> = {}) {
     const snap = snapshot(overrides);
     renderer = ReactTestRenderer.create(
       <PairingPromptsProvider snapshot={snap}>
-        <ServerSection snapshot={snap} onBack={() => undefined} />
+        <TooltipProvider>
+          <ServerSection snapshot={snap} onBack={() => undefined} />
+        </TooltipProvider>
       </PairingPromptsProvider>,
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -187,12 +191,23 @@ test('the devices page lists LAN nodes and marks paired peers', async () => {
   });
 });
 
-test('a local-only device joins through a pairing code instead of server adoption', async () => {
+test('a local-only device shows the server empty state instead of a separate access page', async () => {
   mockScanLanDevices.mockResolvedValue([]);
-  const renderer = await renderServer({ localOnly: true, phase: 'offline' });
+  const renderer = await render({ localOnly: true, phase: 'offline' });
 
-  expect(visibleText(renderer)).toContain('服务器远程接入');
-  expect(visibleText(renderer)).not.toContain('把局域网设备网络绑定到服务器');
+  expect(visibleText(renderer)).toContain('尚未接入');
+  expect(visibleText(renderer)).toContain(
+    '接入服务器设备网络后，不在同一网络的设备也能加密同步。请在下方使用配对码接入。',
+  );
+  expect(visibleText(renderer)).toContain('加入服务器设备网络');
+  expect(
+    renderer.root.findAll(
+      (node) =>
+        node.props.accessibilityRole === 'button' &&
+        node.props.accessibilityLabel === '服务器设置' &&
+        typeof node.props.onPress === 'function',
+    ),
+  ).toHaveLength(0);
 
   await act(async () => {
     renderer.unmount();
@@ -357,7 +372,9 @@ test('the device-page scan rejects server pairing codes and points to the server
     renderer = ReactTestRenderer.create(
       <ToastProvider>
         <PairingPromptsProvider snapshot={snapshot()}>
-          <DevicesPage snapshot={snapshot()} />
+          <TooltipProvider>
+            <DevicesPage snapshot={snapshot()} />
+          </TooltipProvider>
         </PairingPromptsProvider>
       </ToastProvider>,
     );
@@ -387,10 +404,10 @@ test('the devices page hosts the server connection entry below the LAN panel', a
   mockScanLanDevices.mockResolvedValue([]);
   const renderer = await render();
   const text = JSON.stringify(renderer.toJSON());
-  const current = text.indexOf('THIS DEVICE · 当前设备');
-  const peers = text.indexOf('PEERS · 设备列表');
-  const nearby = text.indexOf('NEARBY · 附近设备');
-  const server = text.indexOf('SERVER · 服务器连接');
+  const current = text.indexOf('本机运行中');
+  const peers = text.indexOf('设备列表');
+  const nearby = text.indexOf('附近设备');
+  const server = text.indexOf('服务器连接');
   expect(current).toBeGreaterThanOrEqual(0);
   expect(peers).toBeGreaterThan(current);
   expect(nearby).toBeGreaterThan(peers);
@@ -425,40 +442,63 @@ test('server settings manage invites and only connect while online', async () =>
   await act(async () => {
     offlineRenderer.unmount();
   });
-
-  const localOnlyRenderer = await renderServer({
-    localOnly: true,
-    phase: 'offline',
-  });
-  expect(visibleText(localOnlyRenderer)).toContain('服务器远程接入');
-  expect(visibleText(localOnlyRenderer)).not.toContain('服务器设备管理');
-  await act(async () => {
-    localOnlyRenderer.unmount();
-  });
 });
 
-test('the server settings module scans a server pairing QR', async () => {
-  mockScanQrCode.mockReset();
+test('the device page joins a server device network from the pairing dialog', async () => {
   mockPair.mockReset();
   mockPair.mockResolvedValueOnce(undefined);
   const serverUri = serverPairingURI();
-  mockScanQrCode.mockResolvedValueOnce(serverUri);
-  const renderer = await renderServer({ paired: false, phase: 'unpaired' });
+  mockScanLanDevices.mockResolvedValue([]);
+  const renderer = await render({ paired: false, phase: 'unpaired' });
 
-  const scan = renderer.root.findAll(
+  const open = renderer.root.findAll(
     (node) =>
       node.props.accessibilityRole === 'button' &&
-      node.props.accessibilityLabel === '扫码' &&
+      node.props.accessibilityLabel === '加入服务器设备网络' &&
       typeof node.props.onPress === 'function',
   )[0];
-  expect(scan).toBeTruthy();
+  expect(open).toBeTruthy();
   await act(async () => {
-    scan.props.onPress();
+    open.props.onPress();
+  });
+
+  const input = renderer.root.findAll(
+    (node) => node.props.accessibilityLabel === '服务器配对码' && typeof node.props.onChangeText === 'function',
+  )[0];
+  expect(input).toBeTruthy();
+  await act(async () => {
+    input.props.onChangeText(serverUri);
+  });
+
+  const connect = renderer.root.findAll(
+    (node) =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '接入服务器设备网络' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(connect).toBeTruthy();
+  await act(async () => {
+    connect.props.onPress();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   expect(mockPair).toHaveBeenCalledWith(serverUri, expect.any(Function));
-  expect(mockPair.mock.calls[0][2]).toBeUndefined();
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('device page omits the old info-button explanations', async () => {
+  mockScanLanDevices.mockResolvedValue([]);
+  const renderer = await render();
+  const helpButtons = renderer.root.findAll(
+    (node) =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '更多说明' &&
+      typeof node.props.onPress === 'function',
+  );
+  expect(helpButtons).toHaveLength(0);
+  expect(visibleText(renderer)).not.toContain('设备行显示连接来源是局域网配对还是服务器远程');
   await act(async () => {
     renderer.unmount();
   });

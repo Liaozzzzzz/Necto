@@ -25,9 +25,12 @@ interface TriggerProps {
 }
 
 interface TooltipProps {
-  content: ReactNode;
+  /** 提示文字，对应 Ant Design Tooltip 的 `title`。 */
+  title: ReactNode;
   children: ReactElement;
   placement?: TooltipPlacement;
+  /** 是否显示箭头，默认显示，和 Ant Design 一致。 */
+  arrow?: boolean;
   /** Ant's default mouseEnterDelay is 0.1s. */
   mouseEnterDelay?: number;
   mouseLeaveDelay?: number;
@@ -47,9 +50,10 @@ interface AnchorRect {
  * scroll so it never gets detached from its trigger.
  */
 export function Tooltip({
-  content,
+  title,
   children,
   placement = 'top',
+  arrow = true,
   mouseEnterDelay = 100,
   mouseLeaveDelay = 100,
   disabled = false,
@@ -91,7 +95,7 @@ export function Tooltip({
     };
   }, [open]);
 
-  if (disabled || content === null || content === undefined || content === '') {
+  if (disabled || title === null || title === undefined || title === '') {
     return children;
   }
   if (!isValidElement(children)) return children;
@@ -156,6 +160,13 @@ export function Tooltip({
     }
   }
 
+  const arrowPlacement: Record<TooltipPlacement, string> = {
+    top: 'bottom-[-3px] left-1/2 -translate-x-1/2',
+    bottom: 'top-[-3px] left-1/2 -translate-x-1/2',
+    left: 'right-[-3px] top-1/2 -translate-y-1/2',
+    right: 'left-[-3px] top-1/2 -translate-y-1/2',
+  };
+
   return (
     <>
       {cloneElement(trigger, triggerProps)}
@@ -168,7 +179,14 @@ export function Tooltip({
               className="pointer-events-none fixed z-[var(--n-z-index-popover)] max-w-[260px] animate-fade-in rounded-[10px] bg-pine-900 px-2.5 py-1.5 text-caption font-medium leading-snug text-paper shadow-float"
               style={{ left, top, transform }}
             >
-              {content}
+              {title}
+              {arrow ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="tooltip-arrow"
+                  className={`absolute size-2 rotate-45 bg-pine-900 ${arrowPlacement[placement]}`}
+                />
+              ) : null}
             </span>,
             document.body,
           )

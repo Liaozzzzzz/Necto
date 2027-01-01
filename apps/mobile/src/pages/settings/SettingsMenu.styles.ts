@@ -1,14 +1,15 @@
 import { C, createThemedStyleSheet } from '@/constants/theme';
+import { layout } from '@/constants/design';
 
 const styles = createThemedStyleSheet(() => ({
-  group: { marginBottom: 14 },
+  group: { marginBottom: layout.cardGap },
   groupLabel: {
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.8,
     color: C.muted,
     marginLeft: 4,
-    marginBottom: 7,
+    marginBottom: layout.inlineGap,
   },
   glyph: {
     width: 34,
@@ -16,7 +17,6 @@ const styles = createThemedStyleSheet(() => ({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.paperQuiet,
   },
   statusDot: { width: 5, height: 5, borderRadius: 3 },
 }));

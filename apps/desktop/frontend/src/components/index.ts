@@ -2,10 +2,14 @@
 // live in `pages/<page>/components/` (mirrors the mobile app convention).
 export { Logo } from '@/components/logo';
 export { Button, type ButtonProps } from '@/components/button';
+export { Tag, type TagProps, type TagShape, type TagSize, type TagTone, type TagVariant } from '@/components/tag';
+export { Card, type CardProps } from '@/components/card';
+export { Divider, type DividerProps } from '@/components/divider';
 export { buttonClassName } from '@/components/button/styles';
 export type { ButtonSize, ButtonVariant, ButtonStyleOptions } from '@/components/button/styles';
 export { Checkbox, type CheckboxProps } from '@/components/checkbox';
 export { EllipsisText } from '@/components/ellipsis-text';
+export { Empty, type EmptyProps } from '@/components/empty';
 export { CommandPalette, type PaletteCommand } from '@/components/command-palette';
 export { ConfirmModal } from '@/components/confirm-modal';
 export { DirectionTag, type ContentDirection } from '@/components/direction-tag';

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { desktop, errorText } from '@/lib/bridge';
 import type { DesktopDevice, DesktopInvitation, DesktopStatus, ToastTone } from '@/lib/types';
 import { PageHeader } from '@/components/page-header';
-import { Icon } from '@/components/icon';
-import { cn } from '@/lib/cn';
+import { Button } from '@/components/button';
+import { Tag } from '@/components/tag';
 import { CONTENT_MASK_ALL } from '@/lib/content';
 import { deviceHasServerAccess } from '@/lib/deviceAccess';
 import { LocalDeviceCard } from '@/pages/devices/components/local-device-card';
@@ -187,9 +187,9 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     if (localQrOpen && pending.length > 0) setLocalQrOpen(false);
   }, [localQrOpen, pending.length]);
 
-  async function handleJoin() {
+  async function handleJoin(): Promise<boolean> {
     const candidate = uri.trim();
-    if (!candidate || joining) return;
+    if (!candidate || joining) return false;
     setJoining(true);
     setJoinViaInvitation(false);
     try {
@@ -198,8 +198,10 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
       onToast(t('pages-devices-page:joined-the-server-device-network-starting-sync'), 'success');
       await onRefreshStatus();
       await loadDevices();
+      return true;
     } catch (caught) {
       onToast(errorText(caught), 'danger');
+      return false;
     } finally {
       setJoining(false);
       setJoinViaInvitation(false);
@@ -400,67 +402,67 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     });
   }
 
-  const tabClass = (active: boolean) =>
-    cn(
-      'inline-flex h-9 items-center gap-2 rounded-full px-4 text-body font-medium transition-colors',
-      active
-        ? 'bg-vermilion-soft text-vermilion-dark shadow-[inset_0_0_0_1px_var(--n-vermilion)]'
-        : 'text-muted hover:bg-paper hover:text-ink',
-    );
-
   return (
     <div className="animate-fade-up">
       <PageHeader
+        eyebrow={t('pages-devices-page:eyebrow')}
         title={t('common:devices-connections')}
-        description={t('pages-devices-page:this-devices-identity-lan-pairing-server-remote-access-and-conne')}
+        actions={
+          <Button icon="qr" loading={localInviteBusy} onClick={() => void openLocalQr()}>
+            {t('common:this-devices-qr-code')}
+          </Button>
+        }
       />
 
       <LocalDeviceCard
         status={status}
         localDevice={local}
-        remoteCount={remoteDevices.length}
-        qrBusy={localInviteBusy}
-        onOpenQr={() => void openLocalQr()}
+        onlineCount={remoteDevices.filter((device) => device.online).length}
+        serverStateLabel={serverStateLabel}
       />
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
           aria-label={t('pages-devices-page:tabs.switch-sections')}
-          className="inline-flex items-center gap-1 rounded-full border border-line bg-paper-raised p-1 shadow-card"
+          className="inline-flex items-center gap-1 rounded-full border border-line bg-paper-deep/70 p-1"
         >
-          <button
-            type="button"
+          <Button
             role="tab"
             id="devices-tab-devices"
             aria-selected={activeTab === 'devices'}
             aria-controls="devices-panel-devices"
             tabIndex={activeTab === 'devices' ? 0 : -1}
+            variant={activeTab === 'devices' ? 'default' : 'text'}
+            size="sm"
+            icon="devices"
             onClick={() => setActiveTab('devices')}
             onKeyDown={onTabKeyDown}
-            className={tabClass(activeTab === 'devices')}
           >
-            <Icon name="devices" size={14} />
             {t('pages-devices-page:tabs.devices')}
-            <span className="rounded-full bg-paper-raised/80 px-1.5 py-0.5 text-caption font-semibold tabular-nums">
+            <Tag aria-hidden="true" size="medium" shape="circle" tone={activeTab === 'devices' ? 'accent' : 'neutral'}>
               {remoteDevices.length}
-            </span>
-          </button>
-          <button
-            type="button"
+            </Tag>
+          </Button>
+          <Button
             role="tab"
             id="devices-tab-network"
             aria-selected={activeTab === 'network'}
             aria-controls="devices-panel-network"
             tabIndex={activeTab === 'network' ? 0 : -1}
+            variant={activeTab === 'network' ? 'default' : 'text'}
+            size="sm"
+            icon="globe"
             onClick={() => setActiveTab('network')}
             onKeyDown={onTabKeyDown}
-            className={tabClass(activeTab === 'network')}
           >
-            <span aria-hidden="true" className={cn('size-1.5 rounded-full', serverOnline ? 'bg-moss' : 'bg-faint')} />
-            <Icon name="globe" size={14} />
             {t('pages-devices-page:tabs.network')}
-          </button>
+            {serverOnline ? (
+              <Tag aria-hidden="true" tone="success" variant="outlined" dot size="small">
+                {t('common:connected')}
+              </Tag>
+            ) : null}
+          </Button>
         </div>
       </div>
 
@@ -500,7 +502,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         aria-labelledby="devices-tab-network"
         hidden={activeTab !== 'network'}
       >
-        <div className="mt-5 max-w-[760px]">
+        <div className="mt-5">
           <ServerPanel
             status={status}
             serverOnline={serverOnline}
@@ -510,7 +512,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             uri={uri}
             onUriChange={setUri}
             joining={joining}
-            onJoin={() => void handleJoin()}
+            onJoin={() => handleJoin()}
             invite={invite}
             inviteScope={inviteScope}
             inviteBusy={inviteBusy}

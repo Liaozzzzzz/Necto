@@ -2,18 +2,8 @@ import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   hero: {
-    backgroundColor: C.card,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: C.line,
     padding: 20,
-    marginBottom: 16,
     overflow: 'hidden',
-    shadowColor: C.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 2,
   },
   heroOrbLarge: {
     position: 'absolute',
@@ -48,24 +38,6 @@ const styles = createThemedStyleSheet(() => ({
     letterSpacing: 1.25,
     color: C.muted,
   },
-  heroStatus: {
-    flexDirection: 'row',
-    flexShrink: 0,
-    alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderColor: C.accentLine,
-    backgroundColor: C.accentSoft,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  heroStatusDot: { width: 6, height: 6, borderRadius: 3 },
-  heroStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: C.accentStrong,
-  },
   heroTitle: {
     fontSize: 30,
     lineHeight: 36,
@@ -82,12 +54,6 @@ const styles = createThemedStyleSheet(() => ({
   },
   heroActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
   heroButton: { flex: 1 },
-  heroDivider: {
-    height: 1,
-    backgroundColor: C.line,
-    marginTop: 18,
-    marginBottom: 14,
-  },
   heroFoot: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
   heroTodayTile: {
     flex: 1,

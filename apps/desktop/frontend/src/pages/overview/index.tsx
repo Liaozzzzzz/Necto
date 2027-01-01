@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import { formatBytes, formatPauseRemaining, formatRelativeTime, formatShortDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import type { DesktopDayCount, DesktopSettings, DesktopStatus, HistoryEvent, PageKey } from '@/lib/types';
-import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow, panel } from '@/lib/ui';
+import { buttonGhost, buttonPrimary, buttonSecondary, eyebrow } from '@/lib/ui';
+import { Card } from '@/components/card';
+import { Empty } from '@/components/empty';
 import { Icon, type IconName } from '@/components/icon';
 import { PageHeader } from '@/components/page-header';
 import { t } from '@/i18n';
@@ -244,10 +246,7 @@ export function OverviewPage({
 
   return (
     <div className="animate-fade-up">
-      <PageHeader
-        title={t('common:overview')}
-        description={t('pages-overview-page:from-watching-status-to-the-last-seven-days-of-captures-see-this')}
-      />
+      <PageHeader eyebrow={t('pages-overview-page:eyebrow')} title={t('common:overview')} />
 
       {status.last_error && (
         <div className="mb-4 flex items-start gap-2.5 rounded-[12px] border border-danger/20 bg-danger-soft px-4 py-3 text-body text-danger">
@@ -261,7 +260,7 @@ export function OverviewPage({
 
       {/* First Light deck: glowing white status card + butter "today" tile. */}
       <section className="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_318px]">
-        <div className={cn(panel, 'relative flex min-w-0 flex-col overflow-hidden p-6')}>
+        <Card className="relative min-w-0 overflow-hidden" bodyClassName="flex flex-col p-6">
           <div
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_100%_0%,var(--n-accent-glow),transparent_58%)]"
             aria-hidden="true"
@@ -305,7 +304,7 @@ export function OverviewPage({
               <Icon name="arrowRight" size={13} />
             </button>
           </div>
-        </div>
+        </Card>
 
         <div className="relative overflow-hidden rounded-[24px] border border-gold/25 bg-gold-soft p-5 text-ink shadow-card">
           <div className="signal-grid pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
@@ -384,8 +383,9 @@ export function OverviewPage({
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(300px,0.65fr)]">
-        <section
-          className={cn(panel, 'flex min-h-[clamp(240px,34vh,360px)] flex-col p-5')}
+        <Card
+          className="flex min-h-[clamp(240px,34vh,360px)] flex-col"
+          bodyClassName="flex flex-1 flex-col p-5"
           aria-labelledby="weekly-overview-title"
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -472,9 +472,9 @@ export function OverviewPage({
               {t('pages-overview-page:after-you-copy-content-daily-capture-counts-will-appear-here')}
             </p>
           ) : null}
-        </section>
+        </Card>
 
-        <section className={cn(panel, 'p-5')} aria-labelledby="runtime-detail-title">
+        <Card bodyClassName="p-5" aria-labelledby="runtime-detail-title">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className={eyebrow}>{t('pages-overview-page:runtime-runtime-information')}</p>
@@ -511,10 +511,10 @@ export function OverviewPage({
               value={formatRetention(settings.retain_days, settings.retain_items)}
             />
           </dl>
-        </section>
+        </Card>
       </div>
 
-      <section className={cn(panel, 'mt-4 overflow-hidden')} aria-labelledby="recent-overview-title">
+      <Card className="mt-4 overflow-hidden" bodyClassName="p-0" aria-labelledby="recent-overview-title">
         <div className="flex items-center justify-between gap-4 px-5 pb-1 pt-5">
           <div>
             <p className={eyebrow}>{t('pages-overview-page:recent-recent')}</p>
@@ -532,17 +532,11 @@ export function OverviewPage({
         </div>
 
         {recent.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-11 text-center">
-            <span className="grid size-12 place-items-center rounded-[12px] bg-paper-deep text-muted">
-              <Icon name="history" size={21} />
-            </span>
-            <p className="mt-4 font-display text-title font-semibold text-ink">
-              {t('pages-overview-page:no-captures-yet')}
-            </p>
-            <p className="mt-1.5 max-w-[320px] text-body leading-relaxed text-muted">
-              {t('pages-overview-page:after-you-copy-some-text-the-entry-appears-here-automatically')}
-            </p>
-          </div>
+          <Empty
+            illustration="content"
+            title={t('pages-overview-page:no-captures-yet')}
+            description={t('pages-overview-page:after-you-copy-some-text-the-entry-appears-here-automatically')}
+          />
         ) : (
           <ul className="mt-2 divide-y divide-line/70 px-2 pb-2">
             {recent.map((event) => (
@@ -588,7 +582,7 @@ export function OverviewPage({
             ))}
           </ul>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

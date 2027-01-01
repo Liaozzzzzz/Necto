@@ -148,7 +148,6 @@ test('a connected phone gets four tabs with one unified content tab', async () =
   expect(findTab(renderer, 'history')).toBeUndefined();
   expect(findTab(renderer, 'send')).toBeUndefined();
   expect(findTab(renderer, 'overview').props['aria-selected']).toBe(true);
-  expect(visibleText(renderer)).toContain('本机运行状态、收录节奏与最近记录。');
   expect(findComposer(renderer)).toBeUndefined();
 
   await pressTab(renderer, 'content');
@@ -185,14 +184,12 @@ test('a connected phone gets four tabs with one unified content tab', async () =
   expect(visibleText(renderer)).toContain('内容类别');
 
   await pressTab(renderer, 'devices');
-  expect(visibleText(renderer)).toContain('管理本机、局域网设备与服务器连接。');
   expect(visibleText(renderer)).toContain('MacBookPro');
   expect(visibleText(renderer)).toContain('服务器连接');
   expect(visibleText(renderer)).toContain('已连接');
 
   await pressTab(renderer, 'settings');
-  expect(visibleText(renderer)).toContain('管理本机、同步、内容权限与运行偏好。');
-  expect(visibleText(renderer)).toContain('手机通知会加密同步到其他设备');
+  expect(visibleText(renderer)).not.toContain('手机通知会加密同步到其他设备');
   expect(visibleText(renderer)).toContain('已开启');
   expect(renderer.root.findAll((node) => node.props.testID === 'settings-open-server')).toHaveLength(0);
 
@@ -239,7 +236,7 @@ test('system back pops a settings sub-page instead of exiting the app', async ()
     hardwareBack.mockPressBack();
   });
 
-  expect(visibleText(renderer)).toContain('关于 Necto');
+  expect(visibleText(renderer)).toContain('关于本机');
   expect(visibleText(renderer)).not.toContain('同时接收的文件数量');
   expect(findTab(renderer, 'settings').props['aria-selected']).toBe(true);
   expect(exitApp).not.toHaveBeenCalled();
@@ -896,17 +893,17 @@ test('keeps tabs, local history and both access actions without any pair', async
 
   await pressTab(renderer, 'devices');
   expect(visibleText(renderer)).toContain('本机已就绪，无需联网');
-  expect(visibleText(renderer)).toContain('局域网配对');
+  expect(visibleText(renderer)).toContain('设备列表');
   expect(visibleText(renderer)).toContain('服务器连接');
-  expect(visibleText(renderer)).toContain('未接入');
+  expect(visibleText(renderer)).toContain('尚未接入');
 
   await act(async () => {
-    findButton(renderer!, '服务器设置').props.onPress();
+    findButton(renderer!, '加入服务器设备网络').props.onPress();
   });
   expect(visibleText(renderer)).toContain('服务器远程接入');
   expect(visibleText(renderer)).not.toContain('服务器设备管理');
   await act(async () => {
-    findButton(renderer!, '返回设备').props.onPress();
+    findButton(renderer!, '关闭').props.onPress();
   });
   expect(findTab(renderer, 'devices').props['aria-selected']).toBe(true);
 

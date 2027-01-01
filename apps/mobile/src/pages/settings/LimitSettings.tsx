@@ -1,26 +1,26 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
-import { Button, List, useToast } from '@/components';
-import { errorText, formatBytes } from '@/utils';
-import { ui } from '@/styles/common.styles';
+import { Card, List, ListItem, Picker, useToast } from '@/components';
+import { errorText } from '@/utils';
 import { SettingsSectionShell } from '@/pages/settings/components/settings-section-shell';
 import { EditableSettingRow } from '@/pages/settings/components/editable-setting-row';
 import { QuantityEditDialog, type QuantityEditField } from '@/pages/settings/components/quantity-edit-dialog';
+import { SettingSwitchRow } from '@/pages/settings/components/setting-switch-row';
+import { SettingsSectionLabel } from '@/pages/settings/components/settings-section-label';
 import styles from './LimitSettings.styles';
 
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
 
-type LimitEditor = 'retention' | 'files' | 'outgoing' | 'maxbytes' | 'retries' | 'clips' | 'storage';
+type LimitEditor = 'retention' | 'files' | 'outgoing' | 'maxbytes' | 'retries' | 'clips';
 
 export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot; onBack: () => void }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const [editing, setEditing] = useState<LimitEditor | null>(null);
   const [busy, setBusy] = useState(false);
-  const [cleaning, setCleaning] = useState(false);
 
   const fileLimit = snapshot.maxConcurrentIncomingFiles ?? 3;
   const outgoingLimit = snapshot.maxConcurrentOutgoingFiles ?? 3;
@@ -29,12 +29,6 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
   const maxFileMiB = Math.round((snapshot.maxFileBytes ?? 128 * 1024 * 1024) / (1024 * 1024));
   const clipAge = snapshot.autoApplyMaxAgeMinutes ?? 10;
   const retryCount = snapshot.fileRetryCount ?? 5;
-  const spoolMaxMiB = Math.round((snapshot.spoolMaxBytes ?? 1024 * 1024 * 1024) / (1024 * 1024));
-  const spoolTtlHours = snapshot.spoolTtlHours ?? 24;
-  const spoolUsedBytes = snapshot.spoolUsedBytes ?? 0;
-  const spoolReclaimableBytes = snapshot.spoolReclaimableBytes ?? 0;
-  const spoolLastCleanupMs = snapshot.spoolLastCleanupMs ?? 0;
-  const spoolOverLimit = snapshot.spoolOverLimit ?? false;
   const retentionDays = snapshot.retentionDays ?? 30;
   const retentionItems = snapshot.retentionItems ?? 5000;
 
@@ -121,27 +115,6 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
     },
   ];
 
-  const spoolFields: QuantityEditField[] = [
-    {
-      key: 'maxMiB',
-      label: t('pages-settings:limit-settings.spool-max-mib'),
-      value: spoolMaxMiB,
-      min: 64,
-      max: 8192,
-      unit: 'MiB',
-      error: t('pages-settings:limit-settings.spool-max-error'),
-    },
-    {
-      key: 'ttlHours',
-      label: t('pages-settings:limit-settings.spool-ttl-hours'),
-      value: spoolTtlHours,
-      min: 1,
-      max: 720,
-      unit: t('pages-settings:limit-settings.unit-hours'),
-      error: t('pages-settings:limit-settings.spool-ttl-error'),
-    },
-  ];
-
   const closeEditor = () => {
     if (!busy) setEditing(null);
   };
@@ -216,11 +189,11 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
     }
   }
 
-  async function toggleUploadPolicy() {
-    if (busy) return;
+  async function saveUploadPolicy(policy: 'eager' | 'lazy') {
+    if (busy || policy === uploadPolicy) return;
     setBusy(true);
     try {
-      await runtime.setUploadPolicy(uploadPolicy === 'eager' ? 'lazy' : 'eager');
+      await runtime.setUploadPolicy(policy);
       showToast(t('pages-settings:limit-settings.upload-policy-saved'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -229,11 +202,11 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
     }
   }
 
-  async function toggleAutoAccept() {
-    if (busy) return;
+  async function setAutoAccept(enabled: boolean) {
+    if (busy || enabled === autoAcceptFiles) return;
     setBusy(true);
     try {
-      await runtime.setAutoAcceptFiles(!autoAcceptFiles);
+      await runtime.setAutoAcceptFiles(enabled);
       showToast(t('pages-settings:limit-settings.auto-accept-files-saved'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -256,70 +229,38 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
     }
   }
 
-  async function saveSpoolPolicy(values: Record<string, number>) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await runtime.setSpoolPolicy(values.maxMiB * 1024 * 1024, values.ttlHours);
-      setEditing(null);
-      showToast(t('pages-settings:limit-settings.spool-policy-saved'));
-    } catch (caught) {
-      showToast(errorText(caught), 'danger');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function cleanupSpool() {
-    if (cleaning) return;
-    setCleaning(true);
-    try {
-      await runtime.maintainTransferSpool();
-      showToast(t('pages-settings:limit-settings.spool-cleaned'));
-    } catch (caught) {
-      showToast(errorText(caught), 'danger');
-    } finally {
-      setCleaning(false);
-    }
-  }
-
   return (
     <>
       <SettingsSectionShell
         eyebrow={t('pages-settings:limit-settings.settings-files-clipboard')}
         title={t('common:files-clipboard')}
-        description={t(
-          'pages-settings:limit-settings.control-how-many-files-can-be-received-at-once-and-the-time-rang',
-        )}
         onBack={onBack}
       >
-        <View style={styles.group}>
-          <Text style={styles.groupLabel}>{t('common:clipboard-clipboard')}</Text>
-          <List>
+        <SettingsSectionLabel>{t('common:clipboard-clipboard')}</SettingsSectionLabel>
+        <Card style={styles.cardBody}>
+          <List style={styles.inlineList}>
             <EditableSettingRow
               testID="settings-edit-retention"
               title={t('pages-settings:limit-settings.clipboard-retention')}
-              description={t(
-                'pages-settings:limit-settings.unpinned-clipboard-entries-older-than-the-day-limit-or-beyond-the-item-li',
-              )}
               value={`${retentionDays} ${unit('unit-days', retentionDays)} · ${retentionItems} ${unit('unit-items', retentionItems)}`}
               onPress={() => setEditing('retention')}
+              divider
+            />
+            <EditableSettingRow
+              testID="settings-edit-clip-age"
+              title={t('pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes')}
+              value={`${clipAge} ${unit('unit-minutes', clipAge)}`}
+              onPress={() => setEditing('clips')}
             />
           </List>
-          <Text style={ui.footnote}>
-            {t('pages-settings:limit-settings.pinned-entries-and-file-records-are-not-governed-by-this-limit-set-0')}
-          </Text>
-        </View>
+        </Card>
 
-        <View style={styles.group}>
-          <Text style={styles.groupLabel}>{t('common:files-files')}</Text>
-          <List>
+        <SettingsSectionLabel>{t('common:files-files')}</SettingsSectionLabel>
+        <Card style={styles.cardBody}>
+          <List style={styles.inlineList}>
             <EditableSettingRow
               testID="settings-edit-file-limit"
               title={t('pages-settings:limit-settings.simultaneous-file-limit')}
-              description={t(
-                'pages-settings:limit-settings.the-maximum-number-of-files-received-at-once-extra-files-wait-in',
-              )}
               value={`${fileLimit} ${unit('unit-files', fileLimit)}`}
               onPress={() => setEditing('files')}
               divider
@@ -327,7 +268,6 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
             <EditableSettingRow
               testID="settings-edit-outgoing-limit"
               title={t('pages-settings:limit-settings.simultaneous-outgoing-file-limit')}
-              description={t('pages-settings:limit-settings.simultaneous-outgoing-file-limit-description')}
               value={`${outgoingLimit} ${unit('unit-files', outgoingLimit)}`}
               onPress={() => setEditing('outgoing')}
               divider
@@ -335,97 +275,48 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
             <EditableSettingRow
               testID="settings-edit-max-file-bytes"
               title={t('pages-settings:limit-settings.max-file-size-mib')}
-              description={t('pages-settings:limit-settings.max-file-size-description')}
               value={`${maxFileMiB} MiB`}
               onPress={() => setEditing('maxbytes')}
               divider
             />
-            <EditableSettingRow
+            <ListItem
               testID="settings-edit-upload-policy"
               title={t('pages-settings:limit-settings.upload-policy')}
-              description={t('pages-settings:limit-settings.upload-policy-description')}
-              value={t(`pages-settings:limit-settings.upload-policy-${uploadPolicy}`)}
-              onPress={() => void toggleUploadPolicy()}
               divider
+              extra={
+                <Picker
+                  label={t('pages-settings:limit-settings.upload-policy')}
+                  value={uploadPolicy}
+                  options={(['eager', 'lazy'] as const).map((policy) => ({
+                    value: policy,
+                    label: t(`pages-settings:limit-settings.upload-policy-${policy}`),
+                  }))}
+                  onChange={(policy) => void saveUploadPolicy(policy)}
+                  disabled={busy}
+                >
+                  <Text style={styles.pickerValue}>
+                    {t(`pages-settings:limit-settings.upload-policy-${uploadPolicy}`)}
+                  </Text>
+                </Picker>
+              }
             />
-            <EditableSettingRow
+            <SettingSwitchRow
               testID="settings-edit-auto-accept"
               title={t('pages-settings:limit-settings.auto-accept-files')}
-              description={t('pages-settings:limit-settings.auto-accept-files-description')}
-              value={t(autoAcceptFiles ? 'common:on' : 'common:off')}
-              onPress={() => void toggleAutoAccept()}
+              checked={autoAcceptFiles}
+              disabled={busy}
+              onChange={(enabled) => void setAutoAccept(enabled)}
               divider
             />
             <EditableSettingRow
               testID="settings-edit-retry-count"
               title={t('pages-settings:limit-settings.outgoing-file-retry-count')}
-              description={t(
-                'pages-settings:limit-settings.after-a-file-share-fails-it-retries-automatically-with-growing-intervals',
-              )}
               value={`${retryCount} ${unit('unit-retries', retryCount)}`}
               onPress={() => setEditing('retries')}
-            />
-            <EditableSettingRow
-              testID="settings-edit-spool"
-              title={t('pages-settings:limit-settings.spool-storage')}
-              description={t('pages-settings:limit-settings.spool-storage-description')}
-              value={`${formatBytes(spoolUsedBytes)} / ${spoolMaxMiB} MiB · ${spoolTtlHours} ${unit('unit-hours', spoolTtlHours)}`}
-              onPress={() => setEditing('storage')}
               divider
             />
           </List>
-        </View>
-
-        <View style={styles.group}>
-          <Text style={styles.groupLabel}>{t('pages-settings:limit-settings.storage-management')}</Text>
-          <Text style={ui.footnote}>{t('pages-settings:limit-settings.storage-management-description')}</Text>
-          <View style={styles.spoolStats}>
-            <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-usage')}</Text>
-              <Text style={styles.spoolStatValue}>
-                {formatBytes(spoolUsedBytes)} / {formatBytes(spoolMaxMiB * 1024 * 1024)}
-              </Text>
-            </View>
-            <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-reclaimable')}</Text>
-              <Text style={styles.spoolStatValue}>{formatBytes(spoolReclaimableBytes)}</Text>
-            </View>
-            <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-last-cleanup')}</Text>
-              <Text style={styles.spoolStatValue}>
-                {spoolLastCleanupMs > 0
-                  ? new Date(spoolLastCleanupMs).toLocaleString()
-                  : t('pages-settings:limit-settings.never-cleaned')}
-              </Text>
-            </View>
-          </View>
-          {spoolOverLimit ? (
-            <Text style={styles.spoolOverLimit}>{t('pages-settings:limit-settings.spool-over-limit')}</Text>
-          ) : null}
-          <Button
-            testID="settings-cleanup-spool"
-            label={t('pages-settings:limit-settings.clean-spool-now')}
-            fill="outline"
-            size="small"
-            loading={cleaning}
-            onPress={() => void cleanupSpool()}
-          />
-        </View>
-
-        <View style={styles.group}>
-          <Text style={styles.groupLabel}>{t('common:clipboard-clipboard')}</Text>
-          <List>
-            <EditableSettingRow
-              testID="settings-edit-clip-age"
-              title={t('pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes')}
-              description={t(
-                'pages-settings:limit-settings.during-reconnect-catch-up-remote-clipboard-content-older-than-th',
-              )}
-              value={`${clipAge} ${unit('unit-minutes', clipAge)}`}
-              onPress={() => setEditing('clips')}
-            />
-          </List>
-        </View>
+        </Card>
       </SettingsSectionShell>
 
       {editing === 'retention' ? (
@@ -518,20 +409,6 @@ export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
           busy={busy}
           onCancel={closeEditor}
           onConfirm={(values) => void saveClipAge(values.minutes)}
-        />
-      ) : null}
-
-      {editing === 'storage' ? (
-        <QuantityEditDialog
-          visible
-          testID="settings-spool-dialog"
-          title={t('pages-settings:limit-settings.spool-storage')}
-          description={t('pages-settings:limit-settings.spool-storage-description')}
-          fields={spoolFields}
-          confirmAccessibilityLabel={t('pages-settings:limit-settings.save-spool-policy')}
-          busy={busy}
-          onCancel={closeEditor}
-          onConfirm={(values) => void saveSpoolPolicy(values)}
         />
       ) : null}
     </>

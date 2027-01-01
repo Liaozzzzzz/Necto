@@ -201,8 +201,29 @@ test('the device name is renamed in a dialog and cancelled edits are discarded',
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setName).toHaveBeenCalledWith('书房手机');
-  expect(textOf(renderer)).toContain('已保存设备名称。其他设备可能稍后才会刷新显示。');
+  expect(textOf(renderer)).toContain('设备名称已保存。');
   expect(findInput(renderer, '设备名称')).toBeUndefined();
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test('storage management opens as its own settings page with titled cards', async () => {
+  const renderer = await renderSettings();
+  await openTab(renderer, 'settings-open-storage');
+
+  expect(textOf(renderer)).toContain('存储管理');
+  expect(textOf(renderer)).toContain('本地文件暂存');
+  expect(textOf(renderer)).toContain('已用 / 上限');
+  expect(
+    renderer.root.findAll(
+      (node) =>
+        node.props.testID === 'settings-edit-spool' &&
+        node.props.accessibilityRole === 'button' &&
+        typeof node.props.onPress === 'function',
+    )[0],
+  ).toBeTruthy();
 
   await act(async () => {
     renderer.unmount();

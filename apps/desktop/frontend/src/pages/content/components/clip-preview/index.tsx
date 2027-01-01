@@ -3,6 +3,7 @@ import { formatBytes } from '@/lib/format';
 import { formatHtmlSource } from '@/lib/html';
 import { taskCategoryForClip } from '@/lib/tasks';
 import type { HistoryDetail } from '@/lib/types';
+import { Empty } from '@/components/empty';
 import { useTranslation } from 'react-i18next';
 
 function decodeBase64Text(value: string): string {
@@ -152,9 +153,11 @@ export function ClipPreview({ detail }: { detail: HistoryDetail }) {
   const fallbackText = detail.kind === 2 && rtfContent ? rtfContent : detail.text || detail.preview;
   if (!fallbackText) {
     return (
-      <div className="mt-4 rounded-[16px] border border-dashed border-line/70 bg-paper px-4 py-8 text-center text-body text-muted">
-        {tr('content-detail:preview-unavailable')}
-      </div>
+      <Empty
+        className="mt-4 rounded-[16px] border border-dashed border-line/70 bg-paper"
+        illustration="content"
+        description={tr('content-detail:preview-unavailable')}
+      />
     );
   }
   return (

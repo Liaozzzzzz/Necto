@@ -87,9 +87,6 @@ export function AppearanceSection({ onBack }: { onBack: () => void }) {
     <SettingsSectionShell
       eyebrow={t('pages-settings:appearance-settings.settings-appearance-language')}
       title={t('common:appearance-language')}
-      description={t(
-        'pages-settings:appearance-settings.theme-and-language-are-saved-only-on-this-device-and-take-effect',
-      )}
       onBack={onBack}
     >
       <Card>

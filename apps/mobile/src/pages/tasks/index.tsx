@@ -215,7 +215,6 @@ export function SyncTasksPage({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
         <PageHeader
           eyebrow={t('pages-tasks:index.eyebrow')}
           title={t('pages-tasks:index.title')}
-          description={t('pages-tasks:index.description')}
           showBack
           onBack={onBack}
           backLabel={t('common:back-to-content')}
@@ -261,7 +260,7 @@ export function SyncTasksPage({ snapshot, onBack }: { snapshot: RuntimeSnapshot;
         {visible.length === 0 ? (
           <Card>
             <Empty
-              icon="sync"
+              illustration="inbox"
               title={t('pages-tasks:index.no-tasks')}
               description={t('pages-tasks:index.no-tasks-description')}
             />

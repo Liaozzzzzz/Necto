@@ -1,13 +1,29 @@
 import { useAppPreferences } from '@/preferences';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import { parsePairingURI, type DevicePeerRecord, type PairingPeerInfo } from '@necto/core-ts';
 import { isLocalOnlyPairingURI, type LanDeviceInfo, type RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { nectoNative } from '@/services/native';
-import { Button, deviceIconName, Dialog, Alert, Icon, Card, PageHeader, PageScroll, Tag, useToast } from '@/components';
+import {
+  Button,
+  Checkbox,
+  Divider,
+  deviceIconName,
+  Dialog,
+  Alert,
+  Empty,
+  Icon,
+  Input,
+  Card,
+  PageHeader,
+  PageScroll,
+  Tag,
+  type TagTone,
+  useToast,
+} from '@/components';
 import { C } from '@/constants/theme';
-import { errorText, hexOf, platformLabel, shortId } from '@/utils';
+import { errorText, hexOf, platformLabel, shortDeviceId, shortId } from '@/utils';
 import { ui } from '@/styles/common.styles';
 import styles from './styles';
 import { t } from '@/i18n';
@@ -18,26 +34,26 @@ import { useTranslation } from 'react-i18next';
 function localDeviceStatus(snapshot: RuntimeSnapshot): {
   label: string;
   hint: string;
-  dot: string;
+  tone: TagTone;
 } {
   if (snapshot.phase === 'paused') {
     return {
       label: t('common:sync-paused'),
       hint: t('pages-devices:index.history-still-available'),
-      dot: C.gold,
+      tone: 'gold',
     };
   }
   if (snapshot.localReady === false) {
     return {
       label: t('pages-devices:index.starting-local-service'),
       hint: t('pages-devices:index.reading-this-devices-info'),
-      dot: C.faint,
+      tone: 'neutral',
     };
   }
   return {
     label: t('pages-devices:index.this-device-is-running'),
     hint: t('pages-devices:index.this-device-is-ready-no-internet-needed'),
-    dot: C.accent,
+    tone: 'success',
   };
 }
 
@@ -45,55 +61,53 @@ function localDeviceStatus(snapshot: RuntimeSnapshot): {
 function serverConnectionStatus(snapshot: RuntimeSnapshot): {
   label: string;
   hint: string;
-  dot: string;
+  tone: TagTone;
 } {
   if (snapshot.revoked) {
     return {
       label: t('pages-devices:index.removed'),
       hint: t('pages-devices:index.server-access-was-removed-pair-again-to-reconnect'),
-      dot: C.gold,
+      tone: 'gold',
     };
   }
   if (!snapshot.paired || snapshot.localOnly === true) {
     return {
       label: t('pages-devices:index.not-connected-2'),
       hint: t('pages-devices:index.sync-remotely-and-invite-other-devices-after-connecting'),
-      dot: C.faint,
+      tone: 'neutral',
     };
   }
   if (snapshot.phase === 'online') {
     return {
       label: t('common:connected'),
       hint: t('pages-devices:index.remote-access-is-on-you-can-manage-server-devices'),
-      dot: C.accent,
+      tone: 'success',
     };
   }
   if (snapshot.phase === 'connecting') {
-    return { label: t('common:connecting'), hint: t('pages-devices:index.connecting-to-server'), dot: C.gold };
+    return { label: t('common:connecting'), hint: t('pages-devices:index.connecting-to-server'), tone: 'gold' };
   }
   if (snapshot.phase === 'paused') {
     return {
       label: t('common:paused'),
       hint: t('pages-devices:index.sync-paused-reconnects-automatically-after-resuming'),
-      dot: C.gold,
+      tone: 'gold',
     };
   }
   return {
     label: t('pages-devices:index.temporarily-offline'),
     hint: t('pages-devices:index.connected-to-server-reconnects-automatically-when-the-network-re'),
-    dot: C.faint,
+    tone: 'neutral',
   };
 }
 
 function PeerRow({
   device,
-  last,
   connections,
   links,
   onOpen,
 }: {
   device: DevicePeerRecord;
-  last: boolean;
   connections?: { shared: boolean; local: boolean };
   links?: { server: boolean; local: boolean };
   onOpen?: (device: DevicePeerRecord) => void;
@@ -101,8 +115,25 @@ function PeerRow({
   const { t } = useTranslation();
   const id = hexOf(device.deviceId);
   const name = device.name || shortId(id);
+  const connectionSource =
+    connections?.shared || connections?.local
+      ? t('pages-devices:index.connection-source', {
+          0: [connections.local ? t('pages-devices:index.lan') : null, connections.shared ? t('common:server') : null]
+            .filter(Boolean)
+            .join(' · '),
+        })
+      : '';
+  const currentConnection = device.online
+    ? t('pages-devices:index.current-connection', {
+        0:
+          [links?.local ? t('pages-devices:index.lan') : null, links?.server ? t('common:server') : null]
+            .filter(Boolean)
+            .join(' · ') || t('common:connected'),
+      })
+    : t('pages-devices:index.not-connected');
+  const accessibilityHint = [connectionSource, currentConnection].filter(Boolean).join('；');
   return (
-    <View style={[styles.peerRow, !last && styles.peerBorder]}>
+    <View style={styles.peerRow} accessibilityHint={accessibilityHint}>
       <View style={styles.peerGlyph}>
         <Icon name={deviceIconName(device.platform)} size={20} color={C.accent} />
       </View>
@@ -113,48 +144,19 @@ function PeerRow({
         <Text style={styles.peerMeta}>
           {platformLabel(device.platform)} · {shortId(id)}
         </Text>
-        {connections?.shared || connections?.local ? (
-          <Text style={styles.peerMeta}>
-            {t('pages-devices:index.connection-source', {
-              0: [
-                connections.local ? t('pages-devices:index.lan') : null,
-                connections.shared ? t('common:server') : null,
-              ]
-                .filter(Boolean)
-                .join(' · '),
-            })}
-          </Text>
-        ) : null}
-        {device.online ? (
-          <Text style={styles.peerMeta}>
-            {t('pages-devices:index.current-connection', {
-              0:
-                [links?.local ? t('pages-devices:index.lan') : null, links?.server ? t('common:server') : null]
-                  .filter(Boolean)
-                  .join(' · ') || t('common:connected'),
-            })}
-          </Text>
-        ) : (
-          <Text style={styles.peerMeta}>{t('pages-devices:index.not-connected')}</Text>
-        )}
       </View>
-      <Tag
-        size="small"
-        tone={device.online ? 'accent' : 'neutral'}
-        icon={<View style={[styles.peerDot, { backgroundColor: device.online ? C.accent : C.faint }]} />}
-      >
+      <Tag size="small" tone={device.online ? 'success' : 'neutral'} dot>
         {device.online ? t('common:online') : t('common:offline')}
       </Tag>
       {onOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('pages-devices:index.view-device-details', { 0: name })}
-          hitSlop={8}
+        <Button
+          iconOnly
+          fill="none"
+          size="small"
+          label={t('pages-devices:index.view-device-details', { 0: name })}
+          icon={<Icon name="chevron-right" size={16} color={C.faint} />}
           onPress={() => onOpen(device)}
-          style={styles.manageButton}
-        >
-          <Text style={styles.manageButtonText}>{t('common:details')}</Text>
-        </Pressable>
+        />
       ) : null}
     </View>
   );
@@ -178,6 +180,10 @@ export function DevicesPage({
   const [lanError, setLanError] = useState<string | null>(null);
   const [lanScannedAt, setLanScannedAt] = useState<number | null>(null);
   const [pairingLanId, setPairingLanId] = useState<string | null>(null);
+  const [serverJoinOpen, setServerJoinOpen] = useState(false);
+  const [serverJoinURI, setServerJoinURI] = useState('');
+  const [serverJoinBusy, setServerJoinBusy] = useState(false);
+  const [serverJoinError, setServerJoinError] = useState<string | null>(null);
   const { requestJoinSas } = usePairingPrompts();
   const [hideOffline, setHideOffline] = useHideOfflinePreference();
   const lanScanningRef = useRef(false);
@@ -231,6 +237,23 @@ export function DevicesPage({
     }
   };
 
+  const joinServer = async () => {
+    const candidate = serverJoinURI.trim();
+    if (!candidate || serverJoinBusy) return;
+    setServerJoinBusy(true);
+    setServerJoinError(null);
+    try {
+      await runtime.pair(candidate, (sas, peer: PairingPeerInfo) => requestJoinSas(sas, peer));
+      setServerJoinOpen(false);
+      setServerJoinURI('');
+      showToast(t('pages-devices:index.joined-the-server-device-network-starting-sync'), 'success');
+    } catch (caught) {
+      setServerJoinError(errorText(caught));
+    } finally {
+      setServerJoinBusy(false);
+    }
+  };
+
   const scanQr = async () => {
     if (qrScanning) return;
     if (typeof nectoNative?.scanQrCode !== 'function') {
@@ -266,6 +289,8 @@ export function DevicesPage({
   const visibleDevices = hideOffline ? devicesWithPresence.filter((device) => device.online) : devicesWithPresence;
   const localStatus = localDeviceStatus(snapshot);
   const serverStatus = serverConnectionStatus(snapshot);
+  const hasServerAccess = snapshot.paired && snapshot.localOnly !== true && !snapshot.revoked;
+  const onlineDeviceCount = snapshot.devices.filter((device) => device.online).length;
 
   return (
     <PageScroll
@@ -273,7 +298,6 @@ export function DevicesPage({
         <PageHeader
           eyebrow={t('pages-devices:index.devices-devices')}
           title={t('common:devices')}
-          description={t('pages-devices:index.manage-this-device-lan-devices-and-server-connections')}
           action={
             <Button
               iconOnly
@@ -296,7 +320,9 @@ export function DevicesPage({
             <Text style={styles.deviceTitle} numberOfLines={1}>
               {snapshot.deviceName}
             </Text>
-            <Text style={styles.identityPlatform}>Android · {snapshot.model}</Text>
+            <Text style={styles.identityPlatform}>
+              {`${platformLabel(3)} · ${t('pages-devices:local-device-card.mobile')} · ${shortDeviceId(snapshot.deviceId)}`}
+            </Text>
           </View>
           <LocalQrPairing snapshot={snapshot} />
         </View>
@@ -306,114 +332,142 @@ export function DevicesPage({
           accessibilityRole="text"
           accessibilityLabel={t('pages-devices:index.this-device', { 0: localStatus.label, 1: localStatus.hint })}
         >
-          <View style={[styles.localStatusDot, { backgroundColor: localStatus.dot }]} />
-          <Text style={styles.localStatusTitle}>{localStatus.label}</Text>
+          <Tag variant="outlined" dot tone={localStatus.tone}>
+            {localStatus.label}
+          </Tag>
           <Text style={styles.localStatusHint} numberOfLines={1}>
             {localStatus.hint}
           </Text>
         </View>
 
-        <View style={styles.identityFooter}>
-          <Text style={styles.identityIdLabel}>{t('common:device-id')}</Text>
-          <Text style={styles.identityId} selectable numberOfLines={1}>
-            {snapshot.deviceId || '—'}
-          </Text>
+        <Divider spacing="small" />
+        <View style={styles.localMetrics}>
+          <View style={styles.localMetric}>
+            <Text style={styles.localMetricLabel}>{t('pages-devices:local-device-card.online-devices')}</Text>
+            <Text style={styles.localMetricValue}>
+              {onlineDeviceCount}
+              <Text style={styles.localMetricUnit}> {t('pages-devices:index.unit-devices')}</Text>
+            </Text>
+          </View>
+          <View style={styles.localMetric}>
+            <Text style={styles.localMetricLabel}>{t('pages-devices:local-device-card.lan-devices')}</Text>
+            <Text style={styles.localMetricValue}>
+              {lanDevices?.length ?? 0}
+              <Text style={styles.localMetricUnit}> {t('pages-devices:index.unit-devices')}</Text>
+            </Text>
+          </View>
+          <View style={styles.localMetric}>
+            <Text style={styles.localMetricLabel}>{t('pages-devices:local-device-card.server-access')}</Text>
+            <Text style={styles.localMetricValue} numberOfLines={1}>
+              {serverStatus.label}
+            </Text>
+          </View>
         </View>
       </Card>
 
-      <Card style={styles.peerPanel}>
-        <View style={styles.peerHead}>
-          <View style={styles.flex}>
-            <Text style={ui.eyebrow}>{t('pages-devices:index.peers-device-list')}</Text>
-            <Text style={ui.sectionTitle}>{t('pages-devices:index.device-list')}</Text>
+      <Card
+        eyebrow={t('pages-devices:index.peers-device-list')}
+        title={
+          <View style={ui.row}>
+            <Text style={[ui.sectionTitle, styles.cardTitle]}>{t('pages-devices:index.device-list')}</Text>
+            <Tag size="medium" shape="circle">
+              {hideOffline ? visibleDevices.length : snapshot.devices.length}
+            </Tag>
           </View>
-          <Text style={styles.peerCount}>
-            {hideOffline
-              ? t('pages-devices:index.showing-devices', {
-                  count: snapshot.devices.length,
-                  0: visibleDevices.length,
-                  1: snapshot.devices.length,
-                })
-              : t('pages-devices:index.devices', { count: snapshot.devices.length, 0: snapshot.devices.length })}
-          </Text>
-        </View>
-        <Text style={[ui.body, styles.peerIntro]}>
-          {t('pages-devices:index.each-device-row-shows-whether-it-came-from-lan-pairing-or-remote')}
-        </Text>
+        }
+        extra={
+          <Checkbox
+            checked={hideOffline}
+            onChange={setHideOffline}
+            accessibilityLabel={t('pages-devices:index.hide-offline-devices')}
+          >
+            <Text style={styles.hideOfflineText}>{t('pages-devices:index.hide-offline-devices')}</Text>
+          </Checkbox>
+        }
+      >
         {snapshot.devices.length === 0 ? (
-          <View style={styles.peerEmpty}>
-            <Text style={styles.peerEmptyTitle}>{t('pages-devices:index.no-device-list-received-yet')}</Text>
-            <Text style={styles.peerEmptyText}>
-              {t('pages-devices:index.pair-nearby-devices-below-or-connect-via-server-connection-other')}
-            </Text>
-          </View>
+          <Empty
+            illustration="devices"
+            title={t('pages-devices:index.no-device-list-received-yet')}
+            description={t('pages-devices:index.pair-nearby-devices-below-or-connect-via-server-connection-other')}
+          />
         ) : visibleDevices.length === 0 ? (
-          <View style={styles.peerEmpty}>
-            <Text style={styles.peerEmptyTitle}>{t('pages-devices:index.no-other-devices-are-online-right-now')}</Text>
-            <Pressable onPress={() => setHideOffline(false)} hitSlop={8}>
-              <Text style={styles.reviewLink}>{t('pages-devices:index.show-offline-devices')}</Text>
-            </Pressable>
-          </View>
+          <Empty
+            illustration="devices"
+            title={t('pages-devices:index.no-other-devices-are-online-right-now')}
+            description={t('pages-devices:index.offline-devices-are-hidden')}
+            action={
+              <Button
+                fill="none"
+                color="primary"
+                label={t('pages-devices:index.show-offline-devices')}
+                onPress={() => setHideOffline(false)}
+              />
+            }
+          />
         ) : (
           visibleDevices.map((device, index) => {
             const id = hexOf(device.deviceId);
             return (
-              <PeerRow
-                key={id}
-                device={device}
-                last={index === visibleDevices.length - 1}
-                onOpen={
-                  onOpenDevice
-                    ? (target) => {
-                        const targetId = hexOf(target.deviceId);
-                        onOpenDevice(targetId, lanById.get(targetId)?.address);
-                      }
-                    : undefined
-                }
-                connections={snapshot.deviceConnections?.[id]}
-                links={snapshot.deviceLinks?.[id]}
-              />
+              <React.Fragment key={id}>
+                {index > 0 ? <Divider spacing="small" /> : null}
+                <PeerRow
+                  device={device}
+                  connections={snapshot.deviceConnections?.[id]}
+                  links={snapshot.deviceLinks?.[id]}
+                  onOpen={
+                    onOpenDevice
+                      ? (target) => {
+                          const targetId = hexOf(target.deviceId);
+                          onOpenDevice(targetId, lanById.get(targetId)?.address);
+                        }
+                      : undefined
+                  }
+                />
+              </React.Fragment>
             );
           })
         )}
       </Card>
 
       {lanSupported ? (
-        <Card>
-          <View style={styles.lanHead}>
-            <View style={styles.flex}>
-              <Text style={ui.eyebrow}>{t('pages-devices:index.nearby-nearby-devices')}</Text>
-              <Text style={ui.sectionTitle}>{t('pages-devices:index.lan-pairing')}</Text>
+        <Card
+          eyebrow={t('pages-devices:index.nearby-nearby-devices')}
+          title={
+            <View style={ui.row}>
+              <Text style={[ui.sectionTitle, styles.cardTitle]}>{t('pages-devices:index.nearby-devices')}</Text>
+              <Tag size="medium" shape="circle">
+                {lanDevices?.length ?? 0}
+              </Tag>
             </View>
+          }
+          extra={
             <Button
               label={lanScanning ? t('common:scanning') : t('common:scan-again')}
+              icon={<Icon name="refresh" size={14} color={C.ink} />}
               size="small"
               disabled={lanScanning}
               onPress={() => void scanLan()}
             />
-          </View>
-          <Text style={ui.body}>
-            {t('pages-devices:index.this-lists-nearby-devices-with-necto-open-on-the-same-wi-fi-tap')}
-          </Text>
+          }
+        >
           {lanError ? <Alert message={lanError} /> : null}
           {lanDevices === null ? (
-            <View style={styles.lanEmpty}>
-              <Text style={styles.lanEmptyTitle}>
-                {lanScanning
+            <Empty
+              illustration="search"
+              title={
+                lanScanning
                   ? t('pages-devices:index.scanning-current-wi-fi')
-                  : t('pages-devices:index.waiting-for-a-lan-scan')}
-              </Text>
-              <Text style={styles.lanEmptyText}>
-                {t('pages-devices:index.if-the-other-device-also-has-necto-open-it-should-appear-here')}
-              </Text>
-            </View>
+                  : t('pages-devices:index.waiting-for-a-lan-scan')
+              }
+              description={t('pages-devices:index.if-the-other-device-also-has-necto-open-it-should-appear-here')}
+            />
           ) : lanDevices.length === 0 ? (
-            <View style={styles.lanEmpty}>
-              <Text style={styles.lanEmptyTitle}>{t('pages-devices:index.no-lan-devices-found')}</Text>
-              <Text style={styles.lanEmptyText}>
-                {t('pages-devices:index.make-sure-the-other-device-has-necto-open-and-is-connected-to-th')}
-              </Text>
-            </View>
+            <Empty
+              illustration="devices"
+              title={t('pages-devices:index.no-lan-devices-found')}
+              description={t('pages-devices:index.make-sure-the-other-device-has-necto-open-and-is-connected-to-th')}
+            />
           ) : (
             lanDevices.map((lan, index) => {
               const existing = snapshot.devices.find((device) => hexOf(device.deviceId) === lan.deviceId);
@@ -425,37 +479,39 @@ export function DevicesPage({
                   ? t('pages-devices:index.connected-via-server')
                   : t('pages-devices:index.not-paired-yet');
               return (
-                <View key={lan.deviceId} style={[styles.lanRow, index < lanDevices.length - 1 && styles.lanRowBorder]}>
-                  <View style={styles.lanGlyph}>
-                    <Icon name={deviceIconName(existing?.platform ?? -1)} size={18} color={C.vermilion} />
-                  </View>
-                  <View style={styles.peerBody}>
-                    <Text style={styles.peerName} numberOfLines={1}>
-                      {displayName}
-                    </Text>
-                    <Text style={styles.peerMeta}>
-                      {existing ? platformLabel(existing.platform) : shortId(lan.deviceId)}
-                    </Text>
-                  </View>
-                  <Tag size="small" tone={hasLocalAccess ? 'accent' : 'neutral'}>
-                    {accessLabel}
-                  </Tag>
-                  {!hasLocalAccess ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('pages-devices:index.pair-with-nearby-device-over-lan', {
-                        0: shortId(lan.deviceId),
-                      })}
-                      disabled={pairingLanId !== null}
-                      onPress={() => void pairLan(lan.deviceId)}
-                      style={styles.inviteInlineButton}
-                    >
-                      <Text style={styles.inviteInlineText}>
-                        {pairingLanId === lan.deviceId ? t('common:pairing') : t('common:pair')}
+                <React.Fragment key={lan.deviceId}>
+                  {index > 0 ? <Divider spacing="small" /> : null}
+                  <View style={styles.lanRow}>
+                    <View style={styles.lanGlyph}>
+                      <Icon name={deviceIconName(existing?.platform ?? -1)} size={18} color={C.vermilion} />
+                    </View>
+                    <View style={styles.peerBody}>
+                      <Text style={styles.peerName} numberOfLines={1}>
+                        {displayName}
                       </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
+                      <Text style={styles.peerMeta}>
+                        {existing ? platformLabel(existing.platform) : shortId(lan.deviceId)}
+                      </Text>
+                    </View>
+                    <Tag size="small" tone={hasLocalAccess ? 'success' : existing ? 'neutral' : 'gold'}>
+                      {accessLabel}
+                    </Tag>
+                    {!hasLocalAccess ? (
+                      <Button
+                        color="primary"
+                        size="small"
+                        label={t('common:pair')}
+                        loadingText={t('common:pairing')}
+                        loading={pairingLanId === lan.deviceId}
+                        disabled={pairingLanId !== null}
+                        accessibilityLabel={t('pages-devices:index.pair-with-nearby-device-over-lan', {
+                          0: shortId(lan.deviceId),
+                        })}
+                        onPress={() => void pairLan(lan.deviceId)}
+                      />
+                    ) : null}
+                  </View>
+                </React.Fragment>
               );
             })
           )}
@@ -469,37 +525,103 @@ export function DevicesPage({
         </Card>
       ) : null}
 
-      <Card>
-        <View style={styles.serverHead}>
-          <View style={styles.flex}>
-            <Text style={ui.eyebrow}>{t('pages-devices:index.server-server-connection')}</Text>
-            <Text style={ui.sectionTitle}>{t('pages-devices:index.server-connection')}</Text>
+      <Card
+        eyebrow={t('pages-devices:index.server-server-connection')}
+        title={
+          <View style={ui.row}>
+            <Text style={[ui.sectionTitle, styles.cardTitle]}>{t('pages-devices:index.server-connection')}</Text>
           </View>
-          <Button
-            label={t('pages-devices:index.server-settings')}
-            size="small"
-            accessibilityLabel={t('pages-devices:index.server-settings')}
-            onPress={() => onOpenServer?.()}
+        }
+        extra={
+          hasServerAccess ? (
+            <Button
+              label={t('pages-devices:index.server-settings')}
+              size="small"
+              accessibilityLabel={t('pages-devices:index.server-settings')}
+              onPress={() => onOpenServer?.()}
+            />
+          ) : undefined
+        }
+      >
+        {hasServerAccess ? (
+          <View
+            style={styles.serverStatusRow}
+            accessibilityRole="text"
+            accessibilityLabel={t('pages-devices:index.server-connection-2', {
+              0: serverStatus.label,
+              1: serverStatus.hint,
+            })}
+          >
+            <Tag variant="outlined" dot tone={serverStatus.tone}>
+              {serverStatus.label}
+            </Tag>
+            <Text style={styles.serverStatusHint} numberOfLines={1}>
+              {serverStatus.hint}
+            </Text>
+          </View>
+        ) : (
+          <Empty
+            illustration="link"
+            title={serverStatus.label}
+            description={
+              snapshot.revoked
+                ? t('pages-devices:server-panel.server-access-has-been-removed-local-use-and-other-connections-a')
+                : t('pages-devices:server-panel.not-connected-description')
+            }
+            action={
+              <Button
+                color="primary"
+                label={t('pages-devices:server-panel.join-server-device-network')}
+                icon={<Icon name="plus" size={15} color={C.white} />}
+                onPress={() => {
+                  setServerJoinError(null);
+                  setServerJoinOpen(true);
+                }}
+              />
+            }
           />
-        </View>
-        <Text style={ui.body}>
-          {t('pages-devices:index.once-connected-to-a-server-devices-not-on-the-same-wi-fi-can-syn')}
-        </Text>
-        <View
-          style={styles.serverStatusRow}
-          accessibilityRole="text"
-          accessibilityLabel={t('pages-devices:index.server-connection-2', {
-            0: serverStatus.label,
-            1: serverStatus.hint,
-          })}
-        >
-          <View style={[styles.serverStatusDot, { backgroundColor: serverStatus.dot }]} />
-          <Text style={styles.serverStatusTitle}>{serverStatus.label}</Text>
-          <Text style={styles.serverStatusHint} numberOfLines={1}>
-            {serverStatus.hint}
-          </Text>
-        </View>
+        )}
       </Card>
+      <Dialog
+        visible={serverJoinOpen}
+        onRequestClose={() => {
+          if (!serverJoinBusy) setServerJoinOpen(false);
+        }}
+        eyebrow={t('pages-devices:server-panel.remote-server-remote-access')}
+        title={t('pages-devices:server-panel.join-server-device-network')}
+        description={`${t('pages-devices:server-panel.this-is-the-second-way-to-connect-a-device-use-a-pairing-code-ge')} ${t('pages-devices:server-panel.ask-the-other-device-for-a-server-pairing-code')}`}
+        actions={
+          <>
+            <Button label={t('common:close')} disabled={serverJoinBusy} onPress={() => setServerJoinOpen(false)} />
+            <Button
+              label={
+                serverJoinBusy
+                  ? t('pages-devices:server-panel.joining')
+                  : t('pages-devices:server-panel.connect-to-server-device-network')
+              }
+              color="primary"
+              loading={serverJoinBusy}
+              loadingText={t('pages-devices:server-panel.joining')}
+              disabled={!serverJoinURI.trim()}
+              onPress={() => void joinServer()}
+            />
+          </>
+        }
+      >
+        {serverJoinError ? <Alert message={serverJoinError} /> : null}
+        <Text style={ui.body}>{t('pages-devices:server-panel.server-pairing-code')}</Text>
+        <Input
+          accessibilityLabel={t('pages-devices:server-panel.server-pairing-code')}
+          value={serverJoinURI}
+          onChangeText={setServerJoinURI}
+          placeholder={t('pages-devices:server-panel.paste-server-pairing-code')}
+          editable={!serverJoinBusy}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.serverJoinInput}
+        />
+      </Dialog>
     </PageScroll>
   );
 }
@@ -637,14 +759,13 @@ function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
                     {t('common:new-device-is-pairing-check-the-6-digit-verification-code', { 0: candidateName })}
                   </Text>
                   {sasAcknowledged ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('common:view-verification-code')}
+                    <Button
+                      fill="none"
+                      color="primary"
+                      size="small"
+                      label={t('common:view-verification-code')}
                       onPress={reviewSas}
-                      hitSlop={8}
-                    >
-                      <Text style={styles.reviewLink}>{t('common:view-verification-code')}</Text>
-                    </Pressable>
+                    />
                   ) : null}
                 </View>
               ) : (

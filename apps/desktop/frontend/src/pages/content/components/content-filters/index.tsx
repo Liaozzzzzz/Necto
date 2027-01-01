@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Card } from '@/components/card';
 import { Checkbox } from '@/components/checkbox';
 import { Icon } from '@/components/icon';
 import { Select, type SelectOption } from '@/components/select';
@@ -7,7 +8,7 @@ import type { HistoryPanelProps } from '@/lib/content';
 import { cn } from '@/lib/cn';
 import { shortDeviceId } from '@/lib/format';
 import { TASK_CATEGORY_LABEL_KEYS, type TaskCategory } from '@/lib/tasks';
-import { buttonGhost, inputClass, panel } from '@/lib/ui';
+import { buttonGhost, inputClass } from '@/lib/ui';
 
 export type ChipKey = 'all' | TaskCategory;
 
@@ -67,7 +68,7 @@ export function ContentFilters({
   ];
 
   return (
-    <section className={cn(panel, 'mb-3 p-3.5')} aria-label={tr('pages-content-page:filters')}>
+    <Card className="mb-3" bodyClassName="p-3.5" aria-label={tr('pages-content-page:filters')}>
       {/* One row at every desktop width: search takes what is left and the
           filter controls shrink (labels truncate) instead of wrapping. */}
       <div className="flex flex-nowrap items-center gap-2.5">
@@ -204,6 +205,6 @@ export function ContentFilters({
           {tr('pages-history-page:clear-unpinned')}
         </button>
       </div>
-    </section>
+    </Card>
   );
 }

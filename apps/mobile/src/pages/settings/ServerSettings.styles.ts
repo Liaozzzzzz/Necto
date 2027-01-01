@@ -9,7 +9,7 @@ const styles = createThemedStyleSheet(() => ({
     gap: 10,
     marginTop: 8,
   },
-  reconnectSelect: { width: 150 },
+  reconnectValue: { fontSize: 14, lineHeight: 22, fontWeight: '600', color: C.ink },
   reconnectAction: { flex: 1 },
   pausedCard: {
     marginTop: 12,

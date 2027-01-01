@@ -421,7 +421,7 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   const renderer = await renderShell();
 
   await pressTab(renderer, 'settings');
-  expect(textOf(renderer)).toContain('手机通知会加密同步到其他设备');
+  expect(textOf(renderer)).not.toContain('手机通知会加密同步到其他设备');
   expect(textOf(renderer)).toContain('已开启');
   expect(textOf(renderer)).toContain('本机与连接');
   expect(textOf(renderer)).toContain('内容与权限');
@@ -472,7 +472,7 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   await act(async () => {
     findButton(renderer, '返回设置').props.onPress();
   });
-  expect(textOf(renderer)).toContain('关于 Necto');
+  expect(textOf(renderer)).toContain('关于本机');
 
   const deviceRow = renderer.root.findAll(
     (node) => node.props.testID === 'settings-open-device' && typeof node.props.onPress === 'function',
@@ -513,11 +513,21 @@ test('server settings own the reconnect dropdown and pause action', async () => 
   });
 
   const option = renderer.root.findAll(
-    (node) => node.props.testID === 'select-option-30' && typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'picker-option-30' && typeof node.props.onPress === 'function',
   )[0];
   expect(option).toBeTruthy();
   await act(async () => {
     option.props.onPress();
+  });
+  const confirm = renderer.root.findAll(
+    (node) =>
+      node.props.accessibilityRole === 'button' &&
+      node.props.accessibilityLabel === '确定' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(confirm).toBeTruthy();
+  await act(async () => {
+    confirm.props.onPress();
   });
 
   await act(async () => {
@@ -544,8 +554,10 @@ test('sync settings keep local sync and LAN controls without server reconnect', 
   });
 
   expect(textOf(renderer)).toContain('同步与局域网');
-  expect(textOf(renderer)).toContain('同步开关');
-  expect(textOf(renderer)).toContain('局域网模式');
+  expect(textOf(renderer)).toContain('同步');
+  expect(textOf(renderer)).toContain('局域网直连');
+  expect(textOf(renderer)).toContain('补齐错过的内容');
+  expect(textOf(renderer)).not.toContain('设备列表显示');
   expect(textOf(renderer)).not.toContain('立即重连');
   expect(textOf(renderer)).not.toContain('暂停自动重连');
 
@@ -554,7 +566,7 @@ test('sync settings keep local sync and LAN controls without server reconnect', 
   });
 });
 
-test('device and about settings keep their section content in a card below the fixed heading', async () => {
+test('device and about settings share one card below the fixed heading', async () => {
   const renderer = await renderShell();
   await pressTab(renderer, 'settings');
 
@@ -573,23 +585,12 @@ test('device and about settings keep their section content in a card below the f
     (node) => typeof node.type === 'string' && isVisible(node) && node.props.testID === 'settings-section-card',
   );
   expect(cards).toHaveLength(1);
-  expect(textOf(renderer)).toContain('查看设备名称、型号和设备 ID。');
+  expect(textOf(renderer)).not.toContain('查看设备名称、型号和设备 ID。');
   expect(cards[0].findAll((node) => typeof node.type === 'string' && node.props.children === '设备名称')).toHaveLength(
     1,
   );
-
-  await act(async () => {
-    findButton(renderer, '返回设置').props.onPress();
-  });
-  await openSection('settings-open-about');
-  cards = renderer.root.findAll(
-    (node) => typeof node.type === 'string' && isVisible(node) && node.props.testID === 'settings-section-card',
-  );
-  expect(cards).toHaveLength(1);
-  expect(
-    cards[0].findAll((node) => typeof node.type === 'string' && node.props.children === 'Necto 手机版'),
-  ).toHaveLength(1);
-  expect(textOf(renderer)).toContain('本地优先，端到端加密。同步剪贴板、文件和通知。');
+  expect(textOf(renderer)).toContain('App 版本');
+  expect(textOf(renderer)).not.toContain('设备密钥不会改变，已有配对无需重新建立。');
 
   await act(async () => {
     renderer.unmount();

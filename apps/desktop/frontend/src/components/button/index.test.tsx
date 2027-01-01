@@ -47,6 +47,23 @@ describe('Button', () => {
     expect(container.querySelector('svg')).not.toBeNull();
   });
 
+  it('owns the square geometry of an icon-only button', () => {
+    const { container } = render(<Button iconOnly icon="info" aria-label="更多信息" />);
+    const button = screen.getByRole('button', { name: '更多信息' });
+    expect(button).toHaveAttribute('data-icon-only', 'true');
+    expect(button).toHaveClass('h-9', 'w-9');
+    expect(container.querySelector('svg')).not.toBeNull();
+  });
+
+  it('aligns a full-width menu label to the start', () => {
+    render(
+      <Button block align="start">
+        管理权限
+      </Button>,
+    );
+    expect(screen.getByRole('button', { name: '管理权限' })).toHaveClass('w-full', 'justify-start');
+  });
+
   it('keeps keyboard activation working', () => {
     const onClick = vi.fn();
     render(<Button onClick={onClick}>确认</Button>);

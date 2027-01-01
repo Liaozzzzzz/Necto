@@ -8,7 +8,6 @@ const styles = createThemedStyleSheet(() => ({
     color: C.danger,
     marginTop: 6,
   },
-  dialogAction: { flex: 1 },
 }));
 
 export default styles;

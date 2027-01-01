@@ -20,7 +20,14 @@ import {
 } from '@react-navigation/native-stack';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
-import { ToastProvider, useToast, ClipboardSyncDialog, Icon, TransferProgressStrip } from '@/components';
+import {
+  ToastProvider,
+  useToast,
+  ClipboardSyncDialog,
+  Icon,
+  TooltipProvider,
+  TransferProgressStrip,
+} from '@/components';
 import { C, createThemedStyleSheet } from '@/constants/theme';
 import { CONNECTED_TABS, type ConnectedTab } from '@/constants/tabs';
 import { ConnectedProvider, useConnectedSnapshot, useSendDraft } from '@/connected-context';
@@ -203,7 +210,9 @@ export function Layout({ snapshot }: { snapshot: RuntimeSnapshot }) {
   return (
     <ToastProvider>
       <PairingPromptsProvider snapshot={snapshot}>
-        <LayoutContent snapshot={snapshot} />
+        <TooltipProvider>
+          <LayoutContent snapshot={snapshot} />
+        </TooltipProvider>
       </PairingPromptsProvider>
     </ToastProvider>
   );

@@ -33,6 +33,9 @@ export const zhResources: Record<string, Record<string, string>> = {
     content: '内容',
     declined: '已拒绝',
     'device-id': '设备 ID',
+    'more-info': '更多说明',
+    'zero-means-unlimited': '0 表示不限制',
+    'zero-means-no-retry': '0 表示不重试',
     'devices-connections': '设备与连接',
     'empty-content': '（空白内容）',
     entries: '{0} 条',
@@ -272,6 +275,7 @@ export const zhResources: Record<string, Record<string, string>> = {
       '这条内容被识别为敏感，只保存在本机历史，尚未发送。可在历史中确认发送。',
   },
   'pages-content-page': {
+    eyebrow: 'CONTENT · 内容',
     'apply-to-local-clipboard': '复制回本机剪贴板',
     'cant-read-file-records': '暂时读取不到文件收发记录',
     category: '类别',
@@ -341,6 +345,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'connection-prefs.automatic-reconnect-paused': '已暂停自动重连',
     'connection-prefs.connection-preferences': '连接偏好',
     'connection-prefs.connection-preferences-2': 'CONNECTION · 连接偏好',
+    'connection-prefs.lan-direct-eyebrow': 'LAN · 局域网直连',
+    'connection-prefs.offline-reconnect-eyebrow': 'RECONNECT · 离线重连',
     'connection-prefs.enable-lan-direct': '开启局域网直连',
     'connection-prefs.lan-direct-and-offline-reconnect-preferences-local-use-doesnt-de':
       '局域网直连与离线重连偏好；本机使用不依赖服务器，更改立即生效。',
@@ -374,9 +380,12 @@ export const zhResources: Record<string, Record<string, string>> = {
     'local-device-card.devices': '{0} 台',
     'local-device-card.devices_one': '{0} 台',
     'local-device-card.devices_other': '{0} 台',
+    'local-device-card.lan-devices': '局域网设备',
+    'local-device-card.online-devices': '在线设备',
     'local-device-card.opening': '正在打开',
     'local-device-card.other-devices': '其他设备',
     'local-device-card.running': '运行中',
+    'local-device-card.server-access': '服务器接入',
     'local-device-card.this-device': '当前设备',
     'local-device-card.this-device-this-device': 'THIS DEVICE · 当前设备',
     'local-device-card.this-devices-status': '本机状态',
@@ -454,6 +463,8 @@ export const zhResources: Record<string, Record<string, string>> = {
       '请确认另一端已打开 Necto，并与这台电脑连接到同一个 Wi-Fi（路由器未开启 AP 隔离）。',
     'peer-list.manage-content-permissions-for': '管理内容权限 {0}',
     'peer-list.nearby-devices': '附近设备',
+    'peer-list.paired-devices': '已配对设备',
+    'peer-list.device-actions': '设备操作',
     'peer-list.nearby-devices-on-the-same-wi-fi-with-necto-open-are-listed-here':
       '这里列出同一 Wi-Fi 内已打开 Necto 的附近设备。点击“配对”后，由对方允许并核对 6 位验证码，即可完成局域网配对并直接同步；不需要服务器。',
     'peer-list.no-devices-yet': '还没有设备',
@@ -485,8 +496,6 @@ export const zhResources: Record<string, Record<string, string>> = {
     'peer-list.test-lan-direct-connection': '测试局域网直连',
     'peer-list.test-lan-direct-connection-to': '测试局域网直连 {0}',
     'peer-list.the-badge-beside-each-device-shows-its': '设备后的徽标标记它的',
-    'peer-list.the-list-updates-automatically-with-lan-discovery-on-the-current':
-      '列表随当前 Wi-Fi 的局域网发现自动更新；地址只是发现提示，直连时仍会校验设备身份。',
     'peer-list.the-other-device-isnt-allowing-this-content-yet': '对方当前未允许接收',
     'peer-list.the-other-devices-most-recently-declared-receive-scope': '对方最近声明的接收范围：',
     'peer-list.this-device-is-ready-to-use-to-sync-with-other-devices-pair-a-ne':
@@ -514,6 +523,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'server-panel.new-devices-are-pairing-verify-the-6-digit-code-on-each-one_other':
       '{0} 台新设备正在配对，请逐台核对 6 位验证码。',
     'server-panel.no-longer-valid-generate-a-new-one': '已失效，请重新生成',
+    'server-panel.not-connected-description':
+      '接入服务器设备网络后，不在同一网络的设备也能加密同步。请在下方使用配对码接入。',
     'server-panel.pairing-qr-code': '配对二维码',
     'server-panel.pairing-verify-the-6-digit-code': '正在配对，请核对 6 位验证码。',
     'server-panel.paste-and-confirm-on-the-new-device': '在新设备上粘贴并确认。',
@@ -535,6 +546,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'server-panel.waiting-for-a-new-device-to-connect-with-a-pairing-code': '等待新设备使用配对码连接…',
   },
   'pages-devices-page': {
+    eyebrow: 'DEVICES · 设备',
     'tabs.switch-sections': '切换设备页分区',
     'tabs.devices': '设备列表',
     'tabs.network': '服务器接入',
@@ -707,6 +719,7 @@ export const zhResources: Record<string, Record<string, string>> = {
       '支持文档、图片、压缩包等任意格式。文件会端到端加密后发送给同一设备网络的其他设备；接收方确认后保存到文件保存位置，重名会自动追加序号，不会覆盖原文件。',
   },
   'pages-folders-page': {
+    eyebrow: 'FOLDERS · 文件夹同步',
     'empty-title': '配置文件夹同步',
     actions: '操作',
     add: '中添加',
@@ -863,6 +876,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'web-content-preview': '网页内容预览',
   },
   'pages-overview-page': {
+    eyebrow: 'OVERVIEW · 运行总览',
     'after-you-copy-content-daily-capture-counts-will-appear-here': '复制内容后，这里会出现每天的收录量。',
     'after-you-copy-some-text-the-entry-appears-here-automatically': '复制一段文字后，记录会自动出现在这里。',
     'auto-cleanup': '自动清理',
@@ -950,6 +964,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'appearance-section.the-interface-messages-and-time-format-switch-together-device-na':
       '界面、提示与时间格式会一起切换；设备名称等内容不会改变。',
     'appearance-section.theme': '主题',
+    'appearance-section.theme-description': '选择界面的底色、卡片和强调色，切换后立即生效。',
     'clipboard-section.auto-apply-clipboard-from-the-last-minutes': '剪贴板自动应用最近分钟数',
     'clipboard-section.catch-up-on-missed-content-after-reconnecting': '重新连接后补齐错过的内容',
     'clipboard-section.catch-up-sync-only-auto-applies-recent-clipboard-content': '补同步只自动应用最近的剪贴板',
@@ -977,6 +992,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'sync-permissions-section.defaults-for-every-device-changing-a-switch-resets-per-dev':
       '默认应用于所有设备；修改会重置逐设备的类别覆盖，但保留每台设备的发送/接收总开关。',
     'sync-permissions-section.global-content-permissions': '全局内容权限',
+    'sync-permissions-section.this-device-sync-permissions': '当前设备同步权限',
     'sync-permissions-section.per-device-direction-switches-stay-in-place': '每台设备的发送/接收总开关不受影响。',
     'sync-permissions-section.saved': '已保存。',
     'data-location-section.after-editing-the-config-file-manually-restart-necto-saving-this':
@@ -1018,6 +1034,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'files-section.uses-the-system-downloads-folder-by-default-already-received-fil':
       '默认使用系统的“下载”文件夹。已接收的文件不会移动；修改后，之后接收完成的文件会保存到新位置，并立即生效。',
     'files-section.storage-management': '存储管理',
+    'files-section.storage-management-eyebrow': 'STORAGE · 存储管理',
     'files-section.storage-management-description':
       '本机临时加密块 spool，只保存在此设备，不跨设备同步；清理不会影响已接收或已发送的文件。',
     'files-section.clean-now': '立即清理',
@@ -1032,8 +1049,11 @@ export const zhResources: Record<string, Record<string, string>> = {
     'files-section.spool-ttl-description': '距最后一次有效进展 1–720 小时的滑动保留时间。',
     'files-section.spool-over-limit': '已超出上限：空间回收前将拒绝新的接收文件。',
     'profile-section.device-name': '设备名称',
+    'profile-section.device-system': '系统',
+    'profile-section.app-version': 'App 版本',
+    'profile-section.this-device-about': '关于本机',
     'profile-section.e-g-study-pc': '例如：书房电脑',
-    'profile-section.profile-this-device': 'PROFILE · 本机',
+    'profile-section.profile-this-device': 'ABOUT · 关于本机',
     'profile-section.used-only-as-a-display-name-not-for-identity-or-security':
       '仅作为显示名称，不参与身份或安全判定。',
     'retention-section.adjustable-in-the-config-file-pinned-entries-arent-removed-autom':
@@ -1041,6 +1061,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'retention-section.days': '天',
     'retention-section.keep-unpinned-content-for-up-to': '未置顶内容最多保留',
     'retention-section.max-unpinned-items': '未置顶内容数量上限',
+    'retention-section.retention-hint': '置顶条目不会被这些规则自动删除；0 表示不限制。',
     'retention-section.retention-policy': '保留策略',
     'retention-section.retention-policy-eyebrow': 'RETENTION · 保留策略',
     'system-section.at-login-necto-starts-automatically-and-stays-in-the-system-tray':
@@ -1056,13 +1077,14 @@ export const zhResources: Record<string, Record<string, string>> = {
       '关闭主窗口时 Necto 会留在托盘继续监听；可在托盘菜单或这里暂停。登录后自动启动由当前用户设置，不需要管理员权限。',
   },
   'pages-settings-page': {
+    eyebrow: 'SETTINGS · 设置',
     'tabs.nav-label': '设置分类',
-    'tabs.general': '通用',
+    'tabs.general': '关于本机',
     'tabs.appearance': '外观与语言',
-    'tabs.clipboard': '剪贴板',
-    'tabs.files': '文件与数据',
-    'tabs.sync': '同步与权限',
-    'tabs.connection': '网络与重连',
+    'tabs.data': '文件与剪贴板',
+    'tabs.storage': '存储管理',
+    'tabs.permissions': '权限',
+    'tabs.network': '网络与重连',
     'tabs.needs-status': '连接设置需要先读取到本机状态。',
     'all-settings-saved': '所有设置已保存',
     'monitoring-launch-and-background-file-receiving-and-local-data-p':

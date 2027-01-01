@@ -1,36 +1,51 @@
-import { cn } from '@/lib/cn';
-import type { DesktopSettings } from '@/lib/types';
-import { eyebrow, panel } from '@/lib/ui';
+import type { Dispatch, SetStateAction } from 'react';
+import { Card } from '@/components/card';
+import { InputNumber } from '@/components/input-number';
+import { FormRow } from '@/pages/settings/components/form-row';
+import type { SettingsDraft } from '@/pages/settings/draft';
 
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
 
-/** 保留策略展示（只读，可在配置文件中调整）。 */
-export function RetentionSection({ settings }: { settings: DesktopSettings }) {
+/** 保留策略：未置顶剪贴板内容的保留天数与数量上限。 */
+export function RetentionSection({
+  draft,
+  setDraft,
+}: {
+  draft: SettingsDraft;
+  setDraft: Dispatch<SetStateAction<SettingsDraft>>;
+}) {
   const { t } = useTranslation();
+  const hint = t('pages-settings:retention-section.retention-hint');
   return (
-    <section className={cn(panel, 'p-6')} data-testid="retention-card">
-      <p className={eyebrow}>{t('pages-settings:retention-section.retention-policy-eyebrow')}</p>
-      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
-        {t('pages-settings:retention-section.retention-policy')}
-      </h2>
-      <dl className="mt-4 divide-y divide-line/60">
-        <div className="flex items-center justify-between gap-3 py-3 first:pt-0">
-          <dt className="text-muted">{t('pages-settings:retention-section.keep-unpinned-content-for-up-to')}</dt>
-          <dd className="shrink-0 text-body font-semibold tabular-nums text-ink">
-            {settings.retain_days} {t('pages-settings:retention-section.days')}
-          </dd>
+    <Card
+      eyebrow={t('pages-settings:retention-section.retention-policy-eyebrow')}
+      title={t('pages-settings:retention-section.retention-policy')}
+    >
+      <FormRow title={t('pages-settings:retention-section.keep-unpinned-content-for-up-to')} hint={hint}>
+        <div className="flex items-center gap-2">
+          <InputNumber
+            label={t('pages-settings:retention-section.keep-unpinned-content-for-up-to')}
+            value={draft.retain_days}
+            min={0}
+            max={3650}
+            onChange={(value) => setDraft((current) => ({ ...current, retain_days: value }))}
+          />
+          <span className="text-caption text-muted">{t('pages-settings:retention-section.days')}</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-3 last:pb-0">
-          <dt className="text-muted">{t('pages-settings:retention-section.max-unpinned-items')}</dt>
-          <dd className="shrink-0 text-body font-semibold tabular-nums text-ink">
-            {settings.retain_items} {t('common:unit-entries')}
-          </dd>
+      </FormRow>
+      <FormRow title={t('pages-settings:retention-section.max-unpinned-items')} hint={hint}>
+        <div className="flex items-center gap-2">
+          <InputNumber
+            label={t('pages-settings:retention-section.max-unpinned-items')}
+            value={draft.retain_items}
+            min={0}
+            max={50000}
+            onChange={(value) => setDraft((current) => ({ ...current, retain_items: value }))}
+          />
+          <span className="text-caption text-muted">{t('common:unit-entries')}</span>
         </div>
-      </dl>
-      <p className="mt-4 text-caption leading-relaxed text-faint">
-        {t('pages-settings:retention-section.adjustable-in-the-config-file-pinned-entries-arent-removed-autom')}
-      </p>
-    </section>
+      </FormRow>
+    </Card>
   );
 }

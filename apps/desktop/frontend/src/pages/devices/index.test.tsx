@@ -124,6 +124,16 @@ async function openNetworkTab() {
   });
 }
 
+function openServerJoinDialog() {
+  fireEvent.click(screen.getByRole('button', { name: '加入服务器设备网络' }));
+}
+
+function openDeviceMenu(name: string) {
+  const row = screen.getByText(name).closest('li');
+  expect(row).not.toBeNull();
+  fireEvent.click(within(row!).getByRole('button', { name: `${name} · 设备操作` }));
+}
+
 describe('DevicesPage', () => {
   it('joins a hub from a pasted pairing URI without restarting', async () => {
     const user = userEvent.setup();
@@ -135,6 +145,7 @@ describe('DevicesPage', () => {
     );
 
     await openNetworkTab();
+    openServerJoinDialog();
 
     const input = await screen.findByLabelText('服务器配对码');
     await user.type(input, 'necto://pair?v=1&group=abc');
@@ -178,7 +189,7 @@ describe('DevicesPage', () => {
       />,
     );
 
-    expect(await screen.findByText('2 台设备')).toBeInTheDocument();
+    expect(await screen.findByText('共享设备')).toBeInTheDocument();
     expect(screen.getByText('共享设备')).toBeInTheDocument();
     expect(screen.getByText('本地设备')).toBeInTheDocument();
     expect(screen.getByTitle('通过服务器设备网络接入；同局域网时仍优先直连')).toBeInTheDocument();
@@ -197,7 +208,11 @@ describe('DevicesPage', () => {
 
     await openNetworkTab();
 
-    expect(await screen.findByRole('button', { name: '接入服务器设备网络' })).toBeInTheDocument();
+    expect(screen.getByTestId('server-empty')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '加入服务器设备网络' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('服务器配对码')).not.toBeInTheDocument();
+    openServerJoinDialog();
+    expect(await screen.findByRole('dialog', { name: '加入服务器设备网络' })).toBeInTheDocument();
     expect(screen.getByLabelText('服务器配对码')).toBeInTheDocument();
     expect(screen.queryByText('服务器设备管理')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /生成.*配对码/ })).not.toBeInTheDocument();
@@ -218,8 +233,9 @@ describe('DevicesPage', () => {
       />,
     );
 
-    await screen.findByText('1 台设备');
-    await userEvent.click(screen.getByRole('button', { name: '管理内容权限 客厅电脑' }));
+    await screen.findByText('客厅电脑');
+    openDeviceMenu('客厅电脑');
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理内容权限 客厅电脑' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('switch', { name: '允许向该设备发送（总开关）' })).not.toBeChecked();
 
@@ -241,8 +257,9 @@ describe('DevicesPage', () => {
       />,
     );
 
-    await screen.findByText('1 台设备');
-    await userEvent.click(screen.getByRole('button', { name: '管理内容权限 客厅电脑' }));
+    await screen.findByText('客厅电脑');
+    openDeviceMenu('客厅电脑');
+    await userEvent.click(screen.getByRole('menuitem', { name: '管理内容权限 客厅电脑' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: '客厅电脑' })).toBeInTheDocument();
@@ -264,7 +281,7 @@ describe('DevicesPage', () => {
 
     await openNetworkTab();
 
-    await screen.findByText('1 台设备');
+    await screen.findByText('客厅电脑');
     expect(screen.getByText('服务器设备管理')).toBeInTheDocument();
     expect(screen.getByText('需要连接服务器才能生成服务器邀请。本机使用不受影响。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /生成.*配对码/ })).toBeDisabled();
@@ -281,26 +298,23 @@ describe('DevicesPage', () => {
       />,
     );
 
-    await screen.findByText('1 台设备');
+    await screen.findByText('客厅电脑');
     const tabs = screen.getByRole('tablist', { name: '切换设备页分区' });
     const tabButtons = within(tabs).getAllByRole('tab');
     expect(tabButtons.map((tab) => tab.textContent)).toEqual([
       // The badge counts the remote peers listed in the panel — the local
       // device is pinned above the tabs and must not inflate it.
       '设备列表' + '1',
-      '服务器接入',
+      '服务器接入' + '已连接',
     ]);
     expect(tabButtons[0]).toHaveAttribute('aria-selected', 'true');
-    const text = document.body.textContent ?? '';
-    expect(text.indexOf('THIS DEVICE · 当前设备')).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf('THIS DEVICE · 当前设备')).toBeLessThan(text.indexOf('设备列表'));
-    // 设备列表分区：局域网配对在前，已接入设备在后
-    await screen.findByText('1 台设备');
+    const localHeading = screen.getByRole('heading', { name: '书房电脑' });
+    expect(localHeading.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 设备列表区：已配对设备在左，附近设备在右。
+    await screen.findByText('客厅电脑');
     const deviceText = document.body.textContent ?? '';
-    const nearby = deviceText.indexOf('LOCAL · 本地局域网');
-    const peers = deviceText.indexOf('PEERS · 设备列表');
-    expect(nearby).toBeGreaterThanOrEqual(0);
-    expect(peers).toBeGreaterThan(nearby);
+    expect(deviceText.indexOf('已配对设备')).toBeGreaterThanOrEqual(0);
+    expect(deviceText.indexOf('已配对设备')).toBeLessThan(deviceText.indexOf('附近设备'));
     // 服务器接入分区只保留服务器远程接入；连接偏好已经移到设置。
     await openNetworkTab();
     const networkText = document.body.textContent ?? '';
@@ -311,7 +325,7 @@ describe('DevicesPage', () => {
     expect(screen.queryByText('自动重连')).not.toBeInTheDocument();
   });
 
-  it('generates a local QR in the current-device card without touching server access', async () => {
+  it('generates a local QR from the page header without touching server access', async () => {
     const user = userEvent.setup();
     const bindings = installBindings();
     render(
@@ -322,11 +336,8 @@ describe('DevicesPage', () => {
       />,
     );
 
-    await screen.findByText('1 台设备');
-    const current = screen.getByText('THIS DEVICE · 当前设备').closest('section');
-    expect(current).not.toBeNull();
-    expect(within(current!).queryByText(/服务器/)).not.toBeInTheDocument();
-    await user.click(within(current!).getByRole('button', { name: '本机二维码' }));
+    await screen.findByText('客厅电脑');
+    await user.click(screen.getByRole('button', { name: '本机二维码' }));
 
     expect(bindings.CreateLocalPairingInvitation).toHaveBeenCalledTimes(1);
     expect(bindings.CreatePairingInvitation).not.toHaveBeenCalled();
@@ -360,6 +371,7 @@ describe('DevicesPage', () => {
     );
 
     await openNetworkTab();
+    openServerJoinDialog();
 
     await user.type(await screen.findByLabelText('服务器配对码'), 'necto://pair?v=1&group=abc');
     await user.click(screen.getByRole('button', { name: '接入服务器设备网络' }));
@@ -397,7 +409,7 @@ describe('DevicesPage', () => {
       />,
     );
 
-    expect(await screen.findByText('1 台设备')).toBeInTheDocument();
+    expect(await screen.findByText('客厅电脑')).toBeInTheDocument();
     expect(screen.getByText('客厅电脑')).toBeInTheDocument();
     expect(screen.queryByText('192.0.2.44:4433')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /测试局域网直连 客厅电脑/ }));
@@ -438,11 +450,11 @@ describe('DevicesPage', () => {
       />,
     );
 
-    const heading = await screen.findByRole('heading', { name: '局域网配对' });
+    const heading = await screen.findByRole('heading', { name: /附近设备/ });
     const section = heading.closest('section');
     expect(section).not.toBeNull();
     const lanList = within(section!);
-    expect(lanList.getByText('发现 3 台')).toBeInTheDocument();
+    expect(lanList.getByText('3')).toBeInTheDocument();
     expect(lanList.queryByText('192.0.2.44:4433')).not.toBeInTheDocument();
     expect(lanList.queryByText('192.0.2.55:51000')).not.toBeInTheDocument();
     expect(lanList.getByText('Pixel 9')).toBeInTheDocument();
@@ -489,7 +501,7 @@ describe('DevicesPage', () => {
       <DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} onToast={onToast} />,
     );
 
-    await screen.findByText('1 台设备');
+    await screen.findByText('客厅电脑');
     await openNetworkTab();
     waiting = true;
     await user.click(screen.getByRole('button', { name: /生成.*配对码/ }));
@@ -522,7 +534,7 @@ describe('DevicesPage', () => {
       <DevicesPage status={makeStatus({ paired: true, online: true })} onRefreshStatus={vi.fn()} onToast={vi.fn()} />,
     );
 
-    await screen.findByText('1 台设备');
+    await screen.findByText('客厅电脑');
     await openNetworkTab();
     await user.click(screen.getByRole('button', { name: /生成.*配对码/ }));
     expect(await screen.findByText('123456', undefined, { timeout: 3000 })).toBeInTheDocument();
@@ -551,7 +563,7 @@ describe('DevicesPage', () => {
       />,
     );
 
-    await screen.findByText('1 台设备');
+    await screen.findByText('客厅电脑');
     await openNetworkTab();
     expect(screen.getByText('第 1 版')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '更新密钥' }));
@@ -580,7 +592,8 @@ describe('DevicesPage', () => {
     );
 
     await screen.findByText('客厅电脑');
-    await user.click(screen.getByRole('button', { name: '移除 客厅电脑 的服务器访问' }));
+    openDeviceMenu('客厅电脑');
+    await user.click(screen.getByRole('menuitem', { name: '移除 客厅电脑 的服务器访问' }));
     expect(screen.getByRole('dialog', { name: '移除 客厅电脑 的服务器访问？' })).toHaveTextContent(
       /局域网配对不受影响/,
     );
@@ -639,7 +652,7 @@ describe('DevicesPage', () => {
       />,
     );
 
-    expect(await screen.findByText('1 台设备')).toBeInTheDocument();
+    expect(await screen.findByText('客厅电脑')).toBeInTheDocument();
     const row = screen.getByText('客厅电脑').closest('li');
     expect(row).not.toBeNull();
     const deviceRow = within(row!);
@@ -647,7 +660,8 @@ describe('DevicesPage', () => {
     expect(deviceRow.getByText('局域网配对')).toBeInTheDocument();
     expect(deviceRow.getByText('局域网直连')).toBeInTheDocument();
 
-    await user.click(deviceRow.getByRole('button', { name: '解除与 客厅电脑 的局域网配对' }));
+    openDeviceMenu('客厅电脑');
+    await user.click(deviceRow.getByRole('menuitem', { name: '解除与 客厅电脑 的局域网配对' }));
     const dialog = screen.getByRole('dialog', { name: '解除与 客厅电脑 的局域网配对？' });
     expect(dialog).toHaveTextContent('服务器远程接入不受影响');
     expect(bindings.UnpairLocalDevice).not.toHaveBeenCalled();
@@ -679,9 +693,29 @@ describe('DevicesPage', () => {
     );
 
     expect(await screen.findByText('还没有其他设备')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /附近设备/ })).toBeInTheDocument();
     await openNetworkTab();
     expect(screen.getByRole('heading', { name: '服务器远程接入' })).toBeInTheDocument();
+    openServerJoinDialog();
     expect(screen.getByLabelText('服务器配对码')).toBeInTheDocument();
+  });
+  it('does not show an info button beside the nearby rescan action', async () => {
+    installBindings();
+    render(
+      <DevicesPage
+        status={makeStatus({
+          paired: true,
+          online: true,
+          lan_devices: [{ device_id: 'c'.repeat(32), address: '192.0.2.55:51000', name: 'Pixel 9' }],
+        })}
+        onRefreshStatus={vi.fn(async () => undefined)}
+        onToast={vi.fn()}
+      />,
+    );
+
+    const heading = await screen.findByRole('heading', { name: /附近设备/ });
+    const section = heading.closest('section');
+    expect(section).not.toBeNull();
+    expect(within(section!).queryByRole('button', { name: '更多说明' })).not.toBeInTheDocument();
   });
 });

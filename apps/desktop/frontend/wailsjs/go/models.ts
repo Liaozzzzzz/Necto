@@ -769,6 +769,8 @@ export namespace main {
 	    poll_interval_ms: number;
 	    autostart_enabled: boolean;
 	    download_dir: string;
+	    retain_days?: number;
+	    retain_items?: number;
 	    auto_apply_max_age_minutes: number;
 	    max_concurrent_incoming: number;
 	    max_concurrent_outgoing?: number;
@@ -791,6 +793,8 @@ export namespace main {
 	        this.poll_interval_ms = source["poll_interval_ms"];
 	        this.autostart_enabled = source["autostart_enabled"];
 	        this.download_dir = source["download_dir"];
+	        this.retain_days = source["retain_days"];
+	        this.retain_items = source["retain_items"];
 	        this.auto_apply_max_age_minutes = source["auto_apply_max_age_minutes"];
 	        this.max_concurrent_incoming = source["max_concurrent_incoming"];
 	        this.max_concurrent_outgoing = source["max_concurrent_outgoing"];

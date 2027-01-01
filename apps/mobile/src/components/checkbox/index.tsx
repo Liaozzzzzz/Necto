@@ -10,6 +10,7 @@ import styles from './styles';
  */
 export function Checkbox({
   checked,
+  indeterminate = false,
   onChange,
   disabled = false,
   accessibilityLabel,
@@ -18,6 +19,8 @@ export function Checkbox({
   children,
 }: {
   checked: boolean;
+  /** Draws the half-checked state while keeping `checked` under the caller's control. */
+  indeterminate?: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -25,20 +28,21 @@ export function Checkbox({
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 }) {
+  const active = checked || indeterminate;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="checkbox"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked, disabled }}
+      accessibilityState={{ checked: indeterminate ? 'mixed' : checked, disabled }}
       disabled={disabled}
       onPress={() => {
         if (!disabled) onChange(!checked);
       }}
       style={({ pressed }) => [styles.row, disabled && styles.disabled, style, pressed && !disabled && styles.pressed]}
     >
-      <View style={[styles.box, checked && styles.boxChecked]}>
-        {checked ? <Icon name="check" size={14} color={C.card} strokeWidth={2.4} /> : null}
+      <View style={[styles.box, active && styles.boxChecked]}>
+        {active ? <Icon name={indeterminate ? 'minus' : 'check'} size={11} color={C.white} strokeWidth={1.8} /> : null}
       </View>
       {children}
     </Pressable>

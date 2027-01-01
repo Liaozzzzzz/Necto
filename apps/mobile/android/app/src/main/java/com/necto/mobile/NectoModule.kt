@@ -433,6 +433,11 @@ class NectoModule(reactApplicationContext: ReactApplicationContext) : ReactConte
     }
 
     @ReactMethod
+    fun getAppVersion(promise: Promise) = onIo(promise) {
+        BuildConfig.VERSION_NAME
+    }
+
+    @ReactMethod
     fun isNotificationListenerEnabled(promise: Promise) = onIo(promise) {
         val enabled = Settings.Secure.getString(
             reactApplicationContext.contentResolver, "enabled_notification_listeners",

@@ -33,9 +33,6 @@ export function NotificationsSection({ snapshot, onBack }: { snapshot: RuntimeSn
     <SettingsSectionShell
       eyebrow={t('pages-settings:notification-settings.settings-notification-sync')}
       title={t('common:notification-sync')}
-      description={t(
-        'pages-settings:notification-settings.when-enabled-notifications-received-on-the-phone-are-encrypted-a',
-      )}
       onBack={onBack}
     >
       <Card>

@@ -3,7 +3,7 @@
  * instead of inventing another border radius, control height or text scale.
  */
 export const radius = {
-  xs: 8,
+  xs: 4,
   sm: 10,
   md: 12,
   lg: 16,

@@ -12,6 +12,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   /** Optional leading icon. */
   icon?: IconName;
+  /** Square icon-only control; set `aria-label` to provide its accessible name. */
+  iconOnly?: boolean;
+  align?: 'start' | 'center';
   block?: boolean;
   children?: ReactNode;
 }
@@ -30,6 +33,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     danger = false,
     loading = false,
     icon,
+    iconOnly = false,
+    align = 'center',
     block = false,
     className,
     disabled,
@@ -48,7 +53,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-busy={loading || undefined}
       data-variant={variant}
       data-size={size}
-      className={cn(buttonClassName({ variant, size, danger, block }), className)}
+      data-icon-only={iconOnly || undefined}
+      className={cn(buttonClassName({ variant, size, danger, block, iconOnly, align }), className)}
       {...rest}
     >
       {resolvedIcon ? (

@@ -15,6 +15,7 @@ import type {
 } from '@/lib/types';
 import type { HistoryPanelProps } from '@/lib/content';
 import { Button } from '@/components/button';
+import { Empty } from '@/components/empty';
 import {
   TASK_CATEGORY_LABEL_KEYS,
   TASK_TYPE_ICONS,
@@ -587,9 +588,7 @@ export function DetailPanelView(props: DetailPanelViewProps) {
             </ContentDetailSection>
           </>
         ) : (
-          <div className="py-5 text-center text-body text-muted">
-            {tr('pages-history-page:this-record-cant-be-read-right-now')}
-          </div>
+          <Empty illustration="content" description={tr('pages-history-page:this-record-cant-be-read-right-now')} />
         )
       ) : file && item ? (
         <>
@@ -789,9 +788,11 @@ export function DetailPanelView(props: DetailPanelViewProps) {
                   <div className="h-full animate-pulse rounded-[16px] bg-paper-deep" />
                 </div>
               ) : (
-                <div className="border-t border-line/60 px-3.5 py-8 text-center text-body text-muted">
-                  {tr('content-detail:preview-unavailable')}
-                </div>
+                <Empty
+                  className="border-t border-line/60"
+                  illustration="content"
+                  description={tr('content-detail:preview-unavailable')}
+                />
               )}
             </ContentDetailCard>
           </ContentDetailSection>

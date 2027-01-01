@@ -21,6 +21,9 @@ export type IconName =
   | 'clock'
   | 'shield'
   | 'monitor'
+  | 'laptop'
+  | 'phone'
+  | 'terminal'
   | 'database'
   | 'spark'
   | 'qr'
@@ -46,7 +49,10 @@ export type IconName =
   | 'html'
   | 'rich-text'
   | 'image'
-  | 'color';
+  | 'color'
+  | 'info'
+  | 'more'
+  | 'inbox';
 
 const paths: Record<IconName, ReactNode> = {
   overview: (
@@ -150,6 +156,24 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M8 20h8M12 16v4" />
     </>
   ),
+  laptop: (
+    <>
+      <rect x="4" y="5" width="16" height="10.5" rx="1.6" />
+      <path d="M2 19h20l-1.6-2.5H3.6z" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+      <path d="M10.5 18.5h3" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 9l3 3-3 3M12 15h5" />
+    </>
+  ),
   database: (
     <>
       <ellipse cx="12" cy="5.5" rx="8" ry="3" />
@@ -245,6 +269,25 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   color: <path d="M12 3.5s5.5 6 5.5 10a5.5 5.5 0 11-11 0c0-4 5.5-10 5.5-10z" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M4 13l2.5-7h11L20 13v6H4z" />
+      <path d="M4 13h5l1.5 2.5h3L15 13h5" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="19" cy="12" r="1.2" />
+    </>
+  ),
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />

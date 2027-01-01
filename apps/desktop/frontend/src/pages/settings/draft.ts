@@ -16,6 +16,8 @@ export interface SettingsDraft {
   file_retry_count: number;
   spool_max_mib: number;
   spool_ttl_hours: number;
+  retain_days: number;
+  retain_items: number;
 }
 
 export const POLL_OPTIONS = [300, 500, 750, 1000, 1500, 2000];
@@ -37,5 +39,7 @@ export function draftFrom(settings: DesktopSettings): SettingsDraft {
     file_retry_count: settings.file_retry_count ?? 5,
     spool_max_mib: Math.round((settings.spool_max_bytes ?? 1024 * 1024 * 1024) / (1024 * 1024)),
     spool_ttl_hours: settings.spool_ttl_hours ?? 24,
+    retain_days: settings.retain_days,
+    retain_items: settings.retain_items,
   };
 }

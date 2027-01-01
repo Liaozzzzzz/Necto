@@ -4,9 +4,16 @@ import { C } from '@/constants/theme';
 import styles from './styles';
 
 /** Semantic colors shared by every Tag in the app. */
-export type TagTone = 'neutral' | 'accent' | 'gold' | 'danger' | 'info';
+export type TagTone = 'neutral' | 'accent' | 'success' | 'gold' | 'danger' | 'info';
 export type TagSize = 'small' | 'medium' | 'large';
 export type TagVariant = 'filled' | 'outlined';
+export type TagShape = 'pill' | 'circle';
+
+const CIRCLE_SIZE: Record<TagSize, 'circleSmall' | 'circleMedium' | 'circleLarge'> = {
+  small: 'circleSmall',
+  medium: 'circleMedium',
+  large: 'circleLarge',
+};
 
 function toneColors(tone: TagTone): {
   background: string;
@@ -16,6 +23,8 @@ function toneColors(tone: TagTone): {
   switch (tone) {
     case 'accent':
       return { background: C.accentSoft, border: C.accent, text: C.accent };
+    case 'success':
+      return { background: C.mossSoft, border: C.moss, text: C.moss };
     case 'gold':
       return { background: C.goldSoft, border: C.gold, text: C.gold };
     case 'info':
@@ -37,6 +46,8 @@ export function Tag({
   tone = 'neutral',
   size = 'medium',
   variant = 'filled',
+  shape = 'pill',
+  dot = false,
   icon,
   style,
   textStyle,
@@ -47,6 +58,10 @@ export function Tag({
   tone?: TagTone;
   size?: TagSize;
   variant?: TagVariant;
+  /** `circle` fixes the badge to a square footprint for numeric counters. */
+  shape?: TagShape;
+  /** Leading status dot, coloured from the tag's semantic tone. */
+  dot?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
@@ -61,13 +76,14 @@ export function Tag({
       style={[
         styles.tag,
         styles[size],
+        shape === 'circle' && styles[CIRCLE_SIZE[size]],
         variant === 'outlined'
           ? { backgroundColor: 'transparent', borderColor: colors.border }
           : { backgroundColor: colors.background, borderColor: colors.background },
         style,
       ]}
     >
-      {icon}
+      {dot ? <View accessible={false} style={[styles.dot, { backgroundColor: colors.text }]} /> : icon}
       <Text style={[styles.text, styles[`${size}Text`], { color: colors.text }, textStyle]}>{children}</Text>
     </View>
   );

@@ -26,11 +26,17 @@ export function deviceIcon(device: DesktopDevice): IconName {
   if (device.local) return 'monitor';
   switch (device.platform) {
     case 0:
-    case 1:
-    case 2:
       return 'monitor';
+    case 1:
+      return 'laptop';
+    case 2:
+      return 'terminal';
+    case 3:
+      return 'phone';
     case 4:
       return 'database';
+    case 5:
+      return 'globe';
     default:
       return 'devices';
   }

@@ -14,7 +14,7 @@ export function SettingsSectionShell({
 }: PropsWithChildren<{
   eyebrow: string;
   title: string;
-  description: string;
+  description?: string;
   onBack: () => void;
   /** Back label; sections opened from the devices tab say where they go. */
   backLabel?: string;

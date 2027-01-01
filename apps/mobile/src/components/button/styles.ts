@@ -69,6 +69,8 @@ const styles = createThemedStyleSheet(() => ({
     ...typeScale.body,
     fontWeight: '700',
     includeFontPadding: false,
+    textAlign: 'center',
+    textAlignVertical: 'center',
   },
   buttonText_mini: {
     fontSize: typeScale.meta.fontSize,
@@ -82,7 +84,13 @@ const styles = createThemedStyleSheet(() => ({
     fontSize: typeScale.strong.fontSize,
     lineHeight: typeScale.strong.lineHeight,
   },
-  content: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    gap: 4,
+  },
 }));
 
 export default styles;

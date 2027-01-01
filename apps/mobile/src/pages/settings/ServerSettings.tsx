@@ -3,11 +3,10 @@ import { Image, Pressable, Text, View } from 'react-native';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { nectoNative } from '@/services/native';
-import { Button, ConfirmDialog, Alert, Card, Select, StatusBadge, useToast } from '@/components';
+import { Button, ConfirmDialog, Alert, Card, Picker, StatusBadge, useToast } from '@/components';
 import { C } from '@/constants/theme';
 import { errorText, shortId } from '@/utils';
 import { ui } from '@/styles/common.styles';
-import { PairingCard } from '@/pages/onboarding';
 import { usePairingPrompts } from '@/pairing-prompts';
 import { SettingsSectionShell } from '@/pages/settings/components/settings-section-shell';
 import styles from './ServerSettings.styles';
@@ -49,12 +48,18 @@ export function ServerSection({
   const hasSharedAccess = snapshot.paired && snapshot.localOnly !== true;
   const reconnectPausedUntil = snapshot.reconnectPausedUntilMs ?? 0;
   const reconnectPaused = reconnectPausedUntil > clockMs;
+  const reconnectPauseOptions = RECONNECT_PAUSE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }));
+  const reconnectPauseLabel =
+    reconnectPauseOptions.find((option) => option.value === pauseMinutes)?.label ??
+    t('pages-settings:server-settings.n-1-hour');
 
   useEffect(() => {
     if (reconnectPausedUntil <= clockMs) return;
     const timer = setInterval(() => setClockMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [reconnectPausedUntil, clockMs]);
+
+  if (!hasSharedAccess) return null;
 
   const reconnect = async () => {
     if (reconnecting || snapshot.phase === 'paused') return;
@@ -123,119 +128,108 @@ export function ServerSection({
     <SettingsSectionShell
       eyebrow={t('pages-settings:server-settings.settings-server')}
       title={t('common:server')}
-      description={t('pages-settings:server-settings.manage-server-remote-access-device-invitations-auto-reconnect-an')}
       onBack={onBack}
       backLabel={backLabel}
     >
-      {!hasSharedAccess ? (
-        <>
-          <PairingCard onPaired={() => undefined} />
+      <Card>
+        <View style={ui.rowBetween}>
+          <View style={styles.flex}>
+            <Text style={ui.eyebrow}>{t('pages-settings:server-settings.server-remote-server-access')}</Text>
+            <Text style={ui.sectionTitle}>{t('common:server-remote-access')}</Text>
+          </View>
+          <StatusBadge snapshot={snapshot} />
+        </View>
+
+        {snapshot.error ? <Alert message={snapshot.error} /> : null}
+        {error ? <Alert message={error} /> : null}
+        {snapshot.phase === 'paused' ? (
           <Text style={ui.footnote}>
-            {t('pages-settings:server-settings.once-connected-to-a-server-you-can-generate-device-invitations-m')}
+            {t('pages-settings:server-settings.sync-is-paused-resume-sync-in-overview-first')}
           </Text>
-        </>
-      ) : (
-        <>
-          <Card>
-            <View style={ui.rowBetween}>
-              <View style={styles.flex}>
-                <Text style={ui.eyebrow}>{t('pages-settings:server-settings.server-remote-server-access')}</Text>
-                <Text style={ui.sectionTitle}>{t('common:server-remote-access')}</Text>
-              </View>
-              <StatusBadge snapshot={snapshot} />
-            </View>
+        ) : null}
+        <Button
+          label={t('pages-settings:server-settings.reconnect-now')}
+          color="primary"
+          loading={reconnecting}
+          disabled={snapshot.phase === 'paused'}
+          onPress={() => void reconnect()}
+          block
+          style={styles.fullButton}
+        />
+        <Button
+          label={t('pages-settings:server-settings.leave-server-device-network')}
+          color="danger"
+          disabled={leaveSharedBusy}
+          onPress={() => setConfirmLeaveShared(true)}
+          block
+          style={styles.fullButton}
+        />
+      </Card>
 
-            {snapshot.error ? <Alert message={snapshot.error} /> : null}
-            {error ? <Alert message={error} /> : null}
-            {snapshot.phase === 'paused' ? (
-              <Text style={ui.footnote}>
-                {t('pages-settings:server-settings.sync-is-paused-resume-sync-in-overview-first')}
-              </Text>
-            ) : null}
-            <Button
-              label={t('pages-settings:server-settings.reconnect-now')}
-              color="primary"
-              loading={reconnecting}
-              disabled={snapshot.phase === 'paused'}
-              onPress={() => void reconnect()}
-              block
-              style={styles.fullButton}
-            />
-            <Button
-              label={t('pages-settings:server-settings.leave-server-device-network')}
-              color="danger"
-              disabled={leaveSharedBusy}
-              onPress={() => setConfirmLeaveShared(true)}
-              block
-              style={styles.fullButton}
-            />
-          </Card>
+      <AddDevicePanel snapshot={snapshot} />
 
-          <AddDevicePanel snapshot={snapshot} />
-
-          <Card>
-            <Text style={ui.eyebrow}>{t('pages-settings:server-settings.reconnect-auto-reconnect')}</Text>
-            <Text style={ui.sectionTitle}>{t('pages-settings:server-settings.offline-reconnect')}</Text>
-            <Text style={ui.body}>
-              {t('pages-settings:server-settings.after-a-disconnection-auto-reconnect-intervals-increase-graduall')}
+      <Card>
+        <Text style={ui.eyebrow}>{t('pages-settings:server-settings.reconnect-auto-reconnect')}</Text>
+        <Text style={ui.sectionTitle}>{t('pages-settings:server-settings.offline-reconnect')}</Text>
+        <Text style={ui.body}>
+          {t('pages-settings:server-settings.after-a-disconnection-auto-reconnect-intervals-increase-graduall')}
+        </Text>
+        {reconnectPaused ? (
+          <View style={styles.pausedCard}>
+            <Text style={styles.pausedTitle}>{t('pages-settings:server-settings.auto-reconnect-paused')}</Text>
+            <Text style={styles.pausedText}>
+              {t('pages-settings:server-settings.to')} {new Date(reconnectPausedUntil).toLocaleString()}
+              {t('pages-settings:server-settings.lan-direct-connections-are-unaffected')}
             </Text>
-            {reconnectPaused ? (
-              <View style={styles.pausedCard}>
-                <Text style={styles.pausedTitle}>{t('pages-settings:server-settings.auto-reconnect-paused')}</Text>
-                <Text style={styles.pausedText}>
-                  {t('pages-settings:server-settings.to')} {new Date(reconnectPausedUntil).toLocaleString()}
-                  {t('pages-settings:server-settings.lan-direct-connections-are-unaffected')}
-                </Text>
-                <Button
-                  label={
-                    reconnectBusy === 'resume'
-                      ? t('common:resuming')
-                      : t('pages-settings:server-settings.resume-auto-reconnect')
-                  }
-                  disabled={reconnectBusy !== null}
-                  onPress={() => void resumeReconnect()}
-                  style={styles.pausedButton}
-                />
-              </View>
-            ) : (
-              <View style={styles.reconnectRow}>
-                <Select
-                  label={t('pages-settings:server-settings.auto-reconnect-pause-duration')}
-                  value={pauseMinutes}
-                  options={RECONNECT_PAUSE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
-                  onChange={setPauseMinutes}
-                  disabled={reconnectBusy !== null}
-                  style={styles.reconnectSelect}
-                />
-                <Button
-                  label={
-                    reconnectBusy === 'pause'
-                      ? t('common:pausing')
-                      : t('pages-settings:server-settings.pause-auto-reconnect')
-                  }
-                  disabled={reconnectBusy !== null}
-                  onPress={() => void pauseReconnect(pauseMinutes)}
-                  style={styles.reconnectAction}
-                />
-              </View>
-            )}
-          </Card>
+            <Button
+              label={
+                reconnectBusy === 'resume'
+                  ? t('common:resuming')
+                  : t('pages-settings:server-settings.resume-auto-reconnect')
+              }
+              disabled={reconnectBusy !== null}
+              onPress={() => void resumeReconnect()}
+              style={styles.pausedButton}
+            />
+          </View>
+        ) : (
+          <View style={styles.reconnectRow}>
+            <Picker
+              label={t('pages-settings:server-settings.auto-reconnect-pause-duration')}
+              value={pauseMinutes}
+              options={reconnectPauseOptions}
+              onChange={setPauseMinutes}
+              disabled={reconnectBusy !== null}
+            >
+              <Text style={styles.reconnectValue}>{reconnectPauseLabel}</Text>
+            </Picker>
+            <Button
+              label={
+                reconnectBusy === 'pause'
+                  ? t('common:pausing')
+                  : t('pages-settings:server-settings.pause-auto-reconnect')
+              }
+              disabled={reconnectBusy !== null}
+              onPress={() => void pauseReconnect(pauseMinutes)}
+              style={styles.reconnectAction}
+            />
+          </View>
+        )}
+      </Card>
 
-          <ConfirmDialog
-            visible={confirmLeaveShared}
-            title={t('pages-settings:server-settings.leave-server-device-network-2')}
-            description={t(
-              'pages-settings:server-settings.after-leaving-this-device-will-stop-syncing-with-the-current-ser',
-            )}
-            confirmLabel={t('pages-settings:server-settings.leave')}
-            busy={leaveSharedBusy}
-            onConfirm={() => void leaveSharedGroup()}
-            onCancel={() => {
-              if (!leaveSharedBusy) setConfirmLeaveShared(false);
-            }}
-          />
-        </>
-      )}
+      <ConfirmDialog
+        visible={confirmLeaveShared}
+        title={t('pages-settings:server-settings.leave-server-device-network-2')}
+        description={t(
+          'pages-settings:server-settings.after-leaving-this-device-will-stop-syncing-with-the-current-ser',
+        )}
+        confirmLabel={t('pages-settings:server-settings.leave')}
+        busy={leaveSharedBusy}
+        onConfirm={() => void leaveSharedGroup()}
+        onCancel={() => {
+          if (!leaveSharedBusy) setConfirmLeaveShared(false);
+        }}
+      />
     </SettingsSectionShell>
   );
 }

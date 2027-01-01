@@ -1,23 +1,23 @@
 import React, { type ReactNode } from 'react';
 import { Text, View } from 'react-native';
-import { Icon, type IconName } from '../icons';
+import { EmptyIllustration, type EmptyIllustrationName } from './illustrations';
 import styles from './styles';
 
 export function Empty({
-  icon,
+  illustration = 'inbox',
   title,
   description,
   action,
 }: {
-  icon: IconName;
+  illustration?: EmptyIllustrationName;
   title: string;
   description: string;
   action?: ReactNode;
 }) {
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyGlyph}>
-        <Icon name={icon} size={22} />
+      <View style={styles.emptyIllustration}>
+        <EmptyIllustration name={illustration} />
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyDescription}>{description}</Text>

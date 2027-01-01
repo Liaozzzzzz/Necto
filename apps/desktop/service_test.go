@@ -412,6 +412,8 @@ func TestSettingsUpdatePersistsConfigAndAutostart(t *testing.T) {
 	}
 	uploadPolicy := "lazy"
 	autoAccept := false
+	retainDays := 14
+	retainItems := 2000
 	settings, err := a.UpdateSettings(SettingsUpdate{
 		DeviceName:             "书桌电脑",
 		ClipboardEnabled:       true,
@@ -421,13 +423,16 @@ func TestSettingsUpdatePersistsConfigAndAutostart(t *testing.T) {
 		MaxConcurrentIncoming:  5,
 		UploadPolicy:           &uploadPolicy,
 		AutoAccept:             &autoAccept,
+		RetainDays:             &retainDays,
+		RetainItems:            &retainItems,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settings.DeviceName != "书桌电脑" || settings.PollIntervalMs != 500 || !settings.AutostartEnabled ||
 		settings.AutoApplyMaxAgeMinutes != 25 || settings.MaxConcurrentIncoming != 5 ||
-		settings.UploadPolicy != "lazy" || settings.AutoAccept {
+		settings.UploadPolicy != "lazy" || settings.AutoAccept || settings.RetainDays != 14 ||
+		settings.RetainItems != 2000 {
 		t.Fatalf("settings = %+v", settings)
 	}
 	if !env.autostart {
@@ -443,7 +448,8 @@ func TestSettingsUpdatePersistsConfigAndAutostart(t *testing.T) {
 	cfg, _, err := config.Load(env.configPath, true)
 	if err != nil || cfg.Device.Name != "书桌电脑" || cfg.Clipboard.PollIntervalMs != 500 ||
 		cfg.Clipboard.AutoApplyMaxAgeMinutes != 25 || cfg.File.MaxConcurrentIncoming != 5 ||
-		cfg.File.UploadPolicy != "lazy" || cfg.File.AutoAccept {
+		cfg.File.UploadPolicy != "lazy" || cfg.File.AutoAccept || cfg.Retention.ClipMaxAgeDays != 14 ||
+		cfg.Retention.ClipMaxItems != 2000 {
 		t.Fatalf("reloaded config = %+v, %v", cfg, err)
 	}
 	status, _ := a.GetStatus()
@@ -469,6 +475,22 @@ func TestSettingsValidation(t *testing.T) {
 		{"invalid upload policy", func(s *SettingsUpdate) {
 			bad := "always"
 			s.UploadPolicy = &bad
+		}},
+		{"negative retention days", func(s *SettingsUpdate) {
+			bad := -1
+			s.RetainDays = &bad
+		}},
+		{"too many retention days", func(s *SettingsUpdate) {
+			bad := 3651
+			s.RetainDays = &bad
+		}},
+		{"negative retention items", func(s *SettingsUpdate) {
+			bad := -1
+			s.RetainItems = &bad
+		}},
+		{"too many retention items", func(s *SettingsUpdate) {
+			bad := 50001
+			s.RetainItems = &bad
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

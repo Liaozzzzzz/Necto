@@ -5,7 +5,19 @@ import type { HistoryEntry } from '@/services/serialization';
 import type { RuntimeSnapshot } from '@/services/runtime';
 import { mobileRuntime as runtime } from '@/services/app-runtime';
 import { historySourceText, errorText, formatBytes, formatWhen } from '@/utils';
-import { Button, DirectionTag, Empty, Alert, Icon, ListItem, PageScroll, Card, PageHeader, Tag } from '@/components';
+import {
+  Button,
+  DirectionTag,
+  Divider,
+  Empty,
+  Alert,
+  Icon,
+  ListItem,
+  PageScroll,
+  Card,
+  PageHeader,
+  Tag,
+} from '@/components';
 import { C } from '@/constants/theme';
 import { ui } from '@/styles/common.styles';
 import type { ConnectedTab } from '@/constants/tabs';
@@ -238,25 +250,16 @@ export function OverviewPage({
 
   return (
     <PageScroll
-      header={
-        <PageHeader
-          eyebrow={t('pages-overview:index.overview-overview')}
-          title={t('common:overview')}
-          description={t('pages-overview:index.local-runtime-status-capture-cadence-and-recent-records')}
-        />
-      }
+      header={<PageHeader eyebrow={t('pages-overview:index.overview-overview')} title={t('common:overview')} />}
     >
-      <View style={styles.hero}>
+      <Card style={styles.hero}>
         <View pointerEvents="none" style={styles.heroOrbLarge} />
         <View pointerEvents="none" style={styles.heroOrbSmall} />
         <View style={styles.heroTop}>
           <Text style={styles.heroEyebrow}>{t('pages-overview:index.local-runtime-local-runtime')}</Text>
-          <View style={styles.heroStatus}>
-            <View style={[styles.heroStatusDot, { backgroundColor: paused ? C.gold : C.accent }]} />
-            <Text style={styles.heroStatusText}>
-              {paused ? t('common:paused') : t('pages-overview:index.recording')}
-            </Text>
-          </View>
+          <Tag variant="outlined" dot tone={paused ? 'gold' : 'success'}>
+            {paused ? t('common:paused') : t('pages-overview:index.recording')}
+          </Tag>
         </View>
         <Text style={styles.heroTitle}>{copy.title}</Text>
         <Text style={styles.heroNote}>{copy.note}</Text>
@@ -268,7 +271,7 @@ export function OverviewPage({
             style={styles.heroButton}
           />
         </View>
-        <View style={styles.heroDivider} />
+        <Divider spacing="small" />
         <View style={styles.heroFoot}>
           <View style={styles.heroTodayTile}>
             <Text style={styles.heroFootLabel}>{t('pages-overview:index.captured-today')}</Text>
@@ -292,7 +295,7 @@ export function OverviewPage({
             </Text>
           </View>
         </View>
-      </View>
+      </Card>
 
       {actionError ? <Alert message={actionError} style={styles.errorBeforeStats} /> : null}
 
@@ -420,7 +423,7 @@ export function OverviewPage({
         </View>
         {recent.length === 0 ? (
           <Empty
-            icon="inbox"
+            illustration="content"
             title={t('pages-overview:index.no-records-yet')}
             description={t('pages-overview:index.once-you-receive-or-send-content-recent-records-will-appear-here')}
           />

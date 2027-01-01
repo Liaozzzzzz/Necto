@@ -1,7 +1,6 @@
 import { cn } from '@/lib/cn';
 import type { DesktopInvitation, DesktopPairingPending } from '@/lib/types';
-import { buttonSecondary } from '@/lib/ui';
-import { Icon } from '@/components/icon';
+import { Button } from '@/components/button';
 import { ConfirmModal } from '@/components/confirm-modal';
 import { AlertModal } from '@/components/alert-modal';
 import type { PendingSecurityAction } from '@/pages/devices/utils/deviceMeta';
@@ -93,18 +92,13 @@ export function PairDialogs({
             )}
           </div>
           <div className="mt-4 flex justify-center">
-            <button type="button" className={buttonSecondary} onClick={onLocalInvite} disabled={localInviteBusy}>
-              <Icon
-                name={localInviteBusy ? 'spinner' : 'qr'}
-                size={15}
-                className={localInviteBusy ? 'animate-spin' : ''}
-              />
+            <Button icon="qr" loading={localInviteBusy} onClick={onLocalInvite}>
               {localInviteBusy
                 ? t('pages-devices:pair-dialogs.generating')
                 : invite && inviteScope === 'local'
                   ? t('pages-devices:pair-dialogs.regenerate-this-devices-qr-code')
                   : t('pages-devices:pair-dialogs.generate-this-devices-qr-code')}
-            </button>
+            </Button>
           </div>
         </div>
       </AlertModal>

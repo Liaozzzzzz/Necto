@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./mock.css" />
+    <style>
+      .board-body {
+        width: 1920px;
+        height: 1740px;
+      }
+      .board-principles {
+        border: 1px solid rgba(31, 35, 44, 0.12);
+        border-radius: 22px;
+        background: rgba(255, 255, 255, 0.42);
+        padding: 20px 22px;
+      }
+      .board-principles h3 {
+        margin: 0 0 12px;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+      }
+      .board-principles ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 11px;
+      }
+      .board-principles li {
+        display: flex;
+        gap: 11px;
+        align-items: flex-start;
+      }
+      .board-principles li > b {
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 9px;
+        background: var(--accent-soft);
+        color: var(--accent-dark);
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .board-principles strong {
+        display: block;
+        font-size: 13px;
+        font-weight: 750;
+      }
+      .board-principles span {
+        display: block;
+        font-size: 13px;
+        color: #6e6b63;
+        margin-top: 2px;
+      }
+      .board-palette {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .swatch {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: #5c5a53;
+        font-weight: 600;
+        border: 1px solid rgba(31, 35, 44, 0.1);
+        border-radius: 999px;
+        padding: 4px 10px 4px 5px;
+        background: rgba(255, 255, 255, 0.37);
+      }
+      .swatch i {
+        display: inline-block;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 1px solid rgba(31, 35, 44, 0.08);
+      }
+      .board-tags {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 3px;
+      }
+    </style>
+  </head>
+  <body class="board-body">
+    <div class="board-shell">
+      <div class="board-kicker">NECTO · UI REDESIGN / REVIEW 01</div>
+      <h1 class="board-title">更少的话，更多的状态。</h1>
+      <p class="board-sub">
+        大框架不变：侧边导航、顶部栏、设备页签与底部栏都保留。把解释从页面常驻层移到状态、计数和操作里；不是删到空，而是让分组、层级和留白撑起页面。
+      </p>
+
+      <div class="board-grid">
+        <div class="board-col">
+          <div class="board-label">桌面 · 设备与连接 <span>1440 × 820</span></div>
+          <div class="board-shot desktop"><img src="./desktop-devices.png" alt="desktop devices" /></div>
+          <div class="board-label">桌面 · 设置 / 文件与数据 <span>1440 × 820</span></div>
+          <div class="board-shot desktop"><img src="./desktop-settings-files.png" alt="desktop settings" /></div>
+        </div>
+
+        <div class="board-col">
+          <div class="board-label">移动 · 设备 / 设置 <span>390 × 844</span></div>
+          <div class="board-mobile-row">
+            <div class="board-shot mobile"><img src="./mobile-devices.png" alt="mobile devices" /></div>
+            <div class="board-shot mobile"><img src="./mobile-settings.png" alt="mobile settings" /></div>
+          </div>
+
+          <div class="board-principles">
+            <h3>这版的设计方向</h3>
+            <ol>
+              <li>
+                <b>01</b>
+                <div>
+                  <strong>把说明变成状态</strong><span>设备在线 / 未配对 / 是否开启，用徽标、计数、开关表达。</span>
+                </div>
+              </li>
+              <li>
+                <b>02</b>
+                <div>
+                  <strong>双列分区，不再一条长列表</strong
+                  ><span>设备、附近设备与操作并排；设置页用侧栏 + 内容区。</span>
+                </div>
+              </li>
+              <li>
+                <b>03</b>
+                <div><strong>可扫读的第一行</strong><span>名称、状态、主要操作一眼可见；次要操作进「…」。</span></div>
+              </li>
+              <li>
+                <b>04</b>
+                <div>
+                  <strong>统一表面与节奏</strong><span>更少的边框和阴影，22px 卡片、12 / 14 / 20 / 30 字阶。</span>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="board-tags">
+            <span class="board-note">不改变导航与页面结构</span>
+            <span class="board-note">说明只在需要时出现</span>
+            <span class="board-note">数据 / 状态优先</span>
+          </div>
+          <div class="board-palette">
+            <span class="swatch"><i style="background: #f7f4ee"></i>晨光纸</span>
+            <span class="swatch"><i style="background: #1f232c"></i>墨</span>
+            <span class="swatch"><i style="background: #b84a2c"></i>陶土橙</span>
+            <span class="swatch"><i style="background: #287a57"></i>苔绿</span>
+            <span class="swatch"><i style="background: #946200"></i>麦黄</span>
+            <span class="swatch"><i style="background: #2c6b9c"></i>晴空蓝</span>
+          </div>
+          <div class="board-meta">
+            <span>静态视觉提案 · 仅用于审核，尚未改代码</span><span>Necto / First Light</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

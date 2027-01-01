@@ -6,15 +6,24 @@ export interface ButtonStyleOptions {
   size?: ButtonSize;
   danger?: boolean;
   block?: boolean;
+  iconOnly?: boolean;
+  /** `start` aligns menu-item labels to the start of a full-width button. */
+  align?: 'start' | 'center';
 }
 
 const BASE =
-  'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium outline-none transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40 disabled:active:scale-100 motion-reduce:transform-none';
+  'inline-flex shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full font-medium outline-none transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40 disabled:active:scale-100 motion-reduce:transform-none';
 
 const SIZE: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-body',
   md: 'h-9 px-3.5 text-body',
   lg: 'h-11 px-5 text-body',
+};
+
+const ICON_ONLY_SIZE: Record<ButtonSize, string> = {
+  sm: 'h-8 w-8 text-body',
+  md: 'h-9 w-9 text-body',
+  lg: 'h-11 w-11 text-body',
 };
 
 const VARIANT: Record<ButtonVariant, string> = {
@@ -34,7 +43,22 @@ const DANGER: Record<ButtonVariant, string> = {
 
 /** Class recipe shared by <Button> and the legacy `buttonPrimary`-style exports. */
 export function buttonClassName(options: ButtonStyleOptions = {}): string {
-  const { variant = 'default', size = 'md', danger = false, block = false } = options;
+  const {
+    variant = 'default',
+    size = 'md',
+    danger = false,
+    block = false,
+    iconOnly = false,
+    align = 'center',
+  } = options;
   const sizeClass = variant === 'link' ? 'h-auto p-0 text-body' : SIZE[size];
-  return [BASE, sizeClass, danger ? DANGER[variant] : VARIANT[variant], block && 'w-full'].filter(Boolean).join(' ');
+  return [
+    BASE,
+    align === 'start' ? 'justify-start' : 'justify-center',
+    iconOnly && variant !== 'link' ? ICON_ONLY_SIZE[size] : sizeClass,
+    danger ? DANGER[variant] : VARIANT[variant],
+    block && 'w-full',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
