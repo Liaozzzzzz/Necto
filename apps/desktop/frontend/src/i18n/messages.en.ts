@@ -410,7 +410,11 @@ export const enResources: Record<string, Record<string, string>> = {
       'On the other device, open Necto and select “Scan” in the upper-right corner to scan this QR code and pair with this computer.',
     'pair-dialogs.one-time-verification-code': 'One-time verification code',
     'pair-dialogs.regenerate-this-devices-qr-code': "Regenerate this device's QR code",
+    'pair-dialogs.remove-lan-pairing-with': 'Remove LAN pairing with {0}?',
     'pair-dialogs.remove-server-access-for': 'Remove server access for {0}?',
+    'pair-dialogs.confirm-unpair': 'Remove pairing',
+    'pair-dialogs.unpairing-stops-lan-direct-sync-server-access-stays':
+      "This device will stop syncing directly with that device over LAN. Server remote access is unaffected. This can't be undone; you'll need to pair again to restore it.",
     'pair-dialogs.the-current-key-is-version-confirming-will-generate-version-of-t':
       'The current key is version {0}. Confirming will generate version {1} of the device network key, send it to all devices, and notify the server. The previous key will be kept for the retention period.',
     'pair-dialogs.the-phone-shows-the-same-numbers-if-they-match-select-confirm':

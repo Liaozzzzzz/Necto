@@ -3,7 +3,10 @@ import type { IconName } from '@/components/icon';
 import { t } from '@/i18n';
 
 export type PendingSecurityAction =
-  { kind: 'rotate' } | { kind: 'revoke'; device: DesktopDevice } | { kind: 'leaveShared' };
+  | { kind: 'rotate' }
+  | { kind: 'revoke'; device: DesktopDevice }
+  | { kind: 'leaveShared' }
+  | { kind: 'unpairLocal'; device: DesktopDevice };
 
 export const platformNames: Record<number, string> = {
   0: 'Windows',

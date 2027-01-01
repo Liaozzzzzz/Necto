@@ -202,12 +202,16 @@ export function PairDialogs({
             ? t('pages-devices:pair-dialogs.update-the-security-key-now')
             : securityAction?.kind === 'leaveShared'
               ? t('pages-devices:pair-dialogs.leave-the-server-device-network')
-              : t('pages-devices:pair-dialogs.remove-server-access-for', {
-                  0:
-                    securityAction?.kind === 'revoke'
-                      ? securityAction.device.name || t('common:unnamed-device')
-                      : t('common:unnamed-device'),
-                })
+              : securityAction?.kind === 'unpairLocal'
+                ? t('pages-devices:pair-dialogs.remove-lan-pairing-with', {
+                    0: securityAction.device.name || t('common:unnamed-device'),
+                  })
+                : t('pages-devices:pair-dialogs.remove-server-access-for', {
+                    0:
+                      securityAction?.kind === 'revoke'
+                        ? securityAction.device.name || t('common:unnamed-device')
+                        : t('common:unnamed-device'),
+                  })
         }
         description={
           securityAction?.kind === 'rotate'
@@ -217,16 +221,20 @@ export function PairDialogs({
               })
             : securityAction?.kind === 'leaveShared'
               ? t('pages-devices:pair-dialogs.after-leaving-this-device-stops-syncing-with-the-current-server')
-              : t('pages-devices:pair-dialogs.this-device-will-no-longer-sync-this-devices-content-through-the', {
-                  0: epoch + 1,
-                })
+              : securityAction?.kind === 'unpairLocal'
+                ? t('pages-devices:pair-dialogs.unpairing-stops-lan-direct-sync-server-access-stays')
+                : t('pages-devices:pair-dialogs.this-device-will-no-longer-sync-this-devices-content-through-the', {
+                    0: epoch + 1,
+                  })
         }
         confirmLabel={
           securityAction?.kind === 'rotate'
             ? t('pages-devices:pair-dialogs.confirm-update')
             : securityAction?.kind === 'leaveShared'
               ? t('pages-devices:pair-dialogs.leave')
-              : t('pages-devices:pair-dialogs.confirm-removal')
+              : securityAction?.kind === 'unpairLocal'
+                ? t('pages-devices:pair-dialogs.confirm-unpair')
+                : t('pages-devices:pair-dialogs.confirm-removal')
         }
         danger={securityAction?.kind !== 'rotate'}
         busy={securityBusy}

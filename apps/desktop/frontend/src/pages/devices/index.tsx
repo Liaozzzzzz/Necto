@@ -366,21 +366,6 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
     }
   }
 
-  async function unpairLocal(device: DesktopDevice) {
-    try {
-      await desktop.unpairLocalDevice(device.device_id);
-      onToast(
-        t('pages-devices-page:ended-lan-pairing-with', { 0: device.name || t('common:unnamed-device') }),
-        'success',
-      );
-    } catch (caught) {
-      onToast(errorText(caught), 'danger');
-    } finally {
-      await loadDevices();
-      await onRefreshStatus();
-    }
-  }
-
   async function confirmSecurityAction() {
     if (!securityAction || securityBusy) return;
     setSecurityBusy(true);
@@ -395,6 +380,13 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
         const epoch = await desktop.leaveSharedGroup();
         onToast(
           t('pages-devices-page:left-the-server-device-network-security-key-updated-to-version', { 0: epoch }),
+          'success',
+        );
+      } else if (securityAction.kind === 'unpairLocal') {
+        const device = securityAction.device;
+        await desktop.unpairLocalDevice(device.device_id);
+        onToast(
+          t('pages-devices-page:ended-lan-pairing-with', { 0: device.name || t('common:unnamed-device') }),
           'success',
         );
       } else {
@@ -593,7 +585,7 @@ export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPagePro
             setPermissionDeviceID((current) => (current === target.device_id ? null : target.device_id))
           }
           onAskRevoke={(target) => setSecurityAction({ kind: 'revoke', device: target })}
-          onUnpairLocal={(target) => void unpairLocal(target)}
+          onUnpairLocal={(target) => setSecurityAction({ kind: 'unpairLocal', device: target })}
           pairingLAN={pairingLAN}
           onPairLan={(lan) => void handlePairLAN(lan)}
           permissionDevice={permissionDevice}

@@ -640,6 +640,11 @@ describe('DevicesPage', () => {
     expect(deviceRow.getByText('局域网直连')).toBeInTheDocument();
 
     await user.click(deviceRow.getByRole('button', { name: '解除与 客厅电脑 的局域网配对' }));
+    const dialog = screen.getByRole('dialog', { name: '解除与 客厅电脑 的局域网配对？' });
+    expect(dialog).toHaveTextContent('服务器远程接入不受影响');
+    expect(bindings.UnpairLocalDevice).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: '确认解除' }));
     await waitFor(() => expect(bindings.UnpairLocalDevice).toHaveBeenCalledWith('remote-id'));
     expect(bindings.RemoveServerAccess).not.toHaveBeenCalled();
   });

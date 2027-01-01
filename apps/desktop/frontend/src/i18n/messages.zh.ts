@@ -400,7 +400,11 @@ export const zhResources: Record<string, Record<string, string>> = {
       '让另一台设备打开 Necto，在右上角点击“扫码”，扫描此二维码即可与本机配对。',
     'pair-dialogs.one-time-verification-code': '一次性验证码',
     'pair-dialogs.regenerate-this-devices-qr-code': '重新生成本机二维码',
+    'pair-dialogs.remove-lan-pairing-with': '解除与 {0} 的局域网配对？',
     'pair-dialogs.remove-server-access-for': '移除 {0} 的服务器访问？',
+    'pair-dialogs.confirm-unpair': '确认解除',
+    'pair-dialogs.unpairing-stops-lan-direct-sync-server-access-stays':
+      '解除后，本机与该设备不再通过局域网直连同步；服务器远程接入不受影响。此操作无法撤销，之后需重新配对才能恢复。',
     'pair-dialogs.the-current-key-is-version-confirming-will-generate-version-of-t':
       '当前为第 {0} 版密钥。确认后会生成第 {1} 版设备网络密钥，并发送给所有设备、通知服务器。旧版密钥将在保留期内继续保存。',
     'pair-dialogs.the-phone-shows-the-same-numbers-if-they-match-select-confirm':
