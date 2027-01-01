@@ -15,13 +15,13 @@
 
 侧栏工作区 4 项 + 固定设置 1 项，共 5 个 `PageKey`：
 
-| 入口 | PageKey | 职责 |
-| --- | --- | --- |
-| 总览 | `overview` | 监听状态、今日/近 7 日统计、最近记录、上下文引导 |
-| 内容 | `content` | 统一剪贴板历史与文件记录；发送文字/当前剪贴板/文件；任务管理 |
-| 文件夹同步 | `folders` | 同步状态、手动扫描、版本历史与回收站 |
-| 设备与连接 | `devices` | 设备列表、局域网配对、服务器接入与成员管理 |
-| 设置 | `settings` | 设备/监听/保留/文件/同步权限/网络与重连；外观与语言 |
+| 入口       | PageKey    | 职责                                                         |
+| ---------- | ---------- | ------------------------------------------------------------ |
+| 总览       | `overview` | 监听状态、今日/近 7 日统计、最近记录、上下文引导             |
+| 内容       | `content`  | 统一剪贴板历史与文件记录；发送文字/当前剪贴板/文件；任务管理 |
+| 文件夹同步 | `folders`  | 同步状态、手动扫描、版本历史与回收站                         |
+| 设备与连接 | `devices`  | 设备列表、局域网配对、服务器接入与成员管理                   |
+| 设置       | `settings` | 设备/监听/保留/文件/同步权限/网络与重连；外观与语言          |
 
 **当前没有独立的“剪贴板”页或“文件”页**，两者都合并进“内容”。
 
@@ -96,11 +96,11 @@
 
 ## 7. 代码映射
 
-| 界面 | 入口/页面 | 详情/任务 |
-| --- | --- | --- |
-| 桌面 | `apps/desktop/frontend/src/App.tsx`、`components/sidebar/`、`pages/{overview,content,folders,devices,settings}/` | `pages/content/components/{detail-panel,task-manager-modal}/` |
-| Android | `apps/mobile/src/Layout.tsx`、`constants/tabs.ts`、`pages/{overview,history,devices,settings}` | `pages/history/components/content-detail/`、`pages/tasks/`、`pages/send/` |
-| 管理台 | `apps/admin/src/App.tsx`、`components/AppShell.tsx`、`pages/*` | `pages/SendPage.tsx`、`pages/QueueProgressDialog.tsx` |
+| 界面    | 入口/页面                                                                                                        | 详情/任务                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 桌面    | `apps/desktop/frontend/src/App.tsx`、`components/sidebar/`、`pages/{overview,content,folders,devices,settings}/` | `pages/content/components/{detail-panel,task-manager-modal}/`             |
+| Android | `apps/mobile/src/Layout.tsx`、`constants/tabs.ts`、`pages/{overview,history,devices,settings}`                   | `pages/history/components/content-detail/`、`pages/tasks/`、`pages/send/` |
+| 管理台  | `apps/admin/src/App.tsx`、`components/AppShell.tsx`、`pages/*`                                                   | `pages/SendPage.tsx`、`pages/QueueProgressDialog.tsx`                     |
 
 ## 8. 维护规则
 

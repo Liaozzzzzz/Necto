@@ -1,103 +1,93 @@
-import type { IconName } from "@/components/icon";
-import { fileOutcome } from "@/lib/content";
-import type {
-  DeliveryOutcome,
-  DesktopDelivery,
-  FileHistoryItem,
-  HistoryEvent,
-} from "@/lib/types";
+import type { IconName } from '@/components/icon';
+import { fileOutcome } from '@/lib/content';
+import type { DeliveryOutcome, DesktopDelivery, FileHistoryItem, HistoryEvent } from '@/lib/types';
 
-export type TaskBucket = "active" | "retrying" | "completed" | "failed" | "cancelled";
-export type TaskState = DeliveryOutcome | "receiving" | "received";
+export type TaskBucket = 'active' | 'retrying' | 'completed' | 'failed' | 'cancelled';
+export type TaskState = DeliveryOutcome | 'receiving' | 'received';
 /** Same content taxonomy as the mobile task list. */
-export type TaskCategory = "text" | "link" | "html" | "rtf" | "image" | "file" | "color";
+export type TaskCategory = 'text' | 'link' | 'html' | 'rtf' | 'image' | 'file' | 'color';
 
-const TASK_COLOR_PATTERN =
-  /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^(?:rgb|rgba|hsl|hsla)\([^)]*\)$/;
+const TASK_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^(?:rgb|rgba|hsl|hsla)\([^)]*\)$/;
 const TASK_LINK_PATTERN =
   /^(?:https?|ftp):\/\/(?:[^/?#\s@]+@)?(?:\[[0-9a-fA-F:.]+\]|[^/?#\s:@]+)(?::\d*)?(?:[/?#]\S*)?$/i;
 
 /** The protocol kind → content category mapping (kind 0 additionally sniffs the preview). */
 export function taskCategoryForKind(kind: number): TaskCategory {
   switch (kind) {
-    case 1: return "html";
-    case 2: return "rtf";
-    case 3: return "image";
-    case 4: return "file";
-    default: return "text";
+    case 1:
+      return 'html';
+    case 2:
+      return 'rtf';
+    case 3:
+      return 'image';
+    case 4:
+      return 'file';
+    default:
+      return 'text';
   }
 }
 
 export function taskCategoryForClip(event: HistoryEvent): TaskCategory {
   const byKind = taskCategoryForKind(event.kind);
-  if (byKind !== "text") return byKind;
+  if (byKind !== 'text') return byKind;
   const preview = event.preview.trim();
-  if (TASK_COLOR_PATTERN.test(preview)) return "color";
-  if (!/\s/.test(preview) && TASK_LINK_PATTERN.test(preview)) return "link";
-  return "text";
+  if (TASK_COLOR_PATTERN.test(preview)) return 'color';
+  if (!/\s/.test(preview) && TASK_LINK_PATTERN.test(preview)) return 'link';
+  return 'text';
 }
 
 export function taskCategoryForFile(item: FileHistoryItem): TaskCategory {
   if (
-    item.mime?.trim().toLowerCase().startsWith("image/") ||
+    item.mime?.trim().toLowerCase().startsWith('image/') ||
     /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(item.name)
   ) {
-    return "image";
+    return 'image';
   }
-  return "file";
+  return 'file';
 }
 
 /** Same category copy and i18n keys as the mobile content taxonomy. */
 export const TASK_TYPE_ICONS: Record<TaskCategory, IconName> = {
-  text: "text",
-  link: "link",
-  html: "html",
-  rtf: "rich-text",
-  image: "image",
-  file: "file",
-  color: "color",
+  text: 'text',
+  link: 'link',
+  html: 'html',
+  rtf: 'rich-text',
+  image: 'image',
+  file: 'file',
+  color: 'color',
 };
 
 export const TASK_TYPE_TONES: Record<TaskCategory, string> = {
-  text: "bg-vermilion-soft text-vermilion",
-  link: "bg-gold-soft text-gold",
-  html: "bg-info-soft text-info",
-  rtf: "bg-gold-soft text-gold",
-  image: "bg-vermilion-soft text-vermilion",
-  file: "bg-vermilion-soft text-vermilion",
-  color: "bg-paper-deep text-muted",
+  text: 'bg-vermilion-soft text-vermilion',
+  link: 'bg-gold-soft text-gold',
+  html: 'bg-info-soft text-info',
+  rtf: 'bg-gold-soft text-gold',
+  image: 'bg-vermilion-soft text-vermilion',
+  file: 'bg-vermilion-soft text-vermilion',
+  color: 'bg-paper-deep text-muted',
 };
 
 export const TASK_CATEGORY_LABEL_KEYS: Record<TaskCategory, string> = {
-  text: "common:text",
-  link: "common:link",
-  html: "common:html",
-  rtf: "common:rich-text",
-  image: "common:images",
-  file: "common:files",
-  color: "common:color",
+  text: 'common:text',
+  link: 'common:link',
+  html: 'common:html',
+  rtf: 'common:rich-text',
+  image: 'common:images',
+  file: 'common:files',
+  color: 'common:color',
 };
 
-export const TASK_BUCKETS: readonly TaskBucket[] = [
-  "active",
-  "retrying",
-  "completed",
-  "failed",
-  "cancelled",
-];
+export const TASK_BUCKETS: readonly TaskBucket[] = ['active', 'retrying', 'completed', 'failed', 'cancelled'];
 
-export const DEFAULT_TASK_FILTERS: readonly TaskBucket[] = [
-  "active",
-  "retrying",
-];
+export const DEFAULT_TASK_FILTERS: readonly TaskBucket[] = ['active', 'retrying'];
 
 /** One send task per recipient, plus one task per incoming file. */
 export interface DesktopSyncTask {
   key: string;
   /** Clipboard event id or file transfer id. */
   entryId: string;
-  source: "clip" | "file";
-  direction: "in" | "out";
+  source: 'clip' | 'file';
+  direction: 'in' | 'out';
   name: string;
   /** Clipboard kind for clip tasks; file tasks leave this empty. */
   clipKind?: number;
@@ -119,19 +109,19 @@ export interface DesktopSyncTask {
 
 export function taskBucketFor(state: TaskState, retryCount = 0): TaskBucket {
   switch (state) {
-    case "pending":
-      return retryCount > 0 ? "retrying" : "active";
-    case "sending":
-    case "receiving":
-      return "active";
-    case "delivered":
-    case "received":
-      return "completed";
-    case "cancelled":
-    case "skipped":
-      return "cancelled";
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'active';
+    case 'sending':
+    case 'receiving':
+      return 'active';
+    case 'delivered':
+    case 'received':
+      return 'completed';
+    case 'cancelled':
+    case 'skipped':
+      return 'cancelled';
     default:
-      return "failed";
+      return 'failed';
   }
 }
 
@@ -140,7 +130,7 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
   const tasks: DesktopSyncTask[] = [];
   for (const item of items) {
     const category = taskCategoryForFile(item);
-    if (item.direction === "out") {
+    if (item.direction === 'out') {
       const targets = item.targets ?? [];
       if (targets.length > 0) {
         for (const target of targets) {
@@ -148,8 +138,8 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
           tasks.push({
             key: `file:${item.transfer_id}:${target.peer_id}`,
             entryId: item.transfer_id,
-            source: "file",
-            direction: "out",
+            source: 'file',
+            direction: 'out',
             category,
             name: item.name,
             state: target.state,
@@ -160,7 +150,7 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
             retryCount,
             retryLimit,
             size: item.size_bytes,
-            ...(target.bytes_done !== undefined ? {transferredBytes: target.bytes_done} : {}),
+            ...(target.bytes_done !== undefined ? { transferredBytes: target.bytes_done } : {}),
             updatedAtMs: target.updated_at_ms || item.updated_at_ms,
           });
         }
@@ -168,8 +158,8 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
         tasks.push({
           key: `file:${item.transfer_id}`,
           entryId: item.transfer_id,
-          source: "file",
-          direction: "out",
+          source: 'file',
+          direction: 'out',
           category,
           name: item.name,
           state: item.delivery_state,
@@ -188,13 +178,13 @@ export function buildFileTasks(items: FileHistoryItem[], retryLimit: number): De
       tasks.push({
         key: `file:${item.transfer_id}`,
         entryId: item.transfer_id,
-        source: "file",
-        direction: "in",
+        source: 'file',
+        direction: 'in',
         category,
         name: item.name,
         state,
         bucket: taskBucketFor(state, 0),
-        ...(item.error || item.receive_state === "declined" || item.receive_state === "failed"
+        ...(item.error || item.receive_state === 'declined' || item.receive_state === 'failed'
           ? { reason: item.error }
           : {}),
         ...(item.sender ? { peerId: item.sender } : {}),
@@ -225,25 +215,21 @@ export function buildClipboardTasks(
       tasks.push({
         key: `clip:${event.id}:${delivery.peer_id}`,
         entryId: event.id,
-        source: "clip",
-        direction: "out",
+        source: 'clip',
+        direction: 'out',
         category,
         name: event.preview,
         clipKind: event.kind,
         state: delivery.state,
         bucket: taskBucketFor(delivery.state, retryCount),
-        ...(delivery.reason || delivery.last_error
-          ? { reason: delivery.reason || delivery.last_error }
-          : {}),
+        ...(delivery.reason || delivery.last_error ? { reason: delivery.reason || delivery.last_error } : {}),
         peerId: delivery.peer_id,
         peerName: delivery.peer_name,
         retryCount,
         retryLimit,
         size: event.size_bytes,
         updatedAtMs: delivery.updated_at_ms || event.received_at_ms,
-        ...(delivery.next_try_ms && delivery.next_try_ms > 0
-          ? { nextAttemptAtMs: delivery.next_try_ms }
-          : {}),
+        ...(delivery.next_try_ms && delivery.next_try_ms > 0 ? { nextAttemptAtMs: delivery.next_try_ms } : {}),
       });
     }
   }
@@ -251,7 +237,7 @@ export function buildClipboardTasks(
 }
 
 /** Bucket order first, then the newest change within a bucket. */
-export function sortTasks<T extends Pick<DesktopSyncTask, "bucket" | "updatedAtMs" | "key">>(tasks: T[]): T[] {
+export function sortTasks<T extends Pick<DesktopSyncTask, 'bucket' | 'updatedAtMs' | 'key'>>(tasks: T[]): T[] {
   const order = new Map(TASK_BUCKETS.map((bucket, index) => [bucket, index]));
   return [...tasks].sort(
     (left, right) =>

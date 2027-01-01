@@ -1,9 +1,9 @@
 import React from 'react';
-import {Button} from '../button';
-import {Dialog} from '../dialog';
+import { Button } from '../button';
+import { Dialog } from '../dialog';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 export function ConfirmDialog({
   visible,
@@ -22,7 +22,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   return (
     <Dialog
       visible={visible}
@@ -35,19 +35,14 @@ export function ConfirmDialog({
       description={description}
       actions={
         <>
-          <Button
-            label={t('common:cancel')}
-            disabled={busy}
-            onPress={onCancel}
-            style={{flex: 1}}
-          />
+          <Button label={t('common:cancel')} disabled={busy} onPress={onCancel} style={{ flex: 1 }} />
           <Button
             label={confirmLabel}
             color="danger"
             disabled={busy}
             accessibilityLabel={confirmLabel}
             onPress={onConfirm}
-            style={{flex: 1}}
+            style={{ flex: 1 }}
           />
         </>
       }

@@ -1,17 +1,11 @@
-import { asMap, decodeCbor, encodeCbor, getText, getUint } from "./cbor";
-import { WssClient, type WssClientConfig } from "./wss_client";
-import { QuicClient, type QuicBridgePort } from "./quic_client";
-import { MessageTypes, SealedKind, bytesEqual, decodeControl, type SealedMessage } from "./message";
-import { PairingClient, PairingInviterMismatchError, type PairingResult } from "./pairing_state";
-import {
-  PairingError,
-  PairRejectReason,
-  decodePairReject,
-  encodePairReject,
-  pairingSAS,
-} from "./pairing";
-import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from "./pairing_uri";
-import type { DeviceIdentity, RandomBytes } from "./identity";
+import { asMap, decodeCbor, encodeCbor, getText, getUint } from './cbor';
+import { WssClient, type WssClientConfig } from './wss_client';
+import { QuicClient, type QuicBridgePort } from './quic_client';
+import { MessageTypes, SealedKind, bytesEqual, decodeControl, type SealedMessage } from './message';
+import { PairingClient, PairingInviterMismatchError, type PairingResult } from './pairing_state';
+import { PairingError, PairRejectReason, decodePairReject, encodePairReject, pairingSAS } from './pairing';
+import { parsePairingURI, pairingURIExpired, webPortOrDefault, type PairingURI } from './pairing_uri';
+import type { DeviceIdentity, RandomBytes } from './identity';
 
 const PAIRING_PEER_CLOSE_WAIT_MS = 3_000;
 
@@ -85,14 +79,23 @@ function controlBody(msg: Map<number, any>): Uint8Array {
 }
 
 function joinNow(options: JoinPairingOptions): number {
-  return typeof options.nowMs === "function" ? options.nowMs() : options.nowMs ?? Date.now();
+  return typeof options.nowMs === 'function' ? options.nowMs() : (options.nowMs ?? Date.now());
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   if (!Number.isFinite(ms) || ms <= 0) return p;
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new PairingError(message)), ms);
-    p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
   });
 }
 
@@ -109,29 +112,38 @@ export async function performPairingOverTransport(
 ): Promise<PairingResult> {
   const initialNow = joinNow(options);
   if (options.nowMs !== undefined && pairingURIExpired(uri, initialNow)) {
-    throw new PairingError("pairing: invitation expired");
+    throw new PairingError('pairing: invitation expired');
   }
   // If this clock sees a future invitation deadline, keep it as a local
   // guard for a user who leaves the SAS dialog open past that deadline. A
   // clock far ahead of the inviter sees a past deadline at the start; it is
   // deliberately left to the inviter's authority in that case.
   const localDeadline = uri.expiresAtMs > initialNow ? uri.expiresAtMs : null;
-  if (!transport.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
+  if (!transport.needsPairing) throw new PairingError('pairing: hub did not mark this device needs_pairing');
   const pclient = new PairingClient({
-    identity, groupId: uri.groupId, inviterDeviceId: uri.inviterDeviceId, joinToken: uri.token,
-    name: options.deviceName, platform: options.platform, random: options.random,
+    identity,
+    groupId: uri.groupId,
+    inviterDeviceId: uri.inviterDeviceId,
+    joinToken: uri.token,
+    name: options.deviceName,
+    platform: options.platform,
+    random: options.random,
   });
   const helloBody = pclient.hello();
   transport.sendControl(MessageTypes.PairHello, asMap(decodeCbor(helloBody)));
   const timeout = options.timeoutMs ?? 30_000;
   for (;;) {
-    const message = await withTimeout(transport.receiveMessage(), timeout, "pairing: timed out waiting for PairAccept");
+    const message = await withTimeout(transport.receiveMessage(), timeout, 'pairing: timed out waiting for PairAccept');
     if (message.kind !== SealedKind.Control) continue;
     const c = decodeControl(message.payload);
     if (c.type === MessageTypes.Error) {
-      const code = typeof c.msg.get(1) === "number" ? getUint(c.msg, 1) : 0;
-      let reason = "";
-      try { reason = getText(c.msg, 2); } catch { /* optional */ }
+      const code = typeof c.msg.get(1) === 'number' ? getUint(c.msg, 1) : 0;
+      let reason = '';
+      try {
+        reason = getText(c.msg, 2);
+      } catch {
+        /* optional */
+      }
       throw new PairingError(`pairing: hub rejected pairing (0x${code.toString(16)}): ${reason}`);
     }
     if (c.type === MessageTypes.PairReject) {
@@ -141,15 +153,18 @@ export async function performPairingOverTransport(
       } catch {
         continue;
       }
-      if (!bytesEqual(reject.candidateDeviceId, identity.deviceId) ||
-          !bytesEqual(reject.inviterDeviceId, uri.inviterDeviceId)) continue;
+      if (
+        !bytesEqual(reject.candidateDeviceId, identity.deviceId) ||
+        !bytesEqual(reject.inviterDeviceId, uri.inviterDeviceId)
+      )
+        continue;
       if (reject.reason === PairRejectReason.InvitationExpired) {
-        throw new PairingError("pairing: invitation expired");
+        throw new PairingError('pairing: invitation expired');
       }
       if (reject.reason === PairRejectReason.InvitationUsed) {
-        throw new PairingError("pairing: invitation already used");
+        throw new PairingError('pairing: invitation already used');
       }
-      throw new PairingError("pairing: invitation canceled");
+      throw new PairingError('pairing: invitation canceled');
     }
     if (c.type !== MessageTypes.PairAccept) continue;
     let accepted;
@@ -174,12 +189,12 @@ export async function performPairingOverTransport(
       }
       if (!ok) {
         sendPairCancel(transport, uri, identity);
-        throw new PairingError("pairing: aborted by SAS confirmation");
+        throw new PairingError('pairing: aborted by SAS confirmation');
       }
     }
     if (localDeadline !== null && joinNow(options) >= localDeadline) {
       sendPairCancel(transport, uri, identity);
-      throw new PairingError("pairing: invitation expired");
+      throw new PairingError('pairing: invitation expired');
     }
     transport.sendControl(MessageTypes.PairConfirm, asMap(decodeCbor(accepted.confirm)));
     return accepted.result;
@@ -212,11 +227,12 @@ export async function joinPairingViaWss(
 ): Promise<PairingJoinResult> {
   const uri = parsePairingURI(uriText);
   if (options.nowMs !== undefined && pairingURIExpired(uri, joinNow(options))) {
-    throw new PairingError("pairing: invitation expired");
+    throw new PairingError('pairing: invitation expired');
   }
-  const hubUrl = options.hubUrl ?? uri.hubUrl ?? (uri.host !== undefined
-    ? `ws://${uri.host}/ws/v1`
-    : `ws://127.0.0.1:${webPortOrDefault(uri)}/ws/v1`);
+  const hubUrl =
+    options.hubUrl ??
+    uri.hubUrl ??
+    (uri.host !== undefined ? `ws://${uri.host}/ws/v1` : `ws://127.0.0.1:${webPortOrDefault(uri)}/ws/v1`);
   const config: WssClientConfig = {
     identity,
     peerLookup: () => undefined,
@@ -227,21 +243,32 @@ export async function joinPairingViaWss(
   };
   const client = await WssClient.connect(hubUrl, config);
   try {
-    if (!client.needsPairing) throw new PairingError("pairing: hub did not mark this device needs_pairing");
+    if (!client.needsPairing) throw new PairingError('pairing: hub did not mark this device needs_pairing');
     const hub: PairingHubInfo = {
-      url: hubUrl, deviceId: client.result.peerDeviceId.slice(),
-      ed25519Public: client.result.peerEd25519Public.slice(), capabilities: client.result.capabilities,
-      sessionId: client.result.sessionId.slice(), keyEpoch: client.result.keyEpoch,
+      url: hubUrl,
+      deviceId: client.result.peerDeviceId.slice(),
+      ed25519Public: client.result.peerEd25519Public.slice(),
+      capabilities: client.result.capabilities,
+      sessionId: client.result.sessionId.slice(),
+      keyEpoch: client.result.keyEpoch,
     };
     const result = await performPairingOverTransport(client, uri, identity, options);
     await waitForHubAdmission(hub, identity, options);
     return {
-      uri, inviterDeviceId: result.peerDeviceId.slice(),
+      uri,
+      inviterDeviceId: result.peerDeviceId.slice(),
       inviterEd25519Public: result.peerEd25519Public.slice(),
-      inviterName: result.peerName, inviterPlatform: result.peerPlatform, groupId: result.groupId.slice(),
-      keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
-      peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
-      transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
+      inviterName: result.peerName,
+      inviterPlatform: result.peerPlatform,
+      groupId: result.groupId.slice(),
+      keyEpoch: result.keyEpoch,
+      keys: result.keys,
+      wrapC: result.wrapC.slice(),
+      peerX25519Public: result.peerX25519Public.slice(),
+      issuedAtMs: result.issuedAtMs,
+      transcript: result.transcript.slice(),
+      sas: pairingSAS(result.transcript),
+      hub,
     };
   } finally {
     client.close();
@@ -268,11 +295,11 @@ export async function joinPairingViaLan(
 ): Promise<PairingJoinResult> {
   const uri = parsePairingURI(uriText);
   if (options.nowMs !== undefined && pairingURIExpired(uri, joinNow(options))) {
-    throw new PairingError("pairing: invitation expired");
+    throw new PairingError('pairing: invitation expired');
   }
   const hasHub = Boolean(uri.hubUrl && uri.hubDeviceId && uri.hubEd25519Public);
   if (!hasHub && (uri.hubUrl || uri.hubDeviceId || uri.hubEd25519Public)) {
-    throw new PairingError("pairing: invitation has incomplete hub identity");
+    throw new PairingError('pairing: invitation has incomplete hub identity');
   }
   const client = await QuicClient.connect(options.bridge, options.endpoint, {
     identity,
@@ -286,7 +313,7 @@ export async function joinPairingViaLan(
   });
   try {
     if (!client.result.needsPairing) {
-      throw new PairingError("pairing: the LAN inviter did not accept a new device");
+      throw new PairingError('pairing: the LAN inviter did not accept a new device');
     }
     const transport: PairingTransport = {
       needsPairing: client.result.needsPairing,
@@ -306,17 +333,26 @@ export async function joinPairingViaLan(
       url: hasHub ? uri.hubUrl! : 'ws://local-group.invalid:9/ws/v1',
       deviceId: hasHub ? uri.hubDeviceId!.slice() : new Uint8Array(16),
       ed25519Public: hasHub ? uri.hubEd25519Public!.slice() : new Uint8Array(32),
-      capabilities: client.result.capabilities, sessionId: client.result.sessionId.slice(),
+      capabilities: client.result.capabilities,
+      sessionId: client.result.sessionId.slice(),
       keyEpoch: result.keyEpoch,
     };
     return {
-      uri, inviterDeviceId: result.peerDeviceId.slice(),
+      uri,
+      inviterDeviceId: result.peerDeviceId.slice(),
       inviterEd25519Public: result.peerEd25519Public.slice(),
-      inviterName: result.peerName, inviterPlatform: result.peerPlatform, groupId: result.groupId.slice(),
+      inviterName: result.peerName,
+      inviterPlatform: result.peerPlatform,
+      groupId: result.groupId.slice(),
       inviterCapabilities: client.result.capabilities,
-      keyEpoch: result.keyEpoch, keys: result.keys, wrapC: result.wrapC.slice(),
-      peerX25519Public: result.peerX25519Public.slice(), issuedAtMs: result.issuedAtMs,
-      transcript: result.transcript.slice(), sas: pairingSAS(result.transcript), hub,
+      keyEpoch: result.keyEpoch,
+      keys: result.keys,
+      wrapC: result.wrapC.slice(),
+      peerX25519Public: result.peerX25519Public.slice(),
+      issuedAtMs: result.issuedAtMs,
+      transcript: result.transcript.slice(),
+      sas: pairingSAS(result.transcript),
+      hub,
     };
   } finally {
     client.close();
@@ -371,7 +407,7 @@ async function waitForHubAdmission(
       const client = await WssClient.connect(hub.url, {
         identity,
         capabilities: options.capabilities ?? 0,
-        peerLookup: deviceId => bytesEqual(deviceId, hub.deviceId) ? hub.ed25519Public : undefined,
+        peerLookup: (deviceId) => (bytesEqual(deviceId, hub.deviceId) ? hub.ed25519Public : undefined),
         expectedServerId: hub.deviceId,
         allowUnpaired: false,
         random: options.random,
@@ -384,6 +420,6 @@ async function waitForHubAdmission(
       // The hub member row may still be revoked or absent; keep polling briefly.
     }
     if (Date.now() >= deadline) return;
-    await new Promise(resolve => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }

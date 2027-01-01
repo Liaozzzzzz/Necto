@@ -1,14 +1,9 @@
-import type {RuntimeSnapshot} from '@/services/runtime';
-import type {HistoryEntry} from '@/services/serialization';
-import type {ProjectedFileTransfer} from '@necto/core-ts';
-import {
-  buildSyncTasks,
-  DEFAULT_SYNC_TASK_FILTERS,
-  SYNC_TASK_BUCKETS,
-} from '@/utils/sync-tasks';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import type { ProjectedFileTransfer } from '@necto/core-ts';
+import { buildSyncTasks, DEFAULT_SYNC_TASK_FILTERS, SYNC_TASK_BUCKETS } from '@/utils/sync-tasks';
 
 const PEER = '22'.repeat(16);
-const PEER_BYTES = Uint8Array.from({length: 16}, () => 0x22);
+const PEER_BYTES = Uint8Array.from({ length: 16 }, () => 0x22);
 
 function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   return {
@@ -57,90 +52,116 @@ function fileTransfer(
     bytesDone: 0,
     createdAtMs: 1000,
     updatedAtMs: 1000,
-    targets: [{
-      peerId: PEER,
-      peerName: 'Office PC',
-      state: state ?? 'pending',
-      retryCount: 0,
-      retryLimit: 5,
-      updatedAtMs: 1000,
-      bytesDone: 0,
-      nextTryMs: 0,
-      route: 'lan',
-      transferIds: [id],
-      ...targetOverrides,
-    }],
-    ...(state ? {deliveryState: state} : {}),
+    targets: [
+      {
+        peerId: PEER,
+        peerName: 'Office PC',
+        state: state ?? 'pending',
+        retryCount: 0,
+        retryLimit: 5,
+        updatedAtMs: 1000,
+        bytesDone: 0,
+        nextTryMs: 0,
+        route: 'lan',
+        transferIds: [id],
+        ...targetOverrides,
+      },
+    ],
+    ...(state ? { deliveryState: state } : {}),
     deliveryPeers: {
       [PEER]: {
         state: state ?? 'pending',
         updatedAtMs: 1000,
-        copies: {[id]: {state: state ?? 'pending', updatedAtMs: 1000}},
+        copies: { [id]: { state: state ?? 'pending', updatedAtMs: 1000 } },
       },
     },
   };
 }
 
 test('builds default active and retrying filters from the file ledger projection', () => {
-  const tasks = buildSyncTasks(snapshot({
-    fileTransfers: [
-      fileTransfer('active', 'sending'),
-      fileTransfer('retrying', 'pending', {
-        retryCount: 2, nextTryMs: 90_000, updatedAtMs: 5_000,
-      }),
-      fileTransfer('delivered', 'delivered', {retryCount: 5}),
-      fileTransfer('failed', 'failed', {
-        reason: 'retry_limit', retryCount: 5,
-      }),
-      {
-        transferId: 'incoming', transferIds: ['incoming'], direction: 'in',
-        state: 'done', originId: 'incoming', name: 'received.bin', size: 100,
-        bytesDone: 100, createdAtMs: 1000, updatedAtMs: 1000,
-        targets: [], deliveryPeers: {}, receiveState: 'received',
-      },
-    ],
-    history: [{
-      id: 'sent-text',
-      direction: 'out',
-      kind: 'text',
-      text: 'already sent',
-      atMs: 1000,
-      deliveryState: 'delivered',
-    }],
-    incomingTransfers: [{
-      id: 'live-incoming',
-      senderId: PEER,
-      senderName: 'Office PC',
-      name: 'incoming.bin',
-      size: 200,
-      receivedBytes: 100,
-      receivedChunks: 2,
-      chunkCount: 4,
-      phase: 'receiving',
-      source: 'lan',
-    }],
-    fileRetryCount: 5,
-  }));
+  const tasks = buildSyncTasks(
+    snapshot({
+      fileTransfers: [
+        fileTransfer('active', 'sending'),
+        fileTransfer('retrying', 'pending', {
+          retryCount: 2,
+          nextTryMs: 90_000,
+          updatedAtMs: 5_000,
+        }),
+        fileTransfer('delivered', 'delivered', { retryCount: 5 }),
+        fileTransfer('failed', 'failed', {
+          reason: 'retry_limit',
+          retryCount: 5,
+        }),
+        {
+          transferId: 'incoming',
+          transferIds: ['incoming'],
+          direction: 'in',
+          state: 'done',
+          originId: 'incoming',
+          name: 'received.bin',
+          size: 100,
+          bytesDone: 100,
+          createdAtMs: 1000,
+          updatedAtMs: 1000,
+          targets: [],
+          deliveryPeers: {},
+          receiveState: 'received',
+        },
+      ],
+      history: [
+        {
+          id: 'sent-text',
+          direction: 'out',
+          kind: 'text',
+          text: 'already sent',
+          atMs: 1000,
+          deliveryState: 'delivered',
+        },
+      ],
+      incomingTransfers: [
+        {
+          id: 'live-incoming',
+          senderId: PEER,
+          senderName: 'Office PC',
+          name: 'incoming.bin',
+          size: 200,
+          receivedBytes: 100,
+          receivedChunks: 2,
+          chunkCount: 4,
+          phase: 'receiving',
+          source: 'lan',
+        },
+      ],
+      fileRetryCount: 5,
+    }),
+  );
 
   expect(DEFAULT_SYNC_TASK_FILTERS).toEqual(['active', 'retrying']);
-  expect(SYNC_TASK_BUCKETS).toEqual([
-    'active', 'retrying', 'completed', 'failed', 'cancelled',
-  ]);
-  const byName = new Map(tasks.map(task => [task.name, task]));
+  expect(SYNC_TASK_BUCKETS).toEqual(['active', 'retrying', 'completed', 'failed', 'cancelled']);
+  const byName = new Map(tasks.map((task) => [task.name, task]));
   expect(byName.get('active.bin')).toMatchObject({
-    bucket: 'active', state: 'sending', peerName: 'Office PC', retryLimit: 5,
+    bucket: 'active',
+    state: 'sending',
+    peerName: 'Office PC',
+    retryLimit: 5,
   });
   expect(byName.get('retrying.bin')).toMatchObject({
-    bucket: 'retrying', state: 'pending', retryCount: 2,
-    nextAttemptAtMs: 90_000, updatedAtMs: 5_000,
+    bucket: 'retrying',
+    state: 'pending',
+    retryCount: 2,
+    nextAttemptAtMs: 90_000,
+    updatedAtMs: 5_000,
   });
-  expect(byName.get('delivered.bin')).toMatchObject({bucket: 'completed'});
-  expect(byName.get('failed.bin')).toMatchObject({bucket: 'failed'});
+  expect(byName.get('delivered.bin')).toMatchObject({ bucket: 'completed' });
+  expect(byName.get('failed.bin')).toMatchObject({ bucket: 'failed' });
   expect(byName.get('received.bin')).toMatchObject({
-    bucket: 'completed', direction: 'in',
+    bucket: 'completed',
+    direction: 'in',
   });
   expect(byName.get('already sent')).toMatchObject({
-    bucket: 'completed', contentKind: 'text',
+    bucket: 'completed',
+    contentKind: 'text',
   });
   expect(byName.get('incoming.bin')).toMatchObject({
     bucket: 'active',
@@ -152,9 +173,12 @@ test('builds default active and retrying filters from the file ledger projection
 
 test('one recipient target keeps independent retry state and byte progress', () => {
   const transfer = fileTransfer('retry-live', 'sending', {
-    retryCount: 2, bytesDone: 40, nextTryMs: 0, state: 'sending',
+    retryCount: 2,
+    bytesDone: 40,
+    nextTryMs: 0,
+    state: 'sending',
   });
-  const tasks = buildSyncTasks(snapshot({fileTransfers: [transfer]}));
+  const tasks = buildSyncTasks(snapshot({ fileTransfers: [transfer] }));
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({
     bucket: 'active',
@@ -166,9 +190,11 @@ test('one recipient target keeps independent retry state and byte progress', () 
 
 test('shows the scheduled retry and the last per-peer send time', () => {
   const transfer = fileTransfer('retry-time', 'pending', {
-    retryCount: 2, updatedAtMs: 5000, nextTryMs: 90000,
+    retryCount: 2,
+    updatedAtMs: 5000,
+    nextTryMs: 90000,
   });
-  const tasks = buildSyncTasks(snapshot({fileTransfers: [transfer]}));
+  const tasks = buildSyncTasks(snapshot({ fileTransfers: [transfer] }));
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({
     bucket: 'retrying',

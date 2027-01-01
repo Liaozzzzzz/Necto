@@ -4,17 +4,17 @@
 
 ## 1. 测试分层
 
-| 层 | 位置 | 说明 |
-| --- | --- | --- |
-| Go 核心/单元 | `core/*/*_test.go` | CBOR、ID、密码学、帧、握手、配对、存储、服务、传输、文件夹同步等 |
-| Go 桌面 | `apps/desktop/*_test.go` | Wails 绑定、clipboard watcher、敏感、文件历史、LAN、密钥轮换等 |
-| 共享字节向量 | `tests/vectors/` | Go 与 `core-ts` 共同读取的 golden vectors；另有 Go 向量测试与 TS 对应回放 |
-| Go 浏览器 E2E | `tests/e2e/admin_web_test.go` | Playwright Chromium；真实构建/启动 `nectod`、`necto`；默认跳过 |
-| TypeScript 核心 | `packages/core-ts/test/` | 协议/加密/配对/DeviceSession 等，含向量回放与 WebSocket 测试 |
-| 桌面前端 | `apps/desktop/frontend/src/**/*.test.tsx` | React/Vitest；页面、组件、桥接模型、i18n 等 |
-| 管理台前端 | `apps/admin/src/**/*.test.tsx` | React/Vitest；登录、发送解锁、队列/设置等 |
-| Android | `apps/mobile/__tests__/` | React Native Jest；协议 runtime、页面、平台桥接的 mock 测试 |
-| 互操作辅助 | `tests/interop/relaybridge/` | Go relay/bridge 的辅助程序，不是独立验收套件 |
+| 层              | 位置                                      | 说明                                                                      |
+| --------------- | ----------------------------------------- | ------------------------------------------------------------------------- |
+| Go 核心/单元    | `core/*/*_test.go`                        | CBOR、ID、密码学、帧、握手、配对、存储、服务、传输、文件夹同步等          |
+| Go 桌面         | `apps/desktop/*_test.go`                  | Wails 绑定、clipboard watcher、敏感、文件历史、LAN、密钥轮换等            |
+| 共享字节向量    | `tests/vectors/`                          | Go 与 `core-ts` 共同读取的 golden vectors；另有 Go 向量测试与 TS 对应回放 |
+| Go 浏览器 E2E   | `tests/e2e/admin_web_test.go`             | Playwright Chromium；真实构建/启动 `nectod`、`necto`；默认跳过            |
+| TypeScript 核心 | `packages/core-ts/test/`                  | 协议/加密/配对/DeviceSession 等，含向量回放与 WebSocket 测试              |
+| 桌面前端        | `apps/desktop/frontend/src/**/*.test.tsx` | React/Vitest；页面、组件、桥接模型、i18n 等                               |
+| 管理台前端      | `apps/admin/src/**/*.test.tsx`            | React/Vitest；登录、发送解锁、队列/设置等                                 |
+| Android         | `apps/mobile/__tests__/`                  | React Native Jest；协议 runtime、页面、平台桥接的 mock 测试               |
+| 互操作辅助      | `tests/interop/relaybridge/`              | Go relay/bridge 的辅助程序，不是独立验收套件                              |
 
 `tests/tmp/` 为临时目录，不属于测试源。
 

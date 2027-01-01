@@ -1,17 +1,14 @@
-import React, {type ReactNode} from 'react';
-import {Text, View, type LayoutChangeEvent} from 'react-native';
-import {C} from '@/constants/theme';
-import {ui} from '@/styles/common.styles';
-import {Button} from '../button';
-import {Icon} from '../icons';
-import {
-  PageHeaderCollapsedContext,
-  PageHeaderTitleLayoutContext,
-} from '../page-scroll';
+import React, { type ReactNode } from 'react';
+import { Text, View, type LayoutChangeEvent } from 'react-native';
+import { C } from '@/constants/theme';
+import { ui } from '@/styles/common.styles';
+import { Button } from '../button';
+import { Icon } from '../icons';
+import { PageHeaderCollapsedContext, PageHeaderTitleLayoutContext } from '../page-scroll';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 export function PageHeader({
   eyebrow,
@@ -32,7 +29,7 @@ export function PageHeader({
   /** Accessible name for the built-in header back control. */
   backLabel?: string;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   const collapsed = React.useContext(PageHeaderCollapsedContext);
   const reportTitleLayout = React.useContext(PageHeaderTitleLayoutContext);
   const handleTitleLayout = (event: LayoutChangeEvent) => {
@@ -48,14 +45,7 @@ export function PageHeader({
         shape="rounded"
         size="mini"
         label={backLabel ?? t('common:back')}
-        icon={
-          <Icon
-            name="chevron-left"
-            color={C.accent}
-            size={15}
-            strokeWidth={2.2}
-          />
-        }
+        icon={<Icon name="chevron-left" color={C.accent} size={15} strokeWidth={2.2} />}
         onPress={onBack}
       />
     ) : null;
@@ -64,10 +54,7 @@ export function PageHeader({
     return (
       <View style={[styles.pageHeading, styles.pageHeadingCollapsed]}>
         {backButton}
-        <Text
-          style={styles.pageTitleCollapsed}
-          numberOfLines={1}
-          onLayout={handleTitleLayout}>
+        <Text style={styles.pageTitleCollapsed} numberOfLines={1} onLayout={handleTitleLayout}>
           {title}
         </Text>
         {action}
@@ -86,9 +73,7 @@ export function PageHeader({
       <Text style={styles.pageTitle} onLayout={handleTitleLayout}>
         {title}
       </Text>
-      {description ? (
-        <Text style={styles.pageDescription}>{description}</Text>
-      ) : null}
+      {description ? <Text style={styles.pageDescription}>{description}</Text> : null}
     </View>
   );
 }

@@ -1,9 +1,9 @@
-import { cn } from "@/lib/cn";
-import type { DesktopSettings } from "@/lib/types";
-import { eyebrow, panel } from "@/lib/ui";
+import { cn } from '@/lib/cn';
+import type { DesktopSettings } from '@/lib/types';
+import { eyebrow, panel } from '@/lib/ui';
 
-import "@/i18n";
-import { useTranslation } from "react-i18next";
+import '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 function ReadonlyPath({ label, value }: { label: string; value: string }) {
   return (
@@ -18,15 +18,22 @@ function ReadonlyPath({ label, value }: { label: string; value: string }) {
 export function DataLocationSection({ settings }: { settings: DesktopSettings }) {
   const { t } = useTranslation();
   return (
-    <section className={cn(panel, "p-6")}>
-      <p className={eyebrow}>{t("pages-settings:data-location-section.files-local-files")}</p>
-      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">{t("pages-settings:data-location-section.this-devices-data-location")}</h2>
+    <section className={cn(panel, 'p-6')}>
+      <p className={eyebrow}>{t('pages-settings:data-location-section.files-local-files')}</p>
+      <h2 className="mt-1.5 font-display text-heading font-semibold tracking-[-0.025em] text-ink">
+        {t('pages-settings:data-location-section.this-devices-data-location')}
+      </h2>
       <dl className="mt-4">
-        <ReadonlyPath label={t("pages-settings:data-location-section.config-file")} value={settings.config_path} />
-        <ReadonlyPath label={t("pages-settings:data-location-section.data-directory")} value={settings.data_dir} />
+        <ReadonlyPath label={t('pages-settings:data-location-section.config-file')} value={settings.config_path} />
+        <ReadonlyPath label={t('pages-settings:data-location-section.data-directory')} value={settings.data_dir} />
         <ReadonlyPath
-          label={t("common:server-address")}
-          value={settings.hub_url || (settings.hub_enabled ? t("pages-settings:data-location-section.not-configured-direct-lan-only") : t("pages-settings:data-location-section.disabled"))}
+          label={t('common:server-address')}
+          value={
+            settings.hub_url ||
+            (settings.hub_enabled
+              ? t('pages-settings:data-location-section.not-configured-direct-lan-only')
+              : t('pages-settings:data-location-section.disabled'))
+          }
         />
       </dl>
     </section>

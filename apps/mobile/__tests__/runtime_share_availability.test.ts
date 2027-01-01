@@ -12,8 +12,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {MobileRuntime} from '@/services/runtime';
-import {nectoNative} from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
+import { nectoNative } from '@/services/native';
 
 const mockNative = nectoNative as unknown as {
   setShareAvailable: jest.Mock;
@@ -35,12 +35,14 @@ test('publishes whether a paired group exists so Android can reject unpaired fil
   internal.localReady = true;
   mockNative.setShareAvailable.mockClear();
 
-  internal.groups = [{
-    id: '01'.repeat(16),
-    kind: 'local',
-    binding: {groupId: '01'.repeat(16), url: 'ws://local-group.invalid:9/ws/v1'},
-    state: {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []},
-  }];
+  internal.groups = [
+    {
+      id: '01'.repeat(16),
+      kind: 'local',
+      binding: { groupId: '01'.repeat(16), url: 'ws://local-group.invalid:9/ws/v1' },
+      state: { nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [] },
+    },
+  ];
   internal.emit();
   expect(mockNative.setShareAvailable).toHaveBeenLastCalledWith(true);
 

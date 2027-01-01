@@ -7,12 +7,12 @@ import type {
   QueueDetail,
   QueueResponse,
   StatusResponse,
-} from "@necto/web-shared";
-import { clearSession, readSession, writeSession } from "./session";
-import type { SettingsResponse } from "./types";
+} from '@necto/web-shared';
+import { clearSession, readSession, writeSession } from '@/lib/session';
+import type { SettingsResponse } from '@/lib/types';
 
-const configuredBase = import.meta.env.VITE_API_BASE?.trim() ?? "";
-export const API_BASE = configuredBase.replace(/\/+$/, "");
+const configuredBase = import.meta.env.VITE_API_BASE?.trim() ?? '';
+export const API_BASE = configuredBase.replace(/\/+$/, '');
 
 export class ApiError extends Error {
   readonly status: number;
@@ -21,7 +21,7 @@ export class ApiError extends Error {
 
   constructor(status: number, code: string, message: string, retryAfterMs?: number) {
     super(message);
-    this.name = "ApiError";
+    this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.retryAfterMs = retryAfterMs;
@@ -29,58 +29,57 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: 'GET' | 'POST';
   body?: unknown;
   auth?: boolean;
   signal?: AbortSignal;
 }
 
 const localizedErrors: Record<string, string> = {
-  unauthorized: "登录已过期，请重新登录。",
-  invalid_credentials: "用户名或密码错误。",
-  too_many_attempts: "尝试次数过多，请稍后再试。",
-  invalid_request: "请求参数不正确。",
-  not_found: "请求的数据不存在。",
-  method_not_allowed: "请求方式不受支持。",
-  not_implemented: "该功能暂未开放。",
-  origin_not_allowed: "当前来源不允许访问管理台。",
-  internal_error: "服务器处理请求时出错，请稍后重试。",
-  http_error: "服务器处理请求失败，请稍后重试。",
+  unauthorized: '登录已过期，请重新登录。',
+  invalid_credentials: '用户名或密码错误。',
+  too_many_attempts: '尝试次数过多，请稍后再试。',
+  invalid_request: '请求参数不正确。',
+  not_found: '请求的数据不存在。',
+  method_not_allowed: '请求方式不受支持。',
+  not_implemented: '该功能暂未开放。',
+  origin_not_allowed: '当前来源不允许访问管理台。',
+  internal_error: '服务器处理请求时出错，请稍后重试。',
+  http_error: '服务器处理请求失败，请稍后重试。',
 };
 
 async function readError(response: Response): Promise<ApiErrorBody> {
   try {
     const value: unknown = await response.json();
     if (
-      typeof value === "object" &&
+      typeof value === 'object' &&
       value !== null &&
-      "error" in value &&
-      typeof value.error === "object" &&
+      'error' in value &&
+      typeof value.error === 'object' &&
       value.error !== null
     ) {
       const error = value.error as Partial<ApiErrorBody>;
-      if (typeof error.code === "string" && typeof error.message === "string") {
+      if (typeof error.code === 'string' && typeof error.message === 'string') {
         return {
           code: error.code,
-          message: localizedErrors[error.code] ?? "请求失败，请稍后重试。",
-          retry_after_ms:
-            typeof error.retry_after_ms === "number" ? error.retry_after_ms : undefined,
+          message: localizedErrors[error.code] ?? '请求失败，请稍后重试。',
+          retry_after_ms: typeof error.retry_after_ms === 'number' ? error.retry_after_ms : undefined,
         };
       }
     }
   } catch {
     // Fall through to a generic message when the proxy returned HTML.
   }
-  return { code: "http_error", message: localizedErrors.http_error };
+  return { code: 'http_error', message: localizedErrors.http_error };
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
-  const { method = "GET", body, auth = true, signal } = options;
-  if (body !== undefined) headers.set("Content-Type", "application/json");
+  const headers = new Headers({ Accept: 'application/json' });
+  const { method = 'GET', body, auth = true, signal } = options;
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
   if (auth) {
     const session = readSession();
-    if (session) headers.set("Authorization", `Bearer ${session.token}`);
+    if (session) headers.set('Authorization', `Bearer ${session.token}`);
   }
 
   let response: Response;
@@ -90,12 +89,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
-      credentials: "omit",
-      cache: "no-store",
+      credentials: 'omit',
+      cache: 'no-store',
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, "network_error", "无法连接到服务器，请检查服务和网络。");
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'network_error', '无法连接到服务器，请检查服务和网络。');
   }
 
   if (!response.ok) {
@@ -104,7 +103,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError(response.status, info.code, info.message, info.retry_after_ms);
   }
 
-  const refreshedExpiry = Number(response.headers.get("X-Session-Expires-At"));
+  const refreshedExpiry = Number(response.headers.get('X-Session-Expires-At'));
   if (auth && Number.isFinite(refreshedExpiry) && refreshedExpiry > 0) {
     const session = readSession();
     if (session) writeSession({ ...session, expiresAtMs: refreshedExpiry });
@@ -115,8 +114,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 export async function login(username: string, password: string): Promise<LoginResponse> {
-  const result = await request<LoginResponse>("/api/auth/login", {
-    method: "POST",
+  const result = await request<LoginResponse>('/api/auth/login', {
+    method: 'POST',
     body: { username, password },
     auth: false,
   });
@@ -125,19 +124,19 @@ export async function login(username: string, password: string): Promise<LoginRe
 }
 
 export function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
-  return request<MeResponse>("/api/auth/me", { signal });
+  return request<MeResponse>('/api/auth/me', { signal });
 }
 
 export async function logout(): Promise<void> {
-  await request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+  await request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
 }
 
 export function fetchStatus(signal?: AbortSignal): Promise<StatusResponse> {
-  return request<StatusResponse>("/api/status", { signal });
+  return request<StatusResponse>('/api/status', { signal });
 }
 
 export function fetchDevices(signal?: AbortSignal): Promise<DevicesResponse> {
-  return request<DevicesResponse>("/api/devices", { signal });
+  return request<DevicesResponse>('/api/devices', { signal });
 }
 
 export function fetchQueue(
@@ -145,9 +144,9 @@ export function fetchQueue(
   signal?: AbortSignal,
 ): Promise<QueueResponse> {
   const params = new URLSearchParams();
-  if (options.limit) params.set("limit", String(options.limit));
-  if (options.beforeId) params.set("before_id", String(options.beforeId));
-  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.beforeId) params.set('before_id', String(options.beforeId));
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
   return request<QueueResponse>(`/api/queue${suffix}`, { signal });
 }
 
@@ -160,31 +159,31 @@ export function fetchAudit(
   signal?: AbortSignal,
 ): Promise<AuditResponse> {
   const params = new URLSearchParams();
-  if (options.limit) params.set("limit", String(options.limit));
-  if (options.beforeId) params.set("before_id", String(options.beforeId));
-  if (options.action) params.set("action", options.action);
-  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.beforeId) params.set('before_id', String(options.beforeId));
+  if (options.action) params.set('action', options.action);
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
   return request<AuditResponse>(`/api/audit${suffix}`, { signal });
 }
 
 export function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {
-  return request<SettingsResponse>("/api/settings", { signal });
+  return request<SettingsResponse>('/api/settings', { signal });
 }
 
 export function updateSettings(settings: SettingsResponse): Promise<SettingsResponse> {
-  return request<SettingsResponse>("/api/settings", { method: "POST", body: settings });
+  return request<SettingsResponse>('/api/settings', { method: 'POST', body: settings });
 }
 
 /** Base URL for a future necto/1 WebSocket connection, using the same host as the API. */
 export function websocketURL(): string {
   if (API_BASE) {
     const url = new URL(API_BASE, window.location.href);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.pathname = "/ws/v1";
-    url.search = "";
-    url.hash = "";
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.pathname = '/ws/v1';
+    url.search = '';
+    url.hash = '';
     return url.toString();
   }
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${window.location.host}/ws/v1`;
 }

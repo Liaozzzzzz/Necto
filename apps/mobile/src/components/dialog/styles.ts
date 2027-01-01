@@ -1,5 +1,5 @@
-import {layout, radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { layout, radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   backdrop: {
@@ -20,7 +20,7 @@ const styles = createThemedStyleSheet(() => ({
     color: C.ink,
     marginBottom: 6,
   },
-  body: {...typeScale.body, color: C.muted, marginBottom: 8},
+  body: { ...typeScale.body, color: C.muted, marginBottom: 8 },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',

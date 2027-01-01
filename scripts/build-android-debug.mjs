@@ -62,7 +62,11 @@ function detectLanIPv4() {
     const finish = (value) => {
       if (settled) return;
       settled = true;
-      try { socket.close(); } catch { /* already closed */ }
+      try {
+        socket.close();
+      } catch {
+        /* already closed */
+      }
       resolve(value);
     };
     socket.once('error', () => finish(''));
@@ -167,11 +171,18 @@ async function main() {
   const SHA = crypto.createHash('sha256').update(fs.readFileSync(DEST)).digest('hex');
   const SUMS = path.join(OUT_DIR, 'SHA256SUMS');
   const kept = fs.existsSync(SUMS)
-    ? fs.readFileSync(SUMS, 'utf8').split(/\r?\n/).filter((line) => line.trim() && line.split(/\s+/)[1] !== NAME)
+    ? fs
+        .readFileSync(SUMS, 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => line.trim() && line.split(/\s+/)[1] !== NAME)
     : [];
   kept.push(`${SHA}  ${NAME}`);
   fs.writeFileSync(SUMS, `${kept.join('\n')}\n`);
-  try { fs.chmodSync(SUMS, 0o644); } catch { /* best effort on Windows */ }
+  try {
+    fs.chmodSync(SUMS, 0o644);
+  } catch {
+    /* best effort on Windows */
+  }
 
   console.log(`    -> ${DEST}`);
   console.log(`    Metro: ${HOST}`);

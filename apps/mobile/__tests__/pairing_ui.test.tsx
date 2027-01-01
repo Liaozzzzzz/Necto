@@ -1,19 +1,17 @@
 import React from 'react';
-import ReactTestRenderer, {act} from 'react-test-renderer';
-import {encodePairingURI} from '@necto/core-ts';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { encodePairingURI } from '@necto/core-ts';
 import Layout from '@/Layout';
-import {ServerSection} from '@/pages/settings/ServerSettings';
+import { ServerSection } from '@/pages/settings/ServerSettings';
 import OnboardingPage from '@/pages/onboarding';
-import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
+import type { LanDeviceInfo, RuntimeSnapshot } from '@/services/runtime';
 
 const mockCreatePairingInvitation = jest.fn(async () => ({
   uri: 'necto://pair?group=0123456789abcdef0123456789abcdef&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&d=0123456789abcdef0123456789abcdef&e=1&x=123&exp=9999999999999',
   expiresAtMs: Date.now() + 300_000,
 }));
 const mockCancelPairingInvitation = jest.fn();
-const mockScanLanDevices = jest.fn(
-  async (..._args: unknown[]): Promise<LanDeviceInfo[]> => [],
-);
+const mockScanLanDevices = jest.fn(async (..._args: unknown[]): Promise<LanDeviceInfo[]> => []);
 const mockPair = jest.fn();
 const mockPairLanDiscovered = jest.fn(async (..._args: unknown[]) => undefined);
 const mockScanQrCode = jest.fn(async () => null as string | null);
@@ -60,7 +58,7 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
 
 function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
@@ -68,15 +66,13 @@ function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
 }
 
 async function flush(): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 test('the phone inviter shows the SAS dialog, then closes the code and reports success', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <ServerSection snapshot={snapshot()} onBack={() => undefined} />,
-    );
+    renderer = ReactTestRenderer.create(<ServerSection snapshot={snapshot()} onBack={() => undefined} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -94,16 +90,12 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
     pairingInviteExpiresAtMs: Date.now() + 300_000,
   });
   await act(async () => {
-    renderer!.update(
-      <ServerSection snapshot={pending} onBack={() => undefined} />,
-    );
+    renderer!.update(<ServerSection snapshot={pending} onBack={() => undefined} />);
   });
   expect(JSON.stringify(renderer.toJSON())).toContain('请核对新设备的验证码');
   expect(JSON.stringify(renderer.toJSON())).toContain('123456');
   expect(JSON.stringify(renderer.toJSON())).toContain('新手机');
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    '新设备「新手机」正在配对',
-  );
+  expect(JSON.stringify(renderer.toJSON())).toContain('新设备「新手机」正在配对');
   expect(JSON.stringify(renderer.toJSON())).toContain('新设备 新手机 请求加入');
 
   // "确认" only acknowledges the SAS locally (like the desktop); it does not
@@ -111,9 +103,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
   await act(async () => {
     button(renderer!, '确认').props.onPress();
   });
-  expect(JSON.stringify(renderer.toJSON())).not.toContain(
-    '请核对新设备的验证码',
-  );
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('请核对新设备的验证码');
   expect(JSON.stringify(renderer.toJSON())).toContain('查看验证码');
 
   await act(async () => {
@@ -149,9 +139,7 @@ test('the phone inviter shows the SAS dialog, then closes the code and reports s
 test('closing the pairing code cancels the runtime invitation', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <ServerSection snapshot={snapshot()} onBack={() => undefined} />,
-    );
+    renderer = ReactTestRenderer.create(<ServerSection snapshot={snapshot()} onBack={() => undefined} />);
   });
   if (!renderer) throw new Error('renderer was not created');
   mockCancelPairingInvitation.mockClear();
@@ -189,11 +177,9 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
   });
   if (!renderer) throw new Error('renderer was not created');
 
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    '配对成功。正在开始同步。',
-  );
+  expect(JSON.stringify(renderer.toJSON())).toContain('配对成功。正在开始同步。');
   const close = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '关闭提示' &&
       typeof node.props.onPress === 'function',
@@ -202,9 +188,7 @@ test('the connected shell shows a pairing outcome toast that can be dismissed', 
   await act(async () => {
     close.props.onPress();
   });
-  expect(JSON.stringify(renderer.toJSON())).not.toContain(
-    '配对成功。正在开始同步。',
-  );
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('配对成功。正在开始同步。');
 
   await act(async () => {
     renderer?.unmount();
@@ -226,11 +210,7 @@ test('the unpaired pairing page lists LAN devices and pairs without pre-creating
   mockPairLanDiscovered.mockClear();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <OnboardingPage
-        snapshot={snapshot({phase: 'unpaired', paired: false})}
-      />,
-    );
+    renderer = ReactTestRenderer.create(<OnboardingPage snapshot={snapshot({ phase: 'unpaired', paired: false })} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -246,7 +226,7 @@ test('the unpaired pairing page lists LAN devices and pairs without pre-creating
   expect(mockScanLanDevices).toHaveBeenCalledWith(1800);
 
   const pairButton = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       typeof node.props.accessibilityLabel === 'string' &&
       node.props.accessibilityLabel.startsWith('与局域网设备 ') &&
@@ -299,10 +279,7 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
   mockPair.mockImplementation(
     async (
       _uri: string,
-      confirmSAS: (
-        sas: string,
-        peer: {deviceId: Uint8Array; name?: string},
-      ) => Promise<boolean>,
+      confirmSAS: (sas: string, peer: { deviceId: Uint8Array; name?: string }) => Promise<boolean>,
     ) => {
       await confirmSAS('123456', {
         deviceId: new Uint8Array(16).fill(9),
@@ -320,11 +297,7 @@ test('a valid scanned pairing code starts pairing and is labelled as joining', a
 
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <OnboardingPage
-        snapshot={snapshot({phase: 'unpaired', paired: false})}
-      />,
-    );
+    renderer = ReactTestRenderer.create(<OnboardingPage snapshot={snapshot({ phase: 'unpaired', paired: false })} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');

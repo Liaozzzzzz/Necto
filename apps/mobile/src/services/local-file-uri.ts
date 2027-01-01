@@ -1,4 +1,4 @@
-import {nectoNative} from '@/services/native';
+import { nectoNative } from '@/services/native';
 
 const URI_SCHEME = /^(?:content|file|data):/i;
 
@@ -8,9 +8,7 @@ const URI_SCHEME = /^(?:content|file|data):/i;
  * native module resolves scoped-storage paths first. Absolute paths remain a
  * safe fallback for platforms where the file is directly accessible.
  */
-export async function resolveLocalFileUri(
-  path: string,
-): Promise<string | null> {
+export async function resolveLocalFileUri(path: string): Promise<string | null> {
   const target = path.trim();
   if (!target) return null;
   if (URI_SCHEME.test(target)) return target;

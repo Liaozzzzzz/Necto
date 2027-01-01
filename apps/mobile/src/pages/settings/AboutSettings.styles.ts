@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   aboutFooter: {
@@ -14,6 +13,6 @@ const styles = createThemedStyleSheet(() => ({
     letterSpacing: 2.2,
     color: C.ink,
   },
-  aboutTagline: {fontSize: 12, color: C.faint, marginTop: 2},
+  aboutTagline: { fontSize: 12, color: C.faint, marginTop: 2 },
 }));
 export default styles;

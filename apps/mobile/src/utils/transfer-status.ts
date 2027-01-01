@@ -1,18 +1,11 @@
-import {C} from '@/constants/theme';
-import {
-  deliveryStateFromReason,
-  type HistoryEntry,
-} from '@/services/serialization';
+import { C } from '@/constants/theme';
+import { deliveryStateFromReason, type HistoryEntry } from '@/services/serialization';
 
 type TransferStatus = NonNullable<HistoryEntry['deliveryState']>;
 type Translate = (key: string) => string;
 
 /** Shared labels for outgoing clipboard and file delivery records. */
-export function transferStatusLabel(
-  t: Translate,
-  state: TransferStatus | undefined,
-  reason?: string,
-): string {
+export function transferStatusLabel(t: Translate, state: TransferStatus | undefined, reason?: string): string {
   if (!state) return '';
   switch (deliveryStateFromReason(state, reason) ?? state) {
     case 'pending':
@@ -57,10 +50,7 @@ export function transferStatusColor(state: TransferStatus | undefined): string {
 }
 
 /** Labels for the receiver side. The receiver has one file state, not counts. */
-export function transferReceiveStatusLabel(
-  t: Translate,
-  state: HistoryEntry['receiveState'],
-): string {
+export function transferReceiveStatusLabel(t: Translate, state: HistoryEntry['receiveState']): string {
   switch (state) {
     case 'received':
       return t('pages-history:components.content-detail.index.received');
@@ -82,10 +72,7 @@ export function transferReceiveStatusColor(state: HistoryEntry['receiveState']):
   return C.gold;
 }
 
-export function deliveryReasonText(
-  t: (key: string) => string,
-  reason?: string,
-): string {
+export function deliveryReasonText(t: (key: string) => string, reason?: string): string {
   if (reason?.startsWith('sender_cancelled')) {
     return t('pages-history:components.content-detail.index.sender-cancelled-reason');
   }
@@ -108,7 +95,9 @@ export function deliveryReasonText(
     return t('pages-history:components.content-detail.index.delivery-expired');
   }
   if (reason?.startsWith('receive_disabled')) {
-    return t('pages-history:components.content-detail.index.the-receiver-has-turned-off-receiving-for-this-content-type');
+    return t(
+      'pages-history:components.content-detail.index.the-receiver-has-turned-off-receiving-for-this-content-type',
+    );
   }
   if (reason?.startsWith('send_disabled')) {
     return t('pages-history:components.content-detail.index.this-device-has-turned-off-sending-for-this-content-type');

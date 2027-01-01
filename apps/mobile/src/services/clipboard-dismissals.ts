@@ -23,9 +23,7 @@ function parseSignatures(raw: string | null): string[] {
 
 export async function loadDismissedClipboardSignatures(): Promise<Set<string>> {
   try {
-    return new Set(
-      parseSignatures(await AsyncStorage.getItem(DISMISSED_CLIPBOARD_KEY)),
-    );
+    return new Set(parseSignatures(await AsyncStorage.getItem(DISMISSED_CLIPBOARD_KEY)));
   } catch {
     return new Set();
   }
@@ -40,13 +38,8 @@ export function rememberDismissedClipboard(signature: string): Promise<void> {
   const task = writeQueue
     .catch(() => undefined)
     .then(async () => {
-      const current = parseSignatures(
-        await AsyncStorage.getItem(DISMISSED_CLIPBOARD_KEY),
-      );
-      const next = [
-        signature,
-        ...current.filter(item => item !== signature),
-      ].slice(0, DISMISSED_CLIPBOARD_LIMIT);
+      const current = parseSignatures(await AsyncStorage.getItem(DISMISSED_CLIPBOARD_KEY));
+      const next = [signature, ...current.filter((item) => item !== signature)].slice(0, DISMISSED_CLIPBOARD_LIMIT);
       await AsyncStorage.setItem(DISMISSED_CLIPBOARD_KEY, JSON.stringify(next));
     });
   writeQueue = task.catch(() => undefined);

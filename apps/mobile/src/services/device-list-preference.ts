@@ -1,4 +1,4 @@
-import {useEffect, useSyncExternalStore} from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEY = 'necto.hideOffline.mobile';
@@ -50,10 +50,7 @@ export async function setHideOfflinePreference(next: boolean): Promise<void> {
  * Settings → Sync & LAN. A tiny external store keeps the tab list and the
  * settings switch consistent without extra context wiring.
  */
-export function useHideOfflinePreference(): [
-  boolean,
-  (next: boolean) => void,
-] {
+export function useHideOfflinePreference(): [boolean, (next: boolean) => void] {
   useEffect(() => {
     void loadHideOfflinePreference();
   }, []);

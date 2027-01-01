@@ -1,9 +1,5 @@
-import {NativeModules} from 'react-native';
-import {
-  nativeQuicBridge,
-  type NativeQuicBridgeModule,
-  type QuicBridgePort,
-} from '@necto/core-ts';
+import { NativeModules } from 'react-native';
+import { nativeQuicBridge, type NativeQuicBridgeModule, type QuicBridgePort } from '@necto/core-ts';
 import { t } from '@/i18n';
 
 export interface ClipboardRead {
@@ -69,11 +65,14 @@ export interface NectoNativeModule {
   /** Bounded read used by large-file streaming; absent in older builds. */
   readSharedFileChunk?(id: string, offset: number, length: number): Promise<string>;
   /** Native BLAKE3 of the shared plaintext, without copying it through JS. */
-  hashSharedFile?(id: string): Promise<{contentId: string; size: number}>;
+  hashSharedFile?(id: string): Promise<{ contentId: string; size: number }>;
   /** Native Go-core FastCDC + convergent chunk sealing; absent in older builds. */
   prepareSharedFile?(
-    id: string, fileKeyBase64: string, contentIdBase64: string, transferIDBase64: string,
-  ): Promise<{handle: number; size: number}>;
+    id: string,
+    fileKeyBase64: string,
+    contentIdBase64: string,
+    transferIDBase64: string,
+  ): Promise<{ handle: number; size: number }>;
   nextPreparedFileFrame?(handle: number): Promise<string | null>;
   finishPreparedFile?(handle: number, name: string, mime: string, epoch: number, createdAtMs: number): Promise<string>;
   closePreparedFile?(handle: number): Promise<void>;
@@ -89,7 +88,7 @@ export interface NectoNativeModule {
     createdAtMs: number,
   ): Promise<string>;
   /** Lock-free progress for an upload running inside QuicBridge. */
-  preparedFileUploadProgress?(handle: number): Promise<{chunkCount: number; uploadedBytes: number}>;
+  preparedFileUploadProgress?(handle: number): Promise<{ chunkCount: number; uploadedBytes: number }>;
   deleteSharedFile(id: string): Promise<void>;
   startService(): Promise<boolean>;
   stopService(): Promise<boolean>;

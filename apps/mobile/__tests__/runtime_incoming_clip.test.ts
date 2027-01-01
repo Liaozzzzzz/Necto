@@ -1,7 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ClipKind, ItemStateOp, encodeBase64, generateIdentity,
-  type DeviceClipRecord, type DeviceFileProgress, type DeviceFileRecord, type ItemState,
+  ClipKind,
+  ItemStateOp,
+  encodeBase64,
+  generateIdentity,
+  type DeviceClipRecord,
+  type DeviceFileProgress,
+  type DeviceFileRecord,
+  type ItemState,
 } from '@necto/core-ts';
 
 jest.mock('@/services/native', () => ({
@@ -16,8 +22,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   writeClipboard: jest.Mock;
@@ -42,10 +48,7 @@ function incoming(overrides: Partial<DeviceClipRecord> = {}): DeviceClipRecord {
   };
 }
 
-async function handle(
-  runtime: MobileRuntime,
-  record: DeviceClipRecord,
-): Promise<void> {
+async function handle(runtime: MobileRuntime, record: DeviceClipRecord): Promise<void> {
   await (
     runtime as unknown as {
       handleIncomingClip(record: DeviceClipRecord): Promise<void>;
@@ -100,7 +103,7 @@ test('a sensitive rich clip keeps its payload for later copying without being ap
 
 test('non-sensitive incoming text still writes the system clipboard', async () => {
   const runtime = new MobileRuntime();
-  await handle(runtime, incoming({text: 'normal text', sensitive: false, createdAtMs: Date.now()}));
+  await handle(runtime, incoming({ text: 'normal text', sensitive: false, createdAtMs: Date.now() }));
 
   expect(native.writeClipboard).toHaveBeenCalledWith('normal text');
   expect(runtime.getSnapshot().history[0]).toMatchObject({
@@ -114,15 +117,20 @@ test('a received rich clip stays in history when Android rejects the clipboard w
   native.writeClipboardRich.mockRejectedValueOnce(new Error('clipboard denied'));
   const html = new TextEncoder().encode('<b>received over LAN</b>');
 
-  await expect(handle(runtime, incoming({
-    kind: ClipKind.HTML,
-    text: '',
-    inline: html,
-    preview: 'received over LAN',
-    mime: 'text/html',
-    sensitive: false,
-    createdAtMs: Date.now(),
-  }))).resolves.toBeUndefined();
+  await expect(
+    handle(
+      runtime,
+      incoming({
+        kind: ClipKind.HTML,
+        text: '',
+        inline: html,
+        preview: 'received over LAN',
+        mime: 'text/html',
+        sensitive: false,
+        createdAtMs: Date.now(),
+      }),
+    ),
+  ).resolves.toBeUndefined();
 
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'in',
@@ -138,14 +146,30 @@ test('the same origin through two groups keeps one visible item and unions group
   const runtime = new MobileRuntime();
   const originId = new Uint8Array(16).fill(4);
   const contentId = new Uint8Array(32).fill(9);
-  await handle(runtime, incoming({
-    eventId: new Uint8Array(16).fill(1), originId, groupId: new Uint8Array(16).fill(5),
-    contentId, text: 'one logical item', sensitive: false, createdAtMs: Date.now(),
-  }));
-  await handle(runtime, incoming({
-    eventId: new Uint8Array(16).fill(8), originId, groupId: new Uint8Array(16).fill(6),
-    contentId, text: 'one logical item', sensitive: false, createdAtMs: Date.now(),
-  }));
+  await handle(
+    runtime,
+    incoming({
+      eventId: new Uint8Array(16).fill(1),
+      originId,
+      groupId: new Uint8Array(16).fill(5),
+      contentId,
+      text: 'one logical item',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
+  await handle(
+    runtime,
+    incoming({
+      eventId: new Uint8Array(16).fill(8),
+      originId,
+      groupId: new Uint8Array(16).fill(6),
+      contentId,
+      text: 'one logical item',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
 
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(native.writeClipboard).toHaveBeenCalledTimes(1);
@@ -157,44 +181,77 @@ test('ItemState is pending until its group arrives, then uses LWW and records ac
   const origin = new Uint8Array(16).fill(2);
   const originId = new Uint8Array(16).fill(4);
   const contentId = new Uint8Array(32).fill(9);
-  await handle(runtime, incoming({
-    eventId: new Uint8Array(16).fill(1), origin, originId, groupId: new Uint8Array(16).fill(5),
-    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
-  }));
+  await handle(
+    runtime,
+    incoming({
+      eventId: new Uint8Array(16).fill(1),
+      origin,
+      originId,
+      groupId: new Uint8Array(16).fill(5),
+      contentId,
+      text: 'stateful item',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
   const remote = async (state: ItemState, groupId: Uint8Array): Promise<void> => {
-    await (runtime as unknown as {
-      handleRemoteItemState(state: ItemState, context: {groupId: Uint8Array; sender: Uint8Array}): Promise<void>;
-    }).handleRemoteItemState(state, {groupId, sender: origin});
+    await (
+      runtime as unknown as {
+        handleRemoteItemState(state: ItemState, context: { groupId: Uint8Array; sender: Uint8Array }): Promise<void>;
+      }
+    ).handleRemoteItemState(state, { groupId, sender: origin });
   };
   const g6 = new Uint8Array(16).fill(6);
   const pin: ItemState = {
-    originId, originDevice: origin, op: 0, lamport: 2, actor: origin,
+    originId,
+    originDevice: origin,
+    op: 0,
+    lamport: 2,
+    actor: origin,
     actionId: new Uint8Array(16).fill(0xaa),
   };
   await remote(pin, g6);
   expect(runtime.getSnapshot().history[0].pinned).toBeFalsy();
-  await handle(runtime, incoming({
-    eventId: new Uint8Array(16).fill(8), origin, originId, groupId: g6,
-    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
-  }));
+  await handle(
+    runtime,
+    incoming({
+      eventId: new Uint8Array(16).fill(8),
+      origin,
+      originId,
+      groupId: g6,
+      contentId,
+      text: 'stateful item',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
   expect(runtime.getSnapshot().history[0].pinned).toBe(true);
   expect(runtime.getSnapshot().history[0].groupIds).toEqual(['05'.repeat(16), '06'.repeat(16)]);
 
-  await remote({...pin, op: 1, lamport: 1, actionId: new Uint8Array(16).fill(0xbb)}, g6);
+  await remote({ ...pin, op: 1, lamport: 1, actionId: new Uint8Array(16).fill(0xbb) }, g6);
   expect(runtime.getSnapshot().history[0].pinned).toBe(true);
-  await remote({...pin, lamport: 2}, g6);
+  await remote({ ...pin, lamport: 2 }, g6);
   expect(runtime.getSnapshot().history).toHaveLength(1);
 
   const resend = jest.spyOn(
-    runtime as unknown as {resendCurrentItemStateToGroup: (...args: unknown[]) => Promise<void>},
+    runtime as unknown as { resendCurrentItemStateToGroup: (...args: unknown[]) => Promise<void> },
     'resendCurrentItemStateToGroup',
   );
   const g7 = new Uint8Array(16).fill(7);
-  await handle(runtime, incoming({
-    eventId: new Uint8Array(16).fill(9), origin, originId, groupId: g7,
-    contentId, text: 'stateful item', sensitive: false, createdAtMs: Date.now(),
-  }));
-  expect(resend).toHaveBeenCalledWith(expect.objectContaining({pinned: true}), '07'.repeat(16));
+  await handle(
+    runtime,
+    incoming({
+      eventId: new Uint8Array(16).fill(9),
+      origin,
+      originId,
+      groupId: g7,
+      contentId,
+      text: 'stateful item',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
+  expect(resend).toHaveBeenCalledWith(expect.objectContaining({ pinned: true }), '07'.repeat(16));
 });
 
 test('a repeated sensitive event does not add a duplicate history row', async () => {
@@ -213,53 +270,88 @@ test('ItemState targets a received item group by its canonical hex id and can re
   const groupIdBytes = new Uint8Array(16).fill(0x51);
   const groupId = encodeBase64(groupIdBytes);
   const group = {
-    id: groupId, kind: 'shared' as const,
+    id: groupId,
+    kind: 'shared' as const,
     binding: {
-      url: 'wss://nas.example/ws/v1', deviceId: encodeBase64(identity.deviceId),
-      ed25519Public: encodeBase64(identity.ed25519Public), groupId,
+      url: 'wss://nas.example/ws/v1',
+      deviceId: encodeBase64(identity.deviceId),
+      ed25519Public: encodeBase64(identity.ed25519Public),
+      groupId,
     },
     state: {
-      nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [],
+      nextSeq: 1,
+      keys: [],
+      seenMessageIds: [],
+      seenEventIds: [],
+      peers: [],
     },
   };
   const internal = runtime as unknown as {
     identity: unknown;
     groups: unknown[];
     primaryGroupId: string | null;
-    session: {sendItemState: jest.Mock; devices(): unknown[]};
+    session: { sendItemState: jest.Mock; devices(): unknown[] };
     sendItemStateToGroup: jest.Mock;
     resendCurrentItemStateToGroup(
-      state: {originDevice: string; originId: string; pinLamport: number; pinAction: string;
-        pinned: boolean; pinActor: string; groups: string[]},
+      state: {
+        originDevice: string;
+        originId: string;
+        pinLamport: number;
+        pinAction: string;
+        pinned: boolean;
+        pinActor: string;
+        groups: string[];
+      },
       groupId: string,
     ): Promise<void>;
   };
   internal.identity = identity;
   internal.groups = [group];
   internal.primaryGroupId = groupId;
-  internal.session = {sendItemState: jest.fn(async () => undefined), devices: () => []};
+  internal.session = { sendItemState: jest.fn(async () => undefined), devices: () => [] };
   internal.sendItemStateToGroup = jest.fn(async () => true);
-  await handle(runtime, incoming({
-    origin: identity.deviceId, groupId: groupIdBytes,
-    originId: new Uint8Array(16).fill(0x52), contentId: new Uint8Array(32).fill(0x53),
-    text: 'address this item by group', sensitive: false, createdAtMs: Date.now(),
-  }));
+  await handle(
+    runtime,
+    incoming({
+      origin: identity.deviceId,
+      groupId: groupIdBytes,
+      originId: new Uint8Array(16).fill(0x52),
+      contentId: new Uint8Array(32).fill(0x53),
+      text: 'address this item by group',
+      sensitive: false,
+      createdAtMs: Date.now(),
+    }),
+  );
   const flushed = jest.fn(async () => true);
   internal.sendItemStateToGroup = flushed;
-  const synced = await (runtime as unknown as {
-    broadcastItemState(entry: unknown, op: number): Promise<boolean>;
-  }).broadcastItemState(runtime.getSnapshot().history[0], ItemStateOp.Pin);
+  const synced = await (
+    runtime as unknown as {
+      broadcastItemState(entry: unknown, op: number): Promise<boolean>;
+    }
+  ).broadcastItemState(runtime.getSnapshot().history[0], ItemStateOp.Pin);
   expect(synced).toBe(true);
   expect(flushed).toHaveBeenCalledWith(
-    expect.objectContaining({id: groupId}),
-    expect.objectContaining({op: ItemStateOp.Pin, originId: new Uint8Array(16).fill(0x52)}),
+    expect.objectContaining({ id: groupId }),
+    expect.objectContaining({ op: ItemStateOp.Pin, originId: new Uint8Array(16).fill(0x52) }),
   );
-  const state = Object.values((runtime as unknown as {
-    itemStates: Record<string, {
-      groups: string[]; originDevice: string; originId: string; pinned: boolean;
-      pinLamport: number; pinActor: string; pinAction: string;
-    }>;
-  }).itemStates)[0];
+  const state = Object.values(
+    (
+      runtime as unknown as {
+        itemStates: Record<
+          string,
+          {
+            groups: string[];
+            originDevice: string;
+            originId: string;
+            pinned: boolean;
+            pinLamport: number;
+            pinActor: string;
+            pinAction: string;
+          }
+        >;
+      }
+    ).itemStates,
+  )[0];
   expect(state.groups).toEqual(['51'.repeat(16)]);
 
   internal.sendItemStateToGroup = jest.fn(async () => true);
@@ -277,8 +369,16 @@ test('the same file item through two groups is saved once and unions groups', as
   const contentId = new Uint8Array(32).fill(9);
   const data = new TextEncoder().encode('file bytes');
   const record = (transfer: number, group: number): DeviceFileRecord => ({
-    transferId: new Uint8Array(16).fill(transfer), sender, name: 'a.bin', mime: 'application/octet-stream',
-    size: data.length, blobId: contentId, data, originId, contentId, groupId: new Uint8Array(16).fill(group),
+    transferId: new Uint8Array(16).fill(transfer),
+    sender,
+    name: 'a.bin',
+    mime: 'application/octet-stream',
+    size: data.length,
+    blobId: contentId,
+    data,
+    originId,
+    contentId,
+    groupId: new Uint8Array(16).fill(group),
   });
   await internal.handleIncomingFile(record(1, 5));
   await internal.handleIncomingFile(record(2, 6));
@@ -336,9 +436,7 @@ test('a native-staged incoming file is saved by path without base64', async () =
   const internal = runtime as unknown as {
     handleIncomingFile(record: DeviceFileRecord): Promise<void>;
   };
-  native.saveReceivedFileFromPath.mockResolvedValueOnce(
-    'Downloads/Necto/native-staged.mp4',
-  );
+  native.saveReceivedFileFromPath.mockResolvedValueOnce('Downloads/Necto/native-staged.mp4');
   const sender = new Uint8Array(16).fill(2);
   const record: DeviceFileRecord = {
     transferId: new Uint8Array(16).fill(7),
@@ -379,34 +477,62 @@ test('a manual decline updates the ledger-backed incoming row instead of duplica
   const sender = new Uint8Array(16).fill(7);
   const originId = new Uint8Array(16).fill(4);
   const chunkRef = {
-    offset: 0, len: 1000, chunkId: new Uint8Array(32).fill(9),
-    plainLen: 1000, cid: new Uint8Array(32).fill(10),
+    offset: 0,
+    len: 1000,
+    chunkId: new Uint8Array(32).fill(9),
+    plainLen: 1000,
+    cid: new Uint8Array(32).fill(10),
   };
   await internal.persistIncomingFilePlan({
     offer: {
-      transferId, name: 'declined.mp4', size: 1000,
-      manifestDigest: new Uint8Array(32).fill(1), chunkCount: 1, chunks: [chunkRef],
-      compress: 0, mode: 0, keepSeed: false, ttlMs: 0,
-      originId, contentId: new Uint8Array(32).fill(5),
+      transferId,
+      name: 'declined.mp4',
+      size: 1000,
+      manifestDigest: new Uint8Array(32).fill(1),
+      chunkCount: 1,
+      chunks: [chunkRef],
+      compress: 0,
+      mode: 0,
+      keepSeed: false,
+      ttlMs: 0,
+      originId,
+      contentId: new Uint8Array(32).fill(5),
     },
     manifest: {
-      version: 1, name: 'declined.mp4', size: 1000, chunker: 0, epoch: 1,
-      chunks: [chunkRef], createdAtMs: 1000, compress: 0,
+      version: 1,
+      name: 'declined.mp4',
+      size: 1000,
+      chunker: 0,
+      epoch: 1,
+      chunks: [chunkRef],
+      createdAtMs: 1000,
+      compress: 0,
     },
-    transferId, groupId: new Uint8Array(16).fill(8), sender,
+    transferId,
+    groupId: new Uint8Array(16).fill(8),
+    sender,
   });
   const base: DeviceFileProgress = {
-    transferId, sender, groupId: new Uint8Array(16).fill(8), name: 'declined.mp4',
-    mime: 'video/mp4', size: 1000, receivedBytes: 420, receivedChunks: 1,
-    chunkCount: 1, phase: 'receiving', originId, contentId: new Uint8Array(32).fill(5),
+    transferId,
+    sender,
+    groupId: new Uint8Array(16).fill(8),
+    name: 'declined.mp4',
+    mime: 'video/mp4',
+    size: 1000,
+    receivedBytes: 420,
+    receivedChunks: 1,
+    chunkCount: 1,
+    phase: 'receiving',
+    originId,
+    contentId: new Uint8Array(32).fill(5),
   };
   internal.handleIncomingFileProgress(base);
-  internal.handleIncomingFileProgress({...base, phase: 'failed', reason: 'declined'});
+  internal.handleIncomingFileProgress({ ...base, phase: 'failed', reason: 'declined' });
   // Let the durable terminal write + projection refresh finish.
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 10));
 
   const snapshot = runtime.getSnapshot();
-  const rows = snapshot.history.filter(entry => entry.kind === 'file');
+  const rows = snapshot.history.filter((entry) => entry.kind === 'file');
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     id: '04'.repeat(16),
@@ -415,7 +541,9 @@ test('a manual decline updates the ledger-backed incoming row instead of duplica
     receiveReason: 'declined',
   });
   expect(snapshot.fileTransfers?.[0]).toMatchObject({
-    direction: 'in', receiveState: 'declined', receiveReason: 'declined',
+    direction: 'in',
+    receiveState: 'declined',
+    receiveReason: 'declined',
   });
 });
 

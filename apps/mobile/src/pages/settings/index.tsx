@@ -1,30 +1,21 @@
-import {useAppPreferences} from '@/preferences';
+import { useAppPreferences } from '@/preferences';
 import React from 'react';
-import {
-  useNavigation,
-  type CompositeNavigationProp,
-} from '@react-navigation/native';
-import type {BottomTabNavigationProp} from '@react-navigation/bottom-tabs';
-import type {
-  NativeStackNavigationProp,
-  NativeStackScreenProps,
-} from '@react-navigation/native-stack';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {AboutSection} from '@/pages/settings/AboutSettings';
-import {AppearanceSection} from '@/pages/settings/AppearanceSettings';
-import {BatterySection} from '@/pages/settings/BatterySettings';
-import {DeviceSection} from '@/pages/settings/DeviceSettings';
-import {LimitsSection} from '@/pages/settings/LimitSettings';
-import {NotificationsSection} from '@/pages/settings/NotificationSettings';
-import {PermissionSection} from '@/pages/settings/PermissionSettings';
-import {ServerSection} from '@/pages/settings/ServerSettings';
-import {
-  SettingsMenu,
-  type SettingsSectionKey,
-} from '@/pages/settings/SettingsMenu';
-import {SyncSection} from '@/pages/settings/SyncSettings';
-import {useConnectedSnapshot} from '@/connected-context';
-import type {MainTabParamList, RootStackParamList} from '@/types';
+import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { AboutSection } from '@/pages/settings/AboutSettings';
+import { AppearanceSection } from '@/pages/settings/AppearanceSettings';
+import { BatterySection } from '@/pages/settings/BatterySettings';
+import { DeviceSection } from '@/pages/settings/DeviceSettings';
+import { LimitsSection } from '@/pages/settings/LimitSettings';
+import { NotificationsSection } from '@/pages/settings/NotificationSettings';
+import { PermissionSection } from '@/pages/settings/PermissionSettings';
+import { ServerSection } from '@/pages/settings/ServerSettings';
+import { SettingsMenu, type SettingsSectionKey } from '@/pages/settings/SettingsMenu';
+import { SyncSection } from '@/pages/settings/SyncSettings';
+import { useConnectedSnapshot } from '@/connected-context';
+import type { MainTabParamList, RootStackParamList } from '@/types';
 
 import '@/i18n';
 import { useTranslation } from 'react-i18next';
@@ -39,33 +30,17 @@ export function SettingsPage() {
   const snapshot = useConnectedSnapshot();
   const navigation = useNavigation<SettingsNavigationProp>();
 
-  return (
-    <SettingsMenu
-      snapshot={snapshot}
-      onOpen={section => navigation.navigate('SettingsSection', {section})}
-    />
-  );
+  return <SettingsMenu snapshot={snapshot} onOpen={(section) => navigation.navigate('SettingsSection', { section })} />;
 }
 
-function renderSection(
-  section: SettingsSectionKey,
-  snapshot: RuntimeSnapshot,
-  onBack: () => void,
-  backLabel?: string,
-) {
+function renderSection(section: SettingsSectionKey, snapshot: RuntimeSnapshot, onBack: () => void, backLabel?: string) {
   switch (section) {
     case 'device':
       return <DeviceSection snapshot={snapshot} onBack={onBack} />;
     case 'sync':
       return <SyncSection snapshot={snapshot} onBack={onBack} />;
     case 'server':
-      return (
-        <ServerSection
-          snapshot={snapshot}
-          onBack={onBack}
-          backLabel={backLabel}
-        />
-      );
+      return <ServerSection snapshot={snapshot} onBack={onBack} backLabel={backLabel} />;
     case 'permissions':
       return <PermissionSection snapshot={snapshot} onBack={onBack} />;
     case 'limits':

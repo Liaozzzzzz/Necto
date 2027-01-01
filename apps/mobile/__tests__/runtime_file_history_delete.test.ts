@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {MemoryTransferLedger, encodeBase64, generateIdentity} from '@necto/core-ts';
-import {toHex} from '@/services/serialization';
+import { MemoryTransferLedger, encodeBase64, generateIdentity } from '@necto/core-ts';
+import { toHex } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -18,8 +18,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {MobileRuntime} from '@/services/runtime';
-import {nectoNative} from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
+import { nectoNative } from '@/services/native';
 
 type InternalRuntime = {
   identity: ReturnType<typeof generateIdentity>;
@@ -41,7 +41,7 @@ function setup(): {
   const internal = runtime as unknown as InternalRuntime;
   internal.identity = generateIdentity();
   internal.transferLedger = new MemoryTransferLedger();
-  return {runtime, internal, ledger: internal.transferLedger};
+  return { runtime, internal, ledger: internal.transferLedger };
 }
 
 async function seedFile(
@@ -70,7 +70,7 @@ async function seedFile(
     groupId,
     originId: encodeBase64(new Uint8Array(16).fill(options.originFill)),
     originDevice: encodeBase64(options.originDevice),
-    ...(options.direction === 'in' ? {sender: encodeBase64(options.originDevice)} : {}),
+    ...(options.direction === 'in' ? { sender: encodeBase64(options.originDevice) } : {}),
   });
 }
 
@@ -80,7 +80,7 @@ beforeEach(async () => {
 });
 
 test('deleting a received file record stays hidden after the ledger projection refreshes', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   await seedFile(ledger, {
     transferFill: 0x31,
     originFill: 0x11,
@@ -89,7 +89,7 @@ test('deleting a received file record stays hidden after the ledger projection r
     name: 'received.pdf',
   });
   await internal.refreshFileTransfers();
-  expect(runtime.getSnapshot().history.map(entry => entry.name)).toEqual(['received.pdf']);
+  expect(runtime.getSnapshot().history.map((entry) => entry.name)).toEqual(['received.pdf']);
 
   const entry = runtime.getSnapshot().history[0];
   await runtime.removeHistoryEntry(entry.id);
@@ -103,7 +103,7 @@ test('deleting a received file record stays hidden after the ledger projection r
 });
 
 test('deleting a sent file record stays hidden after the ledger projection refreshes', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   await seedFile(ledger, {
     transferFill: 0x32,
     originFill: 0x12,
@@ -112,7 +112,7 @@ test('deleting a sent file record stays hidden after the ledger projection refre
     name: 'sent.pdf',
   });
   await internal.refreshFileTransfers();
-  expect(runtime.getSnapshot().history.map(entry => entry.name)).toEqual(['sent.pdf']);
+  expect(runtime.getSnapshot().history.map((entry) => entry.name)).toEqual(['sent.pdf']);
 
   const entry = runtime.getSnapshot().history[0];
   await runtime.removeHistoryEntry(entry.id);
@@ -124,7 +124,7 @@ test('deleting a sent file record stays hidden after the ledger projection refre
 });
 
 test('late history appends cannot resurrect a tombstoned file record', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   await seedFile(ledger, {
     transferFill: 0x33,
     originFill: 0x13,
@@ -137,12 +137,12 @@ test('late history appends cannot resurrect a tombstoned file record', async () 
   await runtime.removeHistoryEntry(entry.id);
   expect(runtime.getSnapshot().history).toHaveLength(0);
 
-  internal.appendHistory({...entry, receiveState: 'received'});
+  internal.appendHistory({ ...entry, receiveState: 'received' });
   expect(runtime.getSnapshot().history).toHaveLength(0);
 });
 
 test('a stale history row is filtered when its persisted item state is a tombstone', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   await seedFile(ledger, {
     transferFill: 0x34,
     originFill: 0x14,
@@ -161,7 +161,7 @@ test('a stale history row is filtered when its persisted item state is a tombsto
 });
 
 test('clearing unpinned content hides file records from later projection refreshes', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   await seedFile(ledger, {
     transferFill: 0x35,
     originFill: 0x15,
@@ -185,7 +185,7 @@ test('clearing unpinned content hides file records from later projection refresh
 });
 
 test('a fresh delivery makes a locally cleared file visible again', async () => {
-  const {runtime, internal, ledger} = setup();
+  const { runtime, internal, ledger } = setup();
   const sender = new Uint8Array(16).fill(0x56);
   await seedFile(ledger, {
     transferFill: 0x36,
@@ -211,32 +211,40 @@ test('a fresh delivery makes a locally cleared file visible again', async () => 
     data: new Uint8Array(0),
     stagedPath: '/tmp/again.pdf',
   });
-  expect(runtime.getSnapshot().history.map(entry => entry.name)).toEqual(['again.pdf']);
+  expect(runtime.getSnapshot().history.map((entry) => entry.name)).toEqual(['again.pdf']);
   expect(Object.values(internal.itemStates)[0].locallyHidden).toBe(false);
 });
 
 test('init restores item-state tombstones before filtering persisted file history', async () => {
   const originId = new Uint8Array(16).fill(0x17);
   const sender = new Uint8Array(16).fill(0x57);
-  await AsyncStorage.setItem('necto.history.v1', JSON.stringify([{
-    id: toHex(originId),
-    originId: toHex(originId),
-    originDevice: toHex(sender),
-    direction: 'in',
-    kind: 'file',
-    name: 'deleted.pdf',
-    size: 1,
-    atMs: Date.now(),
-  }]));
-  await AsyncStorage.setItem('necto.itemstate.v1', JSON.stringify({
-    [`${toHex(sender)}:${toHex(originId)}`]: {
-      originDevice: toHex(sender),
-      originId: toHex(originId),
-      deleted: true,
-      groups: [],
-    },
-  }));
-  (nectoNative as unknown as {historyLoad: jest.Mock}).historyLoad.mockResolvedValue([]);
+  await AsyncStorage.setItem(
+    'necto.history.v1',
+    JSON.stringify([
+      {
+        id: toHex(originId),
+        originId: toHex(originId),
+        originDevice: toHex(sender),
+        direction: 'in',
+        kind: 'file',
+        name: 'deleted.pdf',
+        size: 1,
+        atMs: Date.now(),
+      },
+    ]),
+  );
+  await AsyncStorage.setItem(
+    'necto.itemstate.v1',
+    JSON.stringify({
+      [`${toHex(sender)}:${toHex(originId)}`]: {
+        originDevice: toHex(sender),
+        originId: toHex(originId),
+        deleted: true,
+        groups: [],
+      },
+    }),
+  );
+  (nectoNative as unknown as { historyLoad: jest.Mock }).historyLoad.mockResolvedValue([]);
 
   const runtime = new MobileRuntime();
   await runtime.init();

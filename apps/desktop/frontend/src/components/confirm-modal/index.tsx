@@ -1,9 +1,9 @@
-import { t } from "@/i18n";
-import { useId } from "react";
-import { Modal } from "@/components/modal";
-import { Button } from "@/components/button";
+import { t } from '@/i18n';
+import { useId } from 'react';
+import { Modal } from '@/components/modal';
+import { Button } from '@/components/button';
 
-import { useTranslation } from "react-i18next";
+import { useTranslation } from 'react-i18next';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -22,7 +22,7 @@ export function ConfirmModal({
   title,
   description,
   confirmLabel,
-  cancelLabel = t("common:cancel"),
+  cancelLabel = t('common:cancel'),
   danger = false,
   busy = false,
   onConfirm,
@@ -33,7 +33,8 @@ export function ConfirmModal({
   return (
     <Modal open={open} labelledBy={titleId} dismissible={!busy} onDismiss={onCancel}>
       <p className="mb-2 text-caption font-semibold uppercase tracking-[0.16em] text-vermilion">
-        {t("components:confirm-dialog.confirm-confirm")}</p>
+        {t('components:confirm-dialog.confirm-confirm')}
+      </p>
       <h2 id={titleId} className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
         {title}
       </h2>
@@ -43,7 +44,7 @@ export function ConfirmModal({
           {cancelLabel}
         </Button>
         <Button variant="primary" danger={danger} loading={busy} onClick={onConfirm}>
-          {busy ? t("common:processing") : confirmLabel}
+          {busy ? t('common:processing') : confirmLabel}
         </Button>
       </div>
     </Modal>

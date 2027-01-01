@@ -1,18 +1,12 @@
-import {useAppPreferences} from '@/preferences';
+import { useAppPreferences } from '@/preferences';
 import React from 'react';
-import {
-  useNavigation,
-  type CompositeNavigationProp,
-} from '@react-navigation/native';
-import type {BottomTabNavigationProp} from '@react-navigation/bottom-tabs';
-import type {
-  NativeStackNavigationProp,
-  NativeStackScreenProps,
-} from '@react-navigation/native-stack';
-import {ContentDetail} from '@/pages/history/components/content-detail';
-import {HistoryListPage} from '@/pages/history/HistoryList';
-import {useConnectedSnapshot} from '@/connected-context';
-import type {MainTabParamList, RootStackParamList} from '@/types';
+import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import { ContentDetail } from '@/pages/history/components/content-detail';
+import { HistoryListPage } from '@/pages/history/HistoryList';
+import { useConnectedSnapshot } from '@/connected-context';
+import type { MainTabParamList, RootStackParamList } from '@/types';
 
 type ContentNavigationProp = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'content'>,
@@ -29,7 +23,7 @@ export function ContentPage() {
     <HistoryListPage
       snapshot={snapshot}
       onCompose={() => navigation.navigate('Composer')}
-      onOpenEntry={entryId => navigation.navigate('ContentDetail', {entryId})}
+      onOpenEntry={(entryId) => navigation.navigate('ContentDetail', { entryId })}
       onOpenTasks={() => navigation.navigate('SyncTasks')}
     />
   );

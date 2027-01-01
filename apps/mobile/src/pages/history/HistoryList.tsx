@@ -1,8 +1,8 @@
-import React, {useEffect, useState} from 'react';
-import {BackHandler, Pressable, ScrollView, Text, View} from 'react-native';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import type {HistoryEntry} from '@/services/serialization';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import type { HistoryEntry } from '@/services/serialization';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
 import {
   Button,
   ConfirmDialog,
@@ -15,37 +15,27 @@ import {
   Input,
   useToast,
 } from '@/components';
-import {useClipboardHistoryActions} from '@/hooks';
-import {
-  CONTENT_CATEGORIES,
-  CONTENT_CATEGORY_LABELS,
-  contentCategoryOf,
-  errorText,
-  historySourceName,
-} from '@/utils';
-import {C} from '@/constants/theme';
-import type {ContentCategory} from '@/utils';
-import {ContentHistoryRow} from '@/pages/history/components/content-row';
-import {buildSyncTasks} from '@/utils/sync-tasks';
+import { useClipboardHistoryActions } from '@/hooks';
+import { CONTENT_CATEGORIES, CONTENT_CATEGORY_LABELS, contentCategoryOf, errorText, historySourceName } from '@/utils';
+import { C } from '@/constants/theme';
+import type { ContentCategory } from '@/utils';
+import { ContentHistoryRow } from '@/pages/history/components/content-row';
+import { buildSyncTasks } from '@/utils/sync-tasks';
 import styles from './styles';
-import {t} from '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { t } from '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 type ContentFilter = 'all' | ContentCategory;
 
-const FILTERS: Array<{key: ContentFilter; label: string}> = [
-  {key: 'all', label: 'pages-history:history-list.all'},
-  ...CONTENT_CATEGORIES.map(key => ({
+const FILTERS: Array<{ key: ContentFilter; label: string }> = [
+  { key: 'all', label: 'pages-history:history-list.all' },
+  ...CONTENT_CATEGORIES.map((key) => ({
     key,
     label: CONTENT_CATEGORY_LABELS[key],
   })),
 ];
 
-function matchesQuery(
-  snapshot: RuntimeSnapshot,
-  entry: HistoryEntry,
-  needle: string,
-): boolean {
+function matchesQuery(snapshot: RuntimeSnapshot, entry: HistoryEntry, needle: string): boolean {
   if (!needle) return true;
   const fields =
     entry.kind === 'file'
@@ -53,7 +43,7 @@ function matchesQuery(
       : [entry.text, t(CONTENT_CATEGORY_LABELS[contentCategoryOf(entry)])];
   return [...fields, historySourceName(snapshot, entry)]
     .filter((value): value is string => typeof value === 'string')
-    .some(value => value.toLowerCase().includes(needle));
+    .some((value) => value.toLowerCase().includes(needle));
 }
 
 /**
@@ -72,8 +62,8 @@ export function HistoryListPage({
   onCompose?: () => void;
   onOpenTasks?: () => void;
 }) {
-  const {t} = useTranslation();
-  const {showToast} = useToast();
+  const { t } = useTranslation();
+  const { showToast } = useToast();
   const [category, setCategory] = useState<ContentFilter>('all');
   const [query, setQuery] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
@@ -86,36 +76,33 @@ export function HistoryListPage({
   const filtering = category !== 'all' || needle.length > 0 || pinnedOnly;
   const entries = snapshot.history;
   const tasks = buildSyncTasks(snapshot);
-  const activeTaskCount = tasks.filter(task => task.bucket === 'active').length;
-  const retryingTaskCount = tasks.filter(task => task.bucket === 'retrying').length;
-  const unpinnedCount = entries.filter(entry => !entry.pinned).length;
+  const activeTaskCount = tasks.filter((task) => task.bucket === 'active').length;
+  const retryingTaskCount = tasks.filter((task) => task.bucket === 'retrying').length;
+  const unpinnedCount = entries.filter((entry) => !entry.pinned).length;
 
-  const countEntries = pinnedOnly ? entries.filter(entry => entry.pinned) : entries;
+  const countEntries = pinnedOnly ? entries.filter((entry) => entry.pinned) : entries;
   const categoryCounts = countEntries.reduce<Record<ContentCategory, number>>(
     (counts, entry) => {
       const key = contentCategoryOf(entry);
       counts[key] += 1;
       return counts;
     },
-    {text: 0, link: 0, html: 0, rtf: 0, image: 0, color: 0, file: 0},
+    { text: 0, link: 0, html: 0, rtf: 0, image: 0, color: 0, file: 0 },
   );
-  const countFor = (key: ContentFilter): number =>
-    key === 'all' ? countEntries.length : categoryCounts[key];
+  const countFor = (key: ContentFilter): number => (key === 'all' ? countEntries.length : categoryCounts[key]);
   const visibleFilters = FILTERS.filter(
-    item =>
-      item.key === 'all' || item.key === category || countFor(item.key) > 0,
+    (item) => item.key === 'all' || item.key === category || countFor(item.key) > 0,
   );
 
-  const filtered = entries
-    .filter(entry => {
-      if (pinnedOnly && !entry.pinned) {
-        return false;
-      }
-      if (category !== 'all' && contentCategoryOf(entry) !== category) {
-        return false;
-      }
-      return matchesQuery(snapshot, entry, needle);
-    });
+  const filtered = entries.filter((entry) => {
+    if (pinnedOnly && !entry.pinned) {
+      return false;
+    }
+    if (category !== 'all' && contentCategoryOf(entry) !== category) {
+      return false;
+    }
+    return matchesQuery(snapshot, entry, needle);
+  });
 
   const selectCategory = (next: ContentFilter) => {
     setCategory(next);
@@ -133,35 +120,30 @@ export function HistoryListPage({
   // text → category) before it is allowed to leave the app.
   useEffect(() => {
     if (!filtering && openActionsId === null) return;
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        if (openActionsId !== null) {
-          setOpenActionsId(null);
-          return true;
-        }
-        if (query !== '') {
-          setQuery('');
-          return true;
-        }
-        if (category !== 'all') {
-          setCategory('all');
-          return true;
-        }
-        if (pinnedOnly) {
-          setPinnedOnly(false);
-          return true;
-        }
-        return false;
-      },
-    );
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (openActionsId !== null) {
+        setOpenActionsId(null);
+        return true;
+      }
+      if (query !== '') {
+        setQuery('');
+        return true;
+      }
+      if (category !== 'all') {
+        setCategory('all');
+        return true;
+      }
+      if (pinnedOnly) {
+        setPinnedOnly(false);
+        return true;
+      }
+      return false;
+    });
     return () => subscription.remove();
   }, [category, filtering, openActionsId, pinnedOnly, query]);
 
   const setActionsOpen = (entryId: string, open: boolean) => {
-    setOpenActionsId(current =>
-      open ? entryId : current === entryId ? null : current,
-    );
+    setOpenActionsId((current) => (open ? entryId : current === entryId ? null : current));
   };
 
   const syncClipboard = async () => {
@@ -210,9 +192,7 @@ export function HistoryListPage({
                 size="small"
                 loading={syncing}
                 loadingText={t('pages-history:history-list.syncing')}
-                accessibilityLabel={t(
-                  'pages-history:history-list.sync-current-clipboard',
-                )}
+                accessibilityLabel={t('pages-history:history-list.sync-current-clipboard')}
                 onPress={() => void syncClipboard()}
               />
               <Button
@@ -225,7 +205,8 @@ export function HistoryListPage({
             </View>
           }
         />
-      }>
+      }
+    >
       {onOpenTasks ? (
         <Card style={styles.taskEntryPanel}>
           <ListItem
@@ -251,7 +232,7 @@ export function HistoryListPage({
           <Input
             style={styles.search}
             value={query}
-            onChangeText={value => {
+            onChangeText={(value) => {
               setQuery(value);
               setOpenActionsId(null);
             }}
@@ -271,7 +252,8 @@ export function HistoryListPage({
                 setQuery('');
                 setOpenActionsId(null);
               }}
-              style={styles.searchClear}>
+              style={styles.searchClear}
+            >
               <Icon name="close" size={13} color={C.muted} />
             </Pressable>
           ) : null}
@@ -285,27 +267,16 @@ export function HistoryListPage({
             testID="content-pinned-only"
             accessibilityRole="button"
             accessibilityLabel={t('pages-history:history-list.pinned-only')}
-            accessibilityState={{selected: pinnedOnly}}
+            accessibilityState={{ selected: pinnedOnly }}
             hitSlop={6}
             onPress={() => {
-              setPinnedOnly(current => !current);
+              setPinnedOnly((current) => !current);
               setOpenActionsId(null);
             }}
-            style={[
-              styles.pinnedToggle,
-              pinnedOnly && styles.pinnedToggleActive,
-            ]}>
-            <Icon
-              name="pin"
-              size={11}
-              color={pinnedOnly ? C.gold : C.muted}
-              active={pinnedOnly}
-            />
-            <Text
-              style={[
-                styles.pinnedToggleText,
-                pinnedOnly && styles.pinnedToggleTextActive,
-              ]}>
+            style={[styles.pinnedToggle, pinnedOnly && styles.pinnedToggleActive]}
+          >
+            <Icon name="pin" size={11} color={pinnedOnly ? C.gold : C.muted} active={pinnedOnly} />
+            <Text style={[styles.pinnedToggleText, pinnedOnly && styles.pinnedToggleTextActive]}>
               {t('pages-history:history-list.pinned-only')}
             </Text>
           </Pressable>
@@ -329,8 +300,9 @@ export function HistoryListPage({
         accessibilityRole="tablist"
         accessibilityLabel={t('common:content-types')}
         style={styles.filterScroll}
-        contentContainerStyle={styles.filterRow}>
-        {visibleFilters.map(item => {
+        contentContainerStyle={styles.filterRow}
+      >
+        {visibleFilters.map((item) => {
           const active = category === item.key;
           const count = countFor(item.key);
           return (
@@ -343,11 +315,11 @@ export function HistoryListPage({
                 0: t(item.label),
                 1: count,
               })}
-              accessibilityState={{selected: active}}
+              accessibilityState={{ selected: active }}
               onPress={() => selectCategory(item.key)}
-              style={[styles.filter, active && styles.filterActive]}>
-              <Text
-                style={[styles.filterText, active && styles.filterTextActive]}>
+              style={[styles.filter, active && styles.filterActive]}
+            >
+              <Text style={[styles.filterText, active && styles.filterTextActive]}>
                 {t(item.label)} {count}
               </Text>
             </Pressable>
@@ -371,25 +343,19 @@ export function HistoryListPage({
             }
             action={
               filtering ? (
-                <Button
-                  label={t('pages-history:content-list.reset-filters')}
-                  size="small"
-                  onPress={resetFilters}
-                />
+                <Button label={t('pages-history:content-list.reset-filters')} size="small" onPress={resetFilters} />
               ) : undefined
             }
           />
         ) : (
           filtered.map((entry, index) => (
-            <View
-              key={`${entry.id}-${entry.atMs}`}
-              style={index > 0 ? styles.entryBorder : undefined}>
+            <View key={`${entry.id}-${entry.atMs}`} style={index > 0 ? styles.entryBorder : undefined}>
               <ContentHistoryRow
                 entry={entry}
                 source={historySourceName(snapshot, entry)}
                 busy={actions.busy}
                 actionsOpen={openActionsId === entry.id}
-                onActionsOpenChange={open => setActionsOpen(entry.id, open)}
+                onActionsOpenChange={(open) => setActionsOpen(entry.id, open)}
                 onOpen={
                   onOpenEntry
                     ? () => {
@@ -414,23 +380,17 @@ export function HistoryListPage({
           color="danger"
           size="small"
           disabled={actions.busy !== null || unpinnedCount === 0}
-          accessibilityLabel={t(
-            'pages-history:history-list.clear-content-history',
-          )}
+          accessibilityLabel={t('pages-history:history-list.clear-content-history')}
           onPress={() => setConfirmingClear(true)}
         />
       </View>
 
-      <Text style={styles.footnote}>
-        {t('pages-history:content-list.footnote')}
-      </Text>
+      <Text style={styles.footnote}>{t('pages-history:content-list.footnote')}</Text>
 
       <ConfirmDialog
         visible={confirmingClear}
         title={t('pages-history:history-list.clear-content-history-2')}
-        description={t(
-          'pages-history:history-list.this-will-clear-unpinned-content-history-saved-on-this-phone-inc',
-        )}
+        description={t('pages-history:history-list.this-will-clear-unpinned-content-history-saved-on-this-phone-inc')}
         confirmLabel={
           actions.busy === 'clear'
             ? t('pages-history:history-list.clearing')
@@ -450,18 +410,10 @@ export function HistoryListPage({
         title={t('common:delete-this-record-2')}
         description={
           deleteTarget?.kind === 'file'
-            ? t(
-                'pages-history:history-list.this-will-remove-this-file-record-files-already-saved-on-this-de',
-              )
-            : t(
-                'common:it-will-be-removed-from-this-devices-clipboard-history-and-cant',
-              )
+            ? t('pages-history:history-list.this-will-remove-this-file-record-files-already-saved-on-this-de')
+            : t('common:it-will-be-removed-from-this-devices-clipboard-history-and-cant')
         }
-        confirmLabel={
-          actions.busy === `delete:${deleteTarget?.id}`
-            ? t('common:deleting')
-            : t('common:confirm-delete')
-        }
+        confirmLabel={actions.busy === `delete:${deleteTarget?.id}` ? t('common:deleting') : t('common:confirm-delete')}
         busy={actions.busy !== null}
         onConfirm={() => void confirmDelete()}
         onCancel={() => {

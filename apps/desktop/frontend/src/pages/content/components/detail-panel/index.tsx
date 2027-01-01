@@ -1,20 +1,10 @@
-import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { ConfirmModal } from "@/components/confirm-modal";
-import { Icon, type IconName } from "@/components/icon";
-import { cn } from "@/lib/cn";
-import {
-  fileDeliveryCounts,
-  fileOutcome,
-  outcomeMeta,
-  summarizeDeliveryOutcomes,
-} from "@/lib/content";
-import {
-  formatBytes,
-  formatDateTime,
-  formatRelativeTime,
-  shortDeviceId,
-} from "@/lib/format";
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ConfirmModal } from '@/components/confirm-modal';
+import { Icon, type IconName } from '@/components/icon';
+import { cn } from '@/lib/cn';
+import { fileDeliveryCounts, fileOutcome, outcomeMeta, summarizeDeliveryOutcomes } from '@/lib/content';
+import { formatBytes, formatDateTime, formatRelativeTime, shortDeviceId } from '@/lib/format';
 import type {
   DeliveryOutcome,
   DesktopDelivery,
@@ -22,9 +12,9 @@ import type {
   FileHistoryItem,
   HistoryDetail,
   HistoryEvent,
-} from "@/lib/types";
-import { buttonGhost } from "@/lib/ui";
-import { Button } from "@/components/button";
+} from '@/lib/types';
+import { buttonGhost } from '@/lib/ui';
+import { Button } from '@/components/button';
 import {
   TASK_CATEGORY_LABEL_KEYS,
   TASK_TYPE_ICONS,
@@ -33,10 +23,10 @@ import {
   taskCategoryForFile,
   taskCategoryForKind,
   type TaskCategory,
-} from "@/lib/tasks";
-import { useDetailPanelContext } from "@/pages/content/components/detail-panel/context";
-import { useFilePreview } from "@/pages/content/hooks/useFilePreview";
-import { ClipPreview } from "@/pages/content/components/clip-preview";
+} from '@/lib/tasks';
+import { useDetailPanelContext } from '@/pages/content/components/detail-panel/context';
+import { useFilePreview } from '@/pages/content/hooks/useFilePreview';
+import { ClipPreview } from '@/pages/content/components/clip-preview';
 import {
   ContentDetailBadge,
   ContentDetailCard,
@@ -51,7 +41,7 @@ import {
   DeliveryTrack,
   type ContentDirection,
   type DeliveryTrackSegment,
-} from "@/pages/content/components/content-detail";
+} from '@/pages/content/components/content-detail';
 
 function targetKey(item: FileHistoryItem, target: DesktopFileTarget): string {
   return `${item.transfer_id}:${target.peer_id}`;
@@ -59,7 +49,7 @@ function targetKey(item: FileHistoryItem, target: DesktopFileTarget): string {
 
 /** First letter of a recipient label, for the ledger avatar. */
 function avatarLetter(name: string): string {
-  return (name.trim().charAt(0) || "?").toUpperCase();
+  return (name.trim().charAt(0) || '?').toUpperCase();
 }
 
 interface ContentDetailChromeProps {
@@ -70,7 +60,7 @@ interface ContentDetailChromeProps {
 }
 
 interface ClipContentDetailProps extends ContentDetailChromeProps {
-  kind: "clip";
+  kind: 'clip';
   detail: HistoryDetail | null;
   detailLoading: boolean;
   deliveries: DesktopDelivery[];
@@ -86,7 +76,7 @@ interface ClipContentDetailProps extends ContentDetailChromeProps {
 }
 
 interface FileContentDetailProps extends ContentDetailChromeProps {
-  kind: "file";
+  kind: 'file';
   item: FileHistoryItem;
   onClose: () => void;
   onCancel: (item: FileHistoryItem) => void | Promise<void>;
@@ -111,11 +101,16 @@ export type DetailPanelData = ClipContentDetailProps | FileContentDetailProps;
  */
 export function DetailPanelView(props: DetailPanelData) {
   const { t: tr } = useTranslation();
-  const clip = props.kind === "clip" ? props : null;
-  const file = props.kind === "file" ? props : null;
+  const clip = props.kind === 'clip' ? props : null;
+  const file = props.kind === 'file' ? props : null;
   const detail = clip?.detail ?? null;
   const item = file?.item ?? null;
-  const { previewUrl, loading: previewLoading, failed: previewFailed, setFailed: setPreviewFailed } = useFilePreview(item);
+  const {
+    previewUrl,
+    loading: previewLoading,
+    failed: previewFailed,
+    setFailed: setPreviewFailed,
+  } = useFilePreview(item);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -144,70 +139,73 @@ export function DetailPanelView(props: DetailPanelData) {
   const deliverySummary = clip
     ? summarizeDeliveryOutcomes(clip.deliveries.map((delivery) => delivery.state))
     : undefined;
-  const deliverySummaryActive =
-    deliverySummary?.state === "sending" || deliverySummary?.state === "pending";
-  const deliverySummaryCount = deliverySummary &&
+  const deliverySummaryActive = deliverySummary?.state === 'sending' || deliverySummary?.state === 'pending';
+  const deliverySummaryCount =
+    deliverySummary &&
     deliverySummary.total > 1 &&
     deliverySummary.delivered > 0 &&
-    deliverySummary.state !== "delivered"
-    ? `${deliverySummary.delivered}/${deliverySummary.total}`
-    : "";
+    deliverySummary.state !== 'delivered'
+      ? `${deliverySummary.delivered}/${deliverySummary.total}`
+      : '';
   const clipDirection: ContentDirection = !detail
-    ? "local"
+    ? 'local'
     : detail.origin && detail.origin !== clip?.localDeviceId
-      ? "received"
+      ? 'received'
       : detail.sent_to_device
-        ? "sent"
-        : "local";
+        ? 'sent'
+        : 'local';
 
-  const incoming = item?.direction === "in";
+  const incoming = item?.direction === 'in';
   const outcome = item ? fileOutcome(item) : undefined;
   const meta = outcomeMeta(outcome);
-  const receiving = outcome === "receiving";
+  const receiving = outcome === 'receiving';
   const awaitingConfirmation = Boolean(
-    item && file &&
-    !incoming &&
-    outcome === "sending" &&
-    item.size_bytes > 0 &&
-    item.bytes_done >= item.size_bytes,
+    item && file && !incoming && outcome === 'sending' && item.size_bytes > 0 && item.bytes_done >= item.size_bytes,
   );
-  const inProgress = outcome === "pending" || outcome === "sending" || receiving;
-  const active = outcome === "sending" || receiving;
+  const inProgress = outcome === 'pending' || outcome === 'sending' || receiving;
+  const active = outcome === 'sending' || receiving;
   const targets = item?.targets ?? [];
-  const deliveredTargets = targets.filter((target) => target.state === "delivered").length;
+  const deliveredTargets = targets.filter((target) => target.state === 'delivered').length;
   const showSavedPath =
-    Boolean(item) && incoming && item?.receive_state === "received" && Boolean(item.local_path?.trim());
+    Boolean(item) && incoming && item?.receive_state === 'received' && Boolean(item.local_path?.trim());
   const showPreview = Boolean(previewUrl) && !previewFailed;
 
   // Every content type shares one stable header. The actual content (text,
   // image, HTML, file card, or an unavailable-preview hint) lives only in the
   // Preview section below.
-  const panelTitle = tr("content-detail:detail-title");
+  const panelTitle = tr('content-detail:detail-title');
   // The header icon/eyebrow and the Basic info type field all come from the
   // same list taxonomy, so a colour or link is never labelled as plain text.
   const panelCategory: TaskCategory = clip
-    ? detail ? taskCategoryForClip(detail) : "text"
-    : item ? taskCategoryForFile(item) : "file";
+    ? detail
+      ? taskCategoryForClip(detail)
+      : 'text'
+    : item
+      ? taskCategoryForFile(item)
+      : 'file';
   const panelEyebrow = clip
     ? detail
       ? `${tr(TASK_CATEGORY_LABEL_KEYS[panelCategory])} · ${formatRelativeTime(detail.received_at_ms)}`
-      : tr("pages-history-page:detail-details")
+      : tr('pages-history-page:detail-details')
     : item
       ? `${tr(TASK_CATEGORY_LABEL_KEYS[panelCategory])} · ${formatRelativeTime(item.updated_at_ms)}`
-      : tr("pages-history-page:detail-details");
+      : tr('pages-history-page:detail-details');
   // The header icon comes from the same content taxonomy as the list row, so
   // both places show the same icon and tone for a given entry.
   const panelIcon: IconName = TASK_TYPE_ICONS[panelCategory];
   const panelIconClass = TASK_TYPE_TONES[panelCategory];
-  const panelSwatchColor =
-    clip && detail && panelCategory === "color" ? detail.preview.trim() : undefined;
+  const panelSwatchColor = clip && detail && panelCategory === 'color' ? detail.preview.trim() : undefined;
 
   const summaryDirection: ContentDirection | null = clip
-    ? detail ? clipDirection : null
-    : item ? (incoming ? "received" : "sent") : null;
-  const fileStatusLabel = awaitingConfirmation
-    ? tr("pages-file-history-page:waiting-for-confirmation")
-    : meta.label;
+    ? detail
+      ? clipDirection
+      : null
+    : item
+      ? incoming
+        ? 'received'
+        : 'sent'
+      : null;
+  const fileStatusLabel = awaitingConfirmation ? tr('pages-file-history-page:waiting-for-confirmation') : meta.label;
   const fileCounts = item ? fileDeliveryCounts(item) : undefined;
   const pinned = clip ? detail?.pinned : item?.pinned;
 
@@ -219,11 +217,11 @@ export function DetailPanelView(props: DetailPanelData) {
           count: deliverySummaryCount,
           pulsing: deliverySummaryActive,
         }
-      : clipDirection === "received" && detail
+      : clipDirection === 'received' && detail
         ? {
-            tone: outcomeMeta("received").className,
-            label: outcomeMeta("received").label,
-            count: "",
+            tone: outcomeMeta('received').className,
+            label: outcomeMeta('received').label,
+            count: '',
             pulsing: false,
           }
         : null
@@ -231,7 +229,7 @@ export function DetailPanelView(props: DetailPanelData) {
       ? {
           tone: meta.className,
           label: fileStatusLabel,
-          count: fileCounts ? `${fileCounts.delivered}/${fileCounts.total}` : "",
+          count: fileCounts ? `${fileCounts.delivered}/${fileCounts.total}` : '',
           pulsing: active,
         }
       : null;
@@ -244,13 +242,11 @@ export function DetailPanelView(props: DetailPanelData) {
     (detail.sensitive || (clip.localDeviceId && detail.origin === clip.localDeviceId)),
   );
   const sourceDisplay = (origin: string): string => {
-    if (!origin) return "—";
-    if (origin === clip?.localDeviceId) return tr("common:this-device");
-    return clip?.originLabels?.[origin] || tr("common:unknown-device");
+    if (!origin) return '—';
+    if (origin === clip?.localDeviceId) return tr('common:this-device');
+    return clip?.originLabels?.[origin] || tr('common:unknown-device');
   };
-  const directionBadge = summaryDirection ? (
-    <ContentDetailDirectionBadge direction={summaryDirection} />
-  ) : null;
+  const directionBadge = summaryDirection ? <ContentDetailDirectionBadge direction={summaryDirection} /> : null;
   const statusBadge = statusChip ? (
     <ContentDetailBadge toneClassName={statusChip.tone} dot pulsing={statusChip.pulsing}>
       {statusChip.label}
@@ -259,32 +255,34 @@ export function DetailPanelView(props: DetailPanelData) {
   ) : null;
   const baseInfo = [
     {
-      label: tr("pages-history-page:source"),
+      label: tr('pages-history-page:source'),
       value: clip
-        ? detail ? sourceDisplay(detail.origin) : "—"
+        ? detail
+          ? sourceDisplay(detail.origin)
+          : '—'
         : item
           ? incoming
-            ? tr("common:from", {0: item.sender_name || tr("common:unknown-device")})
-            : tr("common:this-device")
-          : "—",
+            ? tr('common:from', { 0: item.sender_name || tr('common:unknown-device') })
+            : tr('common:this-device')
+          : '—',
       title: clip ? detail?.origin : item?.sender || undefined,
     },
     {
-      label: tr("common:size"),
-      value: formatBytes(clip ? detail?.size_bytes ?? 0 : item?.size_bytes ?? 0),
+      label: tr('common:size'),
+      value: formatBytes(clip ? (detail?.size_bytes ?? 0) : (item?.size_bytes ?? 0)),
     },
     {
-      label: tr("content-detail:type"),
+      label: tr('content-detail:type'),
       value: tr(TASK_CATEGORY_LABEL_KEYS[panelCategory]),
     },
     {
-      label: tr("content-detail:recorded-at"),
-      value: formatDateTime(clip ? detail?.received_at_ms ?? 0 : item?.created_at_ms ?? 0),
+      label: tr('content-detail:recorded-at'),
+      value: formatDateTime(clip ? (detail?.received_at_ms ?? 0) : (item?.created_at_ms ?? 0)),
     },
     {
-      label: tr("content-detail:last-updated"),
-      value: formatRelativeTime(clip ? detail?.received_at_ms ?? 0 : item?.updated_at_ms ?? 0),
-      title: formatDateTime(clip ? detail?.received_at_ms ?? 0 : item?.updated_at_ms ?? 0),
+      label: tr('content-detail:last-updated'),
+      value: formatRelativeTime(clip ? (detail?.received_at_ms ?? 0) : (item?.updated_at_ms ?? 0)),
+      title: formatDateTime(clip ? (detail?.received_at_ms ?? 0) : (item?.updated_at_ms ?? 0)),
     },
   ];
 
@@ -304,14 +302,14 @@ export function DetailPanelView(props: DetailPanelData) {
     detail ? (
       <>
         <ContentDetailUtility
-          label={detail.pinned ? tr("common:unpin") : tr("common:pin")}
-          icon={detail.pinned ? "pinFilled" : "pin"}
+          label={detail.pinned ? tr('common:unpin') : tr('common:pin')}
+          icon={detail.pinned ? 'pinFilled' : 'pin'}
           active={detail.pinned}
           disabled={pending === `pin:${detail.id}`}
           onClick={() => void runAction(`pin:${detail.id}`, () => clip.onTogglePin(detail))}
         />
         <ContentDetailUtility
-          label={tr("pages-history-page:delete-this-record")}
+          label={tr('pages-history-page:delete-this-record')}
           icon="trash"
           tone="danger"
           disabled={pending !== null}
@@ -322,21 +320,21 @@ export function DetailPanelView(props: DetailPanelData) {
   ) : file && item ? (
     <>
       <ContentDetailUtility
-        label={`${item.pinned ? tr("common:unpin") : tr("common:pin")} ${
-          item.name || tr("pages-file-history-page:unnamed-file")
+        label={`${item.pinned ? tr('common:unpin') : tr('common:pin')} ${
+          item.name || tr('pages-file-history-page:unnamed-file')
         }`}
-        tooltip={item.pinned ? tr("common:unpin") : tr("common:pin")}
-        icon={item.pinned ? "pinFilled" : "pin"}
+        tooltip={item.pinned ? tr('common:unpin') : tr('common:pin')}
+        icon={item.pinned ? 'pinFilled' : 'pin'}
         active={item.pinned}
         disabled={pending === `pin:${item.transfer_id}`}
         onClick={() => void runAction(`pin:${item.transfer_id}`, () => file.onTogglePin(item))}
       />
       {!inProgress && (
         <ContentDetailUtility
-          label={tr("pages-file-history-page:delete-record-2", {
-            0: item.name || tr("pages-file-history-page:unnamed-file"),
+          label={tr('pages-file-history-page:delete-record-2', {
+            0: item.name || tr('pages-file-history-page:unnamed-file'),
           })}
-          tooltip={tr("pages-file-history-page:delete-record")}
+          tooltip={tr('pages-file-history-page:delete-record')}
           icon="trash"
           tone="danger"
           disabled={pending !== null}
@@ -348,126 +346,129 @@ export function DetailPanelView(props: DetailPanelData) {
 
   // Direction and aggregate status live directly under the title, alongside
   // the pinned / sensitive markers.
-  const chips = summaryDirection && (!clip || detail) ? (
-    <>
-      {directionBadge}
-      {statusBadge}
-      {pinned ? (
-        <ContentDetailBadge toneClassName="bg-gold-soft text-gold" icon="pinFilled">
-          {tr("common:pinned")}
-        </ContentDetailBadge>
-      ) : null}
-      {clip && detail?.sensitive ? (
-        <ContentDetailBadge toneClassName="bg-danger-soft text-danger" icon="shield">
-          {tr("common:sensitive")}
-        </ContentDetailBadge>
-      ) : null}
-    </>
-  ) : null;
+  const chips =
+    summaryDirection && (!clip || detail) ? (
+      <>
+        {directionBadge}
+        {statusBadge}
+        {pinned ? (
+          <ContentDetailBadge toneClassName="bg-gold-soft text-gold" icon="pinFilled">
+            {tr('common:pinned')}
+          </ContentDetailBadge>
+        ) : null}
+        {clip && detail?.sensitive ? (
+          <ContentDetailBadge toneClassName="bg-danger-soft text-danger" icon="shield">
+            {tr('common:sensitive')}
+          </ContentDetailBadge>
+        ) : null}
+      </>
+    ) : null;
 
   // Primary actions: the one thing the user most likely opened this page for.
-  const actions = clip && detail ? (
-    <>
-      <Button
-        variant="primary"
-        icon="copy"
-        loading={pending === `apply:${detail.id}`}
-        className="min-w-0 flex-1 whitespace-nowrap"
-        onClick={() => void runAction(`apply:${detail.id}`, () => clip.onApply(detail.id))}
-      >
-        {tr("pages-history-page:put-back-in-clipboard")}
-      </Button>
-      {canShare && clip.onShare && (
-        <Button
-          icon="upload"
-          loading={pending === `share:${detail.id}`}
-          className="whitespace-nowrap"
-          onClick={() => void runAction(`share:${detail.id}`, () => clip.onShare?.(detail.id))}
-        >
-          {pending === `share:${detail.id}`
-            ? tr("pages-history-page:sending")
-            : detail.sensitive
-              ? tr("pages-history-page:confirm-sending")
-              : tr("pages-history-page:send-again")}
-        </Button>
-      )}
-    </>
-  ) : file && item ? (
-    incoming && inProgress ? (
-      <Button
-        danger
-        icon="close"
-        loading={pending === `cancel:${item.transfer_id}`}
-        className="whitespace-nowrap"
-        onClick={() => void runAction(`cancel:${item.transfer_id}`, () => file.onCancel(item))}
-        aria-label={tr("pages-file-history-page:decline-transfer-2", {
-          0: item.name || tr("pages-file-history-page:unnamed-file"),
-        })}
-      >
-        {pending === `cancel:${item.transfer_id}`
-          ? tr("pages-file-history-page:declining")
-          : tr("pages-file-history-page:decline-transfer")}
-      </Button>
-    ) : showSavedPath ? (
+  const actions =
+    clip && detail ? (
       <>
-        {file.onOpenFile && (
+        <Button
+          variant="primary"
+          icon="copy"
+          loading={pending === `apply:${detail.id}`}
+          className="min-w-0 flex-1 whitespace-nowrap"
+          onClick={() => void runAction(`apply:${detail.id}`, () => clip.onApply(detail.id))}
+        >
+          {tr('pages-history-page:put-back-in-clipboard')}
+        </Button>
+        {canShare && clip.onShare && (
           <Button
-            variant="primary"
-            icon="file"
-            loading={pending === `open:${item.transfer_id}`}
+            icon="upload"
+            loading={pending === `share:${detail.id}`}
             className="whitespace-nowrap"
-            onClick={() => void runAction(`open:${item.transfer_id}`, () => file.onOpenFile?.(item))}
+            onClick={() => void runAction(`share:${detail.id}`, () => clip.onShare?.(detail.id))}
           >
-            {pending === `open:${item.transfer_id}`
-              ? tr("pages-file-history-page:opening")
-              : tr("pages-file-history-page:open-file")}
-          </Button>
-        )}
-        {file.onRevealFile && (
-          <Button
-            icon="folder"
-            loading={pending === `reveal:${item.transfer_id}`}
-            className="whitespace-nowrap"
-            onClick={() => void runAction(`reveal:${item.transfer_id}`, () => file.onRevealFile?.(item))}
-          >
-            {pending === `reveal:${item.transfer_id}`
-              ? tr("pages-file-history-page:showing-in-folder")
-              : tr("pages-file-history-page:show-in-folder")}
+            {pending === `share:${detail.id}`
+              ? tr('pages-history-page:sending')
+              : detail.sensitive
+                ? tr('pages-history-page:confirm-sending')
+                : tr('pages-history-page:send-again')}
           </Button>
         )}
       </>
-    ) : null
-  ) : null;
+    ) : file && item ? (
+      incoming && inProgress ? (
+        <Button
+          danger
+          icon="close"
+          loading={pending === `cancel:${item.transfer_id}`}
+          className="whitespace-nowrap"
+          onClick={() => void runAction(`cancel:${item.transfer_id}`, () => file.onCancel(item))}
+          aria-label={tr('pages-file-history-page:decline-transfer-2', {
+            0: item.name || tr('pages-file-history-page:unnamed-file'),
+          })}
+        >
+          {pending === `cancel:${item.transfer_id}`
+            ? tr('pages-file-history-page:declining')
+            : tr('pages-file-history-page:decline-transfer')}
+        </Button>
+      ) : showSavedPath ? (
+        <>
+          {file.onOpenFile && (
+            <Button
+              variant="primary"
+              icon="file"
+              loading={pending === `open:${item.transfer_id}`}
+              className="whitespace-nowrap"
+              onClick={() => void runAction(`open:${item.transfer_id}`, () => file.onOpenFile?.(item))}
+            >
+              {pending === `open:${item.transfer_id}`
+                ? tr('pages-file-history-page:opening')
+                : tr('pages-file-history-page:open-file')}
+            </Button>
+          )}
+          {file.onRevealFile && (
+            <Button
+              icon="folder"
+              loading={pending === `reveal:${item.transfer_id}`}
+              className="whitespace-nowrap"
+              onClick={() => void runAction(`reveal:${item.transfer_id}`, () => file.onRevealFile?.(item))}
+            >
+              {pending === `reveal:${item.transfer_id}`
+                ? tr('pages-file-history-page:showing-in-folder')
+                : tr('pages-file-history-page:show-in-folder')}
+            </Button>
+          )}
+        </>
+      ) : null
+    ) : null;
 
   const clipTrackSegments: DeliveryTrackSegment[] = clip
     ? clip.deliveries.map((delivery) => ({
         key: delivery.peer_id,
         label: `${delivery.peer_name || shortDeviceId(delivery.peer_id)} · ${outcomeMeta(delivery.state).label}`,
         state: delivery.state,
-        active: delivery.state === "sending" || delivery.state === "pending",
+        active: delivery.state === 'sending' || delivery.state === 'pending',
       }))
     : [];
   const fileTrackSegments: DeliveryTrackSegment[] = targets.map((target) => ({
     key: target.peer_id,
     label: `${target.peer_name || target.peer_id.slice(0, 8)} · ${outcomeMeta(target.state).label}`,
     state: target.state,
-    active: target.state === "sending" || target.state === "pending",
+    active: target.state === 'sending' || target.state === 'pending',
   }));
 
-  const incomingPercent = item && item.size_bytes > 0 && (item.bytes_done > 0 || awaitingConfirmation)
-    ? Math.max(0, Math.min(100, Math.floor((item.bytes_done / item.size_bytes) * 100)))
-    : null;
+  const incomingPercent =
+    item && item.size_bytes > 0 && (item.bytes_done > 0 || awaitingConfirmation)
+      ? Math.max(0, Math.min(100, Math.floor((item.bytes_done / item.size_bytes) * 100)))
+      : null;
 
   return (
     <ContentDetailFrame
-      testId={clip ? "clip-detail" : "file-detail"}
+      testId={clip ? 'clip-detail' : 'file-detail'}
       eyebrowText={panelEyebrow}
       title={panelTitle}
       icon={panelIcon}
       iconClassName={panelIconClass}
       swatchColor={panelSwatchColor}
-      closeLabel={tr("pages-history-page:close-details")}
-      onClose={clip ? clip.onClose : file?.onClose ?? (() => undefined)}
+      closeLabel={tr('pages-history-page:close-details')}
+      onClose={clip ? clip.onClose : (file?.onClose ?? (() => undefined))}
       utilities={utilities}
       chips={chips}
       actions={actions}
@@ -488,40 +489,40 @@ export function DetailPanelView(props: DetailPanelData) {
                 {detail.sensitive && (
                   <ContentDetailNotice tone="danger" icon="shield">
                     {detail.apply_state === 2
-                      ? tr("pages-history-page:sensitive-content-received-and-saved-in-this-devices-history-but")
-                      : tr("pages-history-page:sensitive-content-saved-on-this-device-only-by-default-and-not-w")}
+                      ? tr('pages-history-page:sensitive-content-received-and-saved-in-this-devices-history-but')
+                      : tr('pages-history-page:sensitive-content-saved-on-this-device-only-by-default-and-not-w')}
                   </ContentDetailNotice>
                 )}
                 {detail.degraded_from ? (
                   <ContentDetailNotice tone="gold">
-                    {tr("pages-history-page:format-converted-original-format-was")}{" "}
+                    {tr('pages-history-page:format-converted-original-format-was')}{' '}
                     {tr(TASK_CATEGORY_LABEL_KEYS[taskCategoryForKind(detail.degraded_from)])}
-                    {tr("pages-history-page:saved-in-a-compatible-format")}
+                    {tr('pages-history-page:saved-in-a-compatible-format')}
                   </ContentDetailNotice>
                 ) : null}
               </div>
             )}
-            <ContentDetailSection title={tr("content-detail:basic-info")}>
+            <ContentDetailSection title={tr('content-detail:basic-info')}>
               <ContentDetailMeta items={baseInfo} />
             </ContentDetailSection>
-            <ContentDetailSection title={tr("content-detail:preview")}>
+            <ContentDetailSection title={tr('content-detail:preview')}>
               <ClipPreview detail={detail} />
             </ContentDetailSection>
             {clip.deliveries.length > 0 && (
               <ContentDetailSection
-                title={tr("content-detail:delivery-status")}
-                trailing={(
+                title={tr('content-detail:delivery-status')}
+                trailing={
                   <span className="text-caption tabular-nums text-faint">
-                    {tr("content-detail:delivered-of-recipients", {
+                    {tr('content-detail:delivered-of-recipients', {
                       0: deliverySummary?.delivered ?? 0,
                       1: deliverySummary?.total ?? clip.deliveries.length,
                     })}
                   </span>
-                )}
+                }
               >
                 <DeliveryTrack
                   segments={clipTrackSegments}
-                  summaryLabel={tr("content-detail:delivered-of-recipients", {
+                  summaryLabel={tr('content-detail:delivered-of-recipients', {
                     0: deliverySummary?.delivered ?? 0,
                     1: deliverySummary?.total ?? clip.deliveries.length,
                   })}
@@ -529,42 +530,49 @@ export function DetailPanelView(props: DetailPanelData) {
                 <ContentDetailPeerList>
                   {clip.deliveries.map((delivery) => {
                     const stateMeta = outcomeMeta(delivery.state);
-                    const retryable = delivery.state !== "delivered" &&
-                      delivery.state !== "skipped" && delivery.state !== "rejected" &&
-                      delivery.state !== "declined" && delivery.state !== "cancelled";
+                    const retryable =
+                      delivery.state !== 'delivered' &&
+                      delivery.state !== 'skipped' &&
+                      delivery.state !== 'rejected' &&
+                      delivery.state !== 'declined' &&
+                      delivery.state !== 'cancelled';
                     const displayName = delivery.peer_name || shortDeviceId(delivery.peer_id);
                     return (
                       <ContentDetailPeerRow
                         key={delivery.peer_id}
                         avatarText={avatarLetter(displayName)}
-                        name={(
+                        name={
                           <button
                             type="button"
                             className="max-w-full truncate text-left underline decoration-dotted underline-offset-2 hover:text-moss"
-                            title={tr("pages-history-page:show-only-clipboard-history-sent-to-this-device")}
+                            title={tr('pages-history-page:show-only-clipboard-history-sent-to-this-device')}
                             onClick={() => clip.onFilterRecipient(delivery.peer_id, displayName)}
                           >
                             {displayName}
                           </button>
-                        )}
-                        time={delivery.updated_at_ms > 0 ? formatDateTime(delivery.updated_at_ms) : "—"}
-                        status={(
-                          <ContentDetailBadge toneClassName={stateMeta.className}>
-                            {stateMeta.label}
-                          </ContentDetailBadge>
-                        )}
-                        action={retryable ? (
-                          <button
-                            type="button"
-                            className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
-                            disabled={pending === `retry:${detail.id}:${delivery.peer_id}`}
-                            onClick={() => void runAction(`retry:${detail.id}:${delivery.peer_id}`, () => clip.onRetryDelivery(detail.id, delivery.peer_id))}
-                          >
-                            {pending === `retry:${detail.id}:${delivery.peer_id}`
-                              ? tr("pages-history-page:retrying")
-                              : tr("common:retry")}
-                          </button>
-                        ) : null}
+                        }
+                        time={delivery.updated_at_ms > 0 ? formatDateTime(delivery.updated_at_ms) : '—'}
+                        status={
+                          <ContentDetailBadge toneClassName={stateMeta.className}>{stateMeta.label}</ContentDetailBadge>
+                        }
+                        action={
+                          retryable ? (
+                            <button
+                              type="button"
+                              className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
+                              disabled={pending === `retry:${detail.id}:${delivery.peer_id}`}
+                              onClick={() =>
+                                void runAction(`retry:${detail.id}:${delivery.peer_id}`, () =>
+                                  clip.onRetryDelivery(detail.id, delivery.peer_id),
+                                )
+                              }
+                            >
+                              {pending === `retry:${detail.id}:${delivery.peer_id}`
+                                ? tr('pages-history-page:retrying')
+                                : tr('common:retry')}
+                            </button>
+                          ) : null
+                        }
                       />
                     );
                   })}
@@ -574,32 +582,27 @@ export function DetailPanelView(props: DetailPanelData) {
           </>
         ) : (
           <div className="py-5 text-center text-body text-muted">
-            {tr("pages-history-page:this-record-cant-be-read-right-now")}
+            {tr('pages-history-page:this-record-cant-be-read-right-now')}
           </div>
         )
       ) : file && item ? (
         <>
-          <ContentDetailSection title={tr("content-detail:basic-info")}>
+          <ContentDetailSection title={tr('content-detail:basic-info')}>
             <ContentDetailMeta items={baseInfo} />
           </ContentDetailSection>
-          <ContentDetailSection title={tr("content-detail:preview")}>
+          <ContentDetailSection title={tr('content-detail:preview')}>
             <ContentDetailCard className="overflow-hidden">
               <div className="flex items-center gap-2.5 px-3.5 py-3">
-                <span
-                  className={cn(
-                    "grid size-9 shrink-0 place-items-center rounded-[12px]",
-                    panelIconClass,
-                  )}
-                >
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-[12px]', panelIconClass)}>
                   <Icon name={panelIcon} size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="break-all text-body font-medium text-ink">
-                    {item.name || tr("pages-file-history-page:unnamed-file")}
+                    {item.name || tr('pages-file-history-page:unnamed-file')}
                   </p>
                   <p className="mt-0.5 text-caption text-faint">
                     {formatBytes(item.size_bytes)}
-                    {item.mime ? ` · ${item.mime}` : ""}
+                    {item.mime ? ` · ${item.mime}` : ''}
                   </p>
                 </div>
               </div>
@@ -607,7 +610,7 @@ export function DetailPanelView(props: DetailPanelData) {
                 <figure data-testid="file-detail-preview" className="border-t border-line/60 p-3">
                   <img
                     src={previewUrl ?? undefined}
-                    alt={tr("pages-file-history-page:file-preview")}
+                    alt={tr('pages-file-history-page:file-preview')}
                     className="max-h-[320px] w-full rounded-[16px] border border-line/70 bg-paper object-contain"
                     onError={() => setPreviewFailed(true)}
                   />
@@ -618,17 +621,17 @@ export function DetailPanelView(props: DetailPanelData) {
                 </div>
               ) : (
                 <div className="border-t border-line/60 px-3.5 py-8 text-center text-body text-muted">
-                  {tr("content-detail:preview-unavailable")}
+                  {tr('content-detail:preview-unavailable')}
                 </div>
               )}
             </ContentDetailCard>
           </ContentDetailSection>
           {incoming && inProgress && (
-            <ContentDetailSection ariaLabel={tr("pages-file-history-page:file-transfer-progress")}>
+            <ContentDetailSection ariaLabel={tr('pages-file-history-page:file-transfer-progress')}>
               <ContentDetailCard className="px-4 py-3.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-body font-semibold text-ink-soft">
-                    {tr("pages-file-history-page:file-transfer-progress")}
+                    {tr('pages-file-history-page:file-transfer-progress')}
                   </p>
                   {incomingPercent !== null && (
                     <span className="font-display text-heading font-semibold tabular-nums leading-none text-vermilion-dark">
@@ -642,18 +645,18 @@ export function DetailPanelView(props: DetailPanelData) {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={incomingPercent ?? undefined}
-                  aria-label={tr("pages-file-history-page:file-transfer-progress")}
+                  aria-label={tr('pages-file-history-page:file-transfer-progress')}
                 >
                   {incomingPercent !== null ? (
                     <span
                       className="block h-full rounded-full bg-vermilion"
-                      style={{width: `${Math.max(2, incomingPercent)}%`}}
+                      style={{ width: `${Math.max(2, incomingPercent)}%` }}
                     />
                   ) : (
                     <span
                       className={cn(
-                        "block h-full rounded-full",
-                        active ? "w-1/2 animate-pulse bg-vermilion" : "w-1/4 bg-gold",
+                        'block h-full rounded-full',
+                        active ? 'w-1/2 animate-pulse bg-vermilion' : 'w-1/4 bg-gold',
                       )}
                     />
                   )}
@@ -662,8 +665,8 @@ export function DetailPanelView(props: DetailPanelData) {
                   {meta.hint}
                   {item.bytes_done > 0 && item.bytes_done < item.size_bytes && (
                     <span className="ml-1.5 tabular-nums">
-                      {tr("pages-file-history-page:transferred")}{" "}
-                      {formatBytes(item.bytes_done)} / {formatBytes(item.size_bytes)}
+                      {tr('pages-file-history-page:transferred')} {formatBytes(item.bytes_done)} /{' '}
+                      {formatBytes(item.size_bytes)}
                     </span>
                   )}
                 </p>
@@ -672,19 +675,19 @@ export function DetailPanelView(props: DetailPanelData) {
           )}
           {!incoming && targets.length > 0 && (
             <ContentDetailSection
-              title={tr("content-detail:delivery-status")}
-              trailing={(
+              title={tr('content-detail:delivery-status')}
+              trailing={
                 <span className="text-caption tabular-nums text-faint">
-                  {tr("content-detail:delivered-of-recipients", {
+                  {tr('content-detail:delivered-of-recipients', {
                     0: deliveredTargets,
                     1: targets.length,
                   })}
                 </span>
-              )}
+              }
             >
               <DeliveryTrack
                 segments={fileTrackSegments}
-                summaryLabel={tr("content-detail:delivered-of-recipients", {
+                summaryLabel={tr('content-detail:delivered-of-recipients', {
                   0: deliveredTargets,
                   1: targets.length,
                 })}
@@ -692,13 +695,14 @@ export function DetailPanelView(props: DetailPanelData) {
               <ContentDetailPeerList>
                 {targets.map((target) => {
                   const key = targetKey(item, target);
-                  const cancellable = target.state === "pending" || target.state === "sending";
+                  const cancellable = target.state === 'pending' || target.state === 'sending';
                   const retrying = pending === `retry:${key}`;
                   const targetBytes = target.bytes_done ?? 0;
-                  const targetProgress = target.state === "sending" && item.size_bytes > 0 && targetBytes > 0;
-                  const targetPercent = item.size_bytes > 0
-                    ? Math.max(0, Math.min(100, Math.floor((targetBytes / item.size_bytes) * 100)))
-                    : 0;
+                  const targetProgress = target.state === 'sending' && item.size_bytes > 0 && targetBytes > 0;
+                  const targetPercent =
+                    item.size_bytes > 0
+                      ? Math.max(0, Math.min(100, Math.floor((targetBytes / item.size_bytes) * 100)))
+                      : 0;
                   const displayName = target.peer_name || target.peer_id.slice(0, 8);
                   return (
                     <ContentDetailPeerRow
@@ -707,12 +711,10 @@ export function DetailPanelView(props: DetailPanelData) {
                       avatarText={avatarLetter(displayName)}
                       name={displayName}
                       nameTitle={target.peer_name || target.peer_id}
-                      time={target.updated_at_ms > 0 ? formatDateTime(target.updated_at_ms) : "—"}
-                      status={(
+                      time={target.updated_at_ms > 0 ? formatDateTime(target.updated_at_ms) : '—'}
+                      status={
                         <div className="flex min-w-0 flex-col items-start gap-1.5">
-                          <ContentDetailBadge
-                            toneClassName={outcomeMeta(target.state as DeliveryOutcome).className}
-                          >
+                          <ContentDetailBadge toneClassName={outcomeMeta(target.state as DeliveryOutcome).className}>
                             {outcomeMeta(target.state as DeliveryOutcome).label}
                           </ContentDetailBadge>
                           {targetProgress && (
@@ -722,12 +724,12 @@ export function DetailPanelView(props: DetailPanelData) {
                                 aria-valuemin={0}
                                 aria-valuemax={100}
                                 aria-valuenow={targetPercent}
-                                aria-label={tr("pages-file-history-page:file-transfer-progress")}
+                                aria-label={tr('pages-file-history-page:file-transfer-progress')}
                                 className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-paper-deep"
                               >
                                 <span
                                   className="block h-full rounded-full bg-vermilion"
-                                  style={{width: `${Math.max(2, targetPercent)}%`}}
+                                  style={{ width: `${Math.max(2, targetPercent)}%` }}
                                 />
                               </span>
                               <span className="shrink-0 text-caption tabular-nums leading-none text-faint">
@@ -736,36 +738,36 @@ export function DetailPanelView(props: DetailPanelData) {
                             </div>
                           )}
                         </div>
-                      )}
-                      action={cancellable ? (
-                        <button
-                          type="button"
-                          className="text-caption font-medium text-danger hover:underline disabled:opacity-50"
-                          disabled={pending === `target:${key}`}
-                          onClick={() => void runAction(`target:${key}`, () => file.onCancelTarget(item, target))}
-                          aria-label={tr("pages-file-history-page:cancel-this-recipient", {
-                            0: displayName,
-                          })}
-                        >
-                          {pending === `target:${key}`
-                            ? tr("pages-file-history-page:canceling")
-                            : tr("common:cancel")}
-                        </button>
-                      ) : target.state === "failed" && file.onRetryTarget ? (
-                        <button
-                          type="button"
-                          className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
-                          disabled={retrying}
-                          onClick={() => void runAction(`retry:${key}`, () => file.onRetryTarget?.(item, target))}
-                          aria-label={tr("pages-file-history-page:retry-recipient", {
-                            0: displayName,
-                          })}
-                        >
-                          {retrying
-                            ? tr("pages-file-history-page:retrying-recipient")
-                            : tr("common:retry")}
-                        </button>
-                      ) : null}
+                      }
+                      action={
+                        cancellable ? (
+                          <button
+                            type="button"
+                            className="text-caption font-medium text-danger hover:underline disabled:opacity-50"
+                            disabled={pending === `target:${key}`}
+                            onClick={() => void runAction(`target:${key}`, () => file.onCancelTarget(item, target))}
+                            aria-label={tr('pages-file-history-page:cancel-this-recipient', {
+                              0: displayName,
+                            })}
+                          >
+                            {pending === `target:${key}`
+                              ? tr('pages-file-history-page:canceling')
+                              : tr('common:cancel')}
+                          </button>
+                        ) : target.state === 'failed' && file.onRetryTarget ? (
+                          <button
+                            type="button"
+                            className="text-caption font-medium text-moss hover:underline disabled:opacity-50"
+                            disabled={retrying}
+                            onClick={() => void runAction(`retry:${key}`, () => file.onRetryTarget?.(item, target))}
+                            aria-label={tr('pages-file-history-page:retry-recipient', {
+                              0: displayName,
+                            })}
+                          >
+                            {retrying ? tr('pages-file-history-page:retrying-recipient') : tr('common:retry')}
+                          </button>
+                        ) : null
+                      }
                     />
                   );
                 })}
@@ -778,7 +780,7 @@ export function DetailPanelView(props: DetailPanelData) {
                 <div className="flex items-start gap-2">
                   <Icon name="folder" size={14} className="mt-0.5 shrink-0 text-pine-700" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-caption text-faint">{tr("pages-file-history-page:saved-to")}</p>
+                    <p className="text-caption text-faint">{tr('pages-file-history-page:saved-to')}</p>
                     <p className="mt-0.5 break-all font-mono text-caption leading-relaxed text-ink-soft">
                       {item.local_path}
                     </p>
@@ -786,11 +788,11 @@ export function DetailPanelView(props: DetailPanelData) {
                   {file.onCopyPath && (
                     <button
                       type="button"
-                      className={cn(buttonGhost, "shrink-0")}
+                      className={cn(buttonGhost, 'shrink-0')}
                       onClick={() => file.onCopyPath?.(item)}
                     >
                       <Icon name="copy" size={12} />
-                      {tr("pages-file-history-page:copy-path")}
+                      {tr('pages-file-history-page:copy-path')}
                     </button>
                   )}
                 </div>
@@ -802,9 +804,9 @@ export function DetailPanelView(props: DetailPanelData) {
       {clip && (
         <ConfirmModal
           open={pendingDeleteId !== null}
-          title={tr("pages-history-page:delete-this-record-2")}
-          description={tr("pages-history-page:deleting-removes-the-item-from-this-devices-clipboard-history-an")}
-          confirmLabel={tr("pages-history-page:confirm-deletion")}
+          title={tr('pages-history-page:delete-this-record-2')}
+          description={tr('pages-history-page:deleting-removes-the-item-from-this-devices-clipboard-history-an')}
+          confirmLabel={tr('pages-history-page:confirm-deletion')}
           danger
           busy={deleting}
           onConfirm={() => void deleteConfirmed()}
@@ -815,9 +817,8 @@ export function DetailPanelView(props: DetailPanelData) {
   );
 }
 
-
 /** A selection in the unified content detail (clipboard or file). */
-export type ContentDetailTarget = { kind: "clip" | "file"; id: string };
+export type ContentDetailTarget = { kind: 'clip' | 'file'; id: string };
 
 /**
  * Single detail entry: the page only passes what is selected. All detail
@@ -827,11 +828,11 @@ export interface DetailPanelProps {
   target: ContentDetailTarget;
 }
 
-export function DetailPanel({target}: DetailPanelProps) {
+export function DetailPanel({ target }: DetailPanelProps) {
   const props = useDetailPanelContext();
   if (!props) return null;
   if (props.kind !== target.kind) return null;
-  if (props.kind === "clip" && props.detail?.id && props.detail.id !== target.id) return null;
-  if (props.kind === "file" && props.item.transfer_id !== target.id) return null;
+  if (props.kind === 'clip' && props.detail?.id && props.detail.id !== target.id) return null;
+  if (props.kind === 'file' && props.item.transfer_id !== target.id) return null;
   return <DetailPanelView {...props} />;
 }

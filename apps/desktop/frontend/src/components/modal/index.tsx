@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { cn } from "@/lib/cn";
+/* eslint-disable jsx-a11y/no-static-element-interactions -- the modal backdrop click closes the dialog; the dialog itself is keyboard-accessible. */
+import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { cn } from '@/lib/cn';
 
 interface ModalProps {
   open: boolean;
@@ -11,7 +12,7 @@ interface ModalProps {
   /** Override the default 410px / p-6 panel size (for wider task dialogs). */
   panelClassName?: string;
   /** "right" turns the modal into a full-height side sheet (used by narrow content pages). */
-  placement?: "center" | "right";
+  placement?: 'center' | 'right';
   children: ReactNode;
 }
 
@@ -37,19 +38,19 @@ export function Modal({
   dismissible = true,
   onDismiss,
   panelClassName,
-  placement = "center",
+  placement = 'center',
   children,
 }: ModalProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   const entryRef = useRef<symbol | null>(null);
-  const isRight = placement === "right";
+  const isRight = placement === 'right';
 
   // Nested dialogs (for example a delete confirmation inside the detail
   // drawer) share the window key listener. Only the topmost dialog may react
   // to Escape or trap focus.
   useEffect(() => {
     if (!open) return;
-    const entry = Symbol("modal");
+    const entry = Symbol('modal');
     entryRef.current = entry;
     modalStack.push(entry);
     return () => {
@@ -63,19 +64,17 @@ export function Modal({
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
       if (!isTopModal(entryRef.current)) return;
-      if (event.key === "Escape" && dismissible) onDismiss();
+      if (event.key === 'Escape' && dismissible) onDismiss();
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, dismissible, onDismiss]);
 
   // Move focus into the dialog, trap Tab inside it, and restore focus on close.
   useEffect(() => {
     if (!open) return;
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusables = () =>
-      Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusables = () => Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
 
     const timer = window.setTimeout(() => {
       const panel = panelRef.current;
@@ -86,7 +85,7 @@ export function Modal({
 
     function onKeyDown(event: KeyboardEvent) {
       if (!isTopModal(entryRef.current)) return;
-      if (event.key !== "Tab") return;
+      if (event.key !== 'Tab') return;
       const panel = panelRef.current;
       if (!panel) return;
       const items = focusables();
@@ -110,10 +109,10 @@ export function Modal({
       }
     }
 
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener('keydown', onKeyDown);
       if (previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }
@@ -126,18 +125,15 @@ export function Modal({
     const elements = [
       document.documentElement,
       document.body,
-      ...Array.from(document.body.querySelectorAll<HTMLElement>("*")),
+      ...Array.from(document.body.querySelectorAll<HTMLElement>('*')),
     ];
     for (const element of elements) {
       if (panelRef.current?.contains(element)) continue;
       const style = window.getComputedStyle(element);
-      if (
-        (style.overflowY === "auto" || style.overflowY === "scroll") &&
-        element.scrollHeight > element.clientHeight
-      ) {
+      if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && element.scrollHeight > element.clientHeight) {
         locked.push({ element, overflowX: element.style.overflowX, overflowY: element.style.overflowY });
-        element.style.overflowX = "hidden";
-        element.style.overflowY = "hidden";
+        element.style.overflowX = 'hidden';
+        element.style.overflowY = 'hidden';
       }
     }
     return () => {
@@ -152,8 +148,8 @@ export function Modal({
   return createPortal(
     <div
       className={cn(
-        "fixed inset-0 z-[60] animate-fade-in bg-pine-950/35 backdrop-blur-[2px]",
-        isRight ? "flex justify-end" : "grid place-items-center px-6",
+        'fixed inset-0 z-[60] animate-fade-in bg-pine-950/35 backdrop-blur-[2px]',
+        isRight ? 'flex justify-end' : 'grid place-items-center px-6',
       )}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissible) onDismiss();
@@ -167,10 +163,10 @@ export function Modal({
         aria-describedby={describedBy}
         tabIndex={-1}
         className={cn(
-          "w-full border border-line bg-paper-raised shadow-float outline-none",
+          'w-full border border-line bg-paper-raised shadow-float outline-none',
           isRight
-            ? "flex h-full max-w-[680px] animate-drawer-in flex-col overflow-hidden rounded-l-[24px] border-y-0 border-r-0"
-            : cn("animate-dialog-in rounded-[16px]", panelClassName ?? "max-w-[410px] p-6"),
+            ? 'flex h-full max-w-[680px] animate-drawer-in flex-col overflow-hidden rounded-l-[24px] border-y-0 border-r-0'
+            : cn('animate-dialog-in rounded-[16px]', panelClassName ?? 'max-w-[410px] p-6'),
         )}
       >
         {children}

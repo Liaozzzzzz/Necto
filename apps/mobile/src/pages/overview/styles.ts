@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   hero: {
@@ -13,7 +12,7 @@ const styles = createThemedStyleSheet(() => ({
     shadowColor: C.shadow,
     shadowOpacity: 0.06,
     shadowRadius: 18,
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     elevation: 2,
   },
   heroOrbLarge: {
@@ -61,7 +60,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  heroStatusDot: {width: 6, height: 6, borderRadius: 3},
+  heroStatusDot: { width: 6, height: 6, borderRadius: 3 },
   heroStatusText: {
     fontSize: 12,
     fontWeight: '600',
@@ -81,15 +80,15 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     marginTop: 7,
   },
-  heroActions: {flexDirection: 'row', gap: 10, marginTop: 14},
-  heroButton: {flex: 1},
+  heroActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  heroButton: { flex: 1 },
   heroDivider: {
     height: 1,
     backgroundColor: C.line,
     marginTop: 18,
     marginBottom: 14,
   },
-  heroFoot: {flexDirection: 'row', gap: 12, alignItems: 'stretch'},
+  heroFoot: { flexDirection: 'row', gap: 12, alignItems: 'stretch' },
   heroTodayTile: {
     flex: 1,
     minWidth: 0,
@@ -139,8 +138,8 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     marginTop: 2,
   },
-  errorBeforeStats: {marginBottom: 14},
-  dataGrid: {flexDirection: 'row', gap: 10, marginBottom: 16},
+  errorBeforeStats: { marginBottom: 14 },
+  dataGrid: { flexDirection: 'row', gap: 10, marginBottom: 16 },
   dataTile: {
     flex: 1,
     minWidth: 0,
@@ -150,7 +149,7 @@ const styles = createThemedStyleSheet(() => ({
     minHeight: 104,
     justifyContent: 'space-between',
   },
-  dataLabel: {fontSize: 12, fontWeight: '600', color: C.muted},
+  dataLabel: { fontSize: 12, fontWeight: '600', color: C.muted },
   dataValue: {
     fontSize: 26,
     lineHeight: 30,
@@ -159,8 +158,8 @@ const styles = createThemedStyleSheet(() => ({
     letterSpacing: -0.5,
     marginTop: 4,
   },
-  dataHint: {fontSize: 12, lineHeight: 18, color: C.muted},
-  pulsePanel: {paddingBottom: 14},
+  dataHint: { fontSize: 12, lineHeight: 18, color: C.muted },
+  pulsePanel: { paddingBottom: 14 },
   panelHead: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -174,7 +173,7 @@ const styles = createThemedStyleSheet(() => ({
     color: C.ink,
     letterSpacing: -0.2,
   },
-  pulseTotal: {alignItems: 'flex-end'},
+  pulseTotal: { alignItems: 'flex-end' },
   pulseTotalValue: {
     fontSize: 24,
     lineHeight: 27,
@@ -182,21 +181,21 @@ const styles = createThemedStyleSheet(() => ({
     color: C.ink,
     letterSpacing: -0.4,
   },
-  pulseTotalLabel: {fontSize: 12, color: C.faint, marginTop: 1},
+  pulseTotalLabel: { fontSize: 12, color: C.faint, marginTop: 1 },
   chart: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 4,
     marginTop: 13,
   },
-  chartColumn: {flex: 1, alignItems: 'center', gap: 4},
+  chartColumn: { flex: 1, alignItems: 'center', gap: 4 },
   chartCount: {
     fontSize: 12,
     lineHeight: 18,
     fontWeight: '600',
     color: C.muted,
   },
-  chartCountEmpty: {color: 'transparent'},
+  chartCountEmpty: { color: 'transparent' },
   chartTrack: {
     width: '68%',
     maxWidth: 26,
@@ -213,7 +212,7 @@ const styles = createThemedStyleSheet(() => ({
     borderTopRightRadius: 6,
     backgroundColor: C.accentMuted,
   },
-  chartBarToday: {backgroundColor: C.vermilion},
+  chartBarToday: { backgroundColor: C.vermilion },
   chartEmpty: {
     width: 10,
     height: 2,
@@ -221,8 +220,8 @@ const styles = createThemedStyleSheet(() => ({
     backgroundColor: C.lineStrong,
     marginBottom: 8,
   },
-  chartLabel: {fontSize: 12, lineHeight: 18, color: C.faint},
-  chartLabelToday: {color: C.vermilion, fontWeight: '700'},
+  chartLabel: { fontSize: 12, lineHeight: 18, color: C.faint },
+  chartLabelToday: { color: C.vermilion, fontWeight: '700' },
   chartEmptyHint: {
     fontSize: 12,
     lineHeight: 18,
@@ -230,11 +229,11 @@ const styles = createThemedStyleSheet(() => ({
     textAlign: 'center',
     marginTop: 10,
   },
-  runtimePanel: {paddingBottom: 7},
-  runtimeList: {marginTop: 5},
-  runtimeRow: {paddingHorizontal: 0, paddingVertical: 11},
-  runtimeDot: {width: 6, height: 6, borderRadius: 3},
-  recentPanel: {padding: 0, overflow: 'hidden'},
+  runtimePanel: { paddingBottom: 7 },
+  runtimeList: { marginTop: 5 },
+  runtimeRow: { paddingHorizontal: 0, paddingVertical: 11 },
+  runtimeDot: { width: 6, height: 6, borderRadius: 3 },
+  recentPanel: { padding: 0, overflow: 'hidden' },
   recentHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -244,10 +243,10 @@ const styles = createThemedStyleSheet(() => ({
     paddingTop: 16,
     paddingBottom: 8,
   },
-  recentHeadCopy: {flex: 1},
-  recentHeadActions: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  recentText: {fontSize: 12, lineHeight: 18, fontWeight: '700', color: C.ink},
-  recentFileTitle: {flexDirection: 'row', alignItems: 'center', gap: 5},
-  recentFileText: {flex: 1, minWidth: 0},
+  recentHeadCopy: { flex: 1 },
+  recentHeadActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  recentText: { fontSize: 12, lineHeight: 18, fontWeight: '700', color: C.ink },
+  recentFileTitle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  recentFileText: { flex: 1, minWidth: 0 },
 }));
 export default styles;

@@ -1,6 +1,6 @@
-import React, {type ReactNode} from 'react';
-import {Text, View} from 'react-native';
-import {Icon, type IconName} from '../icons';
+import React, { type ReactNode } from 'react';
+import { Text, View } from 'react-native';
+import { Icon, type IconName } from '../icons';
 import styles from './styles';
 
 export function Empty({

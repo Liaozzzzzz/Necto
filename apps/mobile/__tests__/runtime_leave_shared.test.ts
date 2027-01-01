@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {createInvitation, encodeBase64, generateIdentity} from '@necto/core-ts';
+import { createInvitation, encodeBase64, generateIdentity } from '@necto/core-ts';
 
 jest.mock('@/services/native', () => ({
-  nectoNative: {updateStatus: jest.fn(async () => undefined)},
+  nectoNative: { updateStatus: jest.fn(async () => undefined) },
   quicBridge: null,
 }));
 
-import {MobileRuntime} from '@/services/runtime';
+import { MobileRuntime } from '@/services/runtime';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -15,14 +15,20 @@ beforeEach(async () => {
 
 function sharedGroup(id: string, identity: ReturnType<typeof generateIdentity>) {
   return {
-    id, kind: 'shared' as const,
+    id,
+    kind: 'shared' as const,
     binding: {
-      url: 'wss://nas.example/ws/v1', deviceId: encodeBase64(identity.deviceId),
-      ed25519Public: encodeBase64(identity.ed25519Public), groupId: id,
+      url: 'wss://nas.example/ws/v1',
+      deviceId: encodeBase64(identity.deviceId),
+      ed25519Public: encodeBase64(identity.ed25519Public),
+      groupId: id,
     },
     state: {
-      nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(3)}],
-      seenMessageIds: [], seenEventIds: [], peers: [],
+      nextSeq: 1,
+      keys: [{ epoch: 1, key: new Uint8Array(32).fill(3) }],
+      seenMessageIds: [],
+      seenEventIds: [],
+      peers: [],
     },
   };
 }
@@ -37,21 +43,27 @@ test('leaving the shared group keeps local groups and makes the device local-onl
   internal.groups = [
     sharedGroup(sharedId, identity),
     {
-      id: localId, kind: 'local',
+      id: localId,
+      kind: 'local',
       binding: {
-        url: 'ws://local-group.invalid:9/ws/v1', deviceId: encodeBase64(identity.deviceId),
-        ed25519Public: encodeBase64(identity.ed25519Public), groupId: localId,
+        url: 'ws://local-group.invalid:9/ws/v1',
+        deviceId: encodeBase64(identity.deviceId),
+        ed25519Public: encodeBase64(identity.ed25519Public),
+        groupId: localId,
       },
       state: {
-        nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(4)}],
-        seenMessageIds: [], seenEventIds: [], peers: [],
+        nextSeq: 1,
+        keys: [{ epoch: 1, key: new Uint8Array(32).fill(4) }],
+        seenMessageIds: [],
+        seenEventIds: [],
+        peers: [],
       },
     },
   ];
   internal.primaryGroupId = sharedId;
   internal.phase = 'online';
   const session = {
-    hub: {deviceId: new Uint8Array(16)},
+    hub: { deviceId: new Uint8Array(16) },
     leaveSharedGroup: jest.fn(async () => 2),
     stop: jest.fn(async () => undefined),
   };
@@ -75,12 +87,17 @@ test('joining another shared group is blocked until the current one is left', as
 
   const inviter = generateIdentity();
   const targetId = new Uint8Array(16).fill(0x62);
-  const {invitation, token} = createInvitation({
-    identity: inviter, groupId: targetId, keyEntries: [{epoch: 1, key: new Uint8Array(32).fill(5)}],
-    epoch: 1, nowMs: Date.now() - 1000, ttlMs: 300_000,
+  const { invitation, token } = createInvitation({
+    identity: inviter,
+    groupId: targetId,
+    keyEntries: [{ epoch: 1, key: new Uint8Array(32).fill(5) }],
+    epoch: 1,
+    nowMs: Date.now() - 1000,
+    ttlMs: 300_000,
   });
   const uri = invitation.uri(token, {
-    hubUrl: 'wss://other.example/ws/v1', hubDeviceId: inviter.deviceId,
+    hubUrl: 'wss://other.example/ws/v1',
+    hubDeviceId: inviter.deviceId,
     hubEd25519Public: inviter.ed25519Public,
   });
 

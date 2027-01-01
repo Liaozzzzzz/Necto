@@ -1,6 +1,6 @@
 import React from 'react';
-import ReactTestRenderer, {act} from 'react-test-renderer';
-import {Button, PageHeader} from '@/components';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { Button, PageHeader } from '@/components';
 
 function renderHeading(showBack: boolean, onBack: () => void) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
@@ -35,14 +35,12 @@ test('PageHeader owns the compact back control', async () => {
     label: '返回内容',
   });
 
-  const icon = button.findAll(node => node.props.name === 'chevron-left')[0];
+  const icon = button.findAll((node) => node.props.name === 'chevron-left')[0];
   expect(icon).toBeTruthy();
-  expect(icon.props).toMatchObject({size: 15, strokeWidth: 2.2});
+  expect(icon.props).toMatchObject({ size: 15, strokeWidth: 2.2 });
 
   const pressable = renderer.root.findAll(
-    node =>
-      node.props.accessibilityRole === 'button' &&
-      node.props.accessibilityLabel === '返回内容',
+    (node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel === '返回内容',
   )[0];
   expect(pressable).toBeTruthy();
   pressable.props.onPress();
@@ -57,11 +55,7 @@ test('PageHeader hides the built-in back control unless requested', async () => 
   const renderer = renderHeading(false, jest.fn());
 
   expect(renderer.root.findAllByType(Button)).toHaveLength(0);
-  expect(
-    renderer.root.findAll(
-      node => node.props.accessibilityLabel === '返回内容',
-    ),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.accessibilityLabel === '返回内容')).toHaveLength(0);
 
   await act(async () => {
     renderer.unmount();

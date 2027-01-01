@@ -1,17 +1,23 @@
 import {
-  MemberSession, generateIdentity, joinPairingViaWss,
-  type PairingJoinResult, type PairingPeerInfo,
-} from "@necto/core-ts";
+  MemberSession,
+  generateIdentity,
+  joinPairingViaWss,
+  type PairingJoinResult,
+  type PairingPeerInfo,
+} from '@necto/core-ts';
 import {
-  loadMemberState, memberStateFromPairing, saveMemberState, unlockStoredMemberKeys,
+  loadMemberState,
+  memberStateFromPairing,
+  saveMemberState,
+  unlockStoredMemberKeys,
   type StoredMemberState,
-} from "./member";
+} from '@/lib/member';
 
 /** The admin web talks to its own server port; both development proxy and the
  * production same-origin deployment expose /ws/v1 on this origin. */
 export function currentAdminHubUrl(): string {
-  if (typeof window === "undefined") return "ws://127.0.0.1:8080/ws/v1";
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (typeof window === 'undefined') return 'ws://127.0.0.1:8080/ws/v1';
+  const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${window.location.host}/ws/v1`;
 }
 
@@ -27,13 +33,13 @@ function sleep(ms: number): Promise<void> {
 
 /** Stable, human-readable name for this browser's member entry. */
 export function webMemberDeviceName(): string {
-  if (typeof navigator === "undefined") return "管理台浏览器";
+  if (typeof navigator === 'undefined') return '管理台浏览器';
   const ua = navigator.userAgent;
-  let browser = "浏览器";
-  if (/Edg\//.test(ua)) browser = "Edge";
-  else if (/Firefox\//.test(ua)) browser = "Firefox";
-  else if (/Chrome\//.test(ua)) browser = "Chrome";
-  else if (/Safari\//.test(ua)) browser = "Safari";
+  let browser = '浏览器';
+  if (/Edg\//.test(ua)) browser = 'Edge';
+  else if (/Firefox\//.test(ua)) browser = 'Firefox';
+  else if (/Chrome\//.test(ua)) browser = 'Chrome';
+  else if (/Safari\//.test(ua)) browser = 'Safari';
   return `管理台浏览器 · ${browser}`;
 }
 
@@ -47,11 +53,16 @@ export async function connectStoredMember(
   return MemberSession.connect({
     identity: state.identity,
     hub: {
-      url: state.hub.url, deviceId: state.hub.deviceId,
-      ed25519Public: state.hub.ed25519Public, groupId: state.hub.groupId,
+      url: state.hub.url,
+      deviceId: state.hub.deviceId,
+      ed25519Public: state.hub.ed25519Public,
+      groupId: state.hub.groupId,
     },
-    keys, nextSeq: state.nextSeq, nowMs: options.nowMs,
-    deviceName: webMemberDeviceName(), platform: 5,
+    keys,
+    nextSeq: state.nextSeq,
+    nowMs: options.nowMs,
+    deviceName: webMemberDeviceName(),
+    platform: 5,
   });
 }
 
@@ -80,7 +91,9 @@ async function connectWithAdmissionRetry(
 export async function unlockWithPairingUri(
   uri: string,
   options: {
-    hubUrl?: string; timeoutMs?: number; intervalMs?: number;
+    hubUrl?: string;
+    timeoutMs?: number;
+    intervalMs?: number;
     confirmSAS?: (sas: string, peer: PairingPeerInfo) => boolean | Promise<boolean>;
     nowMs?: number;
   } = {},
@@ -96,15 +109,15 @@ export async function unlockWithPairingUri(
   await saveMemberState(state);
   // The inviter's trusted device sends MemberAdmit asynchronously after
   // PairConfirm; retry briefly until the hub starts accepting the member.
-  const session = await connectWithAdmissionRetry(
-    state, options.timeoutMs ?? 15_000, options.intervalMs ?? 750,
-  );
+  const session = await connectWithAdmissionRetry(state, options.timeoutMs ?? 15_000, options.intervalMs ?? 750);
   return { state, session, join };
 }
 
 /** Reconnect a previously paired browser after reload, decrypting wrap_C with
  * the browser's X25519 private key only in memory. */
-export async function resumeStoredMember(options: { nowMs?: () => number } = {}): Promise<{ state: StoredMemberState; session: MemberSession } | null> {
+export async function resumeStoredMember(
+  options: { nowMs?: () => number } = {},
+): Promise<{ state: StoredMemberState; session: MemberSession } | null> {
   const state = await loadMemberState();
   if (!state) return null;
   const session = await connectStoredMember(state, options);

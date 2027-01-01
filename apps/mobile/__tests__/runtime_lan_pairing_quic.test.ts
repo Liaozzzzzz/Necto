@@ -7,7 +7,7 @@ import {
   type DeviceSessionState,
 } from '@necto/core-ts';
 import { FakeQuicBridge } from '../../../packages/core-ts/test/fake_quic_bridge';
-import {serializeSyncState, type StoredBinding} from '@/services/serialization';
+import { serializeSyncState, type StoredBinding } from '@/services/serialization';
 
 it('completes LAN pairing through the real QUIC server/accept loop', async () => {
   jest.resetModules();
@@ -21,7 +21,9 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
     encodeQr: jest.fn(async () => ''),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: bridge,
+    requireNectoNative: () => native,
   }));
   const { MobileRuntime } = require('@/services/runtime');
 
@@ -29,34 +31,46 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
   const candidate = generateIdentity();
   const hub = generateIdentity();
   const groupId = new Uint8Array(16).fill(0x37);
-  const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
+  const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x44) }];
   const { invitation, token } = createInvitation({
-    identity: inviter, groupId, keyEntries: keys, epoch: 1,
-    nowMs: Date.now() - 1000, ttlMs: 300_000,
+    identity: inviter,
+    groupId,
+    keyEntries: keys,
+    epoch: 1,
+    nowMs: Date.now() - 1000,
+    ttlMs: 300_000,
   });
   const uriText = invitation.uri(token, {
-    hubUrl: 'ws://nas.local:8080/ws/v1', hubQuicUrl: 'quic://nas.local:4433',
-    hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
+    hubUrl: 'ws://nas.local:8080/ws/v1',
+    hubQuicUrl: 'quic://nas.local:4433',
+    hubDeviceId: hub.deviceId,
+    hubEd25519Public: hub.ed25519Public,
   });
 
   const runtime = new MobileRuntime();
   const binding: StoredBinding = {
-    url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
-    deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
+    url: 'ws://nas.local:8080/ws/v1',
+    quicUrl: 'quic://nas.local:4433',
+    deviceId: encodeBase64(hub.deviceId),
+    ed25519Public: encodeBase64(hub.ed25519Public),
     groupId: encodeBase64(groupId),
   };
   const state: DeviceSessionState = { nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [] };
   const internal = runtime as unknown as {
-    identity: DeviceIdentity; binding: StoredBinding; state: DeviceSessionState;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
-    invitations: unknown[]; pendingAdmits: unknown[]; directServer: {address: string} | null;
+    identity: DeviceIdentity;
+    binding: StoredBinding;
+    state: DeviceSessionState;
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
+    invitations: unknown[];
+    pendingAdmits: unknown[];
+    directServer: { address: string } | null;
     startDirectServer(): Promise<void>;
     stopDirectServer(): Promise<void>;
   };
   internal.identity = inviter;
   internal.binding = binding;
   internal.state = state;
-  internal.settings = {deviceName: 'Phone', paused: false, lanNetworks: ['wlan0']};
+  internal.settings = { deviceName: 'Phone', paused: false, lanNetworks: ['wlan0'] };
   internal.invitations = [invitation];
   internal.pendingAdmits = [];
   await internal.startDirectServer();
@@ -65,9 +79,16 @@ it('completes LAN pairing through the real QUIC server/accept loop', async () =>
 
   let sasSeen = '';
   const joined = await joinPairingViaLan(uriText, candidate, {
-    bridge, endpoint: address, timeoutMs: 2000, capabilities: 0x1b,
-    deviceName: 'Test PC', platform: 0,
-    confirmSAS: (sas) => { sasSeen = sas; return true; },
+    bridge,
+    endpoint: address,
+    timeoutMs: 2000,
+    capabilities: 0x1b,
+    deviceName: 'Test PC',
+    platform: 0,
+    confirmSAS: (sas) => {
+      sasSeen = sas;
+      return true;
+    },
   });
   // No post-join sleep: the candidate must not tear QUIC down before the
   // inviter has processed PairConfirm and persisted this peer.
@@ -86,7 +107,7 @@ it('restores the unpaired LAN listener after a failed join attempt', async () =>
   class AdvertisedBridge extends FakeQuicBridge {
     async listen(addr: string, alpn: string) {
       const listener = await super.listen(addr, alpn);
-      return {...listener, address: '127.0.0.1:45678'};
+      return { ...listener, address: '127.0.0.1:45678' };
     }
   }
   const bridge = new AdvertisedBridge();
@@ -99,22 +120,25 @@ it('restores the unpaired LAN listener after a failed join attempt', async () =>
     encodeQr: jest.fn(async () => ''),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: bridge,
+    requireNectoNative: () => native,
   }));
   const { MobileRuntime } = require('@/services/runtime');
 
   const candidate = generateIdentity();
   const runtime = new MobileRuntime();
   const internal = runtime as unknown as {
-    identity: DeviceIdentity; binding: null;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
-    unpairedServer: {address: string} | null;
+    identity: DeviceIdentity;
+    binding: null;
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
+    unpairedServer: { address: string } | null;
     startUnpairedPairServer(): Promise<void>;
     stopUnpairedPairServer(): Promise<void>;
   };
   internal.identity = candidate;
   internal.binding = null;
-  internal.settings = {deviceName: 'Phone', paused: false, lanNetworks: ['wlan0']};
+  internal.settings = { deviceName: 'Phone', paused: false, lanNetworks: ['wlan0'] };
   await internal.startUnpairedPairServer();
   expect(native.advertiseQuic).toHaveBeenCalledTimes(1);
 
@@ -141,15 +165,17 @@ it('stores the inviter capabilities when joining a local LAN group', async () =>
     discoverHubQuic: jest.fn(),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: bridge,
+    requireNectoNative: () => native,
   }));
   const { MobileRuntime } = require('@/services/runtime');
 
   const inviterRuntime = new MobileRuntime();
   const inviterInternal = inviterRuntime as unknown as {
     identity: DeviceIdentity;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
-    directServer: {address: string} | null;
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
+    directServer: { address: string } | null;
     stopDirectServer(): Promise<void>;
   };
   inviterInternal.identity = generateIdentity();
@@ -164,7 +190,7 @@ it('stores the inviter capabilities when joining a local LAN group', async () =>
   const candidateRuntime = new MobileRuntime();
   const candidateInternal = candidateRuntime as unknown as {
     identity: DeviceIdentity;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
     stopDirectServer(): Promise<void>;
   };
   candidateInternal.identity = generateIdentity();
@@ -197,15 +223,17 @@ it('adds a local LAN group without stopping an existing shared connection', asyn
     discoverHubQuic: jest.fn(),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: bridge,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
 
   const inviterRuntime = new MobileRuntime();
   const inviterInternal = inviterRuntime as unknown as {
     identity: DeviceIdentity;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
-    directServer: {address: string} | null;
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
+    directServer: { address: string } | null;
     stopDirectServer(): Promise<void>;
   };
   inviterInternal.identity = generateIdentity();
@@ -219,11 +247,11 @@ it('adds a local LAN group without stopping an existing shared connection', asyn
   const candidateRuntime = new MobileRuntime();
   const candidate = candidateRuntime as unknown as {
     identity: DeviceIdentity;
-    settings: {deviceName: string; paused: boolean; lanNetworks?: string[]};
-    groups: Array<{id: string; kind: string; pending?: boolean; [key: string]: unknown}>;
+    settings: { deviceName: string; paused: boolean; lanNetworks?: string[] };
+    groups: Array<{ id: string; kind: string; pending?: boolean; [key: string]: unknown }>;
     primaryGroupId: string;
     phase: string;
-    session: {devices(): []; mergeGroupKeySet: jest.Mock; stop: jest.Mock} | null;
+    session: { devices(): []; mergeGroupKeySet: jest.Mock; stop: jest.Mock } | null;
     stopSession(): Promise<void>;
     stopDirectServer(): Promise<void>;
     startDirectServer(): Promise<void>;
@@ -233,19 +261,25 @@ it('adds a local LAN group without stopping an existing shared connection', asyn
   candidate.settings.lanNetworks = ['wlan0'];
   const hub = generateIdentity();
   const sharedGroupId = encodeBase64(new Uint8Array(16).fill(0x25));
-  candidate.groups = [{
-    id: sharedGroupId, kind: 'shared',
-    binding: {
-      url: 'wss://nas.example/ws/v1',
-      deviceId: encodeBase64(hub.deviceId),
-      ed25519Public: encodeBase64(hub.ed25519Public),
-      groupId: sharedGroupId,
+  candidate.groups = [
+    {
+      id: sharedGroupId,
+      kind: 'shared',
+      binding: {
+        url: 'wss://nas.example/ws/v1',
+        deviceId: encodeBase64(hub.deviceId),
+        ed25519Public: encodeBase64(hub.ed25519Public),
+        groupId: sharedGroupId,
+      },
+      state: {
+        nextSeq: 1,
+        keys: [{ epoch: 1, key: new Uint8Array(32).fill(0x26) }],
+        seenMessageIds: [],
+        seenEventIds: [],
+        peers: [],
+      },
     },
-    state: {
-      nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(0x26)}],
-      seenMessageIds: [], seenEventIds: [], peers: [],
-    },
-  }];
+  ];
   candidate.primaryGroupId = sharedGroupId;
   candidate.phase = 'online';
   const session = {
@@ -268,7 +302,7 @@ it('adds a local LAN group without stopping an existing shared connection', asyn
   expect(candidate.phase).toBe('online');
   expect(candidate.primaryGroupId).toBe(sharedGroupId);
   expect(candidate.groups).toHaveLength(2);
-  expect(candidate.groups.some(group => group.kind === 'local' && !group.pending)).toBe(true);
+  expect(candidate.groups.some((group) => group.kind === 'local' && !group.pending)).toBe(true);
   expect(candidateRuntime.getSnapshot().phase).toBe('online');
 
   await inviterInternal.stopDirectServer();

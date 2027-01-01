@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {isThemeName, type ThemeName} from '@/constants/theme';
-import {DEFAULT_LOCALE, isLocale, type Locale} from '@/i18n';
+import { isThemeName, type ThemeName } from '@/constants/theme';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/i18n';
 
 /**
  * Device-local appearance preferences. They are not synced to other devices
@@ -21,12 +21,8 @@ export const PREFERENCES_KEY = 'necto.appearance.mobile';
 export function normalizePreferences(value: unknown): AppPreferences {
   const parsed = (value ?? {}) as Partial<AppPreferences>;
   return {
-    theme: isThemeName(parsed.theme)
-      ? parsed.theme
-      : DEFAULT_PREFERENCES.theme,
-    locale: isLocale(parsed.locale)
-      ? parsed.locale
-      : DEFAULT_PREFERENCES.locale,
+    theme: isThemeName(parsed.theme) ? parsed.theme : DEFAULT_PREFERENCES.theme,
+    locale: isLocale(parsed.locale) ? parsed.locale : DEFAULT_PREFERENCES.locale,
   };
 }
 
@@ -39,8 +35,6 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
   }
 }
 
-export async function saveAppPreferences(
-  preferences: AppPreferences,
-): Promise<void> {
+export async function saveAppPreferences(preferences: AppPreferences): Promise<void> {
   await AsyncStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
 }

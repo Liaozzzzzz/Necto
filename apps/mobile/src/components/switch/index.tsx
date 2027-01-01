@@ -1,12 +1,6 @@
 import React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import {C} from '@/constants/theme';
+import { ActivityIndicator, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
 import styles from './styles';
 
 /**
@@ -36,28 +30,17 @@ export function Switch({
       testID={testID}
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{checked, disabled: blocked, busy: loading}}
+      accessibilityState={{ checked, disabled: blocked, busy: loading }}
       disabled={blocked}
       hitSlop={8}
       onPress={() => {
         if (!blocked) onChange(!checked);
       }}
-      style={({pressed}) => [
-        styles.hitArea,
-        style,
-        pressed && !blocked && styles.pressed,
-      ]}>
-      <View
-        style={[
-          styles.track,
-          checked && styles.trackOn,
-          disabled && styles.disabled,
-        ]}>
+      style={({ pressed }) => [styles.hitArea, style, pressed && !blocked && styles.pressed]}
+    >
+      <View style={[styles.track, checked && styles.trackOn, disabled && styles.disabled]}>
         {loading ? (
-          <ActivityIndicator
-            size="small"
-            color={checked ? C.white : C.muted}
-          />
+          <ActivityIndicator size="small" color={checked ? C.white : C.muted} />
         ) : (
           <View style={[styles.thumb, checked && styles.thumbOn]} />
         )}

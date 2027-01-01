@@ -1,10 +1,10 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  block: {marginBottom: 18},
-  blockHeader: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4},
-  blockTitle: {fontSize: 15, fontWeight: '700', color: C.ink},
-  blockCopy: {fontSize: 12, lineHeight: 18, color: C.muted, marginBottom: 10},
+  block: { marginBottom: 18 },
+  blockHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  blockTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
+  blockCopy: { fontSize: 12, lineHeight: 18, color: C.muted, marginBottom: 10 },
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -20,7 +20,7 @@ const styles = createThemedStyleSheet(() => ({
     borderColor: C.vermilion,
     backgroundColor: C.vermilionSoft,
   },
-  choicePressed: {opacity: 0.8},
+  choicePressed: { opacity: 0.8 },
   swatch: {
     width: 48,
     height: 48,
@@ -53,9 +53,9 @@ const styles = createThemedStyleSheet(() => ({
     height: 16,
     borderRadius: 5,
   },
-  choiceCopy: {flex: 1, minWidth: 0},
-  choiceTitle: {fontSize: 13, fontWeight: '700', color: C.ink},
-  choiceDescription: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2},
+  choiceCopy: { flex: 1, minWidth: 0 },
+  choiceTitle: { fontSize: 13, fontWeight: '700', color: C.ink },
+  choiceDescription: { fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2 },
   check: {
     width: 22,
     height: 22,
@@ -64,7 +64,7 @@ const styles = createThemedStyleSheet(() => ({
     justifyContent: 'center',
     backgroundColor: C.vermilion,
   },
-  languageRow: {flexDirection: 'row', gap: 8},
+  languageRow: { flexDirection: 'row', gap: 8 },
   languageChoice: {
     flex: 1,
     borderWidth: 1,
@@ -78,8 +78,8 @@ const styles = createThemedStyleSheet(() => ({
     justifyContent: 'space-between',
     gap: 8,
   },
-  languageText: {fontSize: 13, fontWeight: '700', color: C.ink},
-  note: {fontSize: 12, lineHeight: 18, color: C.faint, marginTop: 2},
+  languageText: { fontSize: 13, fontWeight: '700', color: C.ink },
+  note: { fontSize: 12, lineHeight: 18, color: C.faint, marginTop: 2 },
 }));
 
 export default styles;

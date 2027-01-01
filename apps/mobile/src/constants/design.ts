@@ -32,14 +32,14 @@ export const layout = {
 export const typeScale = {
   // Mirrors the shared typography ladder in packages/web-shared/src/tokens.css
   // (--n-font-size-* / --n-line-height-*). 12px is the hard floor on every end.
-  caption: {fontSize: 12, lineHeight: 18},
-  footnote: {fontSize: 12, lineHeight: 18},
-  meta: {fontSize: 12, lineHeight: 18},
-  small: {fontSize: 12, lineHeight: 18},
-  body: {fontSize: 14, lineHeight: 22},
-  label: {fontSize: 14, lineHeight: 22},
-  strong: {fontSize: 14, lineHeight: 22},
-  subtitle: {fontSize: 16, lineHeight: 24},
-  section: {fontSize: 24, lineHeight: 32},
-  page: {fontSize: 30, lineHeight: 38},
+  caption: { fontSize: 12, lineHeight: 18 },
+  footnote: { fontSize: 12, lineHeight: 18 },
+  meta: { fontSize: 12, lineHeight: 18 },
+  small: { fontSize: 12, lineHeight: 18 },
+  body: { fontSize: 14, lineHeight: 22 },
+  label: { fontSize: 14, lineHeight: 22 },
+  strong: { fontSize: 14, lineHeight: 22 },
+  subtitle: { fontSize: 16, lineHeight: 24 },
+  section: { fontSize: 24, lineHeight: 32 },
+  page: { fontSize: 30, lineHeight: 38 },
 } as const;

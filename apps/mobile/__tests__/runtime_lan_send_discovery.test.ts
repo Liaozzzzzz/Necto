@@ -1,10 +1,5 @@
-import {
-  DeviceSession,
-  QuicClient,
-  encodeBase64,
-  generateIdentity,
-} from '@necto/core-ts';
-import {toHex, type StoredBinding} from '@/services/serialization';
+import { DeviceSession, QuicClient, encodeBase64, generateIdentity } from '@necto/core-ts';
+import { toHex, type StoredBinding } from '@/services/serialization';
 
 const mockDiscoverLanDevices = jest.fn();
 const mockDiscoverHubQuic = jest.fn();
@@ -18,7 +13,7 @@ jest.mock('@/services/native', () => ({
   quicBridge: {},
 }));
 
-import {MobileRuntime} from '@/services/runtime';
+import { MobileRuntime } from '@/services/runtime';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -26,7 +21,7 @@ beforeEach(() => {
 
 test('a send with no prior devices-page scan performs the full Wi-Fi scan before connecting', async () => {
   const runtime = new MobileRuntime();
-  (runtime as unknown as {settings: {lanNetworks: string[]}}).settings.lanNetworks = ['wlan0'];
+  (runtime as unknown as { settings: { lanNetworks: string[] } }).settings.lanNetworks = ['wlan0'];
   const identity = generateIdentity();
   const peer = generateIdentity();
   const peerHex = toHex(peer.deviceId);
@@ -42,7 +37,7 @@ test('a send with no prior devices-page scan performs the full Wi-Fi scan before
     binding: StoredBinding;
     state: {
       nextSeq: number;
-      keys: {epoch: number; key: Uint8Array}[];
+      keys: { epoch: number; key: Uint8Array }[];
       seenMessageIds: string[];
       seenEventIds: string[];
       peers: {
@@ -56,43 +51,43 @@ test('a send with no prior devices-page scan performs the full Wi-Fi scan before
       }[];
     };
     attachDirectTransport(transport: unknown): Promise<DeviceSession>;
-    connectPeer(deviceIdHex: string): Promise<{session: DeviceSession; origin: string}>;
+    connectPeer(deviceIdHex: string): Promise<{ session: DeviceSession; origin: string }>;
   };
   internal.identity = identity;
   internal.binding = binding;
   internal.state = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(2) }],
     seenMessageIds: [],
     seenEventIds: [],
-    peers: [{
-      deviceId: peer.deviceId,
-      name: 'Office PC',
-      online: false,
-      platform: 0,
-      capabilities: 1,
-      idPub: peer.ed25519Public,
-      xPub: peer.x25519Public,
-    }],
+    peers: [
+      {
+        deviceId: peer.deviceId,
+        name: 'Office PC',
+        online: false,
+        platform: 0,
+        capabilities: 1,
+        idPub: peer.ed25519Public,
+        xPub: peer.x25519Public,
+      },
+    ],
   };
-  mockDiscoverLanDevices.mockResolvedValue([{
-    deviceId: peerHex,
-    host: '192.168.1.20',
-    port: 4433,
-    address: '192.168.1.20:4433',
-  }]);
+  mockDiscoverLanDevices.mockResolvedValue([
+    {
+      deviceId: peerHex,
+      host: '192.168.1.20',
+      port: 4433,
+      address: '192.168.1.20:4433',
+    },
+  ]);
   const connect = jest.spyOn(QuicClient, 'connect').mockResolvedValue({} as QuicClient);
-  internal.attachDirectTransport = jest.fn(async () => ({} as DeviceSession));
+  internal.attachDirectTransport = jest.fn(async () => ({}) as DeviceSession);
 
   const selected = await internal.connectPeer(peerHex);
 
   expect(selected.origin).toBe('lan');
   expect(mockDiscoverLanDevices).toHaveBeenCalledWith(1500);
-  expect(connect).toHaveBeenCalledWith(
-    expect.anything(),
-    'quic://192.168.1.20:4433',
-    expect.anything(),
-  );
+  expect(connect).toHaveBeenCalledWith(expect.anything(), 'quic://192.168.1.20:4433', expect.anything());
   expect(mockDiscoverHubQuic).not.toHaveBeenCalled();
   connect.mockRestore();
 });

@@ -1,9 +1,9 @@
-import { cn } from "@/lib/cn";
-import { shortDeviceId } from "@/lib/format";
-import { Icon } from "@/components/icon";
+import { cn } from '@/lib/cn';
+import { shortDeviceId } from '@/lib/format';
+import { Icon } from '@/components/icon';
 
-import "@/i18n";
-import { useTranslation } from "react-i18next";
+import '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 interface LanCandidatesNoticeProps {
   candidates?: string[];
@@ -25,15 +25,15 @@ export function LanCandidatesNotice({ candidates = [], className }: LanCandidate
       role="status"
       aria-live="polite"
       className={cn(
-        "flex items-start gap-3 rounded-2xl border px-4 py-3 text-caption leading-relaxed",
-        count > 0 ? "border-moss/25 bg-moss-soft/45" : "border-line bg-paper-deep/35",
+        'flex items-start gap-3 rounded-2xl border px-4 py-3 text-caption leading-relaxed',
+        count > 0 ? 'border-moss/25 bg-moss-soft/45' : 'border-line bg-paper-deep/35',
         className,
       )}
     >
       <span
         className={cn(
-          "mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-paper",
-          count > 0 ? "text-moss" : "text-muted",
+          'mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-paper',
+          count > 0 ? 'text-moss' : 'text-muted',
         )}
       >
         <Icon name="devices" size={16} />
@@ -41,10 +41,17 @@ export function LanCandidatesNotice({ candidates = [], className }: LanCandidate
       <div className="min-w-0 flex-1">
         {count > 0 ? (
           <>
-            <p className="font-semibold text-ink-soft">{t("components:lan-candidates-notice.found-on-your-lan")}{" "}{count} {t("components:lan-candidates-notice.necto-devices")}</p>
+            <p className="font-semibold text-ink-soft">
+              {t('components:lan-candidates-notice.found-on-your-lan')} {count}{' '}
+              {t('components:lan-candidates-notice.necto-devices')}
+            </p>
             <p className="mt-0.5 text-muted">
-              {t("components:lan-candidates-notice.paste-a-pairing-code-generated-on-one-of-these-devices-to-pair-d")}</p>
-            <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t("components:lan-candidates-notice.discovered-lan-devices")}>
+              {t('components:lan-candidates-notice.paste-a-pairing-code-generated-on-one-of-these-devices-to-pair-d')}
+            </p>
+            <ul
+              className="mt-2 flex flex-wrap gap-1.5"
+              aria-label={t('components:lan-candidates-notice.discovered-lan-devices')}
+            >
               {shown.map((deviceID) => (
                 <li
                   key={deviceID}
@@ -56,15 +63,19 @@ export function LanCandidatesNotice({ candidates = [], className }: LanCandidate
               ))}
               {count > shown.length && (
                 <li className="px-1 py-0.5 text-caption text-faint">
-                  {t("components:lan-candidates-notice.and")}{" "}{count - shown.length} {t("common:unit-devices")}</li>
+                  {t('components:lan-candidates-notice.and')} {count - shown.length} {t('common:unit-devices')}
+                </li>
               )}
             </ul>
           </>
         ) : (
           <>
-            <p className="font-semibold text-ink-soft">{t("components:lan-candidates-notice.looking-for-necto-devices-on-the-lan")}</p>
+            <p className="font-semibold text-ink-soft">
+              {t('components:lan-candidates-notice.looking-for-necto-devices-on-the-lan')}
+            </p>
             <p className="mt-0.5 text-muted">
-              {t("components:lan-candidates-notice.make-sure-the-paired-device-is-on-the-same-wi-fi-as-this-compute")}</p>
+              {t('components:lan-candidates-notice.make-sure-the-paired-device-is-on-the-same-wi-fi-as-this-compute')}
+            </p>
           </>
         )}
       </div>

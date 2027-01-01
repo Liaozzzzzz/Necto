@@ -1,12 +1,12 @@
 import React from 'react';
-import {Text, View} from 'react-native';
-import {shortId} from '@/utils';
-import {Button} from '../button';
-import {Dialog} from '../dialog';
+import { Text, View } from 'react-native';
+import { shortId } from '@/utils';
+import { Button } from '../button';
+import { Dialog } from '../dialog';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 /**
  * The six-digit short-authentication-string prompt used on both sides of
@@ -37,12 +37,10 @@ export function SasDialog({
   onConfirm: () => void;
   onCancel?: () => void;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   const joining = mode === 'join';
   const showCancel = joining && typeof onCancel === 'function';
-  const inviter =
-    inviterName?.trim() ||
-    (inviterId ? t('common:device', {0: shortId(inviterId)}) : '');
+  const inviter = inviterName?.trim() || (inviterId ? t('common:device', { 0: shortId(inviterId) }) : '');
   const candidate = candidateName?.trim() || shortId(candidateId);
   return (
     <Dialog
@@ -55,30 +53,21 @@ export function SasDialog({
       eyebrow={t('components:sas-dialog.index.security-security-check')}
       title={
         joining
-          ? t(
-              'components:sas-dialog.index.check-the-verification-code-on-the-other-device',
-            )
-          : t(
-              'components:sas-dialog.index.check-the-new-devices-verification-code',
-            )
+          ? t('components:sas-dialog.index.check-the-verification-code-on-the-other-device')
+          : t('components:sas-dialog.index.check-the-new-devices-verification-code')
       }
       description={
         joining
-          ? t(
-              'components:sas-dialog.index.this-phone-is-joining-the-device-network-make-sure-the-6-digit-c',
-            )
-          : t(
-              'components:sas-dialog.index.new-device-wants-to-join-this-device-network-make-sure-the-6-dig',
-              {0: candidate},
-            )
+          ? t('components:sas-dialog.index.this-phone-is-joining-the-device-network-make-sure-the-6-digit-c')
+          : t('components:sas-dialog.index.new-device-wants-to-join-this-device-network-make-sure-the-6-dig', {
+              0: candidate,
+            })
       }
       actions={
         <>
           {showCancel ? (
             <Button
-              accessibilityLabel={t(
-                'components:sas-dialog.index.they-dont-match-cancel',
-              )}
+              accessibilityLabel={t('components:sas-dialog.index.they-dont-match-cancel')}
               label={t('components:sas-dialog.index.they-dont-match-cancel')}
               disabled={busy}
               onPress={() => onCancel?.()}
@@ -88,14 +77,10 @@ export function SasDialog({
           <Button
             color="primary"
             accessibilityLabel={
-              joining
-                ? t('components:sas-dialog.index.they-match-confirm')
-                : t('components:sas-dialog.index.confirm')
+              joining ? t('components:sas-dialog.index.they-match-confirm') : t('components:sas-dialog.index.confirm')
             }
             label={
-              joining
-                ? t('components:sas-dialog.index.they-match-confirm')
-                : t('components:sas-dialog.index.confirm')
+              joining ? t('components:sas-dialog.index.they-match-confirm') : t('components:sas-dialog.index.confirm')
             }
             disabled={busy}
             loading={busy}
@@ -104,11 +89,12 @@ export function SasDialog({
             style={styles.action}
           />
         </>
-      }>
+      }
+    >
       {joining && inviter ? (
         <Text style={styles.inviter}>
           {viaInvitation
-            ? t('components:sas-dialog.index.invitation-from', {0: inviter})
+            ? t('components:sas-dialog.index.invitation-from', { 0: inviter })
             : t('components:sas-dialog.index.join-the-device-network', {
                 0: inviter,
               })}
@@ -122,17 +108,13 @@ export function SasDialog({
         </Text>
         <Text
           style={styles.code}
-          accessibilityLabel={t(
-            'components:sas-dialog.index.n-6-digit-verification-code-2',
-            {0: sas ?? ''},
-          )}>
+          accessibilityLabel={t('components:sas-dialog.index.n-6-digit-verification-code-2', { 0: sas ?? '' })}
+        >
           {sas}
         </Text>
         {!joining ? (
           <Text style={styles.hint}>
-            {t(
-              'components:sas-dialog.index.the-desktop-app-shows-the-same-numbers-if-they-match-tap-confirm',
-            )}
+            {t('components:sas-dialog.index.the-desktop-app-shows-the-same-numbers-if-they-match-tap-confirm')}
           </Text>
         ) : null}
       </View>

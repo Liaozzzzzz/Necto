@@ -1,7 +1,7 @@
 /** Peer address origins in the protocol's preference order (protocol.md §2.1). */
-export type AddressOrigin = "lan" | "direct" | "relay";
+export type AddressOrigin = 'lan' | 'direct' | 'relay';
 
-export const ADDRESS_ORIGIN_ORDER: readonly AddressOrigin[] = ["lan", "direct", "relay"];
+export const ADDRESS_ORIGIN_ORDER: readonly AddressOrigin[] = ['lan', 'direct', 'relay'];
 export const DEFAULT_ADDRESS_TIMEOUT_MS = 2000;
 
 export interface AddressCandidate {
@@ -45,14 +45,21 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, what: string): P
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`addressing: timeout after ${timeoutMs} ms (${what})`)), timeoutMs);
     promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
     );
   });
 }
 
 export function orderAddressCandidates(
-  candidates: readonly AddressCandidate[], preferred?: AddressOrigin,
+  candidates: readonly AddressCandidate[],
+  preferred?: AddressOrigin,
 ): AddressCandidate[] {
   const ordered: AddressCandidate[] = [];
   if (preferred) {
@@ -73,7 +80,8 @@ export function orderAddressCandidates(
  * consume the relay fallback's time.
  */
 export async function selectAddress<T>(
-  candidates: readonly AddressCandidate[], options: SelectAddressOptions<T>,
+  candidates: readonly AddressCandidate[],
+  options: SelectAddressOptions<T>,
 ): Promise<AddressSelection<T>> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_ADDRESS_TIMEOUT_MS;
   const ordered = orderAddressCandidates(candidates, options.preferred);
@@ -85,7 +93,8 @@ export async function selectAddress<T>(
       const remaining = options.totalTimeoutMs - (Date.now() - startedAt);
       if (remaining <= 0) {
         attempts.push({
-          origin: candidate.origin, endpoint: candidate.endpoint,
+          origin: candidate.origin,
+          endpoint: candidate.endpoint,
           error: `addressing: total timeout after ${options.totalTimeoutMs} ms`,
         });
         continue;
@@ -94,13 +103,16 @@ export async function selectAddress<T>(
     }
     try {
       const value = await withTimeout(
-        options.tryCandidate(candidate, candidateTimeoutMs), candidateTimeoutMs, candidate.origin,
+        options.tryCandidate(candidate, candidateTimeoutMs),
+        candidateTimeoutMs,
+        candidate.origin,
       );
       options.onSelected?.(candidate);
       return { value, origin: candidate.origin, endpoint: candidate.endpoint, attempts };
     } catch (err) {
       const attempt: AddressAttempt = {
-        origin: candidate.origin, endpoint: candidate.endpoint,
+        origin: candidate.origin,
+        endpoint: candidate.endpoint,
         error: err instanceof Error ? err.message : String(err),
       };
       attempts.push(attempt);
@@ -108,6 +120,6 @@ export async function selectAddress<T>(
     }
   }
   throw new Error(
-    `addressing: all candidates failed${attempts.length ? ` (${attempts.map((a) => `${a.origin}: ${a.error}`).join("; ")})` : ""}`,
+    `addressing: all candidates failed${attempts.length ? ` (${attempts.map((a) => `${a.origin}: ${a.error}`).join('; ')})` : ''}`,
   );
 }

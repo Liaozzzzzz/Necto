@@ -1,10 +1,5 @@
-import React, {
-  createContext,
-  useContext,
-  useState,
-  type PropsWithChildren,
-} from 'react';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import React, { createContext, useContext, useState, type PropsWithChildren } from 'react';
+import type { RuntimeSnapshot } from '@/services/runtime';
 
 interface ConnectedContextValue {
   snapshot: RuntimeSnapshot;
@@ -14,16 +9,11 @@ interface ConnectedContextValue {
 
 const ConnectedContext = createContext<ConnectedContextValue | null>(null);
 
-export function ConnectedProvider({
-  snapshot,
-  children,
-}: PropsWithChildren<{snapshot: RuntimeSnapshot}>) {
+export function ConnectedProvider({ snapshot, children }: PropsWithChildren<{ snapshot: RuntimeSnapshot }>) {
   const [sendDraft, setSendDraft] = useState('');
 
   return (
-    <ConnectedContext.Provider value={{snapshot, sendDraft, setSendDraft}}>
-      {children}
-    </ConnectedContext.Provider>
+    <ConnectedContext.Provider value={{ snapshot, sendDraft, setSendDraft }}>{children}</ConnectedContext.Provider>
   );
 }
 
@@ -43,6 +33,6 @@ export function useSendDraft(): {
   draft: string;
   setDraft: (draft: string) => void;
 } {
-  const {sendDraft, setSendDraft} = useConnectedContext();
-  return {draft: sendDraft, setDraft: setSendDraft};
+  const { sendDraft, setSendDraft } = useConnectedContext();
+  return { draft: sendDraft, setDraft: setSendDraft };
 }

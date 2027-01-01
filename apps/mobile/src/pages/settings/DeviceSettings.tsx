@@ -1,36 +1,27 @@
-import React, {useState} from 'react';
-import {Text} from 'react-native';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {Button, Dialog, Input, useToast} from '@/components';
-import {errorText} from '@/utils';
-import {ui} from '@/styles/common.styles';
-import {InfoRow} from '@/pages/settings/components/info-row';
-import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
-import {EditableSettingRow} from '@/pages/settings/components/editable-setting-row';
+import React, { useState } from 'react';
+import { Text } from 'react-native';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { Button, Dialog, Input, useToast } from '@/components';
+import { errorText } from '@/utils';
+import { ui } from '@/styles/common.styles';
+import { InfoRow } from '@/pages/settings/components/info-row';
+import { SettingsSectionShell } from '@/pages/settings/components/settings-section-shell';
+import { EditableSettingRow } from '@/pages/settings/components/editable-setting-row';
 import styles from './DeviceSettings.styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
-export function DeviceSection({
-  snapshot,
-  onBack,
-}: {
-  snapshot: RuntimeSnapshot;
-  onBack: () => void;
-}) {
-  const {t} = useTranslation();
-  const {showToast} = useToast();
+export function DeviceSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot; onBack: () => void }) {
+  const { t } = useTranslation();
+  const { showToast } = useToast();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(snapshot.deviceName);
   const [saving, setSaving] = useState(false);
 
   const trimmed = draft.trim();
-  const nameError =
-    editing && trimmed.length === 0
-      ? t('services:runtime.the-device-name-cant-be-empty')
-      : null;
+  const nameError = editing && trimmed.length === 0 ? t('services:runtime.the-device-name-cant-be-empty') : null;
   const canSave = !saving && trimmed.length > 0 && trimmed !== snapshot.deviceName;
 
   function openEditor() {
@@ -49,9 +40,7 @@ export function DeviceSection({
     try {
       await runtime.setDeviceName(trimmed);
       setEditing(false);
-      showToast(
-        t('pages-settings:device-settings.device-name-saved-but-the-other-device-may-need-a-refresh'),
-      );
+      showToast(t('pages-settings:device-settings.device-name-saved-but-the-other-device-may-need-a-refresh'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -66,7 +55,8 @@ export function DeviceSection({
         title={t('common:this-phone')}
         description={t('pages-settings:device-settings.view-device-name-model-and-device-id')}
         onBack={onBack}
-        card>
+        card
+      >
         <EditableSettingRow
           testID="settings-edit-device-name"
           title={t('pages-settings:device-settings.device-name')}
@@ -81,7 +71,8 @@ export function DeviceSection({
         <InfoRow label={t('pages-settings:device-settings.device-model')} value={snapshot.model} />
         <InfoRow label={t('common:device-id')} value={snapshot.deviceId || '—'} mono last />
         <Text style={ui.footnote}>
-          {t('pages-settings:device-settings.the-device-key-does-not-change-and-the-existing-pairing-keeps-working')}</Text>
+          {t('pages-settings:device-settings.the-device-key-does-not-change-and-the-existing-pairing-keeps-working')}
+        </Text>
       </SettingsSectionShell>
 
       <Dialog
@@ -94,17 +85,10 @@ export function DeviceSection({
         )}
         actions={
           <>
-            <Button
-              label={t('common:cancel')}
-              disabled={saving}
-              onPress={closeEditor}
-              style={styles.dialogAction}
-            />
+            <Button label={t('common:cancel')} disabled={saving} onPress={closeEditor} style={styles.dialogAction} />
             <Button
               label={t('pages-settings:device-settings.save-name')}
-              accessibilityLabel={t(
-                'pages-settings:device-settings.save-device-name',
-              )}
+              accessibilityLabel={t('pages-settings:device-settings.save-device-name')}
               color="primary"
               disabled={!canSave}
               loading={saving}
@@ -113,7 +97,8 @@ export function DeviceSection({
               style={styles.dialogAction}
             />
           </>
-        }>
+        }
+      >
         <Input
           accessibilityLabel={t('pages-settings:device-settings.device-name')}
           value={draft}

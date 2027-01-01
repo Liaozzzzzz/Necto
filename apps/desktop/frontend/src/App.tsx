@@ -1,29 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import "@/i18n";
-import { useTranslation } from "react-i18next";
-import { desktop } from "@/lib/bridge";
-import { THEMES, usePreferences } from "@/preferences";
-import { LOCALES } from "@/i18n";
-import type { PageKey } from "@/lib/types";
-import { buttonPrimary, buttonSecondary } from "@/lib/ui";
-import { cn } from "@/lib/cn";
-import { Icon } from "@/components/icon";
-import { Notification } from "@/components/notification";
-import { CommandPalette, type PaletteCommand } from "@/components/command-palette";
-import { Sidebar } from "@/components/sidebar";
-import { Message } from "@/components/message";
-import { AppHeader } from "@/components/app-header";
-import { WindowChromeOverlay } from "@/components/window-chrome";
-import { useNotifications } from "@/hooks/useNotifications";
-import { useActiveTransfers } from "@/hooks/useActiveTransfers";
-import { useStatus } from "@/hooks/useStatus";
-import { useToasts } from "@/hooks/useToasts";
-import { ContentPage, type ContentCommandKind } from "@/pages/content";
-import { ProgressDock } from "@/components/progress-dock";
-import { DevicesPage } from "@/pages/devices";
-import { FoldersPage } from "@/pages/folders";
-import { OverviewPage } from "@/pages/overview";
-import { SettingsPage } from "@/pages/settings";
+import { useEffect, useRef, useState } from 'react';
+import '@/i18n';
+import { useTranslation } from 'react-i18next';
+import { desktop } from '@/lib/bridge';
+import { THEMES, usePreferences } from '@/preferences';
+import { LOCALES } from '@/i18n';
+import type { PageKey } from '@/lib/types';
+import { buttonPrimary, buttonSecondary } from '@/lib/ui';
+import { cn } from '@/lib/cn';
+import { Icon } from '@/components/icon';
+import { Notification } from '@/components/notification';
+import { CommandPalette, type PaletteCommand } from '@/components/command-palette';
+import { Sidebar } from '@/components/sidebar';
+import { Message } from '@/components/message';
+import { AppHeader } from '@/components/app-header';
+import { WindowChromeOverlay } from '@/components/window-chrome';
+import { useNotifications } from '@/hooks/useNotifications';
+import { useActiveTransfers } from '@/hooks/useActiveTransfers';
+import { useStatus } from '@/hooks/useStatus';
+import { useToasts } from '@/hooks/useToasts';
+import { ContentPage, type ContentCommandKind } from '@/pages/content';
+import { ProgressDock } from '@/components/progress-dock';
+import { DevicesPage } from '@/pages/devices';
+import { FoldersPage } from '@/pages/folders';
+import { OverviewPage } from '@/pages/overview';
+import { SettingsPage } from '@/pages/settings';
 
 function FullScreenState({
   title,
@@ -42,7 +42,7 @@ function FullScreenState({
         </span>
         <h1 className="mt-5 font-display text-display font-semibold tracking-[-0.03em] text-ink">{title}</h1>
         <p className="mt-2 text-body leading-relaxed text-muted">{description}</p>
-        <button type="button" className={cn(buttonPrimary, "mt-6")} onClick={action.onClick}>
+        <button type="button" className={cn(buttonPrimary, 'mt-6')} onClick={action.onClick}>
           {action.label}
         </button>
       </div>
@@ -60,16 +60,16 @@ export default function App() {
   // preference context keeps theme + locale state in sync with storage.
   const { t } = useTranslation();
   const { preferences, setTheme, setLocale } = usePreferences();
-	const [page, setPage] = useState<PageKey>("overview");
-	const [sendDraft, setSendDraft] = useState("");
-	const [paletteOpen, setPaletteOpen] = useState(false);
-	// Global back-to-top affordance: appears once the page body is scrolled.
-	const [showScrollTop, setShowScrollTop] = useState(false);
-	const [contentCommand, setContentCommand] = useState<{ kind: ContentCommandKind; token: number } | null>(null);
-	// Deep link from overview/notification: open one clipboard record in the
-	// content page. The token makes repeated opens of the same id re-fire.
-	const [clipFocus, setClipFocus] = useState<{ id: string; token: number } | null>(null);
-	const mainRef = useRef<HTMLElement | null>(null);
+  const [page, setPage] = useState<PageKey>('overview');
+  const [sendDraft, setSendDraft] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Global back-to-top affordance: appears once the page body is scrolled.
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [contentCommand, setContentCommand] = useState<{ kind: ContentCommandKind; token: number } | null>(null);
+  // Deep link from overview/notification: open one clipboard record in the
+  // content page. The token makes repeated opens of the same id re-fire.
+  const [clipFocus, setClipFocus] = useState<{ id: string; token: number } | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
 
   const { toast, showToast, hideToast } = useToasts();
   const {
@@ -105,21 +105,21 @@ export default function App() {
     setShowScrollTop(false);
   }, [page]);
 
-	function openEvent(id: string) {
-		setPage("content");
-		setClipFocus((current) => ({ id, token: (current?.token ?? 0) + 1 }));
-	}
+  function openEvent(id: string) {
+    setPage('content');
+    setClipFocus((current) => ({ id, token: (current?.token ?? 0) + 1 }));
+  }
 
   // ⌘K / Ctrl+K opens (and closes) the command palette from anywhere.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((current) => !current);
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   function goTo(next: PageKey) {
@@ -129,7 +129,7 @@ export default function App() {
 
   function runContentCommand(kind: ContentCommandKind) {
     setContentCommand((current) => ({ kind, token: (current?.token ?? 0) + 1 }));
-    setPage("content");
+    setPage('content');
     setPaletteOpen(false);
   }
 
@@ -138,9 +138,9 @@ export default function App() {
       <div className="relative z-10 h-full min-h-0">
         <WindowChromeOverlay />
         <FullScreenState
-          title={t("app:open-in-the-desktop-app")}
-          description={t("app:open-this-in-the-necto-desktop-app-the-browser-cannot-access-you")}
-          action={{ label: t("app:check-again"), onClick: retryBridge }}
+          title={t('app:open-in-the-desktop-app')}
+          description={t('app:open-this-in-the-necto-desktop-app-the-browser-cannot-access-you')}
+          action={{ label: t('app:check-again'), onClick: retryBridge }}
         />
       </div>
     );
@@ -151,9 +151,9 @@ export default function App() {
       <div className="relative z-10 h-full min-h-0">
         <WindowChromeOverlay />
         <FullScreenState
-          title={t("app:cant-connect-to-the-local-service")}
+          title={t('app:cant-connect-to-the-local-service')}
           description={fatalError}
-          action={{ label: t("app:try-again"), onClick: handleRefresh }}
+          action={{ label: t('app:try-again'), onClick: handleRefresh }}
         />
       </div>
     );
@@ -165,8 +165,8 @@ export default function App() {
         <WindowChromeOverlay />
         <div className="flex flex-col items-center text-center">
           <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-          <p className="mt-4 font-display text-heading font-semibold text-ink">{t("app:loading")}</p>
-          <p className="mt-1 text-body text-muted">{t("app:reading-local-status")}</p>
+          <p className="mt-4 font-display text-heading font-semibold text-ink">{t('app:loading')}</p>
+          <p className="mt-1 text-body text-muted">{t('app:reading-local-status')}</p>
         </div>
       </div>
     );
@@ -176,7 +176,7 @@ export default function App() {
   let content = null;
   if (contentReady) {
     switch (page) {
-      case "overview":
+      case 'overview':
         content = (
           <OverviewPage
             status={status}
@@ -186,43 +186,37 @@ export default function App() {
             onNavigate={setPage}
             onPauseFor={(minutes) => void pauseFor(minutes)}
             onOpenEvent={openEvent}
-            onCompose={() => runContentCommand("compose")}
+            onCompose={() => runContentCommand('compose')}
           />
         );
         break;
-		case "content":
-			content = (
-				<ContentPage
-					status={status}
-					draft={sendDraft}
-					onDraftChange={setSendDraft}
-					onToast={showToast}
-					recent={recent}
-					setRecent={setRecent}
-					bridgeMissing={bridgeMissing}
-					localReady={localReady}
-					refreshStatusOnly={refreshStatusOnly}
-					refreshRecentOnly={refreshRecentOnly}
-					setGlobalError={setGlobalError}
-					refreshToken={refreshNonce}
-					fileRetryCount={settings.file_retry_count}
-					clipFocus={clipFocus}
-					command={contentCommand}
-					onCommandHandled={() => setContentCommand(null)}
-				/>
-			);
-			break;
-      case "folders":
+      case 'content':
+        content = (
+          <ContentPage
+            status={status}
+            draft={sendDraft}
+            onDraftChange={setSendDraft}
+            onToast={showToast}
+            recent={recent}
+            setRecent={setRecent}
+            bridgeMissing={bridgeMissing}
+            localReady={localReady}
+            refreshStatusOnly={refreshStatusOnly}
+            refreshRecentOnly={refreshRecentOnly}
+            setGlobalError={setGlobalError}
+            refreshToken={refreshNonce}
+            fileRetryCount={settings.file_retry_count}
+            clipFocus={clipFocus}
+            command={contentCommand}
+            onCommandHandled={() => setContentCommand(null)}
+          />
+        );
+        break;
+      case 'folders':
         content = <FoldersPage onToast={showToast} />;
         break;
-      case "devices":
-        content = (
-          <DevicesPage
-            status={status}
-            onRefreshStatus={refreshStatusOnly}
-            onToast={showToast}
-          />
-        );
+      case 'devices':
+        content = <DevicesPage status={status} onRefreshStatus={refreshStatusOnly} onToast={showToast} />;
         break;
       default:
         content = (
@@ -243,107 +237,105 @@ export default function App() {
 
   const paletteCommands: PaletteCommand[] = [
     {
-      id: "nav-overview",
-      group: t("command-palette:group-navigate"),
-      label: t("common:overview"),
-      hint: t("components:sidebar.today-recent-captures"),
-      icon: "overview",
-      keywords: "overview home",
-      run: () => goTo("overview"),
+      id: 'nav-overview',
+      group: t('command-palette:group-navigate'),
+      label: t('common:overview'),
+      hint: t('components:sidebar.today-recent-captures'),
+      icon: 'overview',
+      keywords: 'overview home',
+      run: () => goTo('overview'),
     },
     {
-      id: "nav-content",
-      group: t("command-palette:group-navigate"),
-      label: t("common:content"),
-      hint: t("components:sidebar.clipboard-history-and-file-transfers"),
-      icon: "history",
-      keywords: "content clipboard files history",
-      run: () => goTo("content"),
+      id: 'nav-content',
+      group: t('command-palette:group-navigate'),
+      label: t('common:content'),
+      hint: t('components:sidebar.clipboard-history-and-file-transfers'),
+      icon: 'history',
+      keywords: 'content clipboard files history',
+      run: () => goTo('content'),
     },
     {
-      id: "nav-folders",
-      group: t("command-palette:group-navigate"),
-      label: t("common:folder-sync"),
-      hint: t("components:sidebar.incremental-sync-versions-and-trash"),
-      icon: "folder",
-      keywords: "folders sync",
-      run: () => goTo("folders"),
+      id: 'nav-folders',
+      group: t('command-palette:group-navigate'),
+      label: t('common:folder-sync'),
+      hint: t('components:sidebar.incremental-sync-versions-and-trash'),
+      icon: 'folder',
+      keywords: 'folders sync',
+      run: () => goTo('folders'),
     },
     {
-      id: "nav-devices",
-      group: t("command-palette:group-navigate"),
-      label: t("common:devices-connections"),
-      hint: t("components:sidebar.pairing-remote-access-and-connection-preferences"),
-      icon: "devices",
-      keywords: "devices connections pairing server",
-      run: () => goTo("devices"),
+      id: 'nav-devices',
+      group: t('command-palette:group-navigate'),
+      label: t('common:devices-connections'),
+      hint: t('components:sidebar.pairing-remote-access-and-connection-preferences'),
+      icon: 'devices',
+      keywords: 'devices connections pairing server',
+      run: () => goTo('devices'),
     },
     {
-      id: "nav-settings",
-      group: t("command-palette:group-navigate"),
-      label: t("common:settings"),
-      hint: t("components:sidebar.monitoring-launch-and-saving-preferences"),
-      icon: "settings",
-      keywords: "settings preferences",
-      run: () => goTo("settings"),
+      id: 'nav-settings',
+      group: t('command-palette:group-navigate'),
+      label: t('common:settings'),
+      hint: t('components:sidebar.monitoring-launch-and-saving-preferences'),
+      icon: 'settings',
+      keywords: 'settings preferences',
+      run: () => goTo('settings'),
     },
     {
-      id: "send-text",
-      group: t("command-palette:group-actions"),
-      label: t("pages-content-page:send-text"),
-      hint: t("command-palette:send-text-hint"),
-      icon: "send",
-      keywords: "send text compose compose",
-      run: () => runContentCommand("compose"),
+      id: 'send-text',
+      group: t('command-palette:group-actions'),
+      label: t('pages-content-page:send-text'),
+      hint: t('command-palette:send-text-hint'),
+      icon: 'send',
+      keywords: 'send text compose compose',
+      run: () => runContentCommand('compose'),
     },
     {
-      id: "search-content",
-      group: t("command-palette:group-actions"),
-      label: t("pages-content-page:search-content"),
-      hint: t("command-palette:search-content-hint"),
-      icon: "search",
-      keywords: "search find content",
-      run: () => runContentCommand("search"),
+      id: 'search-content',
+      group: t('command-palette:group-actions'),
+      label: t('pages-content-page:search-content'),
+      hint: t('command-palette:search-content-hint'),
+      icon: 'search',
+      keywords: 'search find content',
+      run: () => runContentCommand('search'),
     },
     {
-      id: "send-clipboard",
-      group: t("command-palette:group-actions"),
-      label: t("pages-clipboard-page:send-current-clipboard"),
-      hint: t("command-palette:send-clipboard-hint"),
-      icon: "copy",
-      keywords: "send clipboard capture",
-      run: () => runContentCommand("clipboard"),
+      id: 'send-clipboard',
+      group: t('command-palette:group-actions'),
+      label: t('pages-clipboard-page:send-current-clipboard'),
+      hint: t('command-palette:send-clipboard-hint'),
+      icon: 'copy',
+      keywords: 'send clipboard capture',
+      run: () => runContentCommand('clipboard'),
     },
     {
-      id: "send-files",
-      group: t("command-palette:group-actions"),
-      label: t("pages-files-page:choose-files"),
-      hint: t("command-palette:send-files-hint"),
-      icon: "upload",
-      keywords: "send files upload choose",
-      run: () => runContentCommand("files"),
+      id: 'send-files',
+      group: t('command-palette:group-actions'),
+      label: t('pages-files-page:choose-files'),
+      hint: t('command-palette:send-files-hint'),
+      icon: 'upload',
+      keywords: 'send files upload choose',
+      run: () => runContentCommand('files'),
     },
     {
-      id: "toggle-pause",
-      group: t("command-palette:group-actions"),
-      label: status.paused
-        ? t("components:top-bar.resume-watching")
-        : t("components:top-bar.pause-watching"),
-      hint: status.paused ? t("command-palette:resume-hint") : t("command-palette:pause-hint"),
-      icon: status.paused ? "play" : "pause",
-      keywords: "pause resume sync watching",
+      id: 'toggle-pause',
+      group: t('command-palette:group-actions'),
+      label: status.paused ? t('components:top-bar.resume-watching') : t('components:top-bar.pause-watching'),
+      hint: status.paused ? t('command-palette:resume-hint') : t('command-palette:pause-hint'),
+      icon: status.paused ? 'play' : 'pause',
+      keywords: 'pause resume sync watching',
       run: () => {
         setPaletteOpen(false);
         void togglePause();
       },
     },
     {
-      id: "refresh",
-      group: t("command-palette:group-actions"),
-      label: t("components:top-bar.refresh-status"),
-      hint: t("command-palette:refresh-hint"),
-      icon: "refresh",
-      keywords: "refresh reload status",
+      id: 'refresh',
+      group: t('command-palette:group-actions'),
+      label: t('components:top-bar.refresh-status'),
+      hint: t('command-palette:refresh-hint'),
+      icon: 'refresh',
+      keywords: 'refresh reload status',
       run: () => {
         setPaletteOpen(false);
         handleRefresh();
@@ -351,11 +343,11 @@ export default function App() {
     },
     ...THEMES.map<PaletteCommand>((theme) => ({
       id: `theme-${theme.id}`,
-      group: t("command-palette:group-appearance"),
-      label: t("command-palette:switch-theme", { 0: t(theme.label) }),
+      group: t('command-palette:group-appearance'),
+      label: t('command-palette:switch-theme', { 0: t(theme.label) }),
       hint: t(theme.description),
-      icon: "palette",
-      keywords: "theme appearance theme color",
+      icon: 'palette',
+      keywords: 'theme appearance theme color',
       run: () => {
         setPaletteOpen(false);
         setTheme(theme.id);
@@ -363,11 +355,11 @@ export default function App() {
     })),
     ...LOCALES.map<PaletteCommand>((locale) => ({
       id: `locale-${locale.id}`,
-      group: t("command-palette:group-appearance"),
-      label: t("command-palette:switch-language", { 0: locale.label }),
-      hint: preferences.locale === locale.id ? t("command-palette:current-language") : undefined,
-      icon: "globe",
-      keywords: "language locale chinese english 中文",
+      group: t('command-palette:group-appearance'),
+      label: t('command-palette:switch-language', { 0: locale.label }),
+      hint: preferences.locale === locale.id ? t('command-palette:current-language') : undefined,
+      icon: 'globe',
+      keywords: 'language locale chinese english 中文',
       run: () => {
         setPaletteOpen(false);
         setLocale(locale.id);
@@ -394,10 +386,10 @@ export default function App() {
         >
           <div
             className={cn(
-              "mx-auto w-full",
+              'mx-auto w-full',
               // The content page uses the room for a list beside a wide detail
               // column; every other page keeps the reading-width container.
-              page === "content" ? "max-w-[1600px]" : "max-w-[1120px]",
+              page === 'content' ? 'max-w-[1600px]' : 'max-w-[1120px]',
             )}
           >
             {globalError && (
@@ -414,7 +406,8 @@ export default function App() {
                   className="shrink-0 rounded-lg px-2 py-1 text-caption font-semibold transition hover:bg-danger/10"
                   onClick={handleRefresh}
                 >
-                  {t("common:retry")}</button>
+                  {t('common:retry')}
+                </button>
               </div>
             )}
             {contentReady ? (
@@ -422,16 +415,17 @@ export default function App() {
             ) : fatalError ? (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="alert" size={24} className="text-danger" />
-                <p className="mt-4 font-display text-title font-semibold text-ink">{t("app:failed-to-load")}</p>
+                <p className="mt-4 font-display text-title font-semibold text-ink">{t('app:failed-to-load')}</p>
                 <p className="mt-1 max-w-[540px] text-body leading-relaxed text-muted">{fatalError}</p>
-                <button type="button" className={cn(buttonSecondary, "mt-4")} onClick={handleRefresh}>
-                  {t("common:retry")}</button>
+                <button type="button" className={cn(buttonSecondary, 'mt-4')} onClick={handleRefresh}>
+                  {t('common:retry')}
+                </button>
               </div>
             ) : (
               <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
                 <Icon name="spinner" size={24} className="animate-spin text-vermilion" />
-                <p className="mt-4 font-display text-heading font-semibold text-ink">{t("app:loading")}</p>
-                <p className="mt-1 text-body text-muted">{t("app:read-this-devices-clipboard-history-and-settings")}</p>
+                <p className="mt-4 font-display text-heading font-semibold text-ink">{t('app:loading')}</p>
+                <p className="mt-1 text-body text-muted">{t('app:read-this-devices-clipboard-history-and-settings')}</p>
               </div>
             )}
           </div>
@@ -454,19 +448,15 @@ export default function App() {
       {showScrollTop && (
         <button
           type="button"
-          aria-label={t("common:back-to-top")}
-          title={t("common:back-to-top")}
-          onClick={() => mainRef.current?.scrollTo?.({ top: 0, behavior: "smooth" })}
+          aria-label={t('common:back-to-top')}
+          title={t('common:back-to-top')}
+          onClick={() => mainRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })}
           className="fixed bottom-6 right-7 z-[65] grid size-11 place-items-center rounded-full border border-line bg-paper-raised text-muted shadow-float transition hover:text-ink"
         >
           <Icon name="arrowUp" size={18} />
         </button>
       )}
-      <CommandPalette
-        open={paletteOpen}
-        commands={paletteCommands}
-        onClose={() => setPaletteOpen(false)}
-      />
+      <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

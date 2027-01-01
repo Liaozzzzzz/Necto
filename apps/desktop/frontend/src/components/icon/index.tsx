@@ -1,52 +1,52 @@
-import type { ReactNode, SVGProps } from "react";
+import type { ReactNode, SVGProps } from 'react';
 
 export type IconName =
-  | "overview"
-  | "history"
-  | "devices"
-  | "settings"
-  | "pause"
-  | "play"
-  | "pin"
-  | "pinFilled"
-  | "trash"
-  | "copy"
-  | "search"
-  | "refresh"
-  | "close"
-  | "check"
-  | "alert"
-  | "arrowRight"
-  | "arrowUp"
-  | "clock"
-  | "shield"
-  | "monitor"
-  | "database"
-  | "spark"
-  | "qr"
-  | "chevronRight"
-  | "chevronDown"
-  | "plus"
-  | "minus"
-  | "folder"
-  | "file"
-  | "files"
-  | "download"
-  | "upload"
-  | "sync"
-  | "minimize"
-  | "maximize"
-  | "restore"
-  | "send"
-  | "spinner"
-  | "palette"
-  | "globe"
-  | "text"
-  | "link"
-  | "html"
-  | "rich-text"
-  | "image"
-  | "color";
+  | 'overview'
+  | 'history'
+  | 'devices'
+  | 'settings'
+  | 'pause'
+  | 'play'
+  | 'pin'
+  | 'pinFilled'
+  | 'trash'
+  | 'copy'
+  | 'search'
+  | 'refresh'
+  | 'close'
+  | 'check'
+  | 'alert'
+  | 'arrowRight'
+  | 'arrowUp'
+  | 'clock'
+  | 'shield'
+  | 'monitor'
+  | 'database'
+  | 'spark'
+  | 'qr'
+  | 'chevronRight'
+  | 'chevronDown'
+  | 'plus'
+  | 'minus'
+  | 'folder'
+  | 'file'
+  | 'files'
+  | 'download'
+  | 'upload'
+  | 'sync'
+  | 'minimize'
+  | 'maximize'
+  | 'restore'
+  | 'send'
+  | 'spinner'
+  | 'palette'
+  | 'globe'
+  | 'text'
+  | 'link'
+  | 'html'
+  | 'rich-text'
+  | 'image'
+  | 'color';
 
 const paths: Record<IconName, ReactNode> = {
   overview: (
@@ -207,9 +207,7 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M4 20h16" />
     </>
   ),
-  sync: (
-    <path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4" />
-  ),
+  sync: <path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4" />,
   minimize: <path d="M5 12h14" />,
   maximize: <rect x="5" y="5" width="14" height="14" rx="1.5" />,
   restore: (
@@ -238,7 +236,7 @@ const paths: Record<IconName, ReactNode> = {
     <path d="M10.2 13.8l3.6-3.6M9 11.5l-1.9 1.9a3.2 3.2 0 104.5 4.5l1.9-1.9M15 12.5l1.9-1.9a3.2 3.2 0 00-4.5-4.5l-1.9 1.9" />
   ),
   html: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6.5l-3 11" />,
-  "rich-text": <path d="M5 7h14M5 12h10M5 17h13" />,
+  'rich-text': <path d="M5 7h14M5 12h10M5 17h13" />,
   image: (
     <>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
@@ -255,7 +253,7 @@ const paths: Record<IconName, ReactNode> = {
   ),
 };
 
-interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
+interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName;
   size?: number;
 }

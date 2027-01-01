@@ -2,8 +2,8 @@
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
 *.swp
+.eslintcache
 .cache/
 
 # --- Go ---

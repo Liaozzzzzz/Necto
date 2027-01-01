@@ -1,17 +1,35 @@
-import { randomBytes as nobleRandomBytes } from "@noble/hashes/utils.js";
-import { deviceId } from "./ids";
-import type { DeviceIdentity, RandomBytes } from "./identity";
-import { validateIdentity } from "./identity";
+import { randomBytes as nobleRandomBytes } from '@noble/hashes/utils.js';
+import { deviceId } from './ids';
+import type { DeviceIdentity, RandomBytes } from './identity';
+import { validateIdentity } from './identity';
 import {
-  PairingError, confirmTranscript, decodePairAccept, decodePairConfirm, decodePairHello,
-  encodePairAccept, encodePairConfirm, encodePairHello, joinTokenHash, pairingSAS, pairingTranscript,
-  validatePairHello, verifyPairConfirm, type PairAccept, type PairConfirm, type PairHello,
-} from "./pairing";
+  PairingError,
+  confirmTranscript,
+  decodePairAccept,
+  decodePairConfirm,
+  decodePairHello,
+  encodePairAccept,
+  encodePairConfirm,
+  encodePairHello,
+  joinTokenHash,
+  pairingSAS,
+  pairingTranscript,
+  validatePairHello,
+  verifyPairConfirm,
+  type PairAccept,
+  type PairConfirm,
+  type PairHello,
+} from './pairing';
 import {
-  decodePairWrap, encodePairWrap, encodeKeyMaterial, openPairWrap, sealPairWrap,
-  type KeyEntry, type PairWrap,
-} from "./pairwrap";
-import { encodePairingURI, type PairingURI } from "./pairing_uri";
+  decodePairWrap,
+  encodePairWrap,
+  encodeKeyMaterial,
+  openPairWrap,
+  sealPairWrap,
+  type KeyEntry,
+  type PairWrap,
+} from './pairwrap';
+import { encodePairingURI, type PairingURI } from './pairing_uri';
 
 export const DEFAULT_INVITATION_TTL_MS = 5 * 60 * 1000;
 export const MAX_INVITATION_TTL_MS = 5 * 60 * 1000;
@@ -19,15 +37,15 @@ export const MAX_INVITATION_TTL_MS = 5 * 60 * 1000;
 export class PairingStateError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "PairingStateError";
+    this.name = 'PairingStateError';
   }
 }
 
 /** A relayed PairAccept belongs to another inviter, so this candidate ignores it. */
 export class PairingInviterMismatchError extends PairingError {
-  constructor(message = "pairing: PairAccept is not from the invited device") {
+  constructor(message = 'pairing: PairAccept is not from the invited device') {
     super(message);
-    this.name = "PairingInviterMismatchError";
+    this.name = 'PairingInviterMismatchError';
   }
 }
 
@@ -68,8 +86,14 @@ export interface InvitationConfig {
 }
 
 export interface InvitationURIOptions {
-  host?: string; webPort?: number; quicPort?: number; fingerprint?: Uint8Array;
-  hubUrl?: string; hubQuicUrl?: string; hubDeviceId?: Uint8Array; hubEd25519Public?: Uint8Array;
+  host?: string;
+  webPort?: number;
+  quicPort?: number;
+  fingerprint?: Uint8Array;
+  hubUrl?: string;
+  hubQuicUrl?: string;
+  hubDeviceId?: Uint8Array;
+  hubEd25519Public?: Uint8Array;
 }
 
 /** Inviter-side one-time pairing credential. Stores only BLAKE3(join_token). */
@@ -85,9 +109,10 @@ export class Invitation {
   private readonly _expiresAtMs: number;
 
   constructor(cfg: InvitationConfig, token: Uint8Array) {
-    if (!cfg.keyEntries.length) throw new PairingError("pairing: empty key entries");
+    if (!cfg.keyEntries.length) throw new PairingError('pairing: empty key entries');
     encodeKeyMaterial(cfg.keyEntries);
-    if (!cfg.keyEntries.some((e) => e.epoch === cfg.epoch)) throw new PairingError("pairing: key entries do not include epoch");
+    if (!cfg.keyEntries.some((e) => e.epoch === cfg.epoch))
+      throw new PairingError('pairing: key entries do not include epoch');
     this.identity = cfg.identity;
     this._groupId = cfg.groupId.slice();
     this._entries = copyEntries(cfg.keyEntries);
@@ -97,12 +122,22 @@ export class Invitation {
     this.tokenHash = joinTokenHash(token);
   }
 
-  get groupId(): Uint8Array { return this._groupId.slice(); }
-  get epoch(): number { return this._epoch; }
-  get issuedAtMs(): number { return this._issuedAtMs; }
-  get expiresAtMs(): number { return this._expiresAtMs; }
+  get groupId(): Uint8Array {
+    return this._groupId.slice();
+  }
+  get epoch(): number {
+    return this._epoch;
+  }
+  get issuedAtMs(): number {
+    return this._issuedAtMs;
+  }
+  get expiresAtMs(): number {
+    return this._expiresAtMs;
+  }
 
-  eligible(nowMs: number): boolean { return !this.used && nowMs < this._expiresAtMs; }
+  eligible(nowMs: number): boolean {
+    return !this.used && nowMs < this._expiresAtMs;
+  }
 
   /** Token check used by a LAN inviter to find the invitation a PairHello names. */
   matchesToken(token: Uint8Array): boolean {
@@ -111,11 +146,14 @@ export class Invitation {
 
   // Public token check for URI generation; PairHello claiming happens in claim().
   uri(token: Uint8Array, opts: InvitationURIOptions = {}): string {
-    if (this.used) throw new PairingError("pairing: invitation already used");
-    if (!equalBytes(joinTokenHash(token), this.tokenHash)) throw new PairingError("pairing: join token does not match the invitation");
+    if (this.used) throw new PairingError('pairing: invitation already used');
+    if (!equalBytes(joinTokenHash(token), this.tokenHash))
+      throw new PairingError('pairing: join token does not match the invitation');
     const u: PairingURI = {
-      groupId: this._groupId.slice(), inviterDeviceId: this.identity.deviceId.slice(),
-      token: token.slice(), expiresAtMs: this._expiresAtMs,
+      groupId: this._groupId.slice(),
+      inviterDeviceId: this.identity.deviceId.slice(),
+      token: token.slice(),
+      expiresAtMs: this._expiresAtMs,
     };
     if (opts.host !== undefined) u.host = opts.host;
     if (opts.webPort !== undefined) u.webPort = opts.webPort;
@@ -129,9 +167,10 @@ export class Invitation {
   }
 
   claim(nowMs: number, tokenHash: Uint8Array, peerDeviceId?: Uint8Array): void {
-    if (this.used) throw new PairingError("pairing: invitation already used");
-    if (nowMs >= this._expiresAtMs) throw new PairingError("pairing: invitation expired");
-    if (!equalBytes(tokenHash, this.tokenHash)) throw new PairingError("pairing: join token does not match the invitation");
+    if (this.used) throw new PairingError('pairing: invitation already used');
+    if (nowMs >= this._expiresAtMs) throw new PairingError('pairing: invitation expired');
+    if (!equalBytes(tokenHash, this.tokenHash))
+      throw new PairingError('pairing: join token does not match the invitation');
     this.used = true;
     if (peerDeviceId) this.claimedBy = peerDeviceId.slice();
   }
@@ -142,8 +181,8 @@ export class Invitation {
    * alive. The normal one-time claim rules then apply again.
    */
   reopenForRetry(peerDeviceId: Uint8Array, nowMs: number): boolean {
-    if (!this.used || nowMs >= this._expiresAtMs || !this.claimedBy ||
-        !equalBytes(this.claimedBy, peerDeviceId)) return false;
+    if (!this.used || nowMs >= this._expiresAtMs || !this.claimedBy || !equalBytes(this.claimedBy, peerDeviceId))
+      return false;
     this.used = false;
     this.claimedBy = undefined;
     return true;
@@ -156,21 +195,27 @@ export class Invitation {
     this.claimedBy = peerDeviceId.slice();
   }
 
-  get keyEntries(): KeyEntry[] { return copyEntries(this._entries); }
+  get keyEntries(): KeyEntry[] {
+    return copyEntries(this._entries);
+  }
 }
 
 /** Create a fresh 256-bit join token and invitation state. */
-export function createInvitation(cfg: InvitationConfig, random: RandomBytes = cfg.random ?? nobleRandomBytes): { invitation: Invitation; token: Uint8Array } {
+export function createInvitation(
+  cfg: InvitationConfig,
+  random: RandomBytes = cfg.random ?? nobleRandomBytes,
+): { invitation: Invitation; token: Uint8Array } {
   validateIdentity(cfg.identity);
-  if (cfg.groupId.length !== 16) throw new PairingError("pairing: group_id must be 16 bytes");
+  if (cfg.groupId.length !== 16) throw new PairingError('pairing: group_id must be 16 bytes');
   const ttl = cfg.ttlMs ?? DEFAULT_INVITATION_TTL_MS;
-  if (!Number.isFinite(ttl) || ttl <= 0 || ttl > MAX_INVITATION_TTL_MS) throw new PairingError("pairing: invalid invitation ttl");
+  if (!Number.isFinite(ttl) || ttl <= 0 || ttl > MAX_INVITATION_TTL_MS)
+    throw new PairingError('pairing: invalid invitation ttl');
   const now = cfg.nowMs ?? Date.now();
   encodeKeyMaterial(cfg.keyEntries);
   const token = random(32);
-  if (token.length !== 32) throw new PairingError("pairing: random source returned too few bytes");
+  if (token.length !== 32) throw new PairingError('pairing: random source returned too few bytes');
   const invitation = new Invitation({ ...cfg, ttlMs: ttl, nowMs: now }, token.slice());
-  if (invitation.expiresAtMs <= invitation.issuedAtMs) throw new PairingError("pairing: invitation ttl is too short");
+  if (invitation.expiresAtMs <= invitation.issuedAtMs) throw new PairingError('pairing: invitation ttl is too short');
   return { invitation, token: token.slice() };
 }
 
@@ -194,15 +239,16 @@ export class PairingServer {
   private readonly platform?: number;
   private readonly now: () => number;
   private readonly random: RandomBytes;
-  private state: "waitHello" | "waitConfirm" | "done" = "waitHello";
+  private state: 'waitHello' | 'waitConfirm' | 'done' = 'waitHello';
   private hello?: PairHello;
   private transcript?: Uint8Array;
   private wrap?: PairWrap;
 
   constructor(cfg: PairingServerConfig) {
     validateIdentity(cfg.identity);
-    if (cfg.peerEd25519Public.length !== 32) throw new PairingError("pairing: peer Ed25519 key must be 32 bytes");
-    if (equalBytes(deviceId(cfg.peerEd25519Public), cfg.identity.deviceId)) throw new PairingError("pairing: cannot pair with our own device_id");
+    if (cfg.peerEd25519Public.length !== 32) throw new PairingError('pairing: peer Ed25519 key must be 32 bytes');
+    if (equalBytes(deviceId(cfg.peerEd25519Public), cfg.identity.deviceId))
+      throw new PairingError('pairing: cannot pair with our own device_id');
     this.identity = cfg.identity;
     this.invitation = cfg.invitation;
     this.peer = cfg.peerEd25519Public.slice();
@@ -213,34 +259,52 @@ export class PairingServer {
   }
 
   handleHello(data: Uint8Array): Uint8Array {
-    if (this.state !== "waitHello") throw new PairingStateError("pairing: unexpected state");
+    if (this.state !== 'waitHello') throw new PairingStateError('pairing: unexpected state');
     const hello = decodePairHello(data);
     this.validateHello(hello);
     const nowMs = this.now();
     this.invitation.claim(nowMs, joinTokenHash(hello.joinToken), hello.deviceId);
-    if (equalBytes(hello.deviceId, this.identity.deviceId)) throw new PairingError("pairing: peer is self");
+    if (equalBytes(hello.deviceId, this.identity.deviceId)) throw new PairingError('pairing: peer is self');
     const nonceS = this.random(32);
-    if (nonceS.length !== 32) throw new PairingError("pairing: random source returned too few bytes");
+    if (nonceS.length !== 32) throw new PairingError('pairing: random source returned too few bytes');
     const transcript = pairingTranscript({
-      groupId: this.invitation.groupId, cDeviceId: hello.deviceId, cIdPub: hello.idPub, cXPub: hello.xPub,
-      tDeviceId: this.identity.deviceId, tIdPub: this.identity.ed25519Public, tXPub: this.identity.x25519Public,
-      nonceC: hello.nonce, nonceS, joinTokenHash: joinTokenHash(hello.joinToken),
+      groupId: this.invitation.groupId,
+      cDeviceId: hello.deviceId,
+      cIdPub: hello.idPub,
+      cXPub: hello.xPub,
+      tDeviceId: this.identity.deviceId,
+      tIdPub: this.identity.ed25519Public,
+      tXPub: this.identity.x25519Public,
+      nonceC: hello.nonce,
+      nonceS,
+      joinTokenHash: joinTokenHash(hello.joinToken),
     });
     const confirm = confirmTranscript(this.identity, transcript);
     const wrap = sealPairWrap({
-      groupId: this.invitation.groupId, cDeviceId: hello.deviceId, tDeviceId: this.identity.deviceId,
-      cXPub: hello.xPub, tXPriv: this.identity.x25519Private, epoch: this.invitation.epoch,
-      entries: this.invitation.keyEntries, issuedAtMs: nowMs, nonce: this.random(24),
+      groupId: this.invitation.groupId,
+      cDeviceId: hello.deviceId,
+      tDeviceId: this.identity.deviceId,
+      cXPub: hello.xPub,
+      tXPriv: this.identity.x25519Private,
+      epoch: this.invitation.epoch,
+      entries: this.invitation.keyEntries,
+      issuedAtMs: nowMs,
+      nonce: this.random(24),
     });
     const accept: PairAccept = {
-      idPub: this.identity.ed25519Public.slice(), xPub: this.identity.x25519Public.slice(),
-      nonce: nonceS, confirm, wrapC: encodePairWrap(wrap),
+      idPub: this.identity.ed25519Public.slice(),
+      xPub: this.identity.x25519Public.slice(),
+      nonce: nonceS,
+      confirm,
+      wrapC: encodePairWrap(wrap),
     };
     if (this.name) accept.name = this.name;
     if (this.platform !== undefined) accept.platform = this.platform;
     const body = encodePairAccept(accept);
-    this.hello = hello; this.transcript = transcript; this.wrap = wrap;
-    this.state = "waitConfirm";
+    this.hello = hello;
+    this.transcript = transcript;
+    this.wrap = wrap;
+    this.state = 'waitConfirm';
     return body;
   }
 
@@ -251,30 +315,36 @@ export class PairingServer {
   private validateHello(hello: PairHello): void {
     validatePairHello(hello);
     if (!equalBytes(hello.idPub, this.peer) || !equalBytes(hello.deviceId, deviceId(this.peer))) {
-      throw new PairingError("pairing: PairHello identity does not match the handshake peer");
+      throw new PairingError('pairing: PairHello identity does not match the handshake peer');
     }
   }
 
   sas(): string {
-    if (this.state !== "waitConfirm" || !this.transcript) throw new PairingStateError("pairing: unexpected state");
+    if (this.state !== 'waitConfirm' || !this.transcript) throw new PairingStateError('pairing: unexpected state');
     return pairingSAS(this.transcript);
   }
 
   handleConfirm(data: Uint8Array): PairingResult {
-    if (this.state !== "waitConfirm" || !this.hello || !this.transcript || !this.wrap) {
-      throw new PairingStateError("pairing: unexpected state");
+    if (this.state !== 'waitConfirm' || !this.hello || !this.transcript || !this.wrap) {
+      throw new PairingStateError('pairing: unexpected state');
     }
     const confirm = decodePairConfirm(data);
-    if (!verifyPairConfirm(this.peer, this.transcript, confirm.confirm)) throw new PairingError("pairing: invalid confirmation");
+    if (!verifyPairConfirm(this.peer, this.transcript, confirm.confirm))
+      throw new PairingError('pairing: invalid confirmation');
     const res: PairingResult = {
-      groupId: this.invitation.groupId, peerDeviceId: this.hello.deviceId.slice(),
-      peerEd25519Public: this.hello.idPub.slice(), peerX25519Public: this.hello.xPub.slice(),
-      peerName: this.hello.name, peerPlatform: this.hello.platform,
-      keyEpoch: this.invitation.epoch, keys: this.invitation.keyEntries,
-      wrapC: encodePairWrap(this.wrap), issuedAtMs: this.wrap.issuedAtMs,
+      groupId: this.invitation.groupId,
+      peerDeviceId: this.hello.deviceId.slice(),
+      peerEd25519Public: this.hello.idPub.slice(),
+      peerX25519Public: this.hello.xPub.slice(),
+      peerName: this.hello.name,
+      peerPlatform: this.hello.platform,
+      keyEpoch: this.invitation.epoch,
+      keys: this.invitation.keyEntries,
+      wrapC: encodePairWrap(this.wrap),
+      issuedAtMs: this.wrap.issuedAtMs,
       transcript: this.transcript.slice(),
     };
-    this.state = "done";
+    this.state = 'done';
     return res;
   }
 }
@@ -296,20 +366,23 @@ export class PairingClient {
   private readonly helloBody: Uint8Array;
   private readonly helloValue: PairHello;
   private readonly tokenHash: Uint8Array;
-  private state: "waitAccept" | "ready" = "waitAccept";
+  private state: 'waitAccept' | 'ready' = 'waitAccept';
 
   constructor(cfg: PairingClientConfig) {
     validateIdentity(cfg.identity);
-    if (cfg.groupId.length !== 16) throw new PairingError("pairing: group_id must be 16 bytes");
-    if (cfg.inviterDeviceId.length !== 16) throw new PairingError("pairing: inviter device_id must be 16 bytes");
-    if (cfg.joinToken.length !== 32) throw new PairingError("pairing: join_token must be 32 bytes");
+    if (cfg.groupId.length !== 16) throw new PairingError('pairing: group_id must be 16 bytes');
+    if (cfg.inviterDeviceId.length !== 16) throw new PairingError('pairing: inviter device_id must be 16 bytes');
+    if (cfg.joinToken.length !== 32) throw new PairingError('pairing: join_token must be 32 bytes');
     const random = cfg.random ?? nobleRandomBytes;
     const nonce = random(32);
-    if (nonce.length !== 32) throw new PairingError("pairing: random source returned too few bytes");
+    if (nonce.length !== 32) throw new PairingError('pairing: random source returned too few bytes');
     this.config = cfg;
     this.helloValue = {
-      joinToken: cfg.joinToken.slice(), deviceId: cfg.identity.deviceId.slice(),
-      idPub: cfg.identity.ed25519Public.slice(), xPub: cfg.identity.x25519Public.slice(), nonce,
+      joinToken: cfg.joinToken.slice(),
+      deviceId: cfg.identity.deviceId.slice(),
+      idPub: cfg.identity.ed25519Public.slice(),
+      xPub: cfg.identity.x25519Public.slice(),
+      nonce,
     };
     if (cfg.name) this.helloValue.name = cfg.name;
     if (cfg.platform !== undefined) this.helloValue.platform = cfg.platform;
@@ -317,33 +390,56 @@ export class PairingClient {
     this.tokenHash = joinTokenHash(cfg.joinToken);
   }
 
-  hello(): Uint8Array { return this.helloBody.slice(); }
+  hello(): Uint8Array {
+    return this.helloBody.slice();
+  }
 
   handleAccept(data: Uint8Array): { confirm: Uint8Array; result: PairingResult } {
-    if (this.state !== "waitAccept") throw new PairingStateError("pairing: unexpected state");
+    if (this.state !== 'waitAccept') throw new PairingStateError('pairing: unexpected state');
     const accept = decodePairAccept(data);
     const tID = deviceId(accept.idPub);
     if (!equalBytes(tID, this.config.inviterDeviceId)) throw new PairingInviterMismatchError();
-    if (equalBytes(tID, this.config.identity.deviceId)) throw new PairingError("pairing: PairAccept identity is self");
+    if (equalBytes(tID, this.config.identity.deviceId)) throw new PairingError('pairing: PairAccept identity is self');
     const transcript = pairingTranscript({
-      groupId: this.config.groupId, cDeviceId: this.helloValue.deviceId, cIdPub: this.helloValue.idPub,
-      cXPub: this.helloValue.xPub, tDeviceId: tID, tIdPub: accept.idPub, tXPub: accept.xPub,
-      nonceC: this.helloValue.nonce, nonceS: accept.nonce, joinTokenHash: this.tokenHash,
+      groupId: this.config.groupId,
+      cDeviceId: this.helloValue.deviceId,
+      cIdPub: this.helloValue.idPub,
+      cXPub: this.helloValue.xPub,
+      tDeviceId: tID,
+      tIdPub: accept.idPub,
+      tXPub: accept.xPub,
+      nonceC: this.helloValue.nonce,
+      nonceS: accept.nonce,
+      joinTokenHash: this.tokenHash,
     });
-    if (!verifyPairConfirm(accept.idPub, transcript, accept.confirm)) throw new PairingError("pairing: invalid confirm_T");
+    if (!verifyPairConfirm(accept.idPub, transcript, accept.confirm))
+      throw new PairingError('pairing: invalid confirm_T');
     const wrap = decodePairWrap(accept.wrapC);
-    const entries = openPairWrap(wrap, this.config.groupId, this.config.identity.deviceId, tID,
-      this.config.identity.x25519Private, accept.xPub);
+    const entries = openPairWrap(
+      wrap,
+      this.config.groupId,
+      this.config.identity.deviceId,
+      tID,
+      this.config.identity.x25519Private,
+      accept.xPub,
+    );
     const confirm: PairConfirm = { confirm: confirmTranscript(this.config.identity, transcript), ack: true };
     const confirmBody = encodePairConfirm(confirm);
-    this.state = "ready";
+    this.state = 'ready';
     return {
       confirm: confirmBody,
       result: {
-        groupId: this.config.groupId.slice(), peerDeviceId: tID, peerEd25519Public: accept.idPub.slice(),
-        peerX25519Public: accept.xPub.slice(), peerName: accept.name, peerPlatform: accept.platform,
-        keyEpoch: wrap.epoch, keys: entries,
-        wrapC: accept.wrapC.slice(), issuedAtMs: wrap.issuedAtMs, transcript: transcript.slice(),
+        groupId: this.config.groupId.slice(),
+        peerDeviceId: tID,
+        peerEd25519Public: accept.idPub.slice(),
+        peerX25519Public: accept.xPub.slice(),
+        peerName: accept.name,
+        peerPlatform: accept.platform,
+        keyEpoch: wrap.epoch,
+        keys: entries,
+        wrapC: accept.wrapC.slice(),
+        issuedAtMs: wrap.issuedAtMs,
+        transcript: transcript.slice(),
       },
     };
   }

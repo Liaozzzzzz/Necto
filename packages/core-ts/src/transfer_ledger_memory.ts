@@ -5,19 +5,17 @@ import type {
   TargetLedgerRow,
   TransferLedgerBridge,
   TransferLedgerRow,
-} from "./transfer_ledger";
-import type {TargetState} from "./transfer_coordinator";
+} from './transfer_ledger';
+import type { TargetState } from './transfer_coordinator';
 
-const TERMINAL: ReadonlySet<TargetState> = new Set([
-  "delivered", "rejected", "failed", "cancelled",
-]);
+const TERMINAL: ReadonlySet<TargetState> = new Set(['delivered', 'rejected', 'failed', 'cancelled']);
 
 function cloneTransfer(row: TransferLedgerRow): TransferLedgerRow {
-  return {...row};
+  return { ...row };
 }
 
 function cloneTarget(row: TargetLedgerRow): TargetLedgerRow {
-  return {...row};
+  return { ...row };
 }
 
 /**
@@ -49,14 +47,14 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
 
   async listTransfers(activeOnly = false, limit = 500): Promise<TransferLedgerRow[]> {
     const rows = [...this.transfers.values()]
-      .filter(row => !activeOnly || row.state === "offer" || row.state === "active")
+      .filter((row) => !activeOnly || row.state === 'offer' || row.state === 'active')
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.transferId.localeCompare(b.transferId));
     return rows.slice(0, Math.max(0, limit)).map(cloneTransfer);
   }
 
   async updateTransferProgress(transferId: string, bytesDone: number, nowMs: number): Promise<boolean> {
     const row = this.transfers.get(transferId);
-    if (!row || row.state === "done" || bytesDone <= row.bytesDone) return false;
+    if (!row || row.state === 'done' || bytesDone <= row.bytesDone) return false;
     row.bytesDone = bytesDone;
     row.updatedAtMs = Math.max(row.updatedAtMs, nowMs);
     return true;
@@ -71,9 +69,18 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
     peers.forEach((peerId, index) => {
       if (rows!.has(peerId)) return;
       rows!.set(peerId, {
-        transferId, peerId, state: "pending", retryCount: 0, retryBudget: 5,
-        updatedAtMs: nowMs, route: "", routeEpoch: 0, nextTryMs: 0,
-        lastProgressAtMs: nowMs + index, bytesDone: 0, lastError: "",
+        transferId,
+        peerId,
+        state: 'pending',
+        retryCount: 0,
+        retryBudget: 5,
+        updatedAtMs: nowMs,
+        route: '',
+        routeEpoch: 0,
+        nextTryMs: 0,
+        lastProgressAtMs: nowMs + index,
+        bytesDone: 0,
+        lastError: '',
       });
     });
   }
@@ -85,7 +92,11 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
   }
 
   async setTargetState(
-    transferId: string, peerId: string, state: TargetState, reason: string, nowMs: number,
+    transferId: string,
+    peerId: string,
+    state: TargetState,
+    reason: string,
+    nowMs: number,
   ): Promise<boolean> {
     const target = this.targets.get(transferId)?.get(peerId);
     if (!target || TERMINAL.has(target.state)) return false;
@@ -103,23 +114,27 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
     target.route = row.route;
     target.routeEpoch = row.routeEpoch;
     target.nextTryMs = row.nextTryMs;
-    target.lastError = row.lastError ?? "";
+    target.lastError = row.lastError ?? '';
     target.updatedAtMs = row.updatedAtMs;
     if (!target.lastProgressAtMs) target.lastProgressAtMs = row.updatedAtMs;
     return true;
   }
 
   async recordRetry(
-    transferId: string, peerId: string, retryBudget: number, nextTryMs: number,
-    reason: string, nowMs: number,
-  ): Promise<{retryCount: number; exhausted: boolean}> {
+    transferId: string,
+    peerId: string,
+    retryBudget: number,
+    nextTryMs: number,
+    reason: string,
+    nowMs: number,
+  ): Promise<{ retryCount: number; exhausted: boolean }> {
     const target = this.targets.get(transferId)?.get(peerId);
-    if (!target || TERMINAL.has(target.state)) return {retryCount: 0, exhausted: false};
+    if (!target || TERMINAL.has(target.state)) return { retryCount: 0, exhausted: false };
     target.retryCount += 1;
     const exhausted = target.retryCount > retryBudget;
     if (exhausted) {
-      target.state = "failed";
-      target.reason = "retry_limit";
+      target.state = 'failed';
+      target.reason = 'retry_limit';
       target.lastError = reason;
       target.nextTryMs = 0;
     } else {
@@ -127,7 +142,7 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
       target.lastError = reason;
     }
     target.updatedAtMs = nowMs;
-    return {retryCount: target.retryCount, exhausted};
+    return { retryCount: target.retryCount, exhausted };
   }
 
   async setTargetRetryBudget(transferId: string, peerId: string, retryBudget: number): Promise<void> {
@@ -139,20 +154,18 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
   async resetTargetManual(transferId: string, peerId: string, nowMs: number): Promise<boolean> {
     const target = this.targets.get(transferId)?.get(peerId);
     if (!target || !TERMINAL.has(target.state)) return false;
-    target.state = "pending";
+    target.state = 'pending';
     target.retryCount = 0;
-    target.reason = "";
-    target.lastError = "";
-    target.route = "";
+    target.reason = '';
+    target.lastError = '';
+    target.route = '';
     target.nextTryMs = nowMs;
     target.routeEpoch += 1;
     target.updatedAtMs = nowMs;
     return true;
   }
 
-  async updateTargetProgress(
-    transferId: string, peerId: string, bytesDone: number, nowMs: number,
-  ): Promise<boolean> {
+  async updateTargetProgress(transferId: string, peerId: string, bytesDone: number, nowMs: number): Promise<boolean> {
     const target = this.targets.get(transferId)?.get(peerId);
     if (!target || TERMINAL.has(target.state) || bytesDone <= target.bytesDone) return false;
     target.bytesDone = bytesDone;
@@ -174,9 +187,13 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
         out.push(target);
       }
     }
-    out.sort((a, b) =>
-      a.nextTryMs - b.nextTryMs || a.updatedAtMs - b.updatedAtMs ||
-      a.transferId.localeCompare(b.transferId) || a.peerId.localeCompare(b.peerId));
+    out.sort(
+      (a, b) =>
+        a.nextTryMs - b.nextTryMs ||
+        a.updatedAtMs - b.updatedAtMs ||
+        a.transferId.localeCompare(b.transferId) ||
+        a.peerId.localeCompare(b.peerId),
+    );
     return out.slice(0, Math.max(0, limit)).map(cloneTarget);
   }
 
@@ -207,9 +224,9 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
         if (TERMINAL.has(target.state)) continue;
         const last = target.lastProgressAtMs || target.updatedAtMs;
         if (last > cutoffMs) continue;
-        target.state = "failed";
-        target.reason = "expired";
-        target.lastError = "expired";
+        target.state = 'failed';
+        target.reason = 'expired';
+        target.lastError = 'expired';
         target.nextTryMs = 0;
         target.updatedAtMs = nowMs;
         expired += 1;
@@ -221,12 +238,12 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
   async addChunkRefs(rows: ChunkRefLedgerRow[]): Promise<void> {
     for (const row of rows) {
       const existing = this.refs.get(row.transferId) ?? [];
-      const current = existing.find(ref => ref.chunkId === row.chunkId);
+      const current = existing.find((ref) => ref.chunkId === row.chunkId);
       if (current) {
         current.lastProgressAtMs = Math.max(current.lastProgressAtMs, row.lastProgressAtMs);
         current.sizeBytes = Math.max(current.sizeBytes, row.sizeBytes);
       } else {
-        existing.push({...row});
+        existing.push({ ...row });
       }
       this.refs.set(row.transferId, existing);
     }
@@ -243,8 +260,14 @@ export class MemoryTransferLedger implements TransferLedgerBridge {
     const protectedMtimes = new Map<string, number>();
     for (const [transferId, rows] of this.refs) {
       const transfer = this.transfers.get(transferId);
-      if (!transfer || transfer.state === "done" || transfer.state === "failed" ||
-          transfer.state === "cancelled" || transfer.state === "rejected") continue;
+      if (
+        !transfer ||
+        transfer.state === 'done' ||
+        transfer.state === 'failed' ||
+        transfer.state === 'cancelled' ||
+        transfer.state === 'rejected'
+      )
+        continue;
       for (const row of rows) {
         protectedMtimes.set(row.chunkId, Math.max(protectedMtimes.get(row.chunkId) ?? 0, row.lastProgressAtMs));
       }

@@ -1,11 +1,7 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
-import { Icon, type IconName } from "@/components/icon";
-import {
-  buttonClassName,
-  type ButtonSize,
-  type ButtonVariant,
-} from "@/components/button/styles";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { cn } from '@/lib/cn';
+import { Icon, type IconName } from '@/components/icon';
+import { buttonClassName, type ButtonSize, type ButtonVariant } from '@/components/button/styles';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Ant-style semantic type: primary / default / text / link. */
@@ -29,8 +25,8 @@ const ICON_SIZE: Record<ButtonSize, number> = { sm: 14, md: 15, lg: 16 };
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   {
-    variant = "default",
-    size = "md",
+    variant = 'default',
+    size = 'md',
     danger = false,
     loading = false,
     icon,
@@ -38,12 +34,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     className,
     disabled,
     children,
-    type = "button",
+    type = 'button',
     ...rest
   },
   ref,
 ) {
-  const resolvedIcon = loading ? "spinner" : icon;
+  const resolvedIcon = loading ? 'spinner' : icon;
   return (
     <button
       ref={ref}
@@ -56,16 +52,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...rest}
     >
       {resolvedIcon ? (
-        <Icon
-          name={resolvedIcon}
-          size={ICON_SIZE[size]}
-          className={cn("shrink-0", loading && "animate-spin")}
-        />
+        <Icon name={resolvedIcon} size={ICON_SIZE[size]} className={cn('shrink-0', loading && 'animate-spin')} />
       ) : null}
       {children ? (
-        <span className={cn("inline-flex min-w-0 items-center gap-1.5", loading && "opacity-75")}>
-          {children}
-        </span>
+        <span className={cn('inline-flex min-w-0 items-center gap-1.5', loading && 'opacity-75')}>{children}</span>
       ) : null}
     </button>
   );

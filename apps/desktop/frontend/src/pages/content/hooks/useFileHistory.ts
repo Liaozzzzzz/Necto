@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { desktop, errorText } from "@/lib/bridge";
-import type { DesktopFileTarget, FileHistoryItem, ToastTone } from "@/lib/types";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { desktop, errorText } from '@/lib/bridge';
+import type { DesktopFileTarget, FileHistoryItem, ToastTone } from '@/lib/types';
 
 const PAGE_SIZE = 50;
 
-export type FileTimeRange = "all" | "today" | "7d" | "30d";
+export type FileTimeRange = 'all' | 'today' | '7d' | '30d';
 
 /** File-history list, paging and the per-file operations used by the content page. */
 export function useFileHistory({
@@ -39,8 +39,8 @@ export function useFileHistory({
     try {
       const next = await desktop.getFileHistory({
         query,
-        direction: "all",
-        status: "all",
+        direction: 'all',
+        status: 'all',
         time_range: timeRange,
         limit: PAGE_SIZE,
         offset,
@@ -63,6 +63,7 @@ export function useFileHistory({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeRange, query, refreshToken]);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reload is a stable wrapper around the memoized load
   useEffect(() => desktop.onTransferChanged(reload), []);
 
   async function loadMore() {
@@ -88,10 +89,10 @@ export function useFileHistory({
         }
       }
       if (canceled === 0 && lastError) throw lastError;
-      if (canceled > 0) onToast(tr("pages-content-page:transfer-canceled"), "success");
+      if (canceled > 0) onToast(tr('pages-content-page:transfer-canceled'), 'success');
       reload();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -111,10 +112,10 @@ export function useFileHistory({
         }
       }
       if (canceled === 0 && lastError) throw lastError;
-      if (canceled > 0) onToast(tr("pages-file-history-page:canceled-this-recipient"), "success");
+      if (canceled > 0) onToast(tr('pages-file-history-page:canceled-this-recipient'), 'success');
       reload();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -140,13 +141,16 @@ export function useFileHistory({
       }
       if (retried === 0 && lastError) throw lastError;
       if (retried > 0) {
-        onToast(tr("pages-file-history-page:retried-recipient", {
-          0: target.peer_name || target.peer_id.slice(0, 8),
-        }), "success");
+        onToast(
+          tr('pages-file-history-page:retried-recipient', {
+            0: target.peer_name || target.peer_id.slice(0, 8),
+          }),
+          'success',
+        );
       }
       reload();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -156,9 +160,9 @@ export function useFileHistory({
     if (!item.local_path) return;
     try {
       await navigator.clipboard.writeText(item.local_path);
-      onToast(tr("pages-file-history-page:copied-file-path"), "success");
+      onToast(tr('pages-file-history-page:copied-file-path'), 'success');
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     }
   }
 
@@ -167,7 +171,7 @@ export function useFileHistory({
     try {
       await action();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -187,7 +191,7 @@ export function useFileHistory({
       await desktop.setFilePinned(item.transfer_id, !item.pinned);
       reload();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -201,9 +205,9 @@ export function useFileHistory({
       await desktop.deleteFileItem(target.transfer_id);
       onFileDeleted(target);
       reload();
-      onToast(tr("pages-content-page:file-record-deleted"), "success");
+      onToast(tr('pages-content-page:file-record-deleted'), 'success');
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setDeleting(false);
       setPendingDelete(null);

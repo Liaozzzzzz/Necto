@@ -1,9 +1,9 @@
 import React from 'react';
-import ReactTestRenderer, {act} from 'react-test-renderer';
-import {SendPage} from '@/pages/send';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {ToastProvider} from '@/components';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { SendPage } from '@/pages/send';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { ToastProvider } from '@/components';
+import type { RuntimeSnapshot } from '@/services/runtime';
 
 function snapshot(): RuntimeSnapshot {
   return {
@@ -26,12 +26,9 @@ function snapshot(): RuntimeSnapshot {
   };
 }
 
-function findButton(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function findButton(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
@@ -49,11 +46,7 @@ test('the content composer sends composed text and clears the draft', async () =
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <ToastProvider>
-        <SendPage
-          snapshot={snapshot()}
-          draft="hello phone"
-          onDraftChange={onDraftChange}
-        />
+        <SendPage snapshot={snapshot()} draft="hello phone" onDraftChange={onDraftChange} />
       </ToastProvider>,
     );
   });
@@ -73,19 +66,13 @@ test('the content composer sends composed text and clears the draft', async () =
 });
 
 test('sensitive composed text stays local and keeps the draft', async () => {
-  const sendText = jest
-    .spyOn(runtime, 'sendText')
-    .mockResolvedValue('saved-local');
+  const sendText = jest.spyOn(runtime, 'sendText').mockResolvedValue('saved-local');
   const onDraftChange = jest.fn();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <ToastProvider>
-        <SendPage
-          snapshot={snapshot()}
-          draft="password: hunter2"
-          onDraftChange={onDraftChange}
-        />
+        <SendPage snapshot={snapshot()} draft="password: hunter2" onDraftChange={onDraftChange} />
       </ToastProvider>,
     );
   });
@@ -99,9 +86,7 @@ test('sensitive composed text stays local and keeps the draft', async () => {
   expect(sendText).toHaveBeenCalledWith('password: hunter2');
   expect(onDraftChange).not.toHaveBeenCalled();
   const serialized = JSON.stringify(view.toJSON());
-  expect(serialized).toContain(
-    '这条内容被识别为敏感，只保存在本机历史，尚未发送。可在历史中确认发送。',
-  );
+  expect(serialized).toContain('这条内容被识别为敏感，只保存在本机历史，尚未发送。可在历史中确认发送。');
   expect(serialized).not.toContain('已发送给其他设备。');
   await act(async () => {
     renderer?.unmount();
@@ -114,11 +99,7 @@ test('send errors use the toast host instead of a top-of-page banner', async () 
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <ToastProvider>
-        <SendPage
-          snapshot={snapshot()}
-          draft="hello phone"
-          onDraftChange={jest.fn()}
-        />
+        <SendPage snapshot={snapshot()} draft="hello phone" onDraftChange={jest.fn()} />
       </ToastProvider>,
     );
   });
@@ -130,9 +111,7 @@ test('send errors use the toast host instead of a top-of-page banner', async () 
   });
 
   const serialized = JSON.stringify(view.toJSON());
-  expect(serialized.match(/"accessibilityRole":"alert"/g) ?? []).toHaveLength(
-    1,
-  );
+  expect(serialized.match(/"accessibilityRole":"alert"/g) ?? []).toHaveLength(1);
   expect(serialized).toContain('网络不可用');
 
   await act(async () => {

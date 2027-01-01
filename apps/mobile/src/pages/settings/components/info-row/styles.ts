@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   infoRow: {
@@ -11,8 +10,8 @@ const styles = createThemedStyleSheet(() => ({
     borderBottomColor: C.divider,
     paddingVertical: 9,
   },
-  infoRowLast: {borderBottomWidth: 0},
-  infoLabel: {fontSize: 12, color: C.faint, paddingTop: 1},
+  infoRowLast: { borderBottomWidth: 0 },
+  infoLabel: { fontSize: 12, color: C.faint, paddingTop: 1 },
   infoValue: {
     flex: 1,
     textAlign: 'right',
@@ -21,7 +20,7 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     color: C.ink,
   },
-  mono: {fontFamily: 'monospace', fontSize: 12, lineHeight: 18},
+  mono: { fontFamily: 'monospace', fontSize: 12, lineHeight: 18 },
 }));
 
 export default styles;

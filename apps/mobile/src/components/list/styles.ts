@@ -1,5 +1,5 @@
-import {layout, radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { layout, radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   list: {
@@ -16,15 +16,15 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: layout.cardPadding,
     paddingVertical: 12,
   },
-  itemDivider: {borderBottomWidth: 1, borderBottomColor: C.divider},
-  itemDisabled: {opacity: 0.45},
-  itemPressed: {backgroundColor: C.paperQuiet},
-  prefix: {alignSelf: 'center'},
-  body: {flex: 1, minWidth: 0},
-  title: {...typeScale.strong, fontWeight: '700', color: C.ink},
-  description: {...typeScale.meta, color: C.muted, marginTop: 2},
-  extra: {alignSelf: 'center'},
-  suffix: {alignSelf: 'center'},
+  itemDivider: { borderBottomWidth: 1, borderBottomColor: C.divider },
+  itemDisabled: { opacity: 0.45 },
+  itemPressed: { backgroundColor: C.paperQuiet },
+  prefix: { alignSelf: 'center' },
+  body: { flex: 1, minWidth: 0 },
+  title: { ...typeScale.strong, fontWeight: '700', color: C.ink },
+  description: { ...typeScale.meta, color: C.muted, marginTop: 2 },
+  extra: { alignSelf: 'center' },
+  suffix: { alignSelf: 'center' },
 }));
 
 export default styles;

@@ -1,11 +1,6 @@
-import type {
-  AuditEntry,
-  DeviceItem,
-  QueueItem,
-  StatusResponse,
-} from "@necto/web-shared";
+import type { AuditEntry, DeviceItem, QueueItem, StatusResponse } from '@necto/web-shared';
 
-export type PageKey = "overview" | "devices" | "queue" | "storage" | "audit" | "send" | "settings";
+export type PageKey = 'overview' | 'devices' | 'queue' | 'storage' | 'audit' | 'send' | 'settings';
 
 export interface QueueSettings {
   envelope_ttl_hours: number;

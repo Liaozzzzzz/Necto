@@ -1,4 +1,4 @@
-export const SESSION_STORAGE_KEY = "necto.admin.session.v1";
+export const SESSION_STORAGE_KEY = 'necto.admin.session.v1';
 
 export interface AdminSession {
   token: string;
@@ -8,7 +8,7 @@ export interface AdminSession {
 
 function storage(): Storage | null {
   try {
-    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
   } catch {
     return null;
   }
@@ -26,14 +26,14 @@ export function readSession(now = Date.now()): AdminSession | null {
   try {
     const value: unknown = JSON.parse(raw);
     if (
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       value === null ||
-      !("token" in value) ||
-      !("username" in value) ||
-      !("expiresAtMs" in value) ||
-      typeof value.token !== "string" ||
-      typeof value.username !== "string" ||
-      typeof value.expiresAtMs !== "number" ||
+      !('token' in value) ||
+      !('username' in value) ||
+      !('expiresAtMs' in value) ||
+      typeof value.token !== 'string' ||
+      typeof value.username !== 'string' ||
+      typeof value.expiresAtMs !== 'number' ||
       value.token.length < 20 ||
       value.username.length === 0 ||
       !Number.isFinite(value.expiresAtMs)

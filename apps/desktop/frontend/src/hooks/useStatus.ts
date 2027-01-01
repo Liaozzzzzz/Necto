@@ -1,13 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { desktop, errorText, hasDesktopBridge } from "@/lib/bridge";
-import type {
-  DesktopSettings,
-  DesktopStatus,
-  HistoryEvent,
-  SettingsUpdate,
-  ToastTone,
-} from "@/lib/types";
-import { t } from "@/i18n";
+import { useCallback, useEffect, useState } from 'react';
+import { desktop, errorText, hasDesktopBridge } from '@/lib/bridge';
+import type { DesktopSettings, DesktopStatus, HistoryEvent, SettingsUpdate, ToastTone } from '@/lib/types';
+import { t } from '@/i18n';
 
 const RECENT_LIMIT = 5;
 
@@ -98,7 +92,7 @@ export function useStatus({ showToast }: UseStatusOptions) {
       } catch (caught) {
         if (cancelled) return;
         const message = errorText(caught);
-        if (message.includes("未连接到本机服务")) {
+        if (message.includes('未连接到本机服务')) {
           setBridgeMissing(true);
         } else {
           setFatalError(message);
@@ -133,7 +127,7 @@ export function useStatus({ showToast }: UseStatusOptions) {
 
   function retryBridge() {
     if (!hasDesktopBridge()) {
-      showToast(t("hooks:use-status.still-unable-to-connect-to-the-local-service-make-sure-necto-is"), "danger");
+      showToast(t('hooks:use-status.still-unable-to-connect-to-the-local-service-make-sure-necto-is'), 'danger');
       return;
     }
     setBridgeMissing(false);
@@ -146,9 +140,14 @@ export function useStatus({ showToast }: UseStatusOptions) {
     try {
       const next = await desktop.setPaused(!status.paused);
       setStatus(next);
-      showToast(next.paused ? t("hooks:use-status.clipboard-watching-is-paused") : t("hooks:use-status.clipboard-watching-resumed"), "success");
+      showToast(
+        next.paused
+          ? t('hooks:use-status.clipboard-watching-is-paused')
+          : t('hooks:use-status.clipboard-watching-resumed'),
+        'success',
+      );
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setPauseBusy(false);
     }
@@ -160,9 +159,15 @@ export function useStatus({ showToast }: UseStatusOptions) {
     try {
       const next = await desktop.pauseFor(minutes);
       setStatus(next);
-      showToast(t("hooks:use-status.clipboard-monitoring-paused-for-minutes-it-will-resume-automatic", {count: minutes, 0: minutes}), "success");
+      showToast(
+        t('hooks:use-status.clipboard-monitoring-paused-for-minutes-it-will-resume-automatic', {
+          count: minutes,
+          0: minutes,
+        }),
+        'success',
+      );
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setPauseBusy(false);
     }
@@ -172,11 +177,14 @@ export function useStatus({ showToast }: UseStatusOptions) {
     try {
       const next = await desktop.pauseReconnect(minutes);
       setStatus(next);
-      showToast(t("hooks:use-status.automatic-reconnect-paused-for-minutes", {count: minutes, 0: minutes}), "success");
+      showToast(
+        t('hooks:use-status.automatic-reconnect-paused-for-minutes', { count: minutes, 0: minutes }),
+        'success',
+      );
       return next;
     } catch (caught) {
       const message = errorText(caught);
-      showToast(message, "danger");
+      showToast(message, 'danger');
       throw new Error(message);
     }
   }
@@ -185,11 +193,11 @@ export function useStatus({ showToast }: UseStatusOptions) {
     try {
       const next = await desktop.resumeReconnect();
       setStatus(next);
-      showToast(t("hooks:use-status.automatic-reconnect-resumed"), "success");
+      showToast(t('hooks:use-status.automatic-reconnect-resumed'), 'success');
       return next;
     } catch (caught) {
       const message = errorText(caught);
-      showToast(message, "danger");
+      showToast(message, 'danger');
       throw new Error(message);
     }
   }
@@ -199,11 +207,11 @@ export function useStatus({ showToast }: UseStatusOptions) {
       const updated = await desktop.updateSettings(input);
       setSettings(updated);
       await refreshStatusOnly();
-      showToast(t("hooks:use-status.settings-saved-and-applied-immediately"), "success");
+      showToast(t('hooks:use-status.settings-saved-and-applied-immediately'), 'success');
       return updated;
     } catch (caught) {
       const message = errorText(caught);
-      showToast(message, "danger");
+      showToast(message, 'danger');
       throw new Error(message);
     }
   }

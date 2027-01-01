@@ -1,4 +1,4 @@
-import {ClipKind, decodeBase64, detectSensitiveText} from '@necto/core-ts';
+import { ClipKind, decodeBase64, detectSensitiveText } from '@necto/core-ts';
 import { t } from '@/i18n';
 
 export const INLINE_CLIPBOARD_LIMIT = 256 * 1024;
@@ -35,14 +35,12 @@ export interface ClipboardChoice {
  * is *transported*. Detection runs on whatever the native reader returned, and
  * `readClipboard` does not truncate text.
  */
-export function detectClipboardSensitivity(
-  clip: ClipboardReadValue,
-): {sensitive: boolean; rule?: string} {
+export function detectClipboardSensitivity(clip: ClipboardReadValue): { sensitive: boolean; rule?: string } {
   const text = clip.text ?? '';
   if (text) return detectSensitiveText(text);
   if (clip.html) return detectSensitiveText(clip.html.replace(/<[^>]*>/g, ' '));
   if (clip.rtf) return detectSensitiveText(clip.rtf);
-  return {sensitive: false};
+  return { sensitive: false };
 }
 
 /**
@@ -54,7 +52,7 @@ export function chooseClipboardContent(clip: ClipboardReadValue): ClipboardChoic
   const preview = clip.text ? [...clip.text].slice(0, 200).join('') : '';
   const fit = (kind: number, payload: Uint8Array, mime: string, label: string): ClipboardChoice | null => {
     if (payload.length === 0 || payload.length > INLINE_CLIPBOARD_LIMIT) return null;
-    return {kind, payload, mime, historyText: preview || label};
+    return { kind, payload, mime, historyText: preview || label };
   };
   if (clip.html) {
     const choice = fit(ClipKind.HTML, new TextEncoder().encode(clip.html), 'text/html', t('common:html-clipboard'));
@@ -73,7 +71,12 @@ export function chooseClipboardContent(clip: ClipboardReadValue): ClipboardChoic
     }
   }
   if (clip.text) {
-    return {kind: ClipKind.Text, payload: new TextEncoder().encode(clip.text), mime: 'text/plain', historyText: preview};
+    return {
+      kind: ClipKind.Text,
+      payload: new TextEncoder().encode(clip.text),
+      mime: 'text/plain',
+      historyText: preview,
+    };
   }
   return null;
 }

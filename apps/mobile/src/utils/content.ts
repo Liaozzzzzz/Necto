@@ -1,17 +1,7 @@
-import {
-  ContentType,
-  classifyText,
-} from '@necto/core-ts';
-import type {HistoryEntry} from '@/services/serialization';
+import { ContentType, classifyText } from '@necto/core-ts';
+import type { HistoryEntry } from '@/services/serialization';
 
-export type ContentCategory =
-  | 'text'
-  | 'link'
-  | 'html'
-  | 'rtf'
-  | 'image'
-  | 'color'
-  | 'file';
+export type ContentCategory = 'text' | 'link' | 'html' | 'rtf' | 'image' | 'color' | 'file';
 
 /** Mirrors the content-type order shared by the clients and sync policy. */
 export const CONTENT_CATEGORIES: ReadonlyArray<ContentCategory> = [
@@ -36,11 +26,8 @@ export const CONTENT_CATEGORY_LABELS: Record<ContentCategory, string> = {
 
 const IMAGE_FILE_EXTENSIONS = /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i;
 
-function isImageFileEntry(
-  entry: Pick<HistoryEntry, 'name' | 'mime'>,
-): boolean {
-  return entry.mime?.trim().toLowerCase().startsWith('image/') === true ||
-    IMAGE_FILE_EXTENSIONS.test(entry.name ?? '');
+function isImageFileEntry(entry: Pick<HistoryEntry, 'name' | 'mime'>): boolean {
+  return entry.mime?.trim().toLowerCase().startsWith('image/') === true || IMAGE_FILE_EXTENSIONS.test(entry.name ?? '');
 }
 
 /** Translation key for a protocol ContentType value. */

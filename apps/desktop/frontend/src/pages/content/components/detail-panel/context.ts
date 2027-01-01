@@ -1,5 +1,5 @@
-import { createContext, useContext } from "react";
-import type { DetailPanelData } from "./index";
+import { createContext, useContext } from 'react';
+import type { DetailPanelData } from './index';
 
 /**
  * Detail data + operations assembled by the content page. The detail never

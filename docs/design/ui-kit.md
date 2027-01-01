@@ -20,14 +20,14 @@
 
 `components/button/index.tsx`
 
-| 属性 | 取值 | 说明 |
-| --- | --- | --- |
-| `variant` | `primary` / `default` / `text` / `link` | 对应 Ant `type` |
-| `size` | `sm` (32) / `md` (36) / `lg` (44) | 高度与 padding 走统一刻度 |
-| `danger` | boolean | 危险操作（实心红 / 红字 / 红边） |
-| `loading` | boolean | 显示旋转 spinner、设置 `aria-busy`、禁用点击 |
-| `icon` | `IconName` | 前置图标；`loading` 时自动换成 spinner |
-| `block` | boolean | 满宽按钮（`w-full`） |
+| 属性      | 取值                                    | 说明                                         |
+| --------- | --------------------------------------- | -------------------------------------------- |
+| `variant` | `primary` / `default` / `text` / `link` | 对应 Ant `type`                              |
+| `size`    | `sm` (32) / `md` (36) / `lg` (44)       | 高度与 padding 走统一刻度                    |
+| `danger`  | boolean                                 | 危险操作（实心红 / 红字 / 红边）             |
+| `loading` | boolean                                 | 显示旋转 spinner、设置 `aria-busy`、禁用点击 |
+| `icon`    | `IconName`                              | 前置图标；`loading` 时自动换成 spinner       |
+| `block`   | boolean                                 | 满宽按钮（`w-full`）                         |
 
 状态与动画：150ms 颜色过渡；`active` 时 `scale(0.97)`；hover 提升背景/边框；
 `focus-visible` 2px `--n-color-border-focus` ring；disabled 统一 40% 透明度；
@@ -38,13 +38,13 @@ loading 保留按钮宽度并阻止重复提交。旧代码的 `buttonPrimary/Se
 
 `components/input/index.tsx`
 
-| 属性 | 说明 |
-| --- | --- |
-| `size` | `sm` 32 / `md` 36 / `lg` 44 |
-| `status` | `error` / `warning` → 边框与聚焦环变色，`aria-invalid` |
-| `prefix` / `suffix` | 左右插槽（图标、单位、快捷键提示） |
-| `allowClear` + `onClear` | 有值时显示清除按钮；清除后焦点回到输入框 |
-| 其余 | 透传全部原生 `input` 属性 |
+| 属性                     | 说明                                                   |
+| ------------------------ | ------------------------------------------------------ |
+| `size`                   | `sm` 32 / `md` 36 / `lg` 44                            |
+| `status`                 | `error` / `warning` → 边框与聚焦环变色，`aria-invalid` |
+| `prefix` / `suffix`      | 左右插槽（图标、单位、快捷键提示）                     |
+| `allowClear` + `onClear` | 有值时显示清除按钮；清除后焦点回到输入框               |
+| 其余                     | 透传全部原生 `input` 属性                              |
 
 焦点时整个 wrapper 出现 2px ring + 边框变色并有 150ms 过渡；点击清除按钮不会
 抢走 input 的焦点（`onMouseDown` preventDefault）；disabled 由 wrapper 统一管理。

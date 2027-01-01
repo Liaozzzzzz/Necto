@@ -1,5 +1,5 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
-import {radius, typeScale} from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
+import { radius, typeScale } from '@/constants/design';
 
 const styles = createThemedStyleSheet(() => ({
   errorBanner: {
@@ -17,7 +17,7 @@ const styles = createThemedStyleSheet(() => ({
     lineHeight: typeScale.body.lineHeight,
     marginRight: 7,
   },
-  errorText: {flex: 1, color: C.danger, ...typeScale.body},
+  errorText: { flex: 1, color: C.danger, ...typeScale.body },
 }));
 
 export default styles;

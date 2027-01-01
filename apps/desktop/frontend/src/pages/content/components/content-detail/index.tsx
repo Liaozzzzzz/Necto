@@ -1,12 +1,12 @@
-import { useId, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
-import { Icon, type IconName } from "@/components/icon";
-import { cn } from "@/lib/cn";
-import type { DeliveryOutcome } from "@/lib/types";
-import { panel } from "@/lib/ui";
-import { Tooltip } from "@/components/tooltip";
+import { useId, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Icon, type IconName } from '@/components/icon';
+import { cn } from '@/lib/cn';
+import type { DeliveryOutcome } from '@/lib/types';
+import { panel } from '@/lib/ui';
+import { Tooltip } from '@/components/tooltip';
 
-export type ContentDirection = "received" | "sent" | "local";
+export type ContentDirection = 'received' | 'sent' | 'local';
 
 interface ContentDetailFrameProps {
   testId: string;
@@ -58,9 +58,7 @@ export function ContentDetailFrame({
   return (
     <aside
       className={
-        embedded
-          ? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper-raised"
-          : cn(panel, "overflow-hidden")
+        embedded ? 'flex h-full min-h-0 w-full flex-col overflow-hidden bg-paper-raised' : cn(panel, 'overflow-hidden')
       }
       data-testid={testId}
       aria-labelledby={titleId}
@@ -92,12 +90,7 @@ export function ContentDetailFrame({
               />
             </span>
           ) : (
-            <span
-              className={cn(
-                "grid size-11 shrink-0 place-items-center rounded-[14px]",
-                iconClassName,
-              )}
-            >
+            <span className={cn('grid size-11 shrink-0 place-items-center rounded-[14px]', iconClassName)}>
               <Icon name={icon} size={20} />
             </span>
           )}
@@ -113,22 +106,20 @@ export function ContentDetailFrame({
           <div
             className="mt-3 flex flex-wrap items-center gap-1.5"
             data-testid="content-detail-summary"
-            aria-label={t("content-detail:summary")}
+            aria-label={t('content-detail:summary')}
           >
             {chips}
           </div>
         ) : null}
       </header>
-      <div className={cn("px-5 py-4", embedded && "min-h-0 flex-1 overflow-y-auto")}>
-        {children}
-      </div>
+      <div className={cn('px-5 py-4', embedded && 'min-h-0 flex-1 overflow-y-auto')}>{children}</div>
       {actions ? (
         <footer className="border-t border-line px-5 py-4">
           <div
             className="flex flex-wrap items-center gap-2"
             data-testid="content-detail-actions"
             role="group"
-            aria-label={t("content-detail:actions")}
+            aria-label={t('content-detail:actions')}
           >
             {actions}
           </div>
@@ -156,42 +147,32 @@ export function ContentDetailBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-caption font-semibold",
+        'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-caption font-semibold',
         toneClassName,
       )}
     >
       {icon ? <Icon name={icon} size={10} /> : null}
-      {dot ? (
-        <span
-          className={cn(
-            "size-1.5 rounded-full bg-current",
-            pulsing && "animate-pulse-dot",
-          )}
-        />
-      ) : null}
+      {dot ? <span className={cn('size-1.5 rounded-full bg-current', pulsing && 'animate-pulse-dot')} /> : null}
       {children}
     </span>
   );
 }
 
-const DIRECTION_META: Record<
-  ContentDirection,
-  {labelKey: string; icon: IconName; tone: string}
-> = {
+const DIRECTION_META: Record<ContentDirection, { labelKey: string; icon: IconName; tone: string }> = {
   received: {
-    labelKey: "pages-content-page:direction-received",
-    icon: "download",
-    tone: "bg-info-soft text-info",
+    labelKey: 'pages-content-page:direction-received',
+    icon: 'download',
+    tone: 'bg-info-soft text-info',
   },
   sent: {
-    labelKey: "pages-content-page:direction-sent",
-    icon: "upload",
-    tone: "bg-vermilion-soft text-vermilion-dark",
+    labelKey: 'pages-content-page:direction-sent',
+    icon: 'upload',
+    tone: 'bg-vermilion-soft text-vermilion-dark',
   },
   local: {
-    labelKey: "pages-content-page:direction-local",
-    icon: "monitor",
-    tone: "bg-paper-deep text-muted",
+    labelKey: 'pages-content-page:direction-local',
+    icon: 'monitor',
+    tone: 'bg-paper-deep text-muted',
   },
 };
 
@@ -223,16 +204,14 @@ export function ContentDetailSection({
   children,
 }: ContentDetailSectionProps) {
   return (
-    <section
-      className={cn("mt-5 first:mt-0", className)}
-      aria-label={ariaLabel ?? title}
-      data-testid={testId}
-    >
+    <section className={cn('mt-5 first:mt-0', className)} aria-label={ariaLabel ?? title} data-testid={testId}>
       {title || trailing ? (
         <div className="mb-2 flex items-center justify-between gap-2">
           {title ? (
             <p className="text-caption font-semibold uppercase tracking-[0.16em] text-faint">{title}</p>
-          ) : <span />}
+          ) : (
+            <span />
+          )}
           {trailing}
         </div>
       ) : null}
@@ -241,23 +220,8 @@ export function ContentDetailSection({
   );
 }
 
-export function ContentDetailCard({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-[16px] border border-line/70 bg-paper",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
+export function ContentDetailCard({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('rounded-[16px] border border-line/70 bg-paper', className)}>{children}</div>;
 }
 
 export interface ContentDetailMetaItem {
@@ -268,11 +232,11 @@ export interface ContentDetailMetaItem {
 }
 
 /** Quiet secondary metadata: a flat definition grid, visually last. */
-export function ContentDetailMeta({items}: {items: ContentDetailMetaItem[]}) {
+export function ContentDetailMeta({ items }: { items: ContentDetailMetaItem[] }) {
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-[16px] border border-line/60 bg-paper px-4 py-3.5 text-body">
       {items.map((item, index) => (
-        <div key={`${item.label}-${index}`} className={cn(item.wide && "col-span-2")}>
+        <div key={`${item.label}-${index}`} className={cn(item.wide && 'col-span-2')}>
           <dt className="text-caption font-medium text-faint">{item.label}</dt>
           <dd className="mt-0.5 break-all text-ink" title={item.title}>
             {item.value}
@@ -284,29 +248,24 @@ export function ContentDetailMeta({items}: {items: ContentDetailMetaItem[]}) {
 }
 
 interface ContentDetailNoticeProps {
-  tone: "danger" | "gold" | "muted";
+  tone: 'danger' | 'gold' | 'muted';
   icon?: IconName;
   className?: string;
   children: ReactNode;
 }
 
 const NOTICE_TONES = {
-  danger: "border-danger/15 bg-danger-soft text-danger",
-  gold: "border-gold/20 bg-gold-soft text-gold",
-  muted: "border-line/70 bg-paper text-muted",
+  danger: 'border-danger/15 bg-danger-soft text-danger',
+  gold: 'border-gold/20 bg-gold-soft text-gold',
+  muted: 'border-line/70 bg-paper text-muted',
 } as const;
 
-export function ContentDetailNotice({
-  tone,
-  icon,
-  className,
-  children,
-}: ContentDetailNoticeProps) {
+export function ContentDetailNotice({ tone, icon, className, children }: ContentDetailNoticeProps) {
   return (
     <div
       role="note"
       className={cn(
-        "flex items-start gap-2 rounded-[16px] border px-3 py-2 text-body leading-relaxed",
+        'flex items-start gap-2 rounded-[16px] border px-3 py-2 text-body leading-relaxed',
         NOTICE_TONES[tone],
         className,
       )}
@@ -320,21 +279,21 @@ export function ContentDetailNotice({
 /** Segment color for one recipient's outcome on the delivery track. */
 export function deliverySegmentClassName(state: DeliveryOutcome | undefined): string {
   switch (state) {
-    case "delivered":
-      return "bg-moss";
-    case "pending":
-    case "sending":
-    case "partial_delivered":
-      return "bg-gold";
-    case "failed":
-    case "rejected":
-    case "declined":
-    case "cancelled":
-    case "expired":
-    case "partial_expired":
-      return "bg-danger";
+    case 'delivered':
+      return 'bg-moss';
+    case 'pending':
+    case 'sending':
+    case 'partial_delivered':
+      return 'bg-gold';
+    case 'failed':
+    case 'rejected':
+    case 'declined':
+    case 'cancelled':
+    case 'expired':
+    case 'partial_expired':
+      return 'bg-danger';
     default:
-      return "bg-line-strong";
+      return 'bg-line-strong';
   }
 }
 
@@ -351,29 +310,18 @@ export interface DeliveryTrackSegment {
  * outcome. The aggregate count next to it carries the exact numbers, so the
  * track never relies on color alone.
  */
-export function DeliveryTrack({
-  segments,
-  summaryLabel,
-}: {
-  segments: DeliveryTrackSegment[];
-  summaryLabel: string;
-}) {
+export function DeliveryTrack({ segments, summaryLabel }: { segments: DeliveryTrackSegment[]; summaryLabel: string }) {
   if (segments.length === 0) return null;
   return (
-    <div
-      className="flex gap-[3px]"
-      role="img"
-      aria-label={summaryLabel}
-      data-testid="delivery-track"
-    >
+    <div className="flex gap-[3px]" role="img" aria-label={summaryLabel} data-testid="delivery-track">
       {segments.map((segment) => (
         <span
           key={segment.key}
           title={segment.label}
           className={cn(
-            "h-1.5 min-w-0 flex-1 rounded-full",
+            'h-1.5 min-w-0 flex-1 rounded-full',
             deliverySegmentClassName(segment.state),
-            segment.active && "animate-pulse",
+            segment.active && 'animate-pulse',
           )}
         />
       ))}
@@ -386,13 +334,13 @@ export function DeliveryTrack({
  * table shares its column tracks across every row, so the header labels line
  * up with the badges and values underneath them.
  */
-export function ContentDetailPeerList({children}: {children: ReactNode}) {
+export function ContentDetailPeerList({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   return (
     <div className="mt-2.5 overflow-hidden rounded-[16px] border border-line/70 bg-paper">
       <table
         className="w-full table-auto border-collapse text-left text-body"
-        aria-label={t("content-detail:delivery-status")}
+        aria-label={t('content-detail:delivery-status')}
       >
         <colgroup>
           <col className="w-[11rem]" />
@@ -403,16 +351,16 @@ export function ContentDetailPeerList({children}: {children: ReactNode}) {
         <thead>
           <tr className="bg-paper-deep text-caption text-muted">
             <th scope="col" className="px-3.5 py-1.5 font-semibold">
-              {t("content-detail:recipient")}
+              {t('content-detail:recipient')}
             </th>
             <th scope="col" className="px-1 py-1.5 font-semibold">
-              {t("content-detail:status")}
+              {t('content-detail:status')}
             </th>
             <th scope="col" className="px-1 py-1.5 font-semibold">
-              {t("content-detail:time")}
+              {t('content-detail:time')}
             </th>
             <th scope="col" className="px-1 py-1.5 font-semibold">
-              {t("content-detail:action")}
+              {t('content-detail:action')}
             </th>
           </tr>
         </thead>
@@ -460,10 +408,14 @@ export function ContentDetailPeerRow({
       </th>
       <td className="px-1 py-2.5 align-middle">{status}</td>
       <td className="whitespace-nowrap px-1 py-2.5 align-middle text-caption tabular-nums leading-snug text-faint">
-        {time ?? "—"}
+        {time ?? '—'}
       </td>
       <td className="px-1 py-2.5 align-middle">
-        {action ?? <span className="text-caption text-faint" aria-hidden="true">-</span>}
+        {action ?? (
+          <span className="text-caption text-faint" aria-hidden="true">
+            -
+          </span>
+        )}
       </td>
     </tr>
   );
@@ -476,7 +428,7 @@ export function ContentDetailUtility({
   icon,
   onClick,
   disabled,
-  tone = "neutral",
+  tone = 'neutral',
   active = false,
 }: {
   /** Accessible name; may include the affected file name. */
@@ -486,7 +438,7 @@ export function ContentDetailUtility({
   icon: IconName;
   onClick: () => void;
   disabled?: boolean;
-  tone?: "neutral" | "danger";
+  tone?: 'neutral' | 'danger';
   active?: boolean;
 }) {
   return (
@@ -498,12 +450,12 @@ export function ContentDetailUtility({
         disabled={disabled}
         onClick={onClick}
         className={cn(
-          "grid size-8 place-items-center rounded-full outline-none transition-[color,background-color,transform] duration-150 ease-out active:scale-90 focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40",
-          tone === "danger"
-            ? "text-faint hover:bg-danger-soft hover:text-danger"
+          'grid size-8 place-items-center rounded-full outline-none transition-[color,background-color,transform] duration-150 ease-out active:scale-90 focus-visible:ring-2 focus-visible:ring-vermilion/30 disabled:pointer-events-none disabled:opacity-40',
+          tone === 'danger'
+            ? 'text-faint hover:bg-danger-soft hover:text-danger'
             : active
-              ? "text-gold hover:bg-paper-deep"
-              : "text-muted hover:bg-paper-deep hover:text-ink",
+              ? 'text-gold hover:bg-paper-deep'
+              : 'text-muted hover:bg-paper-deep hover:text-ink',
         )}
       >
         <Icon name={icon} size={14} />

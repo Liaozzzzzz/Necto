@@ -6,13 +6,13 @@
 
 每台设备只有一组本地数据目录（默认 `storage.root`，桌面端使用平台用户数据目录）：
 
-| 文件 / 目录 | 归属 | 当前内容 |
-| --- | --- | --- |
-| `necto.db` | 桌面端本地库 | 本机剪贴板历史、item、组、设备、outbox、投递账本、传输、文件夹同步、权限与 FTS |
-| `hub.db` | 服务器库 | 成员、信封队列、收件人状态、KeyGrant、回执、审计、管理员与会话 |
-| `keys.db` | 桌面端与服务器各自持有 | 设备身份与组密钥；由 `KeyProvider` 提供 KEK 后加密保存 |
-| `chunks/` | 桌面端与服务器各自的 CAS | 加密文件块 |
-| `master.key` | 服务器与桌面默认的 KeyfileProvider | 32 字节 KEK；应限制为当前用户可读 |
+| 文件 / 目录  | 归属                               | 当前内容                                                                       |
+| ------------ | ---------------------------------- | ------------------------------------------------------------------------------ |
+| `necto.db`   | 桌面端本地库                       | 本机剪贴板历史、item、组、设备、outbox、投递账本、传输、文件夹同步、权限与 FTS |
+| `hub.db`     | 服务器库                           | 成员、信封队列、收件人状态、KeyGrant、回执、审计、管理员与会话                 |
+| `keys.db`    | 桌面端与服务器各自持有             | 设备身份与组密钥；由 `KeyProvider` 提供 KEK 后加密保存                         |
+| `chunks/`    | 桌面端与服务器各自的 CAS           | 加密文件块                                                                     |
+| `master.key` | 服务器与桌面默认的 KeyfileProvider | 32 字节 KEK；应限制为当前用户可读                                              |
 
 这些存储之间**没有跨库外键，也没有跨库事务**。逻辑关联靠 `group_id`、`epoch`、`msg_id`、`origin_device/origin_id`、`content_id` 等 ID 维持。客户端与服务器可以处于同一个逻辑组，但各自保存独立账本。
 
@@ -64,21 +64,21 @@
 
 核心表：
 
-| 表 | 用途 |
-| --- | --- |
-| `groups` / `group_members` / `devices` | 组生命周期、成员、跨组设备展示信息 |
-| `clip_contents` | 按 `content_id` 保存内容、大小、敏感/降级标记、blob 引用 |
-| `items` / `item_groups` / `item_state` / `item_state_actions` | item 身份、出现过的组、合并后的状态、动作去重 |
-| `tombstones` / `pending_item_states` | 删除保留与状态乱序/先到缓存 |
-| `clip_events` | 本机事件与 item 的映射、来源、接收/应用状态、敏感标记 |
-| `clip_fts` | FTS5 trigram 索引，只索引非敏感文本/HTML |
-| `outbox` / `deliveries` | 待发信封与逐收件人结果 |
-| `seen_messages` / `applied_fingerprints` | 组内消息防重与写回剪贴板的短时防回环 |
-| `transfers` / `file_targets` | 文件传输及逐目标状态 |
-| `folder_files` / `file_versions` | 文件夹同步状态与版本/回收站 |
-| `key_grants_out` | 发起方对 KeyGrant 的发送与确认跟踪 |
-| `peer_permissions` / `permission_defaults` | 每设备与会话默认的发送/接收内容掩码 |
-| `applied_...` 之外的 `meta` | 本地 device_id、seq、暂停状态等元数据 |
+| 表                                                            | 用途                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------- |
+| `groups` / `group_members` / `devices`                        | 组生命周期、成员、跨组设备展示信息                       |
+| `clip_contents`                                               | 按 `content_id` 保存内容、大小、敏感/降级标记、blob 引用 |
+| `items` / `item_groups` / `item_state` / `item_state_actions` | item 身份、出现过的组、合并后的状态、动作去重            |
+| `tombstones` / `pending_item_states`                          | 删除保留与状态乱序/先到缓存                              |
+| `clip_events`                                                 | 本机事件与 item 的映射、来源、接收/应用状态、敏感标记    |
+| `clip_fts`                                                    | FTS5 trigram 索引，只索引非敏感文本/HTML                 |
+| `outbox` / `deliveries`                                       | 待发信封与逐收件人结果                                   |
+| `seen_messages` / `applied_fingerprints`                      | 组内消息防重与写回剪贴板的短时防回环                     |
+| `transfers` / `file_targets`                                  | 文件传输及逐目标状态                                     |
+| `folder_files` / `file_versions`                              | 文件夹同步状态与版本/回收站                              |
+| `key_grants_out`                                              | 发起方对 KeyGrant 的发送与确认跟踪                       |
+| `peer_permissions` / `permission_defaults`                    | 每设备与会话默认的发送/接收内容掩码                      |
+| `applied_...` 之外的 `meta`                                   | 本地 device_id、seq、暂停状态等元数据                    |
 
 完整初始 schema 在 `core/localstore/migrations/v0001_init.sql`。后续 schema 变更以新的 `vNNNN_*.sql` 文件追加，不修改已应用的迁移。
 
@@ -96,13 +96,13 @@
 
 当前 `user_version = 1`。一个服务器进程只服务一个组：`hub.Open` 会恢复当前 group id，并拒绝不一致的成员组。
 
-| 表 | 用途 |
-| --- | --- |
-| `members` | 共享组成员、公钥、平台、能力、在线活跃信息 |
-| `envelopes` / `envelope_recipients` | 密文信封队列、路由所需明文头、逐设备投递状态 |
-| `key_grants` / `key_ack_receipts` | 加密 KeyGrant 队列与已确认回执 |
-| `audit_log` / `admins` / `admin_sessions` | 管理台审计、账号与会话 |
-| `kv` | 服务器元数据 |
+| 表                                                       | 用途                                                 |
+| -------------------------------------------------------- | ---------------------------------------------------- |
+| `members`                                                | 共享组成员、公钥、平台、能力、在线活跃信息           |
+| `envelopes` / `envelope_recipients`                      | 密文信封队列、路由所需明文头、逐设备投递状态         |
+| `key_grants` / `key_ack_receipts`                        | 加密 KeyGrant 队列与已确认回执                       |
+| `audit_log` / `admins` / `admin_sessions`                | 管理台审计、账号与会话                               |
+| `kv`                                                     | 服务器元数据                                         |
 | `chunks` / `chunk_refs` / `manifests` / `drops` / `acks` | 当前 schema 中保留但未使用的表；实际块在文件系统 CAS |
 
 - 完整初始 schema 在 `core/store/migrations/v0001_init.sql`；后续变更以新的 `vNNNN_*.sql` 文件追加。
@@ -154,19 +154,19 @@ FastCDC 参数固定为最小 64 KiB、平均 256 KiB、最大 512 KiB；Gear �
 
 默认值来自 `core/config/config.go`，其中部分键名是历史命名，实际作用范围如下：
 
-| 对象 | 默认 | 实际行为 |
-| --- | --- | --- |
-| 本地剪贴板历史 | 30 天 / 5000 条 | 置顶不删；先删过期，再删未置顶的多余条目，最后清理无引用的 content；由桌面采集/主动发送触发，没有独立定时器 |
-| 本地 FTS | 随内容 | 内容删除时由触发器清理；敏感内容不进入 FTS |
-| 本地 outbox / deliveries | 信封 TTL 7 天；终态保留 30 天 | 过期标记 expired；终态行由每日账本清理删除，只在共享连接重试循环中调用；纯本地组不会执行该清理 |
-| KeyGrant（发端） | 7 天投递窗口 / 30 天保留 | 重发到 ack 或过期；30 天后清理；receiver 的服务器 KeyGrant 默认 30 天 |
-| item 墓碑 / pending / action | 30 天 / 7 天 / 30 天 | 由每日账本清理处理；删除墓碑在 30 天内阻止复活 |
-| 文件传输行 | 终态记录约 30 天 | 桌面启动时清理终态 done/failed/cancelled；rejected 状态当前不会被该 SQL 选中，`file_targets` 也未级联清理 |
-| 文件夹版本与回收站 | 版本 30 天，回收站 7 天 | 扫描时按 `retention.version_days` / `trash_days` 清理，仅删除归档目录内的实体文件 |
-| 服务器信封 | 7 天默认队列保留 | 过期后标记、清正文，但保留幂等墓碑行 |
-| 服务器文件块 | 24 小时 TTL | 仅 `nectod` 按 `retention.file_ttl_hours` 清扫 |
-| 服务器 KeyGrant | 默认 30 天 | queued 到期清理；已确认回执不清理 |
-| 旧 epoch 组密钥 | 30 天 | 只删低于 `current-1` 且超过保留期的密钥；保留上一 epoch |
+| 对象                         | 默认                          | 实际行为                                                                                                    |
+| ---------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 本地剪贴板历史               | 30 天 / 5000 条               | 置顶不删；先删过期，再删未置顶的多余条目，最后清理无引用的 content；由桌面采集/主动发送触发，没有独立定时器 |
+| 本地 FTS                     | 随内容                        | 内容删除时由触发器清理；敏感内容不进入 FTS                                                                  |
+| 本地 outbox / deliveries     | 信封 TTL 7 天；终态保留 30 天 | 过期标记 expired；终态行由每日账本清理删除，只在共享连接重试循环中调用；纯本地组不会执行该清理              |
+| KeyGrant（发端）             | 7 天投递窗口 / 30 天保留      | 重发到 ack 或过期；30 天后清理；receiver 的服务器 KeyGrant 默认 30 天                                       |
+| item 墓碑 / pending / action | 30 天 / 7 天 / 30 天          | 由每日账本清理处理；删除墓碑在 30 天内阻止复活                                                              |
+| 文件传输行                   | 终态记录约 30 天              | 桌面启动时清理终态 done/failed/cancelled；rejected 状态当前不会被该 SQL 选中，`file_targets` 也未级联清理   |
+| 文件夹版本与回收站           | 版本 30 天，回收站 7 天       | 扫描时按 `retention.version_days` / `trash_days` 清理，仅删除归档目录内的实体文件                           |
+| 服务器信封                   | 7 天默认队列保留              | 过期后标记、清正文，但保留幂等墓碑行                                                                        |
+| 服务器文件块                 | 24 小时 TTL                   | 仅 `nectod` 按 `retention.file_ttl_hours` 清扫                                                              |
+| 服务器 KeyGrant              | 默认 30 天                    | queued 到期清理；已确认回执不清理                                                                           |
+| 旧 epoch 组密钥              | 30 天                         | 只删低于 `current-1` 且超过保留期的密钥；保留上一 epoch                                                     |
 
 部分键不是严格的全局配置：`queue.envelope_ttl_hours` 只在信封头 `ttl_ms=0` 时作为服务器回退；客户端普通剪贴板/控制信封自行使用 7 天 TTL。`queue.retry_backoff` 也尚未在所有重试路径中作为统一调度器使用。
 

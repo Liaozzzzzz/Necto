@@ -1,5 +1,5 @@
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {C} from '@/constants/theme';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { C } from '@/constants/theme';
 import { t } from '@/i18n';
 
 export function errorText(value: unknown): string {
@@ -37,9 +37,7 @@ export function platformLabel(platform: number): string {
 
 export function formatClock(ms: number): string {
   const date = new Date(ms);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(
-    date.getMinutes(),
-  ).padStart(2, '0')}`;
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
 export function formatDateTime(ms: number): string {
@@ -58,9 +56,9 @@ export function formatWhen(ms: number, now = Date.now()): string {
     date.getFullYear() === current.getFullYear() &&
     date.getMonth() === current.getMonth() &&
     date.getDate() === current.getDate();
-  if (sameDay) return t('utils:format.today', {0: formatClock(ms)});
+  if (sameDay) return t('utils:format.today', { 0: formatClock(ms) });
   if (date.getFullYear() === current.getFullYear()) {
-    return t('utils:format.text', {0: date.getMonth() + 1, 1: date.getDate(), 2: formatClock(ms)});
+    return t('utils:format.text', { 0: date.getMonth() + 1, 1: date.getDate(), 2: formatClock(ms) });
   }
   return formatDateTime(ms);
 }

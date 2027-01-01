@@ -1,6 +1,6 @@
-import React, {type PropsWithChildren, type ReactNode} from 'react';
-import {Modal, Text, View, type StyleProp, type ViewStyle} from 'react-native';
-import {ui} from '@/styles/common.styles';
+import React, { type PropsWithChildren, type ReactNode } from 'react';
+import { Modal, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ui } from '@/styles/common.styles';
 import styles from './styles';
 
 /**
@@ -28,16 +28,9 @@ export function Dialog({
   testID?: string;
 }>) {
   return (
-    <Modal
-      transparent
-      visible={visible}
-      animationType="fade"
-      onRequestClose={onRequestClose}>
+    <Modal transparent visible={visible} animationType="fade" onRequestClose={onRequestClose}>
       <View style={styles.backdrop}>
-        <View
-          testID={testID}
-          accessibilityViewIsModal
-          style={[styles.card, style]}>
+        <View testID={testID} accessibilityViewIsModal style={[styles.card, style]}>
           {eyebrow ? <Text style={ui.eyebrow}>{eyebrow}</Text> : null}
           {title ? (
             <Text accessibilityRole="header" style={styles.title}>

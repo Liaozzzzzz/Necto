@@ -1,8 +1,8 @@
-import {layout, radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { layout, radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 export const ui = createThemedStyleSheet(() => ({
-  row: {flexDirection: 'row', alignItems: 'center', gap: layout.rowGap},
+  row: { flexDirection: 'row', alignItems: 'center', gap: layout.rowGap },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -22,8 +22,8 @@ export const ui = createThemedStyleSheet(() => ({
     color: C.ink,
     marginBottom: 6,
   },
-  body: {...typeScale.body, color: C.muted, marginBottom: 8},
-  footnote: {...typeScale.footnote, color: C.faint, marginTop: 8},
+  body: { ...typeScale.body, color: C.muted, marginBottom: 8 },
+  footnote: { ...typeScale.footnote, color: C.faint, marginTop: 8 },
   input: {
     borderWidth: 1,
     borderColor: C.line,

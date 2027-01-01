@@ -1,27 +1,21 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { desktop, errorText } from "@/lib/bridge";
-import type {
-  DesktopDelivery,
-  DesktopDevice,
-  HistoryDetail,
-  HistoryEvent,
-  ToastTone,
-} from "@/lib/types";
-import type { HistoryPanelProps } from "@/lib/content";
-import { t } from "@/i18n";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { desktop, errorText } from '@/lib/bridge';
+import type { DesktopDelivery, DesktopDevice, HistoryDetail, HistoryEvent, ToastTone } from '@/lib/types';
+import type { HistoryPanelProps } from '@/lib/content';
+import { t } from '@/i18n';
 
 const HISTORY_LIMIT = 200;
 
-export type HistoryTimeFilter = "all" | "today" | "7d" | "30d";
+export type HistoryTimeFilter = 'all' | 'today' | '7d' | '30d';
 
 function historySinceMs(range: HistoryTimeFilter): number {
-  if (range === "all") return 0;
+  if (range === 'all') return 0;
   const now = new Date();
-  if (range === "today") {
+  if (range === 'today') {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     return start.getTime();
   }
-  const days = range === "7d" ? 7 : 30;
+  const days = range === '7d' ? 7 : 30;
   return now.getTime() - days * 24 * 60 * 60 * 1000;
 }
 
@@ -61,11 +55,11 @@ export function useHistoryData({
   const [historyLoading, setHistoryLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [kindFilter, setKindFilter] = useState<number | null>(null);
-  const [originFilter, setOriginFilter] = useState("");
-  const [timeFilter, setTimeFilter] = useState<HistoryTimeFilter>("all");
+  const [originFilter, setOriginFilter] = useState('');
+  const [timeFilter, setTimeFilter] = useState<HistoryTimeFilter>('all');
   const [excludeSensitive, setExcludeSensitive] = useState(false);
   const [recipientFilter, setRecipientFilter] = useState<{ peerID: string; peerName: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -162,7 +156,20 @@ export function useHistoryData({
     return () => {
       cancelled = true;
     };
-  }, [query, pinnedOnly, kindFilter, originFilter, timeFilter, excludeSensitive, historyVersion, refreshNonce, bridgeMissing, localReady, recipientFilter, setGlobalError]);
+  }, [
+    query,
+    pinnedOnly,
+    kindFilter,
+    originFilter,
+    timeFilter,
+    excludeSensitive,
+    historyVersion,
+    refreshNonce,
+    bridgeMissing,
+    localReady,
+    recipientFilter,
+    setGlobalError,
+  ]);
 
   useEffect(() => {
     if (!selectedId || bridgeMissing || !localReady) {
@@ -196,10 +203,17 @@ export function useHistoryData({
       return;
     }
     let cancelled = false;
-    desktop.getEventDeliveries(selectedId)
-      .then((next) => { if (!cancelled) setDeliveries(next); })
-      .catch(() => { if (!cancelled) setDeliveries([]); });
-    return () => { cancelled = true; };
+    desktop
+      .getEventDeliveries(selectedId)
+      .then((next) => {
+        if (!cancelled) setDeliveries(next);
+      })
+      .catch(() => {
+        if (!cancelled) setDeliveries([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedId, detailVersion, refreshNonce, bridgeMissing, localReady]);
 
   useEffect(() => {
@@ -217,7 +231,7 @@ export function useHistoryData({
     if (bridgeMissing || !localReady) return;
     let cancelled = false;
     void desktop
-      .getHistory({ query: "", pinned_only: true, limit: 9 })
+      .getHistory({ query: '', pinned_only: true, limit: 9 })
       .then((items) => {
         if (!cancelled) setPinnedQuick(items.slice(0, 9));
       })
@@ -230,9 +244,15 @@ export function useHistoryData({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
-      if (event.key < "1" || event.key > "9") return;
+      if (event.key < '1' || event.key > '9') return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
       const entry = pinnedQuick[Number(event.key) - 1];
@@ -240,8 +260,9 @@ export function useHistoryData({
       event.preventDefault();
       void applyEvent(entry.id);
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyEvent is defined below; adding it would recreate the listener every render
   }, [pinnedQuick, busy]);
 
   async function applyEvent(id: string) {
@@ -250,12 +271,10 @@ export function useHistoryData({
     setBusy(key);
     try {
       const updated = await desktop.applyEvent(id);
-      setDetail((current) =>
-        current && current.id === id ? { ...current, ...updated, text: current.text } : current,
-      );
+      setDetail((current) => (current && current.id === id ? { ...current, ...updated, text: current.text } : current));
       setHistory((items) => items.map((item) => (item.id === id ? updated : item)));
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -267,10 +286,10 @@ export function useHistoryData({
     setBusy(key);
     try {
       await desktop.retryEventDelivery(eventID, peerID);
-      showToast(t("hooks:use-history-data.resent-to-the-device-waiting-for-confirmation"), "success");
+      showToast(t('hooks:use-history-data.resent-to-the-device-waiting-for-confirmation'), 'success');
       setDetailVersion((value) => value + 1);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -287,11 +306,16 @@ export function useHistoryData({
         current && current.id === event.id ? { ...current, ...updated, text: current.text } : current,
       );
       setRecent((items) => items.map((item) => (item.id === event.id ? updated : item)));
-      showToast(updated.pinned ? t("hooks:use-history-data.pinned-this-content-wont-be-cleaned-up-automatically") : t("hooks:use-history-data.unpinned"), "success");
+      showToast(
+        updated.pinned
+          ? t('hooks:use-history-data.pinned-this-content-wont-be-cleaned-up-automatically')
+          : t('hooks:use-history-data.unpinned'),
+        'success',
+      );
       void refreshStatusOnly();
       setHistoryVersion((value) => value + 1);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -309,11 +333,11 @@ export function useHistoryData({
         setSelectedId(null);
         setDetail(null);
       }
-      showToast(t("hooks:use-history-data.this-record-was-deleted"), "success");
+      showToast(t('hooks:use-history-data.this-record-was-deleted'), 'success');
       void refreshStatusOnly();
       setHistoryVersion((value) => value + 1);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -327,14 +351,16 @@ export function useHistoryData({
         setDetail(null);
       }
       showToast(
-        result.removed > 0 ? t("hooks:use-history-data.cleared-unpinned-records", {count: result.removed, 0: result.removed}) : t("hooks:use-history-data.there-are-no-unpinned-records-to-clear"),
-        "success",
+        result.removed > 0
+          ? t('hooks:use-history-data.cleared-unpinned-records', { count: result.removed, 0: result.removed })
+          : t('hooks:use-history-data.there-are-no-unpinned-records-to-clear'),
+        'success',
       );
       void refreshStatusOnly();
       void refreshRecentOnly();
       setHistoryVersion((value) => value + 1);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     }
   }
 
@@ -355,7 +381,7 @@ export function useHistoryData({
       setHistory((current) => [...current, ...items]);
       setHasMore(items.length === HISTORY_LIMIT);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setLoadingMore(false);
     }
@@ -369,15 +395,15 @@ export function useHistoryData({
       showToast(
         t(
           event?.sensitive
-            ? "hooks:use-history-data.this-sensitive-record-was-sent-once-future-content-wont-be-sent"
-            : "hooks:use-history-data.sent-this-record-again",
+            ? 'hooks:use-history-data.this-sensitive-record-was-sent-once-future-content-wont-be-sent'
+            : 'hooks:use-history-data.sent-this-record-again',
         ),
-        "success",
+        'success',
       );
       setHistoryVersion((value) => value + 1);
       setDetailVersion((value) => value + 1);
     } catch (caught) {
-      showToast(errorText(caught), "danger");
+      showToast(errorText(caught), 'danger');
     } finally {
       setBusy(null);
     }
@@ -385,11 +411,11 @@ export function useHistoryData({
 
   function filterHistoryByRecipient(peerID: string, peerName: string) {
     setRecipientFilter({ peerID, peerName });
-    setQuery("");
+    setQuery('');
     setPinnedOnly(false);
   }
 
-	const historyProps: HistoryPanelProps = {
+  const historyProps: HistoryPanelProps = {
     history,
     selectedId,
     detail,

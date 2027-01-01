@@ -1,4 +1,4 @@
-import { decodeFrame, type Frame, type QuicBridgePort } from "../src";
+import { decodeFrame, type Frame, type QuicBridgePort } from '../src';
 
 function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length + b.length);
@@ -12,7 +12,7 @@ async function readExact(bridge: QuicBridgePort, stream: number, n: number): Pro
   let offset = 0;
   while (offset < n) {
     const chunk = await bridge.read(stream, n - offset);
-    if (chunk.length === 0) throw new Error("unexpected EOF");
+    if (chunk.length === 0) throw new Error('unexpected EOF');
     out.set(chunk, offset);
     offset += chunk.length;
   }
@@ -91,15 +91,33 @@ export class FakeQuicBridge implements QuicBridgePort {
     let listener: FakeListener | undefined;
     let listenerHandle = 0;
     for (const [handle, candidate] of this.listeners) {
-      if (!candidate.closed && candidate.address === addr) { listener = candidate; listenerHandle = handle; break; }
+      if (!candidate.closed && candidate.address === addr) {
+        listener = candidate;
+        listenerHandle = handle;
+        break;
+      }
     }
     if (!listener) throw new Error(`fake bridge: no listener at ${addr}`);
     void listenerHandle;
     const client = this.nextHandle++;
     const server = this.nextHandle++;
     const exporter = Uint8Array.from({ length: 32 }, (_, i) => (i * 13 + 7) & 0xff);
-    this.conns.set(client, { peer: server, exporter, pendingStreams: [], streamWaiters: [], streams: [], closed: false });
-    this.conns.set(server, { peer: client, exporter, pendingStreams: [], streamWaiters: [], streams: [], closed: false });
+    this.conns.set(client, {
+      peer: server,
+      exporter,
+      pendingStreams: [],
+      streamWaiters: [],
+      streams: [],
+      closed: false,
+    });
+    this.conns.set(server, {
+      peer: client,
+      exporter,
+      pendingStreams: [],
+      streamWaiters: [],
+      streams: [],
+      closed: false,
+    });
     const waiter = listener.waiters.shift();
     if (waiter) {
       if (waiter.timer) clearTimeout(waiter.timer);
@@ -113,15 +131,15 @@ export class FakeQuicBridge implements QuicBridgePort {
 
   async accept(listenerHandle: number, timeoutMs?: number): Promise<number> {
     const listener = this.listeners.get(listenerHandle);
-    if (!listener || listener.closed) throw new Error("fake bridge: bad listener");
+    if (!listener || listener.closed) throw new Error('fake bridge: bad listener');
     const queued = listener.queue.shift();
     if (queued !== undefined) return queued;
-    return this.waiter(listener.waiters, timeoutMs, "connection");
+    return this.waiter(listener.waiters, timeoutMs, 'connection');
   }
 
   async openStream(connHandle: number): Promise<number> {
     const conn = this.conns.get(connHandle);
-    if (!conn || conn.closed) throw new Error("fake bridge: bad connection");
+    if (!conn || conn.closed) throw new Error('fake bridge: bad connection');
     const local = this.nextHandle++;
     const remote = this.nextHandle++;
     this.streams.set(local, { peer: remote, inbox: new Uint8Array(0), eof: false, closed: false, waiters: [] });
@@ -141,16 +159,16 @@ export class FakeQuicBridge implements QuicBridgePort {
 
   async acceptStream(connHandle: number, timeoutMs?: number): Promise<number> {
     const conn = this.conns.get(connHandle);
-    if (!conn || conn.closed) throw new Error("fake bridge: bad connection");
+    if (!conn || conn.closed) throw new Error('fake bridge: bad connection');
     const queued = conn.pendingStreams.shift();
     if (queued !== undefined) return queued;
-    return this.waiter(conn.streamWaiters, timeoutMs, "stream");
+    return this.waiter(conn.streamWaiters, timeoutMs, 'stream');
   }
 
   async read(streamHandle: number, maxLen: number): Promise<Uint8Array> {
     for (;;) {
       const stream = this.streams.get(streamHandle);
-      if (!stream || stream.closed) throw new Error("fake bridge: bad stream");
+      if (!stream || stream.closed) throw new Error('fake bridge: bad stream');
       if (stream.inbox.length > 0) {
         const n = Math.min(maxLen, stream.inbox.length);
         const out = stream.inbox.slice(0, n);
@@ -158,15 +176,17 @@ export class FakeQuicBridge implements QuicBridgePort {
         return out;
       }
       if (stream.eof) return new Uint8Array(0);
-      await new Promise<void>((resolve, reject) => { stream.waiters.push({ resolve, reject }); });
+      await new Promise<void>((resolve, reject) => {
+        stream.waiters.push({ resolve, reject });
+      });
     }
   }
 
   async write(streamHandle: number, data: Uint8Array): Promise<void> {
     const stream = this.streams.get(streamHandle);
-    if (!stream || stream.closed) throw new Error("fake bridge: bad stream");
+    if (!stream || stream.closed) throw new Error('fake bridge: bad stream');
     const peer = this.streams.get(stream.peer);
-    if (!peer || peer.closed || peer.eof) throw new Error("fake bridge: peer stream is closed");
+    if (!peer || peer.closed || peer.eof) throw new Error('fake bridge: peer stream is closed');
     peer.inbox = concat(peer.inbox, data.slice());
     const waiters = peer.waiters.splice(0);
     for (const waiter of waiters) waiter.resolve();
@@ -174,7 +194,7 @@ export class FakeQuicBridge implements QuicBridgePort {
 
   async exportKeyingMaterial(connHandle: number, label: string, length: number): Promise<Uint8Array> {
     const conn = this.conns.get(connHandle);
-    if (!conn || conn.closed) throw new Error("fake bridge: bad connection");
+    if (!conn || conn.closed) throw new Error('fake bridge: bad connection');
     const out = new Uint8Array(length);
     for (let i = 0; i < length; i++) out[i] = conn.exporter[i % 32] ^ (label.charCodeAt(i % label.length) & 0xff);
     return out;
@@ -186,7 +206,7 @@ export class FakeQuicBridge implements QuicBridgePort {
       listener.closed = true;
       for (const waiter of listener.waiters.splice(0)) {
         if (waiter.timer) clearTimeout(waiter.timer);
-        waiter.reject(new Error("fake bridge: listener closed"));
+        waiter.reject(new Error('fake bridge: listener closed'));
       }
       return;
     }
@@ -195,13 +215,13 @@ export class FakeQuicBridge implements QuicBridgePort {
       conn.closed = true;
       for (const waiter of conn.streamWaiters.splice(0)) {
         if (waiter.timer) clearTimeout(waiter.timer);
-        waiter.reject(new Error("fake bridge: connection closed"));
+        waiter.reject(new Error('fake bridge: connection closed'));
       }
       for (const streamHandle of conn.streams) {
         const stream = this.streams.get(streamHandle);
         if (stream) {
           stream.closed = true;
-          for (const waiter of stream.waiters.splice(0)) waiter.reject(new Error("fake bridge: connection closed"));
+          for (const waiter of stream.waiters.splice(0)) waiter.reject(new Error('fake bridge: connection closed'));
         }
       }
       return;
@@ -209,7 +229,7 @@ export class FakeQuicBridge implements QuicBridgePort {
     const stream = this.streams.get(handle);
     if (stream) {
       stream.closed = true;
-      for (const waiter of stream.waiters.splice(0)) waiter.reject(new Error("fake bridge: stream closed"));
+      for (const waiter of stream.waiters.splice(0)) waiter.reject(new Error('fake bridge: stream closed'));
       const peer = this.streams.get(stream.peer);
       if (peer) {
         peer.eof = true;

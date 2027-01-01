@@ -1,11 +1,11 @@
-import React, {useState} from 'react';
-import {Pressable, ScrollView, Text, View} from 'react-native';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import type {TFunction} from 'i18next';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {useConnectedSnapshot} from '@/connected-context';
-import {useAppPreferences} from '@/preferences';
-import type {RootStackParamList} from '@/types';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { TFunction } from 'i18next';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { useConnectedSnapshot } from '@/connected-context';
+import { useAppPreferences } from '@/preferences';
+import type { RootStackParamList } from '@/types';
 import {
   DirectionTag,
   Empty,
@@ -17,14 +17,9 @@ import {
   type IconName,
   type TagTone,
 } from '@/components';
-import {C} from '@/constants/theme';
-import {
-  CONTENT_CATEGORY_LABELS,
-  formatBytes,
-  formatDateTime,
-  type ContentCategory,
-} from '@/utils';
-import {deliveryReasonText, transferStatusLabel} from '@/utils/transfer-status';
+import { C } from '@/constants/theme';
+import { CONTENT_CATEGORY_LABELS, formatBytes, formatDateTime, type ContentCategory } from '@/utils';
+import { deliveryReasonText, transferStatusLabel } from '@/utils/transfer-status';
 import {
   buildSyncTasks,
   DEFAULT_SYNC_TASK_FILTERS,
@@ -35,7 +30,7 @@ import {
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 const FILTER_LABEL_KEYS: Record<SyncTaskBucket, string> = {
   active: 'pages-tasks:index.filter-active',
@@ -60,24 +55,24 @@ function taskCategoryTone(category: ContentCategory): {
   color: string;
 } {
   if (category === 'link' || category === 'rtf') {
-    return {backgroundColor: C.goldSoft, color: C.gold};
+    return { backgroundColor: C.goldSoft, color: C.gold };
   }
   if (category === 'html') {
-    return {backgroundColor: C.infoSoft, color: C.info};
+    return { backgroundColor: C.infoSoft, color: C.info };
   }
   if (category === 'file') {
-    return {backgroundColor: C.vermilionSoft, color: C.vermilion};
+    return { backgroundColor: C.vermilionSoft, color: C.vermilion };
   }
   if (category === 'text' || category === 'image') {
-    return {backgroundColor: C.accentSoft, color: C.accent};
+    return { backgroundColor: C.accentSoft, color: C.accent };
   }
-  return {backgroundColor: C.paperQuiet, color: C.muted};
+  return { backgroundColor: C.paperQuiet, color: C.muted };
 }
 
-function TaskTypeIcon({category}: {category: ContentCategory}) {
+function TaskTypeIcon({ category }: { category: ContentCategory }) {
   const tone = taskCategoryTone(category);
   return (
-    <View style={[styles.taskTypeIcon, {backgroundColor: tone.backgroundColor}]}>
+    <View style={[styles.taskTypeIcon, { backgroundColor: tone.backgroundColor }]}>
       <Icon name={TASK_CATEGORY_ICONS[category]} size={20} color={tone.color} />
     </View>
   );
@@ -113,39 +108,35 @@ function taskStatusLabel(t: TFunction, task: SyncTask): string {
   return transferStatusLabel(t, task.state, task.reason);
 }
 
-function TaskRow({task, t, first}: {task: SyncTask; t: TFunction; first: boolean}) {
-  const progress = task.size && task.size > 0 && task.transferredBytes !== undefined
-    ? Math.max(0, Math.min(100, Math.floor((task.transferredBytes / task.size) * 100)))
-    : undefined;
-  const retryText = task.bucket !== 'completed' && task.retryCount > 0
-    ? t('pages-tasks:index.retry-count', {
-        0: task.retryCount,
-        1: task.retryLimit,
-      })
-    : '';
+function TaskRow({ task, t, first }: { task: SyncTask; t: TFunction; first: boolean }) {
+  const progress =
+    task.size && task.size > 0 && task.transferredBytes !== undefined
+      ? Math.max(0, Math.min(100, Math.floor((task.transferredBytes / task.size) * 100)))
+      : undefined;
+  const retryText =
+    task.bucket !== 'completed' && task.retryCount > 0
+      ? t('pages-tasks:index.retry-count', {
+          0: task.retryCount,
+          1: task.retryLimit,
+        })
+      : '';
   const reasonText = task.reason ? deliveryReasonText(t, task.reason) : '';
-  const target = task.peerName ||
-    task.peerId ||
-    t('pages-tasks:index.all-devices');
-  const targetLabel = task.direction === 'in'
-    ? t('utils:device-names.from', {0: target})
-    : t('pages-tasks:index.to-target', {0: target});
+  const target = task.peerName || task.peerId || t('pages-tasks:index.all-devices');
+  const targetLabel =
+    task.direction === 'in'
+      ? t('utils:device-names.from', { 0: target })
+      : t('pages-tasks:index.to-target', { 0: target });
   const kindLabel = t(CONTENT_CATEGORY_LABELS[task.category]);
   const showProgress = progress !== undefined && task.bucket === 'active';
   const updatedText = task.updatedAtMs > 0 ? formatDateTime(task.updatedAtMs) : '—';
   const nextText = task.nextAttemptAtMs ? formatDateTime(task.nextAttemptAtMs) : null;
   return (
-    <View
-      testID={`sync-task-${task.key}`}
-      style={[styles.taskRow, !first && styles.taskDivider]}>
+    <View testID={`sync-task-${task.key}`} style={[styles.taskRow, !first && styles.taskDivider]}>
       <View style={styles.taskBody}>
         <TaskTypeIcon category={task.category} />
         <View style={styles.taskInfo}>
           <View style={styles.taskTitleRow}>
-            <DirectionTag
-              outgoing={task.direction === 'out'}
-              size="small"
-            />
+            <DirectionTag outgoing={task.direction === 'out'} size="small" />
             <Text style={styles.taskTitle} numberOfLines={1}>
               {task.name || t('common:content')}
             </Text>
@@ -162,15 +153,19 @@ function TaskRow({task, t, first}: {task: SyncTask; t: TFunction; first: boolean
               </>
             ) : null}
             <Text style={styles.taskMetaDot}>·</Text>
-            <Text style={styles.taskMeta} numberOfLines={1}>{targetLabel}</Text>
+            <Text style={styles.taskMeta} numberOfLines={1}>
+              {targetLabel}
+            </Text>
           </View>
           {reasonText ? (
-            <Text style={styles.taskReason} numberOfLines={2}>{reasonText}</Text>
+            <Text style={styles.taskReason} numberOfLines={2}>
+              {reasonText}
+            </Text>
           ) : null}
           {showProgress ? (
             <>
               <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, {width: `${Math.max(2, progress ?? 0)}%`}]} />
+                <View style={[styles.progressFill, { width: `${Math.max(2, progress ?? 0)}%` }]} />
               </View>
               <View style={styles.taskFoot}>
                 <Text style={styles.taskDetail}>
@@ -184,13 +179,9 @@ function TaskRow({task, t, first}: {task: SyncTask; t: TFunction; first: boolean
             </>
           ) : null}
           <View style={styles.taskFoot}>
-            <Text style={styles.taskDetail}>
-              {t('pages-tasks:index.last-sent', {0: updatedText})}
-            </Text>
+            <Text style={styles.taskDetail}>{t('pages-tasks:index.last-sent', { 0: updatedText })}</Text>
             {nextText ? (
-              <Text style={styles.taskDetail}>
-                {t('pages-tasks:index.next-send', {0: nextText})}
-              </Text>
+              <Text style={styles.taskDetail}>{t('pages-tasks:index.next-send', { 0: nextText })}</Text>
             ) : null}
           </View>
           {retryText ? <Text style={styles.taskDetail}>{retryText}</Text> : null}
@@ -200,28 +191,17 @@ function TaskRow({task, t, first}: {task: SyncTask; t: TFunction; first: boolean
   );
 }
 
-export function SyncTasksPage({
-  snapshot,
-  onBack,
-}: {
-  snapshot: RuntimeSnapshot;
-  onBack: () => void;
-}) {
-  const {t} = useTranslation();
+export function SyncTasksPage({ snapshot, onBack }: { snapshot: RuntimeSnapshot; onBack: () => void }) {
+  const { t } = useTranslation();
   const tasks = buildSyncTasks(snapshot);
-  const [selected, setSelected] = useState<Set<SyncTaskBucket>>(
-    () => new Set(DEFAULT_SYNC_TASK_FILTERS),
-  );
-  const visible = tasks.filter(task => selected.has(task.bucket));
+  const [selected, setSelected] = useState<Set<SyncTaskBucket>>(() => new Set(DEFAULT_SYNC_TASK_FILTERS));
+  const visible = tasks.filter((task) => selected.has(task.bucket));
   const counts = Object.fromEntries(
-    SYNC_TASK_BUCKETS.map(bucket => [
-      bucket,
-      tasks.filter(task => task.bucket === bucket).length,
-    ]),
+    SYNC_TASK_BUCKETS.map((bucket) => [bucket, tasks.filter((task) => task.bucket === bucket).length]),
   ) as Record<SyncTaskBucket, number>;
 
   const toggle = (bucket: SyncTaskBucket) => {
-    setSelected(current => {
+    setSelected((current) => {
       const next = new Set(current);
       if (next.has(bucket)) next.delete(bucket);
       else next.add(bucket);
@@ -240,19 +220,19 @@ export function SyncTasksPage({
           onBack={onBack}
           backLabel={t('common:back-to-content')}
         />
-      }>
+      }
+    >
       <View testID="sync-tasks-screen">
         <View style={styles.filterSection}>
-          <Text style={styles.filterLabel}>
-            {t('pages-tasks:index.status-filter')}
-          </Text>
+          <Text style={styles.filterLabel}>{t('pages-tasks:index.status-filter')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             testID="sync-task-filters"
             style={styles.filterScroll}
-            contentContainerStyle={styles.filterRow}>
-            {SYNC_TASK_BUCKETS.map(bucket => {
+            contentContainerStyle={styles.filterRow}
+          >
+            {SYNC_TASK_BUCKETS.map((bucket) => {
               const active = selected.has(bucket);
               return (
                 <Pressable
@@ -260,9 +240,10 @@ export function SyncTasksPage({
                   testID={`sync-task-filter-${bucket}`}
                   accessibilityRole="button"
                   accessibilityLabel={t(FILTER_LABEL_KEYS[bucket])}
-                  accessibilityState={{selected: active}}
+                  accessibilityState={{ selected: active }}
                   onPress={() => toggle(bucket)}
-                  style={[styles.filter, active && styles.filterActive]}>
+                  style={[styles.filter, active && styles.filterActive]}
+                >
                   <Text style={[styles.filterText, active && styles.filterTextActive]}>
                     {t(FILTER_LABEL_KEYS[bucket])} {counts[bucket]}
                   </Text>
@@ -297,14 +278,10 @@ export function SyncTasksPage({
   );
 }
 
-export function SyncTasksScreen({
-  navigation,
-}: NativeStackScreenProps<RootStackParamList, 'SyncTasks'>) {
+export function SyncTasksScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'SyncTasks'>) {
   useAppPreferences();
   const snapshot = useConnectedSnapshot();
-  return (
-    <SyncTasksPage snapshot={snapshot} onBack={() => navigation.goBack()} />
-  );
+  return <SyncTasksPage snapshot={snapshot} onBack={() => navigation.goBack()} />;
 }
 
 export default SyncTasksPage;

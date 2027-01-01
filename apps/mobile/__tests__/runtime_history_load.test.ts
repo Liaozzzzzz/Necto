@@ -14,8 +14,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   historyLoad: jest.Mock;
@@ -58,26 +58,17 @@ test('a malformed native row does not wipe the AsyncStorage backup', async () =>
   await runtime.init();
 
   expect(runtime.getSnapshot().history).toMatchObject([entry]);
-  expect(native.historyReplaceAll).toHaveBeenCalledWith(
-    JSON.stringify([entry]),
-  );
+  expect(native.historyReplaceAll).toHaveBeenCalledWith(JSON.stringify([entry]));
 });
 
 test('keeps the valid native rows around a malformed row', async () => {
-  const second = {...entry, id: 'native-2', text: '第二条记录'};
-  native.historyLoad.mockResolvedValue([
-    JSON.stringify(entry),
-    '{not json',
-    JSON.stringify(second),
-  ]);
+  const second = { ...entry, id: 'native-2', text: '第二条记录' };
+  native.historyLoad.mockResolvedValue([JSON.stringify(entry), '{not json', JSON.stringify(second)]);
 
   const runtime = new MobileRuntime();
   await runtime.init();
 
-  expect(runtime.getSnapshot().history.map(row => row.id)).toEqual([
-    'native-1',
-    'native-2',
-  ]);
+  expect(runtime.getSnapshot().history.map((row) => row.id)).toEqual(['native-1', 'native-2']);
 });
 
 test('captures clipboard text into local history before any access exists', async () => {
@@ -88,9 +79,13 @@ test('captures clipboard text into local history before any access exists', asyn
   const before = runtime.getSnapshot();
   expect(before.paired).toBe(false);
   expect(before.localReady).toBe(true);
-  await expect(runtime.captureLocalClipboardSnapshot({
-    hasText: true, sensitive: false, text: '仅本机复制的一段话',
-  })).resolves.toBe(true);
+  await expect(
+    runtime.captureLocalClipboardSnapshot({
+      hasText: true,
+      sensitive: false,
+      text: '仅本机复制的一段话',
+    }),
+  ).resolves.toBe(true);
 
   const after = runtime.getSnapshot();
   expect(after.history[0]).toMatchObject({
@@ -109,5 +104,5 @@ test('adding the first local access does not clear local history', async () => {
 
   await runtime.createLocalGroup();
 
-  expect(runtime.getSnapshot().history.map(row => row.id)).toEqual(['native-1']);
+  expect(runtime.getSnapshot().history.map((row) => row.id)).toEqual(['native-1']);
 });

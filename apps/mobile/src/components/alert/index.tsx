@@ -1,14 +1,8 @@
 import React from 'react';
-import {Text, View, type StyleProp, type ViewStyle} from 'react-native';
+import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import styles from './styles';
 
-export function Alert({
-  message,
-  style,
-}: {
-  message: string;
-  style?: StyleProp<ViewStyle>;
-}) {
+export function Alert({ message, style }: { message: string; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[styles.errorBanner, style]} accessibilityRole="alert">
       <Text style={styles.errorMark}>!</Text>

@@ -1,9 +1,9 @@
-import {useState} from 'react';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {shareLocalFile} from '@/services/share';
-import {useToast} from '@/components';
-import type {HistoryEntry} from '@/services/serialization';
-import {errorText} from '@/utils';
+import { useState } from 'react';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { shareLocalFile } from '@/services/share';
+import { useToast } from '@/components';
+import type { HistoryEntry } from '@/services/serialization';
+import { errorText } from '@/utils';
 import { t } from '@/i18n';
 
 export interface ClipboardHistoryActions {
@@ -24,7 +24,7 @@ export interface ClipboardHistoryActions {
  * duplicating the runtime calls.
  */
 export function useClipboardHistoryActions(): ClipboardHistoryActions {
-  const {showToast} = useToast();
+  const { showToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
   const copyEntry = async (entry: HistoryEntry): Promise<boolean> => {
@@ -127,9 +127,17 @@ export function useClipboardHistoryActions(): ClipboardHistoryActions {
     try {
       await runtime.toggleHistoryPin(entry.id);
       if (entry.kind === 'file') {
-        showToast(wasPinned ? t('hooks:use-clipboard-history-actions.file-record-unpinned') : t('hooks:use-clipboard-history-actions.file-record-pinned'));
+        showToast(
+          wasPinned
+            ? t('hooks:use-clipboard-history-actions.file-record-unpinned')
+            : t('hooks:use-clipboard-history-actions.file-record-pinned'),
+        );
       } else {
-        showToast(wasPinned ? t('hooks:use-clipboard-history-actions.unpinned') : t('hooks:use-clipboard-history-actions.pinned'));
+        showToast(
+          wasPinned
+            ? t('hooks:use-clipboard-history-actions.unpinned')
+            : t('hooks:use-clipboard-history-actions.pinned'),
+        );
       }
       return true;
     } catch (caught) {
@@ -145,7 +153,7 @@ export function useClipboardHistoryActions(): ClipboardHistoryActions {
     setBusy('clear');
     try {
       const removed = await runtime.clearUnpinnedHistory();
-      showToast(t('hooks:use-clipboard-history-actions.cleared-unpinned-records', {count: removed, 0: removed}));
+      showToast(t('hooks:use-clipboard-history-actions.cleared-unpinned-records', { count: removed, 0: removed }));
       return true;
     } catch (caught) {
       showToast(errorText(caught), 'danger');

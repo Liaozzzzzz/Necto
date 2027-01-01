@@ -1,9 +1,9 @@
-import type { DeviceIdentity, KeyEntry, PairingJoinResult } from "@necto/core-ts";
-import { decodePairWrap, encodeKeyMaterial, openPairWrap, validateIdentity } from "@necto/core-ts";
+import type { DeviceIdentity, KeyEntry, PairingJoinResult } from '@necto/core-ts';
+import { decodePairWrap, encodeKeyMaterial, openPairWrap, validateIdentity } from '@necto/core-ts';
 
-export const MEMBER_DB_NAME = "necto.admin.member.v1";
-const MEMBER_STORE = "member";
-const MEMBER_KEY = "current";
+export const MEMBER_DB_NAME = 'necto.admin.member.v1';
+const MEMBER_STORE = 'member';
+const MEMBER_KEY = 'current';
 
 export interface StoredHubBinding {
   url: string;
@@ -34,14 +34,14 @@ export interface StoredMemberState {
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("无法读取浏览器保存的成员信息。"));
+    request.onerror = () => reject(request.error ?? new Error('无法读取浏览器保存的成员信息。'));
   });
 }
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === "undefined") {
-      reject(new Error("当前浏览器不支持保存成员信息，请更换浏览器或关闭隐私模式。"));
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('当前浏览器不支持保存成员信息，请更换浏览器或关闭隐私模式。'));
       return;
     }
     const request = indexedDB.open(MEMBER_DB_NAME, 1);
@@ -50,11 +50,14 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(MEMBER_STORE)) db.createObjectStore(MEMBER_STORE);
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("无法打开浏览器中的成员数据。"));
+    request.onerror = () => reject(request.error ?? new Error('无法打开浏览器中的成员数据。'));
   });
 }
 
-async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T> | Promise<T>): Promise<T> {
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest<T> | Promise<T>,
+): Promise<T> {
   const db = await openDatabase();
   try {
     const tx = db.transaction(MEMBER_STORE, mode);
@@ -63,8 +66,8 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore
     const value: T = pending instanceof Promise ? await pending : await requestResult(pending);
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("读写浏览器中的成员数据失败。"));
-      tx.onabort = () => reject(tx.error ?? new Error("读写浏览器中的成员数据被中断。"));
+      tx.onerror = () => reject(tx.error ?? new Error('读写浏览器中的成员数据失败。'));
+      tx.onabort = () => reject(tx.error ?? new Error('读写浏览器中的成员数据被中断。'));
     });
     return value;
   } finally {
@@ -81,8 +84,12 @@ function storedBytes(value: unknown): Uint8Array | null {
 export function unlockStoredMemberKeys(state: StoredMemberState): KeyEntry[] {
   const wrap = decodePairWrap(state.keyWrap.wrapC);
   return openPairWrap(
-    wrap, state.hub.groupId, state.identity.deviceId, state.keyWrap.peerDeviceId,
-    state.identity.x25519Private, state.keyWrap.peerX25519Public,
+    wrap,
+    state.hub.groupId,
+    state.identity.deviceId,
+    state.keyWrap.peerDeviceId,
+    state.identity.x25519Private,
+    state.keyWrap.peerX25519Public,
   );
 }
 
@@ -90,11 +97,20 @@ export function unlockStoredMemberKeys(state: StoredMemberState): KeyEntry[] {
  * under jsdom) may return cross-realm Uint8Array instances, which CBOR's
  * instanceof checks correctly reject. */
 export function normalizeMemberState(value: unknown): StoredMemberState | null {
-  if (typeof value !== "object" || value === null) return null;
+  if (typeof value !== 'object' || value === null) return null;
   const v = value as Partial<StoredMemberState>;
-  if (v.version !== 1 || typeof v.nextSeq !== "number" || !Number.isSafeInteger(v.nextSeq) || v.nextSeq < 0) return null;
-  if (!v.identity || typeof v.identity !== "object" || !v.hub || typeof v.hub !== "object" || !v.keyWrap || typeof v.keyWrap !== "object") return null;
-  if (typeof v.hub.url !== "string" || !v.hub.url) return null;
+  if (v.version !== 1 || typeof v.nextSeq !== 'number' || !Number.isSafeInteger(v.nextSeq) || v.nextSeq < 0)
+    return null;
+  if (
+    !v.identity ||
+    typeof v.identity !== 'object' ||
+    !v.hub ||
+    typeof v.hub !== 'object' ||
+    !v.keyWrap ||
+    typeof v.keyWrap !== 'object'
+  )
+    return null;
+  if (typeof v.hub.url !== 'string' || !v.hub.url) return null;
   const identity = v.identity as DeviceIdentity;
   const deviceId = storedBytes(identity.deviceId);
   const ed25519Seed = storedBytes(identity.ed25519Seed);
@@ -110,7 +126,14 @@ export function normalizeMemberState(value: unknown): StoredMemberState | null {
   const hubEd = storedBytes(v.hub.ed25519Public);
   const groupId = storedBytes(v.hub.groupId);
   if (!wrapC || !peerDeviceId || !peerX25519Public || !hubDeviceId || !hubEd || !groupId) return null;
-  if (peerDeviceId.length !== 16 || peerX25519Public.length !== 32 || hubDeviceId.length !== 16 || hubEd.length !== 32 || groupId.length !== 16) return null;
+  if (
+    peerDeviceId.length !== 16 ||
+    peerX25519Public.length !== 32 ||
+    hubDeviceId.length !== 16 ||
+    hubEd.length !== 32 ||
+    groupId.length !== 16
+  )
+    return null;
 
   const normalized: StoredMemberState = {
     version: 1,
@@ -133,23 +156,27 @@ export function isStoredMemberState(value: unknown): value is StoredMemberState 
 }
 
 export async function loadMemberState(): Promise<StoredMemberState | null> {
-  const value = await withStore("readonly", (store) => requestResult(store.get(MEMBER_KEY)));
+  const value = await withStore('readonly', (store) => requestResult(store.get(MEMBER_KEY)));
   if (value === undefined || value === null) return null;
   return normalizeMemberState(value);
 }
 
 export async function saveMemberState(state: StoredMemberState): Promise<void> {
   const normalized = normalizeMemberState(state);
-  if (!normalized) throw new Error("浏览器中保存的成员信息无效，请重新配对。");
-  await withStore("readwrite", (store) => requestResult(store.put(normalized, MEMBER_KEY)));
+  if (!normalized) throw new Error('浏览器中保存的成员信息无效，请重新配对。');
+  await withStore('readwrite', (store) => requestResult(store.put(normalized, MEMBER_KEY)));
 }
 
 export async function clearMemberState(): Promise<void> {
-  await withStore("readwrite", (store) => requestResult(store.delete(MEMBER_KEY)));
+  await withStore('readwrite', (store) => requestResult(store.delete(MEMBER_KEY)));
 }
 
 /** Convert a successful QR pairing into the encrypted state persisted in IndexedDB. */
-export function memberStateFromPairing(identity: DeviceIdentity, join: PairingJoinResult, nextSeq = 1): StoredMemberState {
+export function memberStateFromPairing(
+  identity: DeviceIdentity,
+  join: PairingJoinResult,
+  nextSeq = 1,
+): StoredMemberState {
   return {
     version: 1,
     identity,

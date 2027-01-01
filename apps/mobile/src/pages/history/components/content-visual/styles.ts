@@ -1,4 +1,4 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   frame: {
@@ -9,8 +9,8 @@ const styles = createThemedStyleSheet(() => ({
     borderWidth: 1,
     borderColor: C.divider,
   },
-  imageFrame: {backgroundColor: C.paperQuiet},
-  image: {width: '100%', height: '100%'},
+  imageFrame: { backgroundColor: C.paperQuiet },
+  image: { width: '100%', height: '100%' },
   colorFrame: {
     backgroundColor: C.card,
     padding: 3,

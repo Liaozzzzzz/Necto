@@ -1,24 +1,26 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import App from "@/App";
-import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from "@/test/fixtures";
-import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from "@/lib/types";
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import App from '@/App';
+import { makeDetail, makeEvent, makeFileHistoryResult, makeFileItem, makeSettings, makeStatus } from '@/test/fixtures';
+import type { DesktopStatus, HistoryEvent, HistoryQuery, SettingsUpdate } from '@/lib/types';
 
-const REMOTE_ORIGIN = "fedcba9876543210fedcba9876543210";
+const REMOTE_ORIGIN = 'fedcba9876543210fedcba9876543210';
 
-function installFakeWails(options: {
-  initialStatus?: Partial<DesktopStatus>;
-  initialEvents?: HistoryEvent[];
-} = {}) {
+function installFakeWails(
+  options: {
+    initialStatus?: Partial<DesktopStatus>;
+    initialEvents?: HistoryEvent[];
+  } = {},
+) {
   const first = makeEvent({
-    id: "019b3dc0-0000-7000-8000-000000000001",
-    preview: "hello world",
+    id: '019b3dc0-0000-7000-8000-000000000001',
+    preview: 'hello world',
     size_bytes: 11,
     received_at_ms: 1_766_000_000_000,
   });
   const second = makeEvent({
-    id: "019b3dc0-0000-7000-8000-000000000002",
-    preview: "pinned note",
+    id: '019b3dc0-0000-7000-8000-000000000002',
+    preview: 'pinned note',
     size_bytes: 11,
     received_at_ms: 1_766_000_001_000,
     pinned: true,
@@ -29,7 +31,7 @@ function installFakeWails(options: {
     paired: true,
     online: true,
     sync_available: true,
-    hub_url: "ws://nas:8080/ws/v1",
+    hub_url: 'ws://nas:8080/ws/v1',
     ...options.initialStatus,
   });
   let currentSettings = makeSettings();
@@ -42,13 +44,15 @@ function installFakeWails(options: {
     if (query.origin) list = list.filter((event) => event.origin === query.origin);
     if (query.query.trim()) {
       const q = query.query.toLowerCase();
-      list = list.filter((event) => (texts.get(event.id) ?? "").toLowerCase().includes(q));
+      list = list.filter((event) => (texts.get(event.id) ?? '').toLowerCase().includes(q));
     }
     return list.slice(0, query.limit);
   });
   const GetStatus = vi.fn(async () => currentStatus);
   const GetSettings = vi.fn(async () => currentSettings);
-  const GetEvent = vi.fn(async (id: string) => makeDetail({ ...events.find((event) => event.id === id)!, text: texts.get(id) ?? "" }));
+  const GetEvent = vi.fn(async (id: string) =>
+    makeDetail({ ...events.find((event) => event.id === id)!, text: texts.get(id) ?? '' }),
+  );
   const GetEventDeliveries = vi.fn(async () => []);
   const GetHistorySentTo = vi.fn(async () => []);
   const RetryEventDelivery = vi.fn(async () => undefined);
@@ -86,31 +90,44 @@ function installFakeWails(options: {
     currentStatus = { ...currentStatus, history_count: events.length };
     return { removed: before - events.length };
   });
-  const CaptureCurrentClipboard = vi.fn(async () => ({ captured: false, reason: "empty", event: null }));
+  const CaptureCurrentClipboard = vi.fn(async () => ({ captured: false, reason: 'empty', event: null }));
   const SendText = vi.fn(async (text: string) =>
-    makeEvent({ id: "019b3dc0-0000-7000-8000-000000000300", preview: text, size_bytes: text.length }),
+    makeEvent({ id: '019b3dc0-0000-7000-8000-000000000300', preview: text, size_bytes: text.length }),
   );
-  const GetFileHistory = vi.fn(async () => makeFileHistoryResult({
-    items: [makeFileItem({ name: "季度报告.pdf" })],
-    total: 1,
-    summary: { sent: 1, received: 0, active: 0, failed: 0 },
-  }));
-  const ChooseDownloadDirectory = vi.fn(async () => "D:/Downloads/Necto");
-  const GetPendingNotifications = vi.fn(async () => [] as import("@/lib/types").DesktopNotification[]);
+  const GetFileHistory = vi.fn(async () =>
+    makeFileHistoryResult({
+      items: [makeFileItem({ name: '季度报告.pdf' })],
+      total: 1,
+      summary: { sent: 1, received: 0, active: 0, failed: 0 },
+    }),
+  );
+  const ChooseDownloadDirectory = vi.fn(async () => 'D:/Downloads/Necto');
+  const GetPendingNotifications = vi.fn(async () => [] as import('@/lib/types').DesktopNotification[]);
   const ReplyNotification = vi.fn(async () => true);
   const GetDevices = vi.fn(async () => {
     const localId = currentStatus.device_id;
     const local = {
-      device_id: localId, name: "书房电脑", platform: 1, online: true, local: true,
-      joined_at_ms: 0, last_seen_ms: 0,
+      device_id: localId,
+      name: '书房电脑',
+      platform: 1,
+      online: true,
+      local: true,
+      joined_at_ms: 0,
+      last_seen_ms: 0,
     };
     if (!currentStatus.paired) return [local];
     return [
       local,
       {
-        device_id: REMOTE_ORIGIN, name: "书房手机", platform: 3, online: true, local: false,
-        joined_at_ms: 0, last_seen_ms: 0,
-        via_server: true, accesses: [{ group_id: "server-group", kind: "server", state: "active" }],
+        device_id: REMOTE_ORIGIN,
+        name: '书房手机',
+        platform: 3,
+        online: true,
+        local: false,
+        joined_at_ms: 0,
+        last_seen_ms: 0,
+        via_server: true,
+        accesses: [{ group_id: 'server-group', kind: 'server', state: 'active' }],
       },
     ];
   });
@@ -122,8 +139,11 @@ function installFakeWails(options: {
   const RotateKey = vi.fn(async () => currentStatus.epoch + 1);
   const LeaveSharedGroup = vi.fn(async () => currentStatus.epoch + 1);
   const SetPeerPermissions = vi.fn(async (deviceID: string, send: number, recv: number) => ({
-    device_id: deviceID, send_mask: send, receive_mask: recv,
-    remote_send_mask: 127, remote_recv_mask: 127,
+    device_id: deviceID,
+    send_mask: send,
+    receive_mask: recv,
+    remote_send_mask: 127,
+    remote_recv_mask: 127,
   }));
   const JoinHub = vi.fn(async (_uri: string) => {
     currentStatus = {
@@ -131,14 +151,14 @@ function installFakeWails(options: {
       paired: true,
       online: true,
       sync_available: true,
-      hub_url: "quic://nas.local:4433",
+      hub_url: 'quic://nas.local:4433',
       epoch: 2,
-      server_access_state: "online",
+      server_access_state: 'online',
     };
     return {
       device_id: currentStatus.device_id,
       hub_url: currentStatus.hub_url,
-      sas: "123456",
+      sas: '123456',
       epoch: currentStatus.epoch,
     };
   });
@@ -176,11 +196,11 @@ function installFakeWails(options: {
     SetPeerPermissions,
   };
   const EventsOn = vi.fn(() => vi.fn());
-  Object.defineProperty(window, "go", {
+  Object.defineProperty(window, 'go', {
     configurable: true,
     value: { main: { DesktopApp: bindings } },
   });
-  Object.defineProperty(window, "runtime", {
+  Object.defineProperty(window, 'runtime', {
     configurable: true,
     value: { EventsOn },
   });
@@ -188,40 +208,44 @@ function installFakeWails(options: {
 }
 
 afterEach(() => {
-  Reflect.deleteProperty(window, "go");
-  Reflect.deleteProperty(window, "runtime");
+  Reflect.deleteProperty(window, 'go');
+  Reflect.deleteProperty(window, 'runtime');
 });
 
-describe("Necto desktop App", () => {
-  it("opens the local shell without any access and reads local state", async () => {
+describe('Necto desktop App', () => {
+  it('opens the local shell without any access and reads local state', async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails({
       initialStatus: {
-        paired: false, online: false, sync_available: false, hub_url: "", server_access_state: "none",
+        paired: false,
+        online: false,
+        sync_available: false,
+        hub_url: '',
+        server_access_state: 'none',
       },
     });
     render(<App />);
 
-    const nav = await screen.findByRole("navigation", { name: "主导航" });
+    const nav = await screen.findByRole('navigation', { name: '主导航' });
     expect(nav).toBeInTheDocument();
-    expect(await screen.findByText("本机同步已开启")).toBeInTheDocument();
+    expect(await screen.findByText('本机同步已开启')).toBeInTheDocument();
     expect(bindings.GetStatus).toHaveBeenCalled();
     await waitFor(() => expect(bindings.GetSettings).toHaveBeenCalled());
     expect(bindings.GetHistory).toHaveBeenCalled();
     expect(bindings.GetPendingNotifications).toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { name: /连接这台电脑到设备网络/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /连接这台电脑到设备网络/ })).not.toBeInTheDocument();
 
-    await user.click(within(nav).getByRole("button", { name: /设备/ }));
-    expect(await screen.findByRole("heading", { name: "局域网配对" })).toBeInTheDocument();
-    expect(screen.getByText("还没有其他设备")).toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: /设备/ }));
+    expect(await screen.findByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
+    expect(screen.getByText('还没有其他设备')).toBeInTheDocument();
     // 服务器接入分区在第二个页签里；默认显示设备列表。
-    expect(screen.getByLabelText("服务器配对码")).not.toBeVisible();
-    await user.click(screen.getByRole("tab", { name: "服务器接入" }));
-    expect(screen.getByRole("heading", { name: "服务器远程接入" })).toBeInTheDocument();
-    expect(screen.getByLabelText("服务器配对码")).toBeInTheDocument();
+    expect(screen.getByLabelText('服务器配对码')).not.toBeVisible();
+    await user.click(screen.getByRole('tab', { name: '服务器接入' }));
+    expect(screen.getByRole('heading', { name: '服务器远程接入' })).toBeInTheDocument();
+    expect(screen.getByLabelText('服务器配对码')).toBeInTheDocument();
   });
 
-  it("shows the local runtime pulse on the overview", async () => {
+  it('shows the local runtime pulse on the overview', async () => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const dayStarts = Array.from({ length: 7 }, (_, index) => {
@@ -241,58 +265,66 @@ describe("Necto desktop App", () => {
     });
     render(<App />);
 
-    expect(await screen.findByText("本机同步已开启")).toBeInTheDocument();
-    expect(screen.getByText("近 7 天收录")).toBeInTheDocument();
-    expect(screen.getByText("文字 2")).toBeInTheDocument();
-    expect(screen.getByText("其他内容 1")).toBeInTheDocument();
-    expect(screen.getByText("昨天全天 2 条 · 今天 00:00 至今")).toBeInTheDocument();
-    expect(screen.getByText("本机运行")).toBeInTheDocument();
-    expect(screen.getByText("750 毫秒")).toBeInTheDocument();
-    expect(screen.getByText("30 天 / 5,000 条")).toBeInTheDocument();
+    expect(await screen.findByText('本机同步已开启')).toBeInTheDocument();
+    expect(screen.getByText('近 7 天收录')).toBeInTheDocument();
+    expect(screen.getByText('文字 2')).toBeInTheDocument();
+    expect(screen.getByText('其他内容 1')).toBeInTheDocument();
+    expect(screen.getByText('昨天全天 2 条 · 今天 00:00 至今')).toBeInTheDocument();
+    expect(screen.getByText('本机运行')).toBeInTheDocument();
+    expect(screen.getByText('750 毫秒')).toBeInTheDocument();
+    expect(screen.getByText('30 天 / 5,000 条')).toBeInTheDocument();
   });
 
-  it("shows a server join error inside the device access card", async () => {
+  it('shows a server join error inside the device access card', async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails({
       initialStatus: {
-        paired: false, online: false, sync_available: false, hub_url: "", server_access_state: "none",
+        paired: false,
+        online: false,
+        sync_available: false,
+        hub_url: '',
+        server_access_state: 'none',
       },
     });
-    bindings.JoinHub.mockRejectedValueOnce(new Error("配对码已过期"));
+    bindings.JoinHub.mockRejectedValueOnce(new Error('配对码已过期'));
     render(<App />);
 
-    const nav = await screen.findByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: /设备/ }));
-    await user.click(screen.getByRole("tab", { name: "服务器接入" }));
-    await user.type(await screen.findByLabelText("服务器配对码"), "necto://pair?v=1&group=expired");
-    await user.click(screen.getByRole("button", { name: "接入服务器设备网络" }));
+    const nav = await screen.findByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: /设备/ }));
+    await user.click(screen.getByRole('tab', { name: '服务器接入' }));
+    await user.type(await screen.findByLabelText('服务器配对码'), 'necto://pair?v=1&group=expired');
+    await user.click(screen.getByRole('button', { name: '接入服务器设备网络' }));
 
-    expect(await screen.findByText("配对码已过期")).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /设备列表/ }));
-    expect(screen.getByRole("heading", { name: "局域网配对" })).toBeInTheDocument();
+    expect(await screen.findByText('配对码已过期')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /设备列表/ }));
+    expect(screen.getByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
   });
 
-  it("keeps the local shell usable after server access is revoked", async () => {
+  it('keeps the local shell usable after server access is revoked', async () => {
     const bindings = installFakeWails({
       initialStatus: {
-        paired: false, revoked: true, online: false, sync_available: false, hub_url: "",
-        server_access_state: "revoked",
+        paired: false,
+        revoked: true,
+        online: false,
+        sync_available: false,
+        hub_url: '',
+        server_access_state: 'revoked',
       },
     });
     render(<App />);
 
-    const nav = await screen.findByRole("navigation", { name: "主导航" });
-    expect(await screen.findByText("本机同步已开启")).toBeInTheDocument();
+    const nav = await screen.findByRole('navigation', { name: '主导航' });
+    expect(await screen.findByText('本机同步已开启')).toBeInTheDocument();
     await waitFor(() => expect(bindings.GetHistory).toHaveBeenCalled());
-    await userEvent.setup().click(within(nav).getByRole("button", { name: /设备/ }));
-    await userEvent.setup().click(screen.getByRole("tab", { name: "服务器接入" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("服务器接入已被移除");
-    await userEvent.setup().click(screen.getByRole("tab", { name: /设备列表/ }));
-    expect(screen.getByRole("heading", { name: "局域网配对" })).toBeInTheDocument();
+    await userEvent.setup().click(within(nav).getByRole('button', { name: /设备/ }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: '服务器接入' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('服务器接入已被移除');
+    await userEvent.setup().click(screen.getByRole('tab', { name: /设备列表/ }));
+    expect(screen.getByRole('heading', { name: '局域网配对' })).toBeInTheDocument();
   });
 
-  it("uses named source devices in history filters and can return to all sources", async () => {
+  it('uses named source devices in history filters and can return to all sources', async () => {
     const user = userEvent.setup();
     const localId = makeStatus().device_id;
     const remoteEvents = Array.from({ length: 5 }, (_, index) =>
@@ -305,239 +337,246 @@ describe("Necto desktop App", () => {
       }),
     );
     const localEvent = makeEvent({
-      id: "019b3dc0-0000-7000-8000-000000000200",
-      preview: "local old",
+      id: '019b3dc0-0000-7000-8000-000000000200',
+      preview: 'local old',
       origin: localId,
       received_at_ms: 1_766_000_000_500,
       seq: 6,
     });
     const bindings = installFakeWails({ initialEvents: [...remoteEvents, localEvent] });
     render(<App />);
-    await screen.findByText("本机同步已开启");
+    await screen.findByText('本机同步已开启');
 
-    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
+    await user.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: /内容/ }));
     await waitFor(() => expect(bindings.GetDevices).toHaveBeenCalled());
-    expect(await screen.findByText("local old")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
-    await user.click(await screen.findByRole("option", { name: /书房手机/ }));
+    expect(await screen.findByText('local old')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '按来源设备筛选' }));
+    await user.click(await screen.findByRole('option', { name: /书房手机/ }));
     await waitFor(() =>
       expect(bindings.GetHistory.mock.calls.some(([query]) => query.origin === REMOTE_ORIGIN)).toBe(true),
     );
-    await waitFor(() => expect(screen.queryByText("local old")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('local old')).not.toBeInTheDocument());
     expect(screen.getAllByText(/来自 书房手机/).length).toBeGreaterThan(0);
 
     const callsBeforeReset = bindings.GetHistory.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
-    expect(await screen.findByRole("option", { name: /书房电脑/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: /书房电脑/ }));
-    await waitFor(() => expect(bindings.GetHistory.mock.calls.slice(callsBeforeReset).some(([query]) => query.origin === localId)).toBe(true));
-    expect(await screen.findByText("local old")).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '按来源设备筛选' }));
+    expect(await screen.findByRole('option', { name: /书房电脑/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /书房电脑/ }));
+    await waitFor(() =>
+      expect(bindings.GetHistory.mock.calls.slice(callsBeforeReset).some(([query]) => query.origin === localId)).toBe(
+        true,
+      ),
+    );
+    expect(await screen.findByText('local old')).toBeInTheDocument();
 
     const callsBeforeAll = bindings.GetHistory.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "按来源设备筛选" }));
-    await user.click(await screen.findByRole("option", { name: /全部来源设备/ }));
+    await user.click(screen.getByRole('button', { name: '按来源设备筛选' }));
+    await user.click(await screen.findByRole('option', { name: /全部来源设备/ }));
     await waitFor(() =>
-      expect(bindings.GetHistory.mock.calls.slice(callsBeforeAll).some(([query]) => query.origin === "")).toBe(true),
+      expect(bindings.GetHistory.mock.calls.slice(callsBeforeAll).some(([query]) => query.origin === '')).toBe(true),
     );
-    expect(await screen.findByText("remote 0")).toBeInTheDocument();
+    expect(await screen.findByText('remote 0')).toBeInTheDocument();
   });
 
-  it("loads real local state, pauses monitoring and applies a history entry", async () => {
+  it('loads real local state, pauses monitoring and applies a history entry', async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails();
     render(<App />);
 
-    expect(await screen.findByText("本机同步已开启")).toBeInTheDocument();
-    expect(await screen.findByText("hello world")).toBeInTheDocument();
+    expect(await screen.findByText('本机同步已开启')).toBeInTheDocument();
+    expect(await screen.findByText('hello world')).toBeInTheDocument();
 
-    await user.click(screen.getAllByRole("button", { name: "暂停同步" })[0]);
+    await user.click(screen.getAllByRole('button', { name: '暂停同步' })[0]);
     await waitFor(() => expect(bindings.SetPaused).toHaveBeenCalledWith(true));
-    expect(await screen.findByText("本机同步已暂停")).toBeInTheDocument();
+    expect(await screen.findByText('本机同步已暂停')).toBeInTheDocument();
     // 暂停/恢复只有顶栏一个入口；总览 hero 不再重复放开关。
-    expect(screen.getAllByRole("button", { name: "恢复同步" })).toHaveLength(1);
-    await user.click(screen.getAllByRole("button", { name: "恢复同步" })[0]);
+    expect(screen.getAllByRole('button', { name: '恢复同步' })).toHaveLength(1);
+    await user.click(screen.getAllByRole('button', { name: '恢复同步' })[0]);
     await waitFor(() => expect(bindings.SetPaused).toHaveBeenLastCalledWith(false));
-    expect(await screen.findByText("本机同步已开启")).toBeInTheDocument();
+    expect(await screen.findByText('本机同步已开启')).toBeInTheDocument();
 
-    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
-    expect(await screen.findByText("hello world")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /hello world/ }));
-    expect(await screen.findByRole("heading", { name: "内容详情" })).toBeInTheDocument();
-    expect(await screen.findByText("hello world", { selector: "pre" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: /内容/ }));
+    expect(await screen.findByText('hello world')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /hello world/ }));
+    expect(await screen.findByRole('heading', { name: '内容详情' })).toBeInTheDocument();
+    expect(await screen.findByText('hello world', { selector: 'pre' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /放回剪贴板/ }));
-    await waitFor(() => expect(bindings.ApplyEvent).toHaveBeenCalledWith("019b3dc0-0000-7000-8000-000000000001"));
+    await user.click(screen.getByRole('button', { name: /放回剪贴板/ }));
+    await waitFor(() => expect(bindings.ApplyEvent).toHaveBeenCalledWith('019b3dc0-0000-7000-8000-000000000001'));
     // No "put back" confirmation note is shown after the action.
     expect(screen.queryByText(/已放回系统剪贴板/)).not.toBeInTheDocument();
   });
 
-  it("searches history and updates settings through the bound methods", async () => {
+  it('searches history and updates settings through the bound methods', async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails();
     render(<App />);
-    await screen.findByText("本机同步已开启");
+    await screen.findByText('本机同步已开启');
 
-    await user.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("button", { name: /内容/ }));
-    await user.type(screen.getByRole("searchbox", { name: "搜索内容" }), "note");
+    await user.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: /内容/ }));
+    await user.type(screen.getByRole('searchbox', { name: '搜索内容' }), 'note');
     await waitFor(() => {
-      expect(screen.getByText("pinned note")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /hello world/ })).not.toBeInTheDocument();
+      expect(screen.getByText('pinned note')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /hello world/ })).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "仅看置顶" }));
-    await waitFor(() => expect(screen.getByText("筛选出 1 条", { exact: false })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: '仅看置顶' }));
+    await waitFor(() => expect(screen.getByText('筛选出 1 条', { exact: false })).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: /设置/ }));
-    expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
-    const name = screen.getByLabelText("设备名称");
+    await user.click(screen.getByRole('button', { name: /设置/ }));
+    expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument();
+    const name = screen.getByLabelText('设备名称');
     await user.clear(name);
-    await user.type(name, "新的书房电脑");
-    await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+    await user.type(name, '新的书房电脑');
+    await user.click(screen.getAllByRole('button', { name: '保存更改' })[0]);
     await waitFor(() => expect(bindings.UpdateSettings).toHaveBeenCalledTimes(1));
     expect(bindings.UpdateSettings).toHaveBeenCalledWith({
-      device_name: "新的书房电脑",
+      device_name: '新的书房电脑',
       clipboard_enabled: true,
       poll_interval_ms: 750,
       autostart_enabled: false,
-      download_dir: "C:/Users/test/Downloads",
+      download_dir: 'C:/Users/test/Downloads',
       auto_apply_max_age_minutes: 10,
       max_concurrent_incoming: 3,
       catch_up_enabled: true,
     });
   });
 
-	it("merges clipboard and transfer records into one content timeline with quick send", async () => {
-		const user = userEvent.setup();
-		const bindings = installFakeWails();
-		render(<App />);
-		await screen.findByText("本机同步已开启");
+  it('merges clipboard and transfer records into one content timeline with quick send', async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+    await screen.findByText('本机同步已开启');
 
-		const nav = screen.getByRole("navigation", { name: "主导航" });
-		await user.click(within(nav).getByRole("button", { name: /内容 剪贴板记录与文件传输/ }));
-		expect(await screen.findByRole("heading", { name: "内容" })).toBeInTheDocument();
-		// 统一时间线：剪贴板记录与文件传输按时间汇入同一列表。
-		expect(await screen.findByText("hello world")).toBeInTheDocument();
-		expect(await screen.findByText("季度报告.pdf")).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: /内容 剪贴板记录与文件传输/ }));
+    expect(await screen.findByRole('heading', { name: '内容' })).toBeInTheDocument();
+    // 统一时间线：剪贴板记录与文件传输按时间汇入同一列表。
+    expect(await screen.findByText('hello world')).toBeInTheDocument();
+    expect(await screen.findByText('季度报告.pdf')).toBeInTheDocument();
 
-		// 发送区常驻本页：展开后输入并发送。
-		await user.click(screen.getByRole("button", { name: "发送文字" }));
-		await user.type(screen.getByLabelText("要发送的文字"), "从电脑主动发送");
-		await user.click(screen.getByRole("button", { name: "发送" }));
-		await waitFor(() => expect(bindings.SendText).toHaveBeenCalledWith("从电脑主动发送"));
-		expect((await screen.findAllByText("已保存到本机历史，并加入待发送队列。")).length).toBeGreaterThan(0);
-	});
+    // 发送区常驻本页：展开后输入并发送。
+    await user.click(screen.getByRole('button', { name: '发送文字' }));
+    await user.type(screen.getByLabelText('要发送的文字'), '从电脑主动发送');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(bindings.SendText).toHaveBeenCalledWith('从电脑主动发送'));
+    expect((await screen.findAllByText('已保存到本机历史，并加入待发送队列。')).length).toBeGreaterThan(0);
+  });
 
-	it("shows a global back-to-top button after scrolling the page body", async () => {
-		const user = userEvent.setup();
-		installFakeWails();
-		render(<App />);
-		await screen.findByText("本机同步已开启");
+  it('shows a global back-to-top button after scrolling the page body', async () => {
+    const user = userEvent.setup();
+    installFakeWails();
+    render(<App />);
+    await screen.findByText('本机同步已开启');
 
-		const main = document.querySelector("main")!;
-		expect(screen.queryByRole("button", { name: "回到顶部" })).not.toBeInTheDocument();
+    const main = document.querySelector('main')!;
+    expect(screen.queryByRole('button', { name: '回到顶部' })).not.toBeInTheDocument();
 
-		const scrollTo = vi.fn();
-		main.scrollTo = scrollTo;
-		fireEvent.scroll(main, { target: { scrollTop: 600 } });
-		const button = await screen.findByRole("button", { name: "回到顶部" });
+    const scrollTo = vi.fn();
+    main.scrollTo = scrollTo;
+    fireEvent.scroll(main, { target: { scrollTop: 600 } });
+    const button = await screen.findByRole('button', { name: '回到顶部' });
 
-		await user.click(button);
-		expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    await user.click(button);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
 
-		fireEvent.scroll(main, { target: { scrollTop: 0 } });
-		await waitFor(() => expect(screen.queryByRole("button", { name: "回到顶部" })).not.toBeInTheDocument());
-	});
+    fireEvent.scroll(main, { target: { scrollTop: 0 } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '回到顶部' })).not.toBeInTheDocument());
+  });
 
-	it("shows transfer records inline on the content page, then changes the download directory", async () => {
-		const user = userEvent.setup();
-		const bindings = installFakeWails();
-		render(<App />);
-		await screen.findByText("本机同步已开启");
+  it('shows transfer records inline on the content page, then changes the download directory', async () => {
+    const user = userEvent.setup();
+    const bindings = installFakeWails();
+    render(<App />);
+    await screen.findByText('本机同步已开启');
 
-		const nav = screen.getByRole("navigation", { name: "主导航" });
-		await user.click(within(nav).getByRole("button", { name: /内容 剪贴板记录与文件传输/ }));
-		// 文件记录与剪贴板记录同列；点开行后右侧内嵌显示文件详情，不再跳转独立页面。
-		await user.click(await screen.findByRole("button", { name: /季度报告/ }));
-		expect(await screen.findByTestId("file-detail")).toBeInTheDocument();
-		expect(screen.getByText("类型")).toBeInTheDocument();
-		expect(screen.queryByText("更改保存位置")).not.toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    await user.click(within(nav).getByRole('button', { name: /内容 剪贴板记录与文件传输/ }));
+    // 文件记录与剪贴板记录同列；点开行后右侧内嵌显示文件详情，不再跳转独立页面。
+    await user.click(await screen.findByRole('button', { name: /季度报告/ }));
+    expect(await screen.findByTestId('file-detail')).toBeInTheDocument();
+    expect(screen.getByText('类型')).toBeInTheDocument();
+    expect(screen.queryByText('更改保存位置')).not.toBeInTheDocument();
 
-		await user.click(within(nav).getByRole("button", { name: /设置/ }));
-    expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "文件与数据" }));
-    const downloadDir = screen.getByLabelText("接收文件保存位置");
-    expect(downloadDir).toHaveValue("C:/Users/test/Downloads");
+    await user.click(within(nav).getByRole('button', { name: /设置/ }));
+    expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: '文件与数据' }));
+    const downloadDir = screen.getByLabelText('接收文件保存位置');
+    expect(downloadDir).toHaveValue('C:/Users/test/Downloads');
 
-    await user.click(screen.getByRole("button", { name: "选择文件夹" }));
+    await user.click(screen.getByRole('button', { name: '选择文件夹' }));
     await waitFor(() => expect(bindings.ChooseDownloadDirectory).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(downloadDir).toHaveValue("D:/Downloads/Necto"));
-    await user.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
-    await waitFor(() => expect(bindings.UpdateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      download_dir: "D:/Downloads/Necto",
-    })));
+    await waitFor(() => expect(downloadDir).toHaveValue('D:/Downloads/Necto'));
+    await user.click(screen.getAllByRole('button', { name: '保存更改' })[0]);
+    await waitFor(() =>
+      expect(bindings.UpdateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          download_dir: 'D:/Downloads/Necto',
+        }),
+      ),
+    );
   });
 });
 
-describe("Necto desktop notification mirror", () => {
-  it("shows a mirrored phone notification and replies to its origin", async () => {
+describe('Necto desktop notification mirror', () => {
+  it('shows a mirrored phone notification and replies to its origin', async () => {
     const user = userEvent.setup();
     const bindings = installFakeWails();
     const notification = {
-      id: "00112233445566778899aabbccddeeff",
-      app_name: "Messages",
-      package: "com.example.messages",
-      title: "Alice",
-      text: "Are you there?",
+      id: '00112233445566778899aabbccddeeff',
+      app_name: 'Messages',
+      package: 'com.example.messages',
+      title: 'Alice',
+      text: 'Are you there?',
       posted_at_ms: 1_766_000_000_000,
       replyable: true,
-      origin: "a".repeat(32),
-      origin_name: "Pixel",
+      origin: 'a'.repeat(32),
+      origin_name: 'Pixel',
       received_at_ms: 1_766_000_000_100,
     };
     bindings.GetPendingNotifications.mockResolvedValueOnce([notification]);
     render(<App />);
-    expect(await screen.findByText("Are you there?")).toBeInTheDocument();
+    expect(await screen.findByText('Are you there?')).toBeInTheDocument();
     expect(screen.getByText(/来自 Pixel/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText("回复这条通知"), "On my way");
-    await user.click(screen.getByRole("button", { name: "回复" }));
-    await waitFor(() => expect(bindings.ReplyNotification).toHaveBeenCalledWith(
-      notification.id, notification.origin, "On my way",
-    ));
-    expect(await screen.findByText("已把回复发回手机。")).toBeInTheDocument();
+    await user.type(screen.getByLabelText('回复这条通知'), 'On my way');
+    await user.click(screen.getByRole('button', { name: '回复' }));
+    await waitFor(() =>
+      expect(bindings.ReplyNotification).toHaveBeenCalledWith(notification.id, notification.origin, 'On my way'),
+    );
+    expect(await screen.findByText('已把回复发回手机。')).toBeInTheDocument();
   });
 
-  it("opens the command palette with ⌘K and composes text through a command", async () => {
+  it('opens the command palette with ⌘K and composes text through a command', async () => {
     installFakeWails();
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByRole("navigation", { name: "主导航" });
-    await user.keyboard("{Meta>}k{/Meta}");
-    const dialog = await screen.findByRole("dialog", { name: "命令面板" });
-    const input = within(dialog).getByRole("combobox", { name: "搜索页面、动作或外观设置…" });
+    await screen.findByRole('navigation', { name: '主导航' });
+    await user.keyboard('{Meta>}k{/Meta}');
+    const dialog = await screen.findByRole('dialog', { name: '命令面板' });
+    const input = within(dialog).getByRole('combobox', { name: '搜索页面、动作或外观设置…' });
     expect(input).toHaveFocus();
 
-    await user.type(input, "发送文字");
-    await user.keyboard("{Enter}");
+    await user.type(input, '发送文字');
+    await user.keyboard('{Enter}');
 
-    expect(await screen.findByRole("heading", { name: "内容", level: 1 })).toBeInTheDocument();
-    const textarea = await screen.findByLabelText("要发送的文字");
+    expect(await screen.findByRole('heading', { name: '内容', level: 1 })).toBeInTheDocument();
+    const textarea = await screen.findByLabelText('要发送的文字');
     await waitFor(() => expect(textarea).toHaveFocus());
-    expect(screen.queryByRole("dialog", { name: "命令面板" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '命令面板' })).not.toBeInTheDocument();
   });
 
-  it("opens the command palette from the top bar and navigates by clicking a result", async () => {
+  it('opens the command palette from the top bar and navigates by clicking a result', async () => {
     installFakeWails();
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByRole("navigation", { name: "主导航" });
-    await user.click(screen.getByRole("button", { name: "打开命令面板（⌘K）" }));
-    const dialog = await screen.findByRole("dialog", { name: "命令面板" });
-    await user.type(within(dialog).getByRole("combobox"), "文件夹");
-    await user.click(within(dialog).getByRole("option", { name: /文件夹同步/ }));
-    expect(await screen.findByRole("heading", { name: "文件夹同步", level: 1 })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "命令面板" })).not.toBeInTheDocument();
+    await screen.findByRole('navigation', { name: '主导航' });
+    await user.click(screen.getByRole('button', { name: '打开命令面板（⌘K）' }));
+    const dialog = await screen.findByRole('dialog', { name: '命令面板' });
+    await user.type(within(dialog).getByRole('combobox'), '文件夹');
+    await user.click(within(dialog).getByRole('option', { name: /文件夹同步/ }));
+    expect(await screen.findByRole('heading', { name: '文件夹同步', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '命令面板' })).not.toBeInTheDocument();
   });
-
 });

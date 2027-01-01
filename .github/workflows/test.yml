@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: ["main"]
+    branches: ['main']
   pull_request:
 
 permissions:
@@ -57,10 +57,12 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: '22'
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint:web
+      - run: pnpm format:check
       - run: pnpm typecheck:core-ts
       - run: pnpm test:core-ts
       - run: pnpm test:desktop
@@ -84,7 +86,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
 
@@ -96,5 +98,6 @@ jobs:
         run: pnpm --dir ../.. install --frozen-lockfile --filter @necto/core-ts
 
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --runInBand

@@ -1,6 +1,6 @@
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** exponent;
   const digits = exponent === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2;
@@ -14,28 +14,28 @@ export function formatPercent(part: number, total: number): number {
 
 export function formatPercentLabel(part: number, total: number): string {
   const value = formatPercent(part, total);
-  if (value > 0 && value < 0.1) return "<0.1%";
+  if (value > 0 && value < 0.1) return '<0.1%';
   return `${value.toFixed(value >= 10 ? 0 : 1)}%`;
 }
 
-const dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
+const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
   hour12: false,
 });
 
 export function formatDateTime(ts: number | null | undefined): string {
-  if (ts === null || ts === undefined || !Number.isFinite(ts) || ts <= 0) return "—";
-  return dateTimeFormatter.format(new Date(ts)).replaceAll("/", "-");
+  if (ts === null || ts === undefined || !Number.isFinite(ts) || ts <= 0) return '—';
+  return dateTimeFormatter.format(new Date(ts)).replaceAll('/', '-');
 }
 
 export function formatRelativeTime(ts: number | null | undefined, now = Date.now()): string {
-  if (ts === null || ts === undefined || !Number.isFinite(ts) || ts <= 0) return "从未";
+  if (ts === null || ts === undefined || !Number.isFinite(ts) || ts <= 0) return '从未';
   const diff = Math.max(0, now - ts);
-  if (diff < 45_000) return "刚刚";
+  if (diff < 45_000) return '刚刚';
   if (diff < 60 * 60_000) return `${Math.max(1, Math.round(diff / 60_000))} 分钟前`;
   if (diff < 24 * 60 * 60_000) return `${Math.round(diff / (60 * 60_000))} 小时前`;
   if (diff < 30 * 24 * 60 * 60_000) return `${Math.round(diff / (24 * 60 * 60_000))} 天前`;
@@ -43,7 +43,7 @@ export function formatRelativeTime(ts: number | null | undefined, now = Date.now
 }
 
 export function formatUptime(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 1000) return "不到 1 秒";
+  if (!Number.isFinite(ms) || ms < 1000) return '不到 1 秒';
   const totalSeconds = Math.floor(ms / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -54,79 +54,79 @@ export function formatUptime(ms: number): string {
 }
 
 export function shortId(value: string, length = 10): string {
-  if (!value) return "—";
+  if (!value) return '—';
   return value.length <= length ? value : `${value.slice(0, length)}…`;
 }
 
 const platformLabels: Record<number, string> = {
-  0: "Windows",
-  1: "macOS",
-  2: "Linux",
-  3: "Android",
-  4: "服务器",
-  5: "浏览器",
+  0: 'Windows',
+  1: 'macOS',
+  2: 'Linux',
+  3: 'Android',
+  4: '服务器',
+  5: '浏览器',
 };
 
 export function platformLabel(platform: number): string {
-  return platformLabels[platform] ?? "未知平台";
+  return platformLabels[platform] ?? '未知平台';
 }
 
 const bodyTypeLabels: Record<number, string> = {
-  0x10: "剪贴板片段",
-  0x11: "剪贴板回执",
-  0x1a: "队列确认",
-  0x1b: "队列拒收",
-  0x20: "文件投递",
+  0x10: '剪贴板片段',
+  0x11: '剪贴板回执',
+  0x1a: '队列确认',
+  0x1b: '队列拒收',
+  0x20: '文件投递',
   // FileAccept/FileDone/FileCancel are protocol steps inside one logical file
   // delivery. The queue UI always shows the merged type; per-device detail
   // renders these as 受理/完成/取消 operations instead.
-  0x21: "文件投递",
-  0x23: "文件投递",
-  0x24: "文件投递",
-  0x30: "设备列表",
-  0x31: "心跳",
-  0x32: "心跳回应",
-  0x40: "错误",
-  0x50: "密钥分发",
-  0x53: "密钥回执",
-  0x62: "内容状态",
+  0x21: '文件投递',
+  0x23: '文件投递',
+  0x24: '文件投递',
+  0x30: '设备列表',
+  0x31: '心跳',
+  0x32: '心跳回应',
+  0x40: '错误',
+  0x50: '密钥分发',
+  0x53: '密钥回执',
+  0x62: '内容状态',
 };
 
 export function bodyTypeLabel(type: number): string {
-  return bodyTypeLabels[type] ?? "其他消息";
+  return bodyTypeLabels[type] ?? '其他消息';
 }
 
 const actionLabels: Record<string, string> = {
-  "admin.login.ok": "管理员登录成功",
-  "admin.login.fail": "管理员登录失败",
-  "admin.logout": "管理员退出",
-  "admin.account.add": "创建管理员",
-  "admin.account.disable": "停用管理员",
-  "admin.account.enable": "启用管理员",
-  "admin.passwd.change": "修改管理员密码",
-  "web.unlock": "配对浏览器成员",
-  "web.clip_put": "浏览器发送剪贴板",
-  "web.file_offer": "浏览器发送文件",
-  "device.remove": "移除设备",
-  "device.revoke": "撤销设备",
-  "key.rotate": "轮换密钥",
-  "key.grant": "分发密钥",
+  'admin.login.ok': '管理员登录成功',
+  'admin.login.fail': '管理员登录失败',
+  'admin.logout': '管理员退出',
+  'admin.account.add': '创建管理员',
+  'admin.account.disable': '停用管理员',
+  'admin.account.enable': '启用管理员',
+  'admin.passwd.change': '修改管理员密码',
+  'web.unlock': '配对浏览器成员',
+  'web.clip_put': '浏览器发送剪贴板',
+  'web.file_offer': '浏览器发送文件',
+  'device.remove': '移除设备',
+  'device.revoke': '撤销设备',
+  'key.rotate': '轮换密钥',
+  'key.grant': '分发密钥',
 };
 
 export function actionLabel(action: string): string {
-  return actionLabels[action] ?? "其他操作";
+  return actionLabels[action] ?? '其他操作';
 }
 
 export function resultLabel(result: string): string {
-  if (!result) return "—";
+  if (!result) return '—';
   switch (result) {
-    case "ok":
-      return "成功";
-    case "invalid_credentials":
-      return "用户名或密码错误";
-    case "fail":
-      return "失败";
+    case 'ok':
+      return '成功';
+    case 'invalid_credentials':
+      return '用户名或密码错误';
+    case 'fail':
+      return '失败';
     default:
-      return "未知结果";
+      return '未知结果';
   }
 }

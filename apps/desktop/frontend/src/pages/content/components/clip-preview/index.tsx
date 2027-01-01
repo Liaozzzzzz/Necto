@@ -1,9 +1,9 @@
-import { useMemo } from "react";
-import { formatBytes } from "@/lib/format";
-import { formatHtmlSource } from "@/lib/html";
-import { taskCategoryForClip } from "@/lib/tasks";
-import type { HistoryDetail } from "@/lib/types";
-import { useTranslation } from "react-i18next";
+import { useMemo } from 'react';
+import { formatBytes } from '@/lib/format';
+import { formatHtmlSource } from '@/lib/html';
+import { taskCategoryForClip } from '@/lib/tasks';
+import type { HistoryDetail } from '@/lib/types';
+import { useTranslation } from 'react-i18next';
 
 function decodeBase64Text(value: string): string {
   try {
@@ -11,7 +11,7 @@ function decodeBase64Text(value: string): string {
     const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
     return new TextDecoder().decode(bytes);
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -27,21 +27,17 @@ function htmlPreviewDocument(html: string): string {
 }
 
 /** Type-specific clipboard rendering; the surrounding detail layout is shared. */
-export function ClipPreview({detail}: {detail: HistoryDetail}) {
+export function ClipPreview({ detail }: { detail: HistoryDetail }) {
   const { t: tr } = useTranslation();
-  const htmlContent = detail.kind === 1 && detail.content_base64
-    ? decodeBase64Text(detail.content_base64)
-    : "";
+  const htmlContent = detail.kind === 1 && detail.content_base64 ? decodeBase64Text(detail.content_base64) : '';
   const htmlSource = useMemo(() => formatHtmlSource(htmlContent), [htmlContent]);
-  const rtfContent = detail.kind === 2 && detail.content_base64
-    ? decodeBase64Text(detail.content_base64)
-    : "";
+  const rtfContent = detail.kind === 2 && detail.content_base64 ? decodeBase64Text(detail.content_base64) : '';
 
   if (detail.kind === 3 && detail.content_base64) {
     return (
       <img
         src={`data:image/png;base64,${detail.content_base64}`}
-        alt={tr("pages-history-page:clipboard-image-preview")}
+        alt={tr('pages-history-page:clipboard-image-preview')}
         className="mt-4 max-h-[320px] w-full rounded-[16px] border border-line/70 bg-paper object-contain"
       />
     );
@@ -55,7 +51,7 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
             API. Never add allow-scripts or allow-same-origin here, and never
             render clipboard HTML outside this iframe. */}
         <iframe
-          title={tr("pages-history-page:web-content-preview")}
+          title={tr('pages-history-page:web-content-preview')}
           sandbox=""
           referrerPolicy="no-referrer"
           srcDoc={htmlPreviewDocument(htmlContent)}
@@ -63,7 +59,7 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
           className="mt-4 block h-[320px] max-h-[320px] w-full overflow-y-auto rounded-[16px] border border-line/70 bg-white"
         />
         <details className="mt-2 text-body text-muted">
-          <summary className="cursor-pointer">{tr("pages-history-page:view-page-source")}</summary>
+          <summary className="cursor-pointer">{tr('pages-history-page:view-page-source')}</summary>
           <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-paper p-3 font-mono text-caption">
             {htmlSource}
           </pre>
@@ -71,7 +67,7 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
       </>
     );
   }
-  if (taskCategoryForClip(detail) === "color") {
+  if (taskCategoryForClip(detail) === 'color') {
     const value = detail.text?.trim() || detail.preview.trim();
     return (
       <div className="mt-4 flex items-center gap-4 rounded-[16px] border border-line/70 bg-paper p-4">
@@ -79,11 +75,9 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
           data-testid="clip-detail-color-swatch"
           aria-hidden="true"
           className="block size-[84px] shrink-0 rounded-[20px] border border-line"
-          style={{backgroundColor: value}}
+          style={{ backgroundColor: value }}
         />
-        <code className="min-w-0 break-all font-mono text-subheading font-semibold text-ink">
-          {value}
-        </code>
+        <code className="min-w-0 break-all font-mono text-subheading font-semibold text-ink">{value}</code>
       </div>
     );
   }
@@ -91,31 +85,27 @@ export function ClipPreview({detail}: {detail: HistoryDetail}) {
     return (
       <ul
         className="mt-4 space-y-1.5 rounded-[16px] border border-line/70 bg-paper p-3"
-        aria-label={tr("common:file-list")}
+        aria-label={tr('common:file-list')}
       >
         {detail.files.map((file, index) => (
-          <li
-            key={`${file.name}-${index}`}
-            className="flex items-center justify-between gap-3 text-body"
-          >
+          <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-3 text-body">
             <span className="min-w-0 truncate text-ink-soft">{file.name}</span>
             <span className="shrink-0 text-caption text-faint">
-              {formatBytes(file.size)}{" "}
+              {formatBytes(file.size)}{' '}
               {file.available
-                ? tr("pages-history-page:downloaded-you-can-put-it-back-on-the-clipboard")
-                : tr("pages-history-page:file-not-downloaded-yet")}
+                ? tr('pages-history-page:downloaded-you-can-put-it-back-on-the-clipboard')
+                : tr('pages-history-page:file-not-downloaded-yet')}
             </span>
           </li>
         ))}
       </ul>
     );
   }
-  const fallbackText =
-    detail.kind === 2 && rtfContent ? rtfContent : detail.text || detail.preview;
+  const fallbackText = detail.kind === 2 && rtfContent ? rtfContent : detail.text || detail.preview;
   if (!fallbackText) {
     return (
       <div className="mt-4 rounded-[16px] border border-dashed border-line/70 bg-paper px-4 py-8 text-center text-body text-muted">
-        {tr("content-detail:preview-unavailable")}
+        {tr('content-detail:preview-unavailable')}
       </div>
     );
   }

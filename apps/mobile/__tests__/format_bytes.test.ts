@@ -1,4 +1,4 @@
-import {formatBytes} from '@/utils/format';
+import { formatBytes } from '@/utils/format';
 
 test('formats byte sizes with English unit symbols across scales', () => {
   expect(formatBytes(0)).toBe('0 B');

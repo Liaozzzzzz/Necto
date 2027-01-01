@@ -1,7 +1,7 @@
 import i18next from 'i18next';
-import {initReactI18next} from 'react-i18next';
-import {enResources} from './messages.en';
-import {zhResources} from './messages.zh';
+import { initReactI18next } from 'react-i18next';
+import { enResources } from './messages.en';
+import { zhResources } from './messages.zh';
 
 /**
  * i18next setup for the mobile app.
@@ -22,15 +22,13 @@ export interface LocaleOption {
 }
 
 export const LOCALES: ReadonlyArray<LocaleOption> = [
-  {id: 'zh-CN', label: '简体中文'},
-  {id: 'en-US', label: 'English'},
+  { id: 'zh-CN', label: '简体中文' },
+  { id: 'en-US', label: 'English' },
 ];
 
 export const DEFAULT_LOCALE: Locale = 'zh-CN';
 
-export type MessageParams =
-  | Readonly<Record<string, string | number>>
-  | ReadonlyArray<string | number>;
+export type MessageParams = Readonly<Record<string, string | number>> | ReadonlyArray<string | number>;
 
 export const i18n = i18next;
 
@@ -49,21 +47,19 @@ void i18n.use(initReactI18next).init({
   // are flat and may contain dots, so the key separator stays disabled.
   keySeparator: false,
   nsSeparator: ':',
-  interpolation: {escapeValue: false, prefix: '{', suffix: '}'},
+  interpolation: { escapeValue: false, prefix: '{', suffix: '}' },
   initAsync: false,
   returnNull: false,
   // Some intentional fragments translate to an empty string in English.
   returnEmptyString: true,
-  react: {useSuspense: false},
+  react: { useSuspense: false },
 });
 
 export function isLocale(value: unknown): value is Locale {
   return value === 'zh-CN' || value === 'en-US';
 }
 
-function messageOptions(
-  params?: MessageParams,
-): Record<string, string | number> {
+function messageOptions(params?: MessageParams): Record<string, string | number> {
   if (!params) {
     return {};
   }
@@ -74,7 +70,7 @@ function messageOptions(
     });
     return options;
   }
-  return {...(params as Record<string, string | number>)};
+  return { ...(params as Record<string, string | number>) };
 }
 
 /** Set the language used by `t()` and by react-i18next hooks. */
@@ -86,12 +82,8 @@ export function getActiveLocale(): Locale {
   return isLocale(i18n.language) ? i18n.language : DEFAULT_LOCALE;
 }
 
-export function translate(
-  locale: Locale,
-  source: string,
-  params?: MessageParams,
-): string {
-  return i18n.t(source, {lng: locale, ...messageOptions(params)}) as string;
+export function translate(locale: Locale, source: string, params?: MessageParams): string {
+  return i18n.t(source, { lng: locale, ...messageOptions(params) }) as string;
 }
 
 /** Translate using the active i18next language. */
@@ -103,8 +95,5 @@ export function hasEnglishMessage(source: string): boolean {
   const separator = source.indexOf(':');
   const namespace = separator >= 0 ? source.slice(0, separator) : 'common';
   const key = separator >= 0 ? source.slice(separator + 1) : source;
-  return Object.prototype.hasOwnProperty.call(
-    enResources[namespace] ?? {},
-    key,
-  );
+  return Object.prototype.hasOwnProperty.call(enResources[namespace] ?? {}, key);
 }

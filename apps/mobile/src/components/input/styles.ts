@@ -1,6 +1,6 @@
-import {controlHeight, radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
-import {focusRing} from '@/styles/effects';
+import { controlHeight, radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
+import { focusRing } from '@/styles/effects';
 
 const styles = createThemedStyleSheet(() => ({
   input: {
@@ -17,7 +17,7 @@ const styles = createThemedStyleSheet(() => ({
   focused: {
     ...focusRing(),
   },
-  disabled: {opacity: 0.5},
+  disabled: { opacity: 0.5 },
 }));
 
 export default styles;

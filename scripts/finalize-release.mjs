@@ -22,11 +22,36 @@ const outDir = path.resolve(outArg);
 const repoDir = path.resolve(repoRootArg || process.cwd());
 
 const matchers = [
-  { re: /^necto-desktop-(.+?)(?:-(dev))?-windows-(amd64|arm64)\.zip$/, target: 'windows', format: 'zip', platform: (m) => `windows-${m[3]}` },
-  { re: /^necto-desktop-(.+?)(?:-(dev))?-macos-(arm64|amd64)\.zip$/, target: 'macos', format: 'zip', platform: (m) => `macos-${m[3]}` },
-  { re: /^necto-mobile-(.+?)(?:-(dev))?-android-(universal)\.apk$/, target: 'android', format: 'apk', platform: (m) => `android-${m[3]}` },
-  { re: /^necto-nas-(.+)-linux-(amd64|arm64)\.tar\.gz$/, target: 'nas', format: 'tar.gz', platform: (m) => `linux-${m[2]}` },
-  { re: /^necto-nectod-(.+)-linux-(amd64|arm64)\.tar$/, target: 'docker', format: 'docker-tar', platform: (m) => `linux-${m[2]}` },
+  {
+    re: /^necto-desktop-(.+?)(?:-(dev))?-windows-(amd64|arm64)\.zip$/,
+    target: 'windows',
+    format: 'zip',
+    platform: (m) => `windows-${m[3]}`,
+  },
+  {
+    re: /^necto-desktop-(.+?)(?:-(dev))?-macos-(arm64|amd64)\.zip$/,
+    target: 'macos',
+    format: 'zip',
+    platform: (m) => `macos-${m[3]}`,
+  },
+  {
+    re: /^necto-mobile-(.+?)(?:-(dev))?-android-(universal)\.apk$/,
+    target: 'android',
+    format: 'apk',
+    platform: (m) => `android-${m[3]}`,
+  },
+  {
+    re: /^necto-nas-(.+)-linux-(amd64|arm64)\.tar\.gz$/,
+    target: 'nas',
+    format: 'tar.gz',
+    platform: (m) => `linux-${m[2]}`,
+  },
+  {
+    re: /^necto-nectod-(.+)-linux-(amd64|arm64)\.tar$/,
+    target: 'docker',
+    format: 'docker-tar',
+    platform: (m) => `linux-${m[2]}`,
+  },
 ];
 const targetOrder = ['windows', 'macos', 'android', 'nas', 'docker'];
 
@@ -38,7 +63,7 @@ for (const name of readdirSync(outDir)) {
   for (const matcher of matchers) {
     const m = matcher.re.exec(name);
     if (!m || m[1] !== version) continue;
-    const environment = matcher.target === 'nas' || matcher.target === 'docker' ? 'any' : (m[2] || 'prod');
+    const environment = matcher.target === 'nas' || matcher.target === 'docker' ? 'any' : m[2] || 'prod';
     if (requestedEnv && environment !== 'any' && environment !== requestedEnv) continue;
     artifacts.push({
       path: name,
@@ -56,11 +81,13 @@ if (artifacts.length === 0) {
   console.error(`finalize-release: no Necto ${version} artifacts found in ${outDir}`);
   process.exit(1);
 }
-artifacts.sort((a, b) =>
-  targetOrder.indexOf(a.target) - targetOrder.indexOf(b.target) ||
-  a.environment.localeCompare(b.environment) ||
-  a.platform.localeCompare(b.platform) ||
-  a.path.localeCompare(b.path));
+artifacts.sort(
+  (a, b) =>
+    targetOrder.indexOf(a.target) - targetOrder.indexOf(b.target) ||
+    a.environment.localeCompare(b.environment) ||
+    a.platform.localeCompare(b.platform) ||
+    a.path.localeCompare(b.path),
+);
 
 let sourceCommit = null;
 try {
@@ -99,7 +126,12 @@ const readme = [
   '| --- | --- | --- | --- |',
   table,
   '',
-  ...(requestedEnv ? [`Android 与桌面端客户端产物属于 **${requestedEnv}** 环境：Android dev 包名是 \`com.necto.mobile.dev\`，桌面 dev 安装身份是 \`com.necto.app.dev\`（Windows 为 \`necto-desktop-dev.exe\`），与 prod 可以同时安装。服务器端是环境无关的单一程序，端口、数据目录和 mDNS 服务名由部署时的 \`necto.toml\` 配置决定。`, ''] : []),
+  ...(requestedEnv
+    ? [
+        `Android 与桌面端客户端产物属于 **${requestedEnv}** 环境：Android dev 包名是 \`com.necto.mobile.dev\`，桌面 dev 安装身份是 \`com.necto.app.dev\`（Windows 为 \`necto-desktop-dev.exe\`），与 prod 可以同时安装。服务器端是环境无关的单一程序，端口、数据目录和 mDNS 服务名由部署时的 \`necto.toml\` 配置决定。`,
+        '',
+      ]
+    : []),
   '## 使用',
   '',
   `- **Windows 桌面**：解压 \`necto-desktop-${version}${suffix}-windows-amd64.zip\`，prod 运行 \`necto-desktop.exe\`，dev 运行 \`necto-desktop-dev.exe\`；\`necto.exe\` 是 CLI。需要 WebView2 Runtime。默认数据目录随安装身份为 \`%LOCALAPPDATA%\\necto\` 或 \`%LOCALAPPDATA%\\necto-dev\`，也可以用 \`necto.toml\` 的 \`storage.root\` 指定。`,

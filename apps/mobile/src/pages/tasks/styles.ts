@@ -1,10 +1,10 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  filterSection: {marginBottom: 12},
-  filterLabel: {fontSize: 12, fontWeight: '700', color: C.muted, marginBottom: 7},
-  filterScroll: {flexGrow: 0},
-  filterRow: {flexDirection: 'row', gap: 7, paddingRight: 18},
+  filterSection: { marginBottom: 12 },
+  filterLabel: { fontSize: 12, fontWeight: '700', color: C.muted, marginBottom: 7 },
+  filterScroll: { flexGrow: 0 },
+  filterRow: { flexDirection: 'row', gap: 7, paddingRight: 18 },
   filter: {
     borderRadius: 20,
     borderWidth: 1,
@@ -13,16 +13,16 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  filterActive: {backgroundColor: C.accentSoft, borderColor: C.accent},
-  filterText: {fontSize: 12, fontWeight: '600', color: C.muted},
-  filterTextActive: {color: C.accent},
-  summary: {fontSize: 12, color: C.faint, marginBottom: 8},
-  listPanel: {padding: 0, overflow: 'hidden'},
-  taskRow: {paddingHorizontal: 14, paddingVertical: 12},
-  taskBody: {flexDirection: 'row', alignItems: 'center', gap: 12},
-  taskInfo: {flex: 1, minWidth: 0},
-  taskDivider: {borderTopWidth: 1, borderTopColor: C.divider},
-  taskTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0},
+  filterActive: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  filterText: { fontSize: 12, fontWeight: '600', color: C.muted },
+  filterTextActive: { color: C.accent },
+  summary: { fontSize: 12, color: C.faint, marginBottom: 8 },
+  listPanel: { padding: 0, overflow: 'hidden' },
+  taskRow: { paddingHorizontal: 14, paddingVertical: 12 },
+  taskBody: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  taskInfo: { flex: 1, minWidth: 0 },
+  taskDivider: { borderTopWidth: 1, borderTopColor: C.divider },
+  taskTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   taskTypeIcon: {
     width: 40,
     height: 40,
@@ -45,8 +45,8 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     gap: 5,
   },
-  taskMeta: {fontSize: 12, color: C.muted},
-  taskMetaDot: {fontSize: 12, color: C.faint},
+  taskMeta: { fontSize: 12, color: C.muted },
+  taskMetaDot: { fontSize: 12, color: C.faint },
   taskReason: {
     marginTop: 5,
     fontSize: 12,
@@ -61,9 +61,9 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
     rowGap: 2,
   },
-  taskDetail: {fontSize: 12, color: C.faint, flexShrink: 1},
-  progressTrack: {height: 4, borderRadius: 2, backgroundColor: C.line, overflow: 'hidden', marginTop: 8},
-  progressFill: {height: 4, borderRadius: 2, backgroundColor: C.accent},
+  taskDetail: { fontSize: 12, color: C.faint, flexShrink: 1 },
+  progressTrack: { height: 4, borderRadius: 2, backgroundColor: C.line, overflow: 'hidden', marginTop: 8 },
+  progressFill: { height: 4, borderRadius: 2, backgroundColor: C.accent },
 }));
 
 export default styles;

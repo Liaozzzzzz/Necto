@@ -36,16 +36,16 @@
 
 ## 3. 大小限制与富格式
 
-| 对象 | 当前实现 |
-| --- | --- |
+| 对象                  | 当前实现                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
 | 内联 `payload.inline` | 硬编码 256 KiB，协议常量与 `PayloadRef.Validate` 强制；`clipboard.inline_threshold` 配置当前未用于运行时判定 |
-| 单次采集上限 | `clipboard.max_capture_bytes` 默认 64 MiB |
-| Go 富内容 blob | Text/HTML/RTF/PNG 超内联阈值可转为单文件传输；默认 blob 配额 64 MiB |
-| 文件列表 | 描述符清单须 ≤256 KiB、最多 4096 项；每个文件走正常文件投递，ClipPut 只带清单/惰性引用 |
-| HTML | 支持 CF_HTML 归一化；内容策略允许但平台应用失败时降级为可见文本并设置 `degraded_from` |
-| RTF / PNG | 平台不支持时标记 Skipped；不会把未知二进制当文本应用 |
-| 颜色 | 只是 Text 的展示/权限分类，不是独立 wire kind |
-| Binary kind | 只有协议常量，无采集/发送/应用路径 |
+| 单次采集上限          | `clipboard.max_capture_bytes` 默认 64 MiB                                                                    |
+| Go 富内容 blob        | Text/HTML/RTF/PNG 超内联阈值可转为单文件传输；默认 blob 配额 64 MiB                                          |
+| 文件列表              | 描述符清单须 ≤256 KiB、最多 4096 项；每个文件走正常文件投递，ClipPut 只带清单/惰性引用                       |
+| HTML                  | 支持 CF_HTML 归一化；内容策略允许但平台应用失败时降级为可见文本并设置 `degraded_from`                        |
+| RTF / PNG             | 平台不支持时标记 Skipped；不会把未知二进制当文本应用                                                         |
+| 颜色                  | 只是 Text 的展示/权限分类，不是独立 wire kind                                                                |
+| Binary kind           | 只有协议常量，无采集/发送/应用路径                                                                           |
 
 文件列表剪贴板的行为：
 

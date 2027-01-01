@@ -1,5 +1,5 @@
-import {encodeBase64, generateIdentity, parsePairingURI} from '@necto/core-ts';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import { encodeBase64, generateIdentity, parsePairingURI } from '@necto/core-ts';
+import type { RuntimeSnapshot } from '@/services/runtime';
 
 it('creates a shared-group pairing code with server coordinates', async () => {
   jest.resetModules();
@@ -8,9 +8,11 @@ it('creates a shared-group pairing code with server coordinates', async () => {
     updateStatus: jest.fn(async () => undefined),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: null,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const identity = generateIdentity();
   const hub = generateIdentity();
@@ -30,8 +32,11 @@ it('creates a shared-group pairing code with server coordinates', async () => {
     groupId: encodeBase64(groupId),
   };
   internal.state = {
-    nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
-    seenMessageIds: [], seenEventIds: [], peers: [],
+    nextSeq: 1,
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(7) }],
+    seenMessageIds: [],
+    seenEventIds: [],
+    peers: [],
   };
 
   const invitation = await runtime.createPairingInvitation();
@@ -50,9 +55,11 @@ it('a local invitation only joins through the LAN scan entry', async () => {
     updateStatus: jest.fn(async () => undefined),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: null,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const identity = generateIdentity();
   const groupId = new Uint8Array(16).fill(0x42);
@@ -65,8 +72,11 @@ it('a local invitation only joins through the LAN scan entry', async () => {
     groupId: encodeBase64(groupId),
   };
   internal.state = {
-    nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
-    seenMessageIds: [], seenEventIds: [], peers: [],
+    nextSeq: 1,
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(7) }],
+    seenMessageIds: [],
+    seenEventIds: [],
+    peers: [],
   };
 
   await expect(runtime.createPairingInvitation()).rejects.toThrow('当前未连接服务器');
@@ -77,9 +87,7 @@ it('a local invitation only joins through the LAN scan entry', async () => {
   expect(parsed.hubUrl).toBeUndefined();
   expect(parsed.hubDeviceId).toBeUndefined();
   expect(parsed.hubEd25519Public).toBeUndefined();
-  await expect(runtime.pair(invitation.uri, () => false)).rejects.toThrow(
-    '请在右上角点击“扫码”',
-  );
+  await expect(runtime.pair(invitation.uri, () => false)).rejects.toThrow('请在右上角点击“扫码”');
 });
 
 it('creates a local QR invitation without server coordinates', async () => {
@@ -90,9 +98,11 @@ it('creates a local QR invitation without server coordinates', async () => {
     startService: jest.fn(async () => true),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: null,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime, isLocalOnlyPairingURI} = require('@/services/runtime');
+  const { MobileRuntime, isLocalOnlyPairingURI } = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const internal = runtime as unknown as {
     identity: unknown;
@@ -119,11 +129,13 @@ test('creating a local-only group stays pending and does not mount the home shel
     updateStatus: jest.fn(async () => undefined),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: null,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
   const runtime = new MobileRuntime();
-  (runtime as unknown as {identity: unknown}).identity = generateIdentity();
+  (runtime as unknown as { identity: unknown }).identity = generateIdentity();
   const internal = runtime as unknown as {
     startDirectServer(): Promise<void>;
     emit(): void;
@@ -158,9 +170,11 @@ test('creating a local invitation on a paired device keeps its direct LAN advert
     stopAdvertiseQuic: jest.fn(async () => true),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: null, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: null,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const identity = generateIdentity();
   const groupId = encodeBase64(new Uint8Array(16).fill(0x42));
@@ -173,14 +187,17 @@ test('creating a local invitation on a paired device keeps its direct LAN advert
     groupId,
   };
   internal.state = {
-    nextSeq: 1, keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
-    seenMessageIds: [], seenEventIds: [], peers: [],
+    nextSeq: 1,
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(7) }],
+    seenMessageIds: [],
+    seenEventIds: [],
+    peers: [],
   };
   // The device is already paired and has a live direct listener plus its
   // native mDNS advertisement. Creating another local invitation must not
   // unregister that shared advertisement: the invitation's own pairing offer
   // relies on the peer still being discoverable over mDNS.
-  const directServer = {address: '192.168.31.57:49219', close: jest.fn(async () => undefined)};
+  const directServer = { address: '192.168.31.57:49219', close: jest.fn(async () => undefined) };
   internal.directServer = directServer;
 
   const invitation = await runtime.createLocalPairingInvitation();

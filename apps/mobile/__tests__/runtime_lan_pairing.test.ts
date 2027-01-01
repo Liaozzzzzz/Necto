@@ -15,8 +15,8 @@ import {
   type PairingTransport,
   type SealedMessage,
 } from '@necto/core-ts';
-import {MobileRuntime} from '@/services/runtime';
-import {serializeSyncState, type StoredBinding} from '@/services/serialization';
+import { MobileRuntime } from '@/services/runtime';
+import { serializeSyncState, type StoredBinding } from '@/services/serialization';
 
 class Mailbox<T> {
   private items: T[] = [];
@@ -34,7 +34,7 @@ class Mailbox<T> {
 }
 
 function control(type: number, msg: Map<number, any>): SealedMessage {
-  return {kind: SealedKind.Control, payload: encodeControl({type, msg})};
+  return { kind: SealedKind.Control, payload: encodeControl({ type, msg }) };
 }
 
 describe('phone as LAN pairing inviter', () => {
@@ -43,24 +43,36 @@ describe('phone as LAN pairing inviter', () => {
     const candidate = generateIdentity();
     const hub = generateIdentity();
     const groupId = new Uint8Array(16).fill(0x37);
-    const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
-    const {invitation, token} = createInvitation({
-      identity: inviter, groupId, keyEntries: keys, epoch: 1,
-      nowMs: Date.now() - 1000, ttlMs: 300_000,
+    const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x44) }];
+    const { invitation, token } = createInvitation({
+      identity: inviter,
+      groupId,
+      keyEntries: keys,
+      epoch: 1,
+      nowMs: Date.now() - 1000,
+      ttlMs: 300_000,
     });
     invitation.uri(token, {
-      hubUrl: 'ws://nas.local:8080/ws/v1', hubQuicUrl: 'quic://nas.local:4433',
-      hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
+      hubUrl: 'ws://nas.local:8080/ws/v1',
+      hubQuicUrl: 'quic://nas.local:4433',
+      hubDeviceId: hub.deviceId,
+      hubEd25519Public: hub.ed25519Public,
     });
 
     const runtime = new MobileRuntime();
     const binding: StoredBinding = {
-      url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
-      deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
+      url: 'ws://nas.local:8080/ws/v1',
+      quicUrl: 'quic://nas.local:4433',
+      deviceId: encodeBase64(hub.deviceId),
+      ed25519Public: encodeBase64(hub.ed25519Public),
       groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
-      nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
+      nextSeq: 1,
+      keys,
+      seenMessageIds: [],
+      seenEventIds: [],
+      peers: [],
     };
     const internal = runtime as unknown as {
       identity: DeviceIdentity;
@@ -68,7 +80,7 @@ describe('phone as LAN pairing inviter', () => {
       state: DeviceSessionState;
       invitations: unknown[];
       pairingInviteExpiresAtMs: number | null;
-      pendingAdmits: {deviceId: string}[];
+      pendingAdmits: { deviceId: string }[];
       handlePairingTransport(transport: unknown): Promise<void>;
     };
     internal.identity = inviter;
@@ -82,8 +94,10 @@ describe('phone as LAN pairing inviter', () => {
     const clientBox = new Mailbox<SealedMessage>();
     const serverTransport = {
       result: {
-        needsPairing: true, peerDeviceId: candidate.deviceId,
-        peerEd25519Public: candidate.ed25519Public, capabilities: 0x1b,
+        needsPairing: true,
+        peerDeviceId: candidate.deviceId,
+        peerEd25519Public: candidate.ed25519Public,
+        capabilities: 0x1b,
       },
       sendControl: (type: number, msg: Map<number, any>) => clientBox.push(control(type, msg)),
       receiveMessage: () => serverBox.take(),
@@ -99,18 +113,31 @@ describe('phone as LAN pairing inviter', () => {
     const handling = internal.handlePairingTransport(serverTransport);
     let seenSas = '';
     let seenCandidateName: string | null | undefined;
-    const joined = await performPairingOverTransport(clientTransport, {
-      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
-      hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
-    }, candidate, {
-      nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,
-      confirmSAS: async (sas) => {
-        seenSas = sas;
-        seenCandidateName = runtime.getSnapshot().pairingCandidateName;
-        await Promise.resolve();
-        return runtime.getSnapshot().pairingSas === sas;
+    const joined = await performPairingOverTransport(
+      clientTransport,
+      {
+        groupId,
+        inviterDeviceId: inviter.deviceId,
+        token,
+        expiresAtMs: invitation.expiresAtMs,
+        hubUrl: 'ws://nas.local:8080/ws/v1',
+        hubDeviceId: hub.deviceId,
+        hubEd25519Public: hub.ed25519Public,
       },
-    });
+      candidate,
+      {
+        nowMs: Date.now(),
+        timeoutMs: 2000,
+        deviceName: 'Test PC',
+        platform: 0,
+        confirmSAS: async (sas) => {
+          seenSas = sas;
+          seenCandidateName = runtime.getSnapshot().pairingCandidateName;
+          await Promise.resolve();
+          return runtime.getSnapshot().pairingSas === sas;
+        },
+      },
+    );
     await handling;
 
     expect(seenSas).toMatch(/^\d{6}$/);
@@ -123,9 +150,13 @@ describe('phone as LAN pairing inviter', () => {
     // Keep the spent code briefly so a second phone scanning the same
     // one-time code is told it was already used rather than timing out.
     expect(internal.invitations).toHaveLength(1);
-    const peer = runtime.getSnapshot().devices.find((item) =>
-      item.deviceId.length === candidate.deviceId.length &&
-      item.deviceId.every((value, index) => value === candidate.deviceId[index]));
+    const peer = runtime
+      .getSnapshot()
+      .devices.find(
+        (item) =>
+          item.deviceId.length === candidate.deviceId.length &&
+          item.deviceId.every((value, index) => value === candidate.deviceId[index]),
+      );
     expect(peer).toBeDefined();
     expect(peer?.name).toBe('Test PC');
     expect(peer?.platform).toBe(0);
@@ -134,11 +165,12 @@ describe('phone as LAN pairing inviter', () => {
     expect(joined.peerName).toBe('Necto 手机');
     expect(internal.pendingAdmits).toHaveLength(1);
     expect(internal.pendingAdmits[0].deviceId).toBe(
-      [...candidate.deviceId].map((byte) => byte.toString(16).padStart(2, '0')).join(''));
+      [...candidate.deviceId].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+    );
     expect(internal.state.peers).toHaveLength(1);
     // Pairing alone does not leave a live transport attached, so the peer is
     // known but offline until a server or direct session reports presence.
-    expect(runtime.getSnapshot().devices).toMatchObject([{online: false}]);
+    expect(runtime.getSnapshot().devices).toMatchObject([{ online: false }]);
     // Persisting the derived state is what survives an app restart.
     expect(JSON.parse(serializeSyncState(internal.state)).peers).toHaveLength(1);
     // A hub DevList that arrives before MemberAdmit is processed must not
@@ -148,9 +180,10 @@ describe('phone as LAN pairing inviter', () => {
       state: DeviceSessionState;
       applySessionState(state: DeviceSessionState, replacePeers: boolean): void;
     };
-    merged.applySessionState({...merged.state, peers: []}, true);
-    expect(merged.state.peers.some((item) =>
-      item.deviceId.every((value, index) => value === candidate.deviceId[index]))).toBe(true);
+    merged.applySessionState({ ...merged.state, peers: [] }, true);
+    expect(
+      merged.state.peers.some((item) => item.deviceId.every((value, index) => value === candidate.deviceId[index])),
+    ).toBe(true);
 
     // The code is one-time: a different device reusing it is rejected
     // immediately with "already used", without disturbing the success state.
@@ -159,8 +192,10 @@ describe('phone as LAN pairing inviter', () => {
     const otherClientBox = new Mailbox<SealedMessage>();
     const otherServerTransport = {
       result: {
-        needsPairing: true, peerDeviceId: other.deviceId,
-        peerEd25519Public: other.ed25519Public, capabilities: 0x1b,
+        needsPairing: true,
+        peerDeviceId: other.deviceId,
+        peerEd25519Public: other.ed25519Public,
+        capabilities: 0x1b,
       },
       sendControl: (type: number, msg: Map<number, any>) => otherClientBox.push(control(type, msg)),
       receiveMessage: () => otherServerBox.take(),
@@ -173,13 +208,28 @@ describe('phone as LAN pairing inviter', () => {
       close: () => undefined,
     };
     const otherHandling = internal.handlePairingTransport(otherServerTransport);
-    await expect(performPairingOverTransport(otherClientTransport, {
-      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
-      hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
-    }, other, {
-      nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Second phone', platform: 3,
-      confirmSAS: async () => true,
-    })).rejects.toThrow('invitation already used');
+    await expect(
+      performPairingOverTransport(
+        otherClientTransport,
+        {
+          groupId,
+          inviterDeviceId: inviter.deviceId,
+          token,
+          expiresAtMs: invitation.expiresAtMs,
+          hubUrl: 'ws://nas.local:8080/ws/v1',
+          hubDeviceId: hub.deviceId,
+          hubEd25519Public: hub.ed25519Public,
+        },
+        other,
+        {
+          nowMs: Date.now(),
+          timeoutMs: 2000,
+          deviceName: 'Second phone',
+          platform: 3,
+          confirmSAS: async () => true,
+        },
+      ),
+    ).rejects.toThrow('invitation already used');
     await otherHandling;
     expect(runtime.getSnapshot().pairingOutcome?.tone).toBe('success');
     expect(internal.state.peers).toHaveLength(1);
@@ -190,20 +240,30 @@ describe('phone as LAN pairing inviter', () => {
     const candidate = generateIdentity();
     const hub = generateIdentity();
     const groupId = new Uint8Array(16).fill(0x37);
-    const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
-    const {invitation, token} = createInvitation({
-      identity: inviter, groupId, keyEntries: keys, epoch: 1,
-      nowMs: Date.now() - 1000, ttlMs: 300_000,
+    const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x44) }];
+    const { invitation, token } = createInvitation({
+      identity: inviter,
+      groupId,
+      keyEntries: keys,
+      epoch: 1,
+      nowMs: Date.now() - 1000,
+      ttlMs: 300_000,
     });
 
     const runtime = new MobileRuntime();
     const binding: StoredBinding = {
-      url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
-      deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
+      url: 'ws://nas.local:8080/ws/v1',
+      quicUrl: 'quic://nas.local:4433',
+      deviceId: encodeBase64(hub.deviceId),
+      ed25519Public: encodeBase64(hub.ed25519Public),
       groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
-      nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
+      nextSeq: 1,
+      keys,
+      seenMessageIds: [],
+      seenEventIds: [],
+      peers: [],
     };
     const internal = runtime as unknown as {
       identity: DeviceIdentity;
@@ -229,8 +289,10 @@ describe('phone as LAN pairing inviter', () => {
     let firstMessagePending = true;
     const firstServer = {
       result: {
-        needsPairing: true, peerDeviceId: candidate.deviceId,
-        peerEd25519Public: candidate.ed25519Public, capabilities: 0x1b,
+        needsPairing: true,
+        peerDeviceId: candidate.deviceId,
+        peerEd25519Public: candidate.ed25519Public,
+        capabilities: 0x1b,
       },
       sendControl: (type: number, msg: Map<number, any>) => firstClientBox.push(control(type, msg)),
       receiveMessage: (): Promise<SealedMessage> => {
@@ -238,13 +300,20 @@ describe('phone as LAN pairing inviter', () => {
           firstMessagePending = false;
           return firstServerBox.take();
         }
-        return new Promise<SealedMessage>((_, reject) => { rejectFirstReceive = reject; });
+        return new Promise<SealedMessage>((_, reject) => {
+          rejectFirstReceive = reject;
+        });
       },
-      close: () => { rejectFirstReceive?.(new Error('first connection dropped')); },
+      close: () => {
+        rejectFirstReceive?.(new Error('first connection dropped'));
+      },
     };
     const firstHandling = internal.handlePairingTransport(firstServer);
     const firstPairing = new PairingClient({
-      identity: candidate, groupId, inviterDeviceId: inviter.deviceId, joinToken: token,
+      identity: candidate,
+      groupId,
+      inviterDeviceId: inviter.deviceId,
+      joinToken: token,
       random: () => new Uint8Array(32).fill(0x21),
     });
     firstServerBox.push(control(MessageTypes.PairHello, asMap(decodeCbor(firstPairing.hello()))));
@@ -261,8 +330,10 @@ describe('phone as LAN pairing inviter', () => {
     const secondClientBox = new Mailbox<SealedMessage>();
     const secondServer = {
       result: {
-        needsPairing: true, peerDeviceId: candidate.deviceId,
-        peerEd25519Public: candidate.ed25519Public, capabilities: 0x1b,
+        needsPairing: true,
+        peerDeviceId: candidate.deviceId,
+        peerEd25519Public: candidate.ed25519Public,
+        capabilities: 0x1b,
       },
       sendControl: (type: number, msg: Map<number, any>) => secondClientBox.push(control(type, msg)),
       receiveMessage: () => secondServerBox.take(),
@@ -275,14 +346,26 @@ describe('phone as LAN pairing inviter', () => {
       receiveMessage: () => secondClientBox.take(),
       close: () => undefined,
     };
-    const joined = await performPairingOverTransport(secondClient, {
-      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
-      hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId,
-      hubEd25519Public: hub.ed25519Public,
-    }, candidate, {
-      nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,
-      confirmSAS: async (sas) => sas !== firstSas,
-    });
+    const joined = await performPairingOverTransport(
+      secondClient,
+      {
+        groupId,
+        inviterDeviceId: inviter.deviceId,
+        token,
+        expiresAtMs: invitation.expiresAtMs,
+        hubUrl: 'ws://nas.local:8080/ws/v1',
+        hubDeviceId: hub.deviceId,
+        hubEd25519Public: hub.ed25519Public,
+      },
+      candidate,
+      {
+        nowMs: Date.now(),
+        timeoutMs: 2000,
+        deviceName: 'Test PC',
+        platform: 0,
+        confirmSAS: async (sas) => sas !== firstSas,
+      },
+    );
     await secondHandling;
     await firstHandling;
 
@@ -298,20 +381,30 @@ describe('phone as LAN pairing inviter', () => {
     const candidate = generateIdentity();
     const hub = generateIdentity();
     const groupId = new Uint8Array(16).fill(0x37);
-    const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
-    const {invitation, token} = createInvitation({
-      identity: inviter, groupId, keyEntries: keys, epoch: 1,
-      nowMs: Date.now() - 1000, ttlMs: 300_000,
+    const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x44) }];
+    const { invitation, token } = createInvitation({
+      identity: inviter,
+      groupId,
+      keyEntries: keys,
+      epoch: 1,
+      nowMs: Date.now() - 1000,
+      ttlMs: 300_000,
     });
 
     const runtime = new MobileRuntime();
     const binding: StoredBinding = {
-      url: 'ws://nas.local:8080/ws/v1', quicUrl: 'quic://nas.local:4433',
-      deviceId: encodeBase64(hub.deviceId), ed25519Public: encodeBase64(hub.ed25519Public),
+      url: 'ws://nas.local:8080/ws/v1',
+      quicUrl: 'quic://nas.local:4433',
+      deviceId: encodeBase64(hub.deviceId),
+      ed25519Public: encodeBase64(hub.ed25519Public),
       groupId: encodeBase64(groupId),
     };
     const state: DeviceSessionState = {
-      nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
+      nextSeq: 1,
+      keys,
+      seenMessageIds: [],
+      seenEventIds: [],
+      peers: [],
     };
     const internal = runtime as unknown as {
       identity: DeviceIdentity;
@@ -319,7 +412,7 @@ describe('phone as LAN pairing inviter', () => {
       state: DeviceSessionState;
       invitations: unknown[];
       pairingInviteExpiresAtMs: number | null;
-      pendingAdmits: {deviceId: string}[];
+      pendingAdmits: { deviceId: string }[];
       handlePairingTransport(transport: unknown): Promise<void>;
     };
     internal.identity = inviter;
@@ -333,8 +426,10 @@ describe('phone as LAN pairing inviter', () => {
     const clientBox = new Mailbox<SealedMessage>();
     const serverTransport = {
       result: {
-        needsPairing: true, peerDeviceId: candidate.deviceId,
-        peerEd25519Public: candidate.ed25519Public, capabilities: 0x1b,
+        needsPairing: true,
+        peerDeviceId: candidate.deviceId,
+        peerEd25519Public: candidate.ed25519Public,
+        capabilities: 0x1b,
       },
       sendControl: (type: number, msg: Map<number, any>) => clientBox.push(control(type, msg)),
       receiveMessage: () => serverBox.take(),
@@ -348,13 +443,28 @@ describe('phone as LAN pairing inviter', () => {
     };
 
     const handling = internal.handlePairingTransport(serverTransport);
-    await expect(performPairingOverTransport(clientTransport, {
-      groupId, inviterDeviceId: inviter.deviceId, token, expiresAtMs: invitation.expiresAtMs,
-      hubUrl: 'ws://nas.local:8080/ws/v1', hubDeviceId: hub.deviceId, hubEd25519Public: hub.ed25519Public,
-    }, candidate, {
-      nowMs: Date.now(), timeoutMs: 2000, deviceName: 'Test PC', platform: 0,
-      confirmSAS: async () => false,
-    })).rejects.toThrow('aborted by SAS confirmation');
+    await expect(
+      performPairingOverTransport(
+        clientTransport,
+        {
+          groupId,
+          inviterDeviceId: inviter.deviceId,
+          token,
+          expiresAtMs: invitation.expiresAtMs,
+          hubUrl: 'ws://nas.local:8080/ws/v1',
+          hubDeviceId: hub.deviceId,
+          hubEd25519Public: hub.ed25519Public,
+        },
+        candidate,
+        {
+          nowMs: Date.now(),
+          timeoutMs: 2000,
+          deviceName: 'Test PC',
+          platform: 0,
+          confirmSAS: async () => false,
+        },
+      ),
+    ).rejects.toThrow('aborted by SAS confirmation');
     await handling;
 
     expect(runtime.getSnapshot().pairingSas).toBeNull();
@@ -379,10 +489,12 @@ describe('phone as LAN pairing inviter', () => {
     internal.invitations = [];
     let closed = false;
     const serverTransport = {
-      result: {needsPairing: true, peerDeviceId: new Uint8Array(16), peerEd25519Public: new Uint8Array(32)},
+      result: { needsPairing: true, peerDeviceId: new Uint8Array(16), peerEd25519Public: new Uint8Array(32) },
       sendControl: () => undefined,
       receiveMessage: () => Promise.resolve(control(0x0005, new Map())),
-      close: () => { closed = true; },
+      close: () => {
+        closed = true;
+      },
     };
     await internal.handlePairingTransport(serverTransport);
     expect(closed).toBe(true);

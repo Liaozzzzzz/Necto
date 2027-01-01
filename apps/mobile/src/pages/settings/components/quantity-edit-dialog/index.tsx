@@ -1,10 +1,10 @@
-import React, {useState} from 'react';
-import {Text, View} from 'react-native';
-import {Button, Dialog, Input} from '@/components';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import { Button, Dialog, Input } from '@/components';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 export interface QuantityEditField {
   key: string;
@@ -53,23 +53,17 @@ export function QuantityEditDialog({
   onConfirm: (values: Record<string, number>) => void;
   testID?: string;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map(field => [field.key, String(field.value)])),
+    Object.fromEntries(fields.map((field) => [field.key, String(field.value)])),
   );
 
-  const parsedFields = fields.map(field => ({
+  const parsedFields = fields.map((field) => ({
     field,
-    value: parseQuantity(
-      drafts[field.key] ?? '',
-      field.min,
-      field.max,
-    ),
+    value: parseQuantity(drafts[field.key] ?? '', field.min, field.max),
   }));
-  const allValid = parsedFields.every(item => item.value !== null);
-  const changed = parsedFields.some(
-    item => item.value !== null && item.value !== item.field.value,
-  );
+  const allValid = parsedFields.every((item) => item.value !== null);
+  const changed = parsedFields.some((item) => item.value !== null && item.value !== item.field.value);
   const canConfirm = allValid && changed && !busy;
 
   function submit() {
@@ -92,12 +86,7 @@ export function QuantityEditDialog({
       testID={testID}
       actions={
         <>
-          <Button
-            label={t('common:cancel')}
-            disabled={busy}
-            onPress={onCancel}
-            style={styles.dialogAction}
-          />
+          <Button label={t('common:cancel')} disabled={busy} onPress={onCancel} style={styles.dialogAction} />
           <Button
             label={t('pages-settings:limit-settings.save')}
             accessibilityLabel={confirmAccessibilityLabel}
@@ -109,20 +98,17 @@ export function QuantityEditDialog({
             style={styles.dialogAction}
           />
         </>
-      }>
+      }
+    >
       <View style={styles.fields}>
-        {parsedFields.map(({field, value}, index) => (
-          <View
-            key={field.key}
-            style={[styles.field, index > 0 && styles.fieldSpacing]}>
+        {parsedFields.map(({ field, value }, index) => (
+          <View key={field.key} style={[styles.field, index > 0 && styles.fieldSpacing]}>
             <Text style={styles.label}>{field.label}</Text>
             <View style={styles.inputRow}>
               <Input
                 accessibilityLabel={field.label}
                 value={drafts[field.key] ?? ''}
-                onChangeText={text =>
-                  setDrafts(current => ({...current, [field.key]: text}))
-                }
+                onChangeText={(text) => setDrafts((current) => ({ ...current, [field.key]: text }))}
                 editable={!busy}
                 keyboardType="number-pad"
                 autoFocus={index === 0}

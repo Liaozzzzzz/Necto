@@ -1,13 +1,13 @@
 import React from 'react';
-import {Text, View} from 'react-native';
-import type {ClipboardSyncCandidate} from '@/services/clipboard-prompt';
-import {Button} from '../button';
-import {Dialog} from '../dialog';
-import {Alert} from '../alert';
+import { Text, View } from 'react-native';
+import type { ClipboardSyncCandidate } from '@/services/clipboard-prompt';
+import { Button } from '../button';
+import { Dialog } from '../dialog';
+import { Alert } from '../alert';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Foreground-only clipboard prompt. Android 10+ does not let a background
@@ -27,7 +27,7 @@ export function ClipboardSyncDialog({
   onSync: () => void;
   onDismiss: () => void;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   return (
     <Dialog
       visible={candidate !== null}
@@ -42,9 +42,7 @@ export function ClipboardSyncDialog({
       actions={
         <>
           <Button
-            accessibilityLabel={t(
-              'components:clipboard-sync-dialog.index.dont-sync',
-            )}
+            accessibilityLabel={t('components:clipboard-sync-dialog.index.dont-sync')}
             accessibilityHint={t(
               'components:clipboard-sync-dialog.index.remember-this-content-on-this-device-and-dont-prompt-again',
             )}
@@ -55,12 +53,8 @@ export function ClipboardSyncDialog({
           />
           <Button
             color="primary"
-            accessibilityLabel={t(
-              'components:clipboard-sync-dialog.index.sync-to-other-devices',
-            )}
-            label={t(
-              'components:clipboard-sync-dialog.index.sync-to-other-devices',
-            )}
+            accessibilityLabel={t('components:clipboard-sync-dialog.index.sync-to-other-devices')}
+            label={t('components:clipboard-sync-dialog.index.sync-to-other-devices')}
             disabled={syncing}
             loading={syncing}
             loadingText={t('components:clipboard-sync-dialog.index.syncing')}
@@ -68,19 +62,16 @@ export function ClipboardSyncDialog({
             style={styles.action}
           />
         </>
-      }>
+      }
+    >
       <View style={styles.previewBox}>
-        <Text style={styles.previewKind}>
-          {candidate?.kindLabel ?? t('common:clipboard-content')}
-        </Text>
+        <Text style={styles.previewKind}>{candidate?.kindLabel ?? t('common:clipboard-content')}</Text>
         <Text style={styles.preview} numberOfLines={5}>
           {candidate?.preview}
         </Text>
       </View>
       <Text style={styles.note}>
-        {t(
-          'components:clipboard-sync-dialog.index.if-you-choose-dont-sync-this-device-will-remember-this-content-a',
-        )}
+        {t('components:clipboard-sync-dialog.index.if-you-choose-dont-sync-this-device-will-remember-this-content-a')}
       </Text>
       {error ? <Alert message={error} style={styles.errorBox} /> : null}
     </Dialog>

@@ -1,18 +1,10 @@
-import {useAppPreferences} from '@/preferences';
-import React, {useEffect, useRef, useState} from 'react';
-import {Image, Pressable, Text, View} from 'react-native';
-import {
-  parsePairingURI,
-  type DevicePeerRecord,
-  type PairingPeerInfo,
-} from '@necto/core-ts';
-import {
-  isLocalOnlyPairingURI,
-  type LanDeviceInfo,
-  type RuntimeSnapshot,
-} from '@/services/runtime';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {nectoNative} from '@/services/native';
+import { useAppPreferences } from '@/preferences';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Pressable, Text, View } from 'react-native';
+import { parsePairingURI, type DevicePeerRecord, type PairingPeerInfo } from '@necto/core-ts';
+import { isLocalOnlyPairingURI, type LanDeviceInfo, type RuntimeSnapshot } from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { nectoNative } from '@/services/native';
 import {
   SasDialog,
   Button,
@@ -26,12 +18,12 @@ import {
   Tag,
   useToast,
 } from '@/components';
-import {C} from '@/constants/theme';
-import {errorText, hexOf, platformLabel, shortId} from '@/utils';
-import {ui} from '@/styles/common.styles';
+import { C } from '@/constants/theme';
+import { errorText, hexOf, platformLabel, shortId } from '@/utils';
+import { ui } from '@/styles/common.styles';
 import styles from './styles';
 import { t } from '@/i18n';
-import {useHideOfflinePreference} from '@/services/device-list-preference';
+import { useHideOfflinePreference } from '@/services/device-list-preference';
 import { useTranslation } from 'react-i18next';
 
 function localDeviceStatus(snapshot: RuntimeSnapshot): {
@@ -88,10 +80,14 @@ function serverConnectionStatus(snapshot: RuntimeSnapshot): {
     };
   }
   if (snapshot.phase === 'connecting') {
-    return {label: t('common:connecting'), hint: t('pages-devices:index.connecting-to-server'), dot: C.gold};
+    return { label: t('common:connecting'), hint: t('pages-devices:index.connecting-to-server'), dot: C.gold };
   }
   if (snapshot.phase === 'paused') {
-    return {label: t('common:paused'), hint: t('pages-devices:index.sync-paused-reconnects-automatically-after-resuming'), dot: C.gold};
+    return {
+      label: t('common:paused'),
+      hint: t('pages-devices:index.sync-paused-reconnects-automatically-after-resuming'),
+      dot: C.gold,
+    };
   }
   return {
     label: t('pages-devices:index.temporarily-offline'),
@@ -109,8 +105,8 @@ function PeerRow({
 }: {
   device: DevicePeerRecord;
   last: boolean;
-  connections?: {shared: boolean; local: boolean};
-  links?: {server: boolean; local: boolean};
+  connections?: { shared: boolean; local: boolean };
+  links?: { server: boolean; local: boolean };
   onOpen?: (device: DevicePeerRecord) => void;
 }) {
   const { t } = useTranslation();
@@ -119,11 +115,7 @@ function PeerRow({
   return (
     <View style={[styles.peerRow, !last && styles.peerBorder]}>
       <View style={styles.peerGlyph}>
-        <Icon
-          name={deviceIconName(device.platform)}
-          size={20}
-          color={C.accent}
-        />
+        <Icon name={deviceIconName(device.platform)} size={20} color={C.accent} />
       </View>
       <View style={styles.peerBody}>
         <Text style={styles.peerName} numberOfLines={1}>
@@ -134,19 +126,24 @@ function PeerRow({
         </Text>
         {connections?.shared || connections?.local ? (
           <Text style={styles.peerMeta}>
-            {t('pages-devices:index.connection-source', {0: [
-              connections.local ? t('pages-devices:index.lan') : null,
-              connections.shared ? t('common:server') : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')})}
+            {t('pages-devices:index.connection-source', {
+              0: [
+                connections.local ? t('pages-devices:index.lan') : null,
+                connections.shared ? t('common:server') : null,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            })}
           </Text>
         ) : null}
         {device.online ? (
           <Text style={styles.peerMeta}>
-            {t('pages-devices:index.current-connection', {0: [links?.local ? t('pages-devices:index.lan') : null, links?.server ? t('common:server') : null]
-                .filter(Boolean)
-                .join(' · ') || t('common:connected')})}
+            {t('pages-devices:index.current-connection', {
+              0:
+                [links?.local ? t('pages-devices:index.lan') : null, links?.server ? t('common:server') : null]
+                  .filter(Boolean)
+                  .join(' · ') || t('common:connected'),
+            })}
           </Text>
         ) : (
           <Text style={styles.peerMeta}>{t('pages-devices:index.not-connected')}</Text>
@@ -155,23 +152,18 @@ function PeerRow({
       <Tag
         size="small"
         tone={device.online ? 'accent' : 'neutral'}
-        icon={
-          <View
-            style={[
-              styles.peerDot,
-              {backgroundColor: device.online ? C.accent : C.faint},
-            ]}
-          />
-        }>
+        icon={<View style={[styles.peerDot, { backgroundColor: device.online ? C.accent : C.faint }]} />}
+      >
         {device.online ? t('common:online') : t('common:offline')}
       </Tag>
       {onOpen ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t('pages-devices:index.view-device-details', {0: name})}
+          accessibilityLabel={t('pages-devices:index.view-device-details', { 0: name })}
           hitSlop={8}
           onPress={() => onOpen(device)}
-          style={styles.manageButton}>
+          style={styles.manageButton}
+        >
           <Text style={styles.manageButtonText}>{t('common:details')}</Text>
         </Pressable>
       ) : null}
@@ -190,7 +182,7 @@ export function DevicesPage({
 }) {
   const { t } = useTranslation();
   useAppPreferences();
-  const {showToast} = useToast();
+  const { showToast } = useToast();
   const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
   const [qrScanning, setQrScanning] = useState(false);
@@ -233,7 +225,7 @@ export function DevicesPage({
     } catch (caught) {
       if (!lanMounted.current || run !== lanScanRun.current) return;
       setLanError(errorText(caught));
-      setLanDevices(current => current ?? []);
+      setLanDevices((current) => current ?? []);
     } finally {
       if (run === lanScanRun.current) {
         lanScanningRef.current = false;
@@ -249,7 +241,7 @@ export function DevicesPage({
       await runtime.pairLanDiscovered(
         deviceId,
         (sas, peer: PairingPeerInfo) =>
-          new Promise<boolean>(resolve => {
+          new Promise<boolean>((resolve) => {
             setLanSasRequest({
               sas,
               inviterName: peer?.name,
@@ -289,7 +281,7 @@ export function DevicesPage({
         return;
       }
       const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-        new Promise<boolean>(resolve => {
+        new Promise<boolean>((resolve) => {
           setLanSasRequest({
             sas,
             inviterName: peer?.name,
@@ -301,7 +293,7 @@ export function DevicesPage({
         showToast(t('pages-devices:index.use-the-server-pairing-code-in-server-connection-on-this-page'));
         return;
       }
-      await runtime.pair(scanned, confirmSAS, {allowLocalGroup: true});
+      await runtime.pair(scanned, confirmSAS, { allowLocalGroup: true });
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -309,13 +301,9 @@ export function DevicesPage({
     }
   };
 
-  const lanById = new Map(
-    (lanDevices ?? []).map(device => [device.deviceId, device]),
-  );
+  const lanById = new Map((lanDevices ?? []).map((device) => [device.deviceId, device]));
   const devicesWithPresence = snapshot.devices;
-  const visibleDevices = hideOffline
-    ? devicesWithPresence.filter(device => device.online)
-    : devicesWithPresence;
+  const visibleDevices = hideOffline ? devicesWithPresence.filter((device) => device.online) : devicesWithPresence;
   const localStatus = localDeviceStatus(snapshot);
   const serverStatus = serverConnectionStatus(snapshot);
 
@@ -336,7 +324,8 @@ export function DevicesPage({
             />
           }
         />
-      }>
+      }
+    >
       <Card>
         <View style={styles.currentHead}>
           <View style={styles.deviceGlyph}>
@@ -347,9 +336,7 @@ export function DevicesPage({
             <Text style={styles.deviceTitle} numberOfLines={1}>
               {snapshot.deviceName}
             </Text>
-            <Text style={styles.identityPlatform}>
-              Android · {snapshot.model}
-            </Text>
+            <Text style={styles.identityPlatform}>Android · {snapshot.model}</Text>
           </View>
           <LocalQrPairing snapshot={snapshot} />
         </View>
@@ -357,10 +344,9 @@ export function DevicesPage({
         <View
           style={styles.localStatusRow}
           accessibilityRole="text"
-          accessibilityLabel={t('pages-devices:index.this-device', {0: localStatus.label, 1: localStatus.hint})}>
-          <View
-            style={[styles.localStatusDot, {backgroundColor: localStatus.dot}]}
-          />
+          accessibilityLabel={t('pages-devices:index.this-device', { 0: localStatus.label, 1: localStatus.hint })}
+        >
+          <View style={[styles.localStatusDot, { backgroundColor: localStatus.dot }]} />
           <Text style={styles.localStatusTitle}>{localStatus.label}</Text>
           <Text style={styles.localStatusHint} numberOfLines={1}>
             {localStatus.hint}
@@ -383,17 +369,23 @@ export function DevicesPage({
           </View>
           <Text style={styles.peerCount}>
             {hideOffline
-              ? t('pages-devices:index.showing-devices', {count: snapshot.devices.length, 0: visibleDevices.length, 1: snapshot.devices.length})
-              : t('pages-devices:index.devices', {count: snapshot.devices.length, 0: snapshot.devices.length})}
+              ? t('pages-devices:index.showing-devices', {
+                  count: snapshot.devices.length,
+                  0: visibleDevices.length,
+                  1: snapshot.devices.length,
+                })
+              : t('pages-devices:index.devices', { count: snapshot.devices.length, 0: snapshot.devices.length })}
           </Text>
         </View>
         <Text style={[ui.body, styles.peerIntro]}>
-          {t('pages-devices:index.each-device-row-shows-whether-it-came-from-lan-pairing-or-remote')}</Text>
+          {t('pages-devices:index.each-device-row-shows-whether-it-came-from-lan-pairing-or-remote')}
+        </Text>
         {snapshot.devices.length === 0 ? (
           <View style={styles.peerEmpty}>
             <Text style={styles.peerEmptyTitle}>{t('pages-devices:index.no-device-list-received-yet')}</Text>
             <Text style={styles.peerEmptyText}>
-              {t('pages-devices:index.pair-nearby-devices-below-or-connect-via-server-connection-other')}</Text>
+              {t('pages-devices:index.pair-nearby-devices-below-or-connect-via-server-connection-other')}
+            </Text>
           </View>
         ) : visibleDevices.length === 0 ? (
           <View style={styles.peerEmpty}>
@@ -412,7 +404,7 @@ export function DevicesPage({
                 last={index === visibleDevices.length - 1}
                 onOpen={
                   onOpenDevice
-                    ? target => {
+                    ? (target) => {
                         const targetId = hexOf(target.deviceId);
                         onOpenDevice(targetId, lanById.get(targetId)?.address);
                       }
@@ -441,59 +433,48 @@ export function DevicesPage({
             />
           </View>
           <Text style={ui.body}>
-            {t('pages-devices:index.this-lists-nearby-devices-with-necto-open-on-the-same-wi-fi-tap')}</Text>
+            {t('pages-devices:index.this-lists-nearby-devices-with-necto-open-on-the-same-wi-fi-tap')}
+          </Text>
           {lanError ? <Alert message={lanError} /> : null}
           {lanDevices === null ? (
             <View style={styles.lanEmpty}>
               <Text style={styles.lanEmptyTitle}>
-                {lanScanning ? t('pages-devices:index.scanning-current-wi-fi') : t('pages-devices:index.waiting-for-a-lan-scan')}
+                {lanScanning
+                  ? t('pages-devices:index.scanning-current-wi-fi')
+                  : t('pages-devices:index.waiting-for-a-lan-scan')}
               </Text>
               <Text style={styles.lanEmptyText}>
-                {t('pages-devices:index.if-the-other-device-also-has-necto-open-it-should-appear-here')}</Text>
+                {t('pages-devices:index.if-the-other-device-also-has-necto-open-it-should-appear-here')}
+              </Text>
             </View>
           ) : lanDevices.length === 0 ? (
             <View style={styles.lanEmpty}>
               <Text style={styles.lanEmptyTitle}>{t('pages-devices:index.no-lan-devices-found')}</Text>
               <Text style={styles.lanEmptyText}>
-                {t('pages-devices:index.make-sure-the-other-device-has-necto-open-and-is-connected-to-th')}</Text>
+                {t('pages-devices:index.make-sure-the-other-device-has-necto-open-and-is-connected-to-th')}
+              </Text>
             </View>
           ) : (
             lanDevices.map((lan, index) => {
-              const existing = snapshot.devices.find(
-                device => hexOf(device.deviceId) === lan.deviceId,
-              );
-              const hasLocalAccess = Boolean(
-                snapshot.deviceConnections?.[lan.deviceId]?.local,
-              );
-              const displayName =
-                existing?.name || lan.name?.trim() || t('pages-devices:index.nearby-devices');
+              const existing = snapshot.devices.find((device) => hexOf(device.deviceId) === lan.deviceId);
+              const hasLocalAccess = Boolean(snapshot.deviceConnections?.[lan.deviceId]?.local);
+              const displayName = existing?.name || lan.name?.trim() || t('pages-devices:index.nearby-devices');
               const accessLabel = hasLocalAccess
                 ? t('pages-devices:index.paired')
                 : existing
-                ? t('pages-devices:index.connected-via-server')
-                : t('pages-devices:index.not-paired-yet');
+                  ? t('pages-devices:index.connected-via-server')
+                  : t('pages-devices:index.not-paired-yet');
               return (
-                <View
-                  key={lan.deviceId}
-                  style={[
-                    styles.lanRow,
-                    index < lanDevices.length - 1 && styles.lanRowBorder,
-                  ]}>
+                <View key={lan.deviceId} style={[styles.lanRow, index < lanDevices.length - 1 && styles.lanRowBorder]}>
                   <View style={styles.lanGlyph}>
-                    <Icon
-                      name={deviceIconName(existing?.platform ?? -1)}
-                      size={18}
-                      color={C.vermilion}
-                    />
+                    <Icon name={deviceIconName(existing?.platform ?? -1)} size={18} color={C.vermilion} />
                   </View>
                   <View style={styles.peerBody}>
                     <Text style={styles.peerName} numberOfLines={1}>
                       {displayName}
                     </Text>
                     <Text style={styles.peerMeta}>
-                      {existing
-                        ? platformLabel(existing.platform)
-                        : shortId(lan.deviceId)}
+                      {existing ? platformLabel(existing.platform) : shortId(lan.deviceId)}
                     </Text>
                   </View>
                   <Tag size="small" tone={hasLocalAccess ? 'accent' : 'neutral'}>
@@ -502,12 +483,13 @@ export function DevicesPage({
                   {!hasLocalAccess ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={t('pages-devices:index.pair-with-nearby-device-over-lan', {0: shortId(
-                        lan.deviceId,
-                      )})}
+                      accessibilityLabel={t('pages-devices:index.pair-with-nearby-device-over-lan', {
+                        0: shortId(lan.deviceId),
+                      })}
                       disabled={pairingLanId !== null}
                       onPress={() => void pairLan(lan.deviceId)}
-                      style={styles.inviteInlineButton}>
+                      style={styles.inviteInlineButton}
+                    >
                       <Text style={styles.inviteInlineText}>
                         {pairingLanId === lan.deviceId ? t('common:pairing') : t('common:pair')}
                       </Text>
@@ -519,8 +501,10 @@ export function DevicesPage({
           )}
           {lanScannedAt ? (
             <Text style={ui.footnote}>
-              {t('pages-devices:index.last-scan')}{new Date(lanScannedAt).toLocaleTimeString()} {t('pages-devices:index.found-now')}{' '}
-              {lanDevices?.length ?? 0} {t('pages-devices:index.unit-devices')}</Text>
+              {t('pages-devices:index.last-scan')}
+              {new Date(lanScannedAt).toLocaleTimeString()} {t('pages-devices:index.found-now')}{' '}
+              {lanDevices?.length ?? 0} {t('pages-devices:index.unit-devices')}
+            </Text>
           ) : null}
         </Card>
       ) : null}
@@ -539,17 +523,17 @@ export function DevicesPage({
           />
         </View>
         <Text style={ui.body}>
-          {t('pages-devices:index.once-connected-to-a-server-devices-not-on-the-same-wi-fi-can-syn')}</Text>
+          {t('pages-devices:index.once-connected-to-a-server-devices-not-on-the-same-wi-fi-can-syn')}
+        </Text>
         <View
           style={styles.serverStatusRow}
           accessibilityRole="text"
-          accessibilityLabel={t('pages-devices:index.server-connection-2', {0: serverStatus.label, 1: serverStatus.hint})}>
-          <View
-            style={[
-              styles.serverStatusDot,
-              {backgroundColor: serverStatus.dot},
-            ]}
-          />
+          accessibilityLabel={t('pages-devices:index.server-connection-2', {
+            0: serverStatus.label,
+            1: serverStatus.hint,
+          })}
+        >
+          <View style={[styles.serverStatusDot, { backgroundColor: serverStatus.dot }]} />
           <Text style={styles.serverStatusTitle}>{serverStatus.label}</Text>
           <Text style={styles.serverStatusHint} numberOfLines={1}>
             {serverStatus.hint}
@@ -570,7 +554,7 @@ export function DevicesPage({
 }
 
 /** A local-only QR invitation owned by the current-device module. */
-function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
+function LocalQrPairing({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const { t } = useTranslation();
   const [invite, setInvite] = useState<{
     uri: string;
@@ -607,9 +591,7 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
   const seconds = Math.floor((remaining % 60000) / 1000);
   const sas = invite ? snapshot.pairingSas : null;
   const sasAcknowledged = sas !== null && acknowledgedSas === sas;
-  const candidateName =
-    snapshot.pairingCandidateName?.trim() ||
-    shortId(snapshot.pairingCandidateId);
+  const candidateName = snapshot.pairingCandidateName?.trim() || shortId(snapshot.pairingCandidateId);
 
   useEffect(() => {
     if (sas) setVisible(false);
@@ -635,7 +617,7 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
         setError(t('pages-devices:index.cant-show-this-devices-qr-code-update-necto-and-try-again'));
         return;
       }
-      setInvite({...created, png});
+      setInvite({ ...created, png });
       setAcknowledgedSas(null);
       setNowMs(Date.now());
     } catch (caught) {
@@ -671,9 +653,8 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
         visible={visible}
         onRequestClose={close}
         title={t('pages-devices:index.this-devices-qr-code')}
-        description={t(
-          'pages-devices:index.open-necto-on-another-device-tap-scan-in-the-top-right-and-scan',
-        )}>
+        description={t('pages-devices:index.open-necto-on-another-device-tap-scan-in-the-top-right-and-scan')}
+      >
         {error ? <Alert message={error} /> : null}
         <View style={styles.qrStage} testID="local-qr-stage">
           {busy || !invite ? (
@@ -687,12 +668,12 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
               {invite.png && !expired ? (
                 <Image
                   accessibilityLabel={t('pages-devices:index.this-devices-pairing-qr-code')}
-                  source={{uri: `data:image/png;base64,${invite.png}`}}
+                  source={{ uri: `data:image/png;base64,${invite.png}` }}
                   style={styles.inviteQr}
                 />
               ) : null}
               <View style={styles.inviteMetaRow}>
-                <Text style={[styles.inviteMeta, expired && {color: C.danger}]}>
+                <Text style={[styles.inviteMeta, expired && { color: C.danger }]}>
                   {expired
                     ? t('common:expired-generate-a-new-one')
                     : t('common:expires-in', {
@@ -704,29 +685,23 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
               {sas ? (
                 <View style={styles.pendingRow}>
                   <Text style={styles.pendingText}>
-                    {t(
-                      'common:new-device-is-pairing-check-the-6-digit-verification-code',
-                      {0: candidateName},
-                    )}
+                    {t('common:new-device-is-pairing-check-the-6-digit-verification-code', { 0: candidateName })}
                   </Text>
                   {sasAcknowledged ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t('common:view-verification-code')}
                       onPress={() => setAcknowledgedSas(null)}
-                      hitSlop={8}>
-                      <Text style={styles.reviewLink}>
-                        {t('common:view-verification-code')}
-                      </Text>
+                      hitSlop={8}
+                    >
+                      <Text style={styles.reviewLink}>{t('common:view-verification-code')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
               ) : (
-                <Text style={[styles.inviteHint, expired && {color: C.danger}]}>
+                <Text style={[styles.inviteHint, expired && { color: C.danger }]}>
                   {expired
-                    ? t(
-                        'pages-devices:index.this-devices-qr-code-has-expired-generate-a-new-one',
-                      )
+                    ? t('pages-devices:index.this-devices-qr-code-has-expired-generate-a-new-one')
                     : t('pages-devices:index.waiting-for-another-device-to-scan')}
                 </Text>
               )}
@@ -746,13 +721,7 @@ function LocalQrPairing({snapshot}: {snapshot: RuntimeSnapshot}) {
           block
           style={styles.fullButton}
         />
-        <Button
-          label={t('common:close')}
-          onPress={close}
-          disabled={busy}
-          block
-          style={styles.fullButton}
-        />
+        <Button label={t('common:close')} onPress={close} disabled={busy} block style={styles.fullButton} />
       </Dialog>
       <SasDialog
         mode="invite"

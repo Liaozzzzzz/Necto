@@ -1,12 +1,12 @@
 import React from 'react';
-import {Text, View} from 'react-native';
-import {shortId} from '@/utils';
-import {Button} from '../button';
-import {Dialog} from '../dialog';
+import { Text, View } from 'react-native';
+import { shortId } from '@/utils';
+import { Button } from '../button';
+import { Dialog } from '../dialog';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 /**
  * A LAN device asked to pair over the local network. No invitation (and so no
@@ -18,16 +18,14 @@ export function PairRequestDialog({
   onAccept,
   onReject,
 }: {
-  request: {deviceId: string; deviceName: string} | null;
+  request: { deviceId: string; deviceName: string } | null;
   busy?: boolean;
   onAccept: () => void;
   onReject: () => void;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   if (!request) return null;
-  const name =
-    request.deviceName.trim() ||
-    t('common:device', {0: shortId(request.deviceId)});
+  const name = request.deviceName.trim() || t('common:device', { 0: shortId(request.deviceId) });
   return (
     <Dialog
       visible
@@ -35,18 +33,14 @@ export function PairRequestDialog({
         if (!busy) onReject();
       }}
       eyebrow={t('components:pair-request-dialog.index.pairing-lan-pairing')}
-      title={t(
-        'components:pair-request-dialog.index.allow-this-device-to-pair-2',
-      )}
+      title={t('components:pair-request-dialog.index.allow-this-device-to-pair-2')}
       description={t(
         'components:pair-request-dialog.index.its-requesting-to-join-your-device-network-over-lan-allow-it-onl',
       )}
       actions={
         <>
           <Button
-            accessibilityLabel={t(
-              'components:pair-request-dialog.index.decline-pairing-request',
-            )}
+            accessibilityLabel={t('components:pair-request-dialog.index.decline-pairing-request')}
             label={t('components:pair-request-dialog.index.decline')}
             disabled={busy}
             onPress={onReject}
@@ -54,9 +48,7 @@ export function PairRequestDialog({
           />
           <Button
             color="primary"
-            accessibilityLabel={t(
-              'components:pair-request-dialog.index.allow-this-device-to-pair',
-            )}
+            accessibilityLabel={t('components:pair-request-dialog.index.allow-this-device-to-pair')}
             label={t('components:pair-request-dialog.index.allow-pairing')}
             disabled={busy}
             loading={busy}
@@ -65,7 +57,8 @@ export function PairRequestDialog({
             style={styles.action}
           />
         </>
-      }>
+      }
+    >
       <View style={styles.deviceBox}>
         <Text style={styles.deviceName}>{name}</Text>
         <Text style={styles.deviceId} selectable>

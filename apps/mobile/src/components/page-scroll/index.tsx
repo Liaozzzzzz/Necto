@@ -1,4 +1,4 @@
-import React, {type PropsWithChildren, type ReactNode} from 'react';
+import React, { type PropsWithChildren, type ReactNode } from 'react';
 import {
   Animated,
   View,
@@ -6,12 +6,10 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import styles, {PAGE_HEADER_TOP_PADDING} from './styles';
+import styles, { PAGE_HEADER_TOP_PADDING } from './styles';
 
 export const PageHeaderCollapsedContext = React.createContext(false);
-export const PageHeaderTitleLayoutContext = React.createContext<
-  ((top: number) => void) | null
->(null);
+export const PageHeaderTitleLayoutContext = React.createContext<((top: number) => void) | null>(null);
 const MIN_COLLAPSE_DISTANCE = 64;
 const DEFAULT_TITLE_ALIGNMENT = 0.42;
 const HEADER_FADE_STEPS = [1, 0.8, 0.6, 0.4, 0.2];
@@ -45,15 +43,14 @@ export function PageScroll({
   footer?: ReactNode;
 }>) {
   const [headerCollapsed, setHeaderCollapsed] = React.useState(false);
-  const [headerSizes, setHeaderSizes] = React.useState<
-    Record<HeaderVariant, number>
-  >({
+  const [headerSizes, setHeaderSizes] = React.useState<Record<HeaderVariant, number>>({
     expanded: 0,
     compact: 0,
   });
-  const [titleTops, setTitleTops] = React.useState<
-    Record<HeaderVariant, number | null>
-  >({expanded: null, compact: null});
+  const [titleTops, setTitleTops] = React.useState<Record<HeaderVariant, number | null>>({
+    expanded: null,
+    compact: null,
+  });
   const collapsedRef = React.useRef(false);
   const scrollOffset = React.useRef(new Animated.Value(0)).current;
   const stateEnterRef = React.useRef(0.5);
@@ -61,9 +58,7 @@ export function PageScroll({
   const stickyHeader = header ? [0] : undefined;
   const collapsible = Boolean(header) && collapseHeader;
   const headerMeasured = headerSizes.expanded > 0 && headerSizes.compact > 0;
-  const collapseRange = headerMeasured
-    ? Math.max(0, headerSizes.expanded - headerSizes.compact)
-    : 0;
+  const collapseRange = headerMeasured ? Math.max(0, headerSizes.expanded - headerSizes.compact) : 0;
   // Collapse over roughly one expanded header's worth of scrolling (with a
   // floor for very compact headings), so a fling and a drag both collapse
   // gradually instead of toggling at a threshold.
@@ -73,11 +68,7 @@ export function PageScroll({
   const collapseDistanceRef = React.useRef(collapseDistance);
   collapseDistanceRef.current = collapseDistance;
   const titleAlignment = React.useMemo(() => {
-    if (
-      collapseRange <= 0 ||
-      titleTops.expanded === null ||
-      titleTops.compact === null
-    ) {
+    if (collapseRange <= 0 || titleTops.expanded === null || titleTops.compact === null) {
       return DEFAULT_TITLE_ALIGNMENT;
     }
     const alignment = (titleTops.expanded - titleTops.compact) / collapseRange;
@@ -92,14 +83,9 @@ export function PageScroll({
         return;
       }
       const offsetY = event.nativeEvent.contentOffset.y;
-      const progress = Math.min(
-        1,
-        Math.max(0, offsetY / collapseDistanceRef.current),
-      );
+      const progress = Math.min(1, Math.max(0, offsetY / collapseDistanceRef.current));
       const current = collapsedRef.current;
-      const next = current
-        ? progress > stateExitRef.current
-        : progress > stateEnterRef.current;
+      const next = current ? progress > stateExitRef.current : progress > stateEnterRef.current;
       if (next === current) {
         return;
       }
@@ -111,38 +97,25 @@ export function PageScroll({
 
   const onScroll = React.useMemo(
     () =>
-      Animated.event([{nativeEvent: {contentOffset: {y: scrollOffset}}}], {
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollOffset } } }], {
         useNativeDriver: true,
         listener: handleScroll,
       }),
     [handleScroll, scrollOffset],
   );
 
-  const reportTitleTop = React.useCallback(
-    (variant: HeaderVariant, top: number) => {
-      setTitleTops(previous => {
-        const previousTop = previous[variant];
-        return previousTop !== null && Math.abs(previousTop - top) < 0.5
-          ? previous
-          : {...previous, [variant]: top};
-      });
-    },
-    [],
-  );
-  const reportExpandedTitleTop = React.useCallback(
-    (top: number) => reportTitleTop('expanded', top),
-    [reportTitleTop],
-  );
-  const reportCompactTitleTop = React.useCallback(
-    (top: number) => reportTitleTop('compact', top),
-    [reportTitleTop],
-  );
+  const reportTitleTop = React.useCallback((variant: HeaderVariant, top: number) => {
+    setTitleTops((previous) => {
+      const previousTop = previous[variant];
+      return previousTop !== null && Math.abs(previousTop - top) < 0.5 ? previous : { ...previous, [variant]: top };
+    });
+  }, []);
+  const reportExpandedTitleTop = React.useCallback((top: number) => reportTitleTop('expanded', top), [reportTitleTop]);
+  const reportCompactTitleTop = React.useCallback((top: number) => reportTitleTop('compact', top), [reportTitleTop]);
 
   const reportHeaderHeight = (variant: HeaderVariant, height: number) => {
-    setHeaderSizes(previous =>
-      Math.abs(previous[variant] - height) < 0.5
-        ? previous
-        : {...previous, [variant]: height},
+    setHeaderSizes((previous) =>
+      Math.abs(previous[variant] - height) < 0.5 ? previous : { ...previous, [variant]: height },
     );
   };
 
@@ -210,17 +183,14 @@ export function PageScroll({
       style={[
         headerMeasured ? styles.headerMeasure : null,
         styles.headerSurface,
-        {transform: [{translateY: collapseShift}]},
+        { transform: [{ translateY: collapseShift }] },
       ]}
       onLayout={handleExpandedLayout}
       pointerEvents={headerCollapsed ? 'none' : 'auto'}
       accessibilityElementsHidden={headerCollapsed}
-      importantForAccessibility={
-        headerCollapsed ? 'no-hide-descendants' : 'auto'
-      }>
-      <Animated.View
-        testID="page-header-expanded-content"
-        style={{opacity: expandedOpacity}}>
+      importantForAccessibility={headerCollapsed ? 'no-hide-descendants' : 'auto'}
+    >
+      <Animated.View testID="page-header-expanded-content" style={{ opacity: expandedOpacity }}>
         {expandedHeader}
       </Animated.View>
     </Animated.View>
@@ -230,11 +200,10 @@ export function PageScroll({
     <View
       testID="page-header-frame"
       pointerEvents="box-none"
-      style={headerHeight !== undefined ? {height: headerHeight} : null}>
+      style={headerHeight !== undefined ? { height: headerHeight } : null}
+    >
       {headerMeasured ? (
-        <View
-          pointerEvents="box-none"
-          style={[styles.headerClip, {height: headerSizes.expanded}]}>
+        <View pointerEvents="box-none" style={[styles.headerClip, { height: headerSizes.expanded }]}>
           {expandedLayer}
         </View>
       ) : (
@@ -242,29 +211,22 @@ export function PageScroll({
       )}
       <Animated.View
         testID="page-header-compact"
-        style={[styles.headerMeasure, {opacity: compactOpacity}]}
+        style={[styles.headerMeasure, { opacity: compactOpacity }]}
         onLayout={handleCompactLayout}
         pointerEvents={headerCollapsed ? 'auto' : 'none'}
         accessibilityElementsHidden={!headerCollapsed}
-        importantForAccessibility={
-          !headerCollapsed ? 'no-hide-descendants' : 'auto'
-        }>
+        importantForAccessibility={!headerCollapsed ? 'no-hide-descendants' : 'auto'}
+      >
         {compactHeader}
       </Animated.View>
       {headerMeasured ? (
         <Animated.View
           testID="page-header-fade"
           pointerEvents="none"
-          style={[
-            styles.headerFade,
-            {top: headerSizes.compact, opacity: compactOpacity},
-          ]}>
+          style={[styles.headerFade, { top: headerSizes.compact, opacity: compactOpacity }]}
+        >
           {HEADER_FADE_STEPS.map((step, index) => (
-            <View
-              key={index}
-              pointerEvents="none"
-              style={[styles.headerFadeStep, {opacity: step}]}
-            />
+            <View key={index} pointerEvents="none" style={[styles.headerFadeStep, { opacity: step }]} />
           ))}
         </Animated.View>
       ) : null}
@@ -277,23 +239,19 @@ export function PageScroll({
     <View style={styles.screen}>
       <Animated.ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[
-          styles.content,
-          header ? styles.contentWithHeader : null,
-        ]}
+        contentContainerStyle={[styles.content, header ? styles.contentWithHeader : null]}
         stickyHeaderIndices={stickyHeader}
         scrollEventThrottle={16}
         onScroll={onScroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+      >
         {header ? (
           <View
             pointerEvents={collapsible ? 'box-none' : 'auto'}
-            style={[
-              styles.stickyHeader,
-              collapsible ? null : styles.stickyHeaderSolid,
-            ]}>
+            style={[styles.stickyHeader, collapsible ? null : styles.stickyHeaderSolid]}
+          >
             {collapsible && headerMeasured ? (
               <Animated.View
                 testID="page-header-bleed"
@@ -302,7 +260,7 @@ export function PageScroll({
                   styles.headerBleed,
                   {
                     height: PAGE_HEADER_TOP_PADDING + headerSizes.expanded,
-                    transform: [{translateY: collapseShift}],
+                    transform: [{ translateY: collapseShift }],
                   },
                 ]}
               />
@@ -311,9 +269,7 @@ export function PageScroll({
             {animatedHeader}
           </View>
         ) : null}
-        <Animated.View
-          testID="page-scroll-body"
-          style={{transform: [{translateY: collapseShift}]}}>
+        <Animated.View testID="page-scroll-body" style={{ transform: [{ translateY: collapseShift }] }}>
           {children}
         </Animated.View>
       </Animated.ScrollView>

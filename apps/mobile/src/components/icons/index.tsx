@@ -1,7 +1,7 @@
 import React from 'react';
-import {Circle, Path, Rect, Svg} from 'react-native-svg';
-import {type StyleProp, type ViewStyle} from 'react-native';
-import {C} from '@/constants/theme';
+import { Circle, Path, Rect, Svg } from 'react-native-svg';
+import { type StyleProp, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
 
 /**
  * Every icon in the app is defined here. All glyphs use the same 24px SVG
@@ -51,11 +51,7 @@ export const ICON_NAMES = [
 
 export type IconName = (typeof ICON_NAMES)[number];
 
-function iconContent(
-  name: IconName,
-  color: string,
-  active: boolean,
-): React.ReactNode {
+function iconContent(name: IconName, color: string, active: boolean): React.ReactNode {
   const filled = active ? color : 'none';
 
   switch (name) {
@@ -129,14 +125,7 @@ function iconContent(
     case 'device-unknown':
       return (
         <>
-          <Rect
-            x="5"
-            y="5"
-            width="14"
-            height="14"
-            rx="4"
-            strokeDasharray="2.5 2.5"
-          />
+          <Rect x="5" y="5" width="14" height="14" rx="4" strokeDasharray="2.5 2.5" />
           <Path d="M9.5 12h5M12 9.5v5" />
         </>
       );
@@ -153,14 +142,7 @@ function iconContent(
       return (
         <>
           <Rect x="5" y="3" width="12" height="16" rx="2.5" />
-          <Rect
-            x="9"
-            y="7"
-            width="11"
-            height="14"
-            rx="2.5"
-            fill={active ? color : C.card}
-          />
+          <Rect x="9" y="7" width="11" height="14" rx="2.5" fill={active ? color : C.card} />
           <Path d="M13 12h4M13 16h4" stroke={active ? C.card : color} />
         </>
       );
@@ -199,9 +181,7 @@ function iconContent(
         </>
       );
     case 'color':
-      return (
-        <Path d="M12 3.5s5.5 6 5.5 10a5.5 5.5 0 11-11 0c0-4 5.5-10 5.5-10z" />
-      );
+      return <Path d="M12 3.5s5.5 6 5.5 10a5.5 5.5 0 11-11 0c0-4 5.5-10 5.5-10z" />;
     case 'file':
       return (
         <>
@@ -228,9 +208,7 @@ function iconContent(
     case 'delete':
       return <Path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5" />;
     case 'sync':
-      return (
-        <Path d="M20 11a8 8 0 00-14.9-4M4 4v4h4M4 13a8 8 0 0014.9 4M20 20v-4h-4" />
-      );
+      return <Path d="M20 11a8 8 0 00-14.9-4M4 4v4h4M4 13a8 8 0 0014.9 4M20 20v-4h-4" />;
     case 'battery':
       return (
         <>
@@ -322,7 +300,7 @@ export function Icon({
   return (
     <Svg
       testID={testID}
-      style={[{width: size, height: size}, style]}
+      style={[{ width: size, height: size }, style]}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -333,7 +311,8 @@ export function Icon({
       strokeLinejoin="round"
       accessible={false}
       accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants">
+      importantForAccessibility="no-hide-descendants"
+    >
       {iconContent(name, color, active)}
     </Svg>
   );

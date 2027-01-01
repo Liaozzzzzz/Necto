@@ -1,12 +1,8 @@
-export {ToastProvider, useToast} from './toast';
-export {ClipboardSyncDialog} from './clipboard-sync-dialog';
-export {SasDialog} from './sas-dialog';
-export {PairRequestDialog} from './pair-request-dialog';
-export {
-  IncomingFileProgressBanner,
-  ShareProgressBanner,
-  TransferProgressStrip,
-} from './share-progress-banner';
+export { ToastProvider, useToast } from './toast';
+export { ClipboardSyncDialog } from './clipboard-sync-dialog';
+export { SasDialog } from './sas-dialog';
+export { PairRequestDialog } from './pair-request-dialog';
+export { IncomingFileProgressBanner, ShareProgressBanner, TransferProgressStrip } from './share-progress-banner';
 export {
   Button,
   type ButtonColor,
@@ -15,31 +11,21 @@ export {
   type ButtonShape,
   type ButtonSize,
 } from './button';
-export {Checkbox} from './checkbox';
-export {ConfirmDialog} from './confirm-dialog';
-export {Dialog} from './dialog';
-export {DirectionTag} from './direction-tag';
-export {Empty} from './empty';
-export {Alert} from './alert';
-export {
-  Icon,
-  ICON_NAMES,
-  deviceIconName,
-  type IconName,
-} from './icons';
-export {List, ListItem, type ListItemProps, type ListProps} from './list';
-export {InputNumber} from './input-number';
-export {PageHeader} from './page-header';
-export {PageScroll} from './page-scroll';
-export {Card} from './card';
-export {Select, type SelectOption} from './select';
-export {StatusBadge} from './status-badge';
-export {Switch} from './switch';
-export {Tag, type TagSize, type TagTone, type TagVariant} from './tag';
-export {
-  SwipeActionRow,
-  SWIPE_ACTION_WIDTH,
-  type SwipeAction,
-  type SwipeActionTone,
-} from './swipe-action-row';
-export {Input} from './input';
+export { Checkbox } from './checkbox';
+export { ConfirmDialog } from './confirm-dialog';
+export { Dialog } from './dialog';
+export { DirectionTag } from './direction-tag';
+export { Empty } from './empty';
+export { Alert } from './alert';
+export { Icon, ICON_NAMES, deviceIconName, type IconName } from './icons';
+export { List, ListItem, type ListItemProps, type ListProps } from './list';
+export { InputNumber } from './input-number';
+export { PageHeader } from './page-header';
+export { PageScroll } from './page-scroll';
+export { Card } from './card';
+export { Select, type SelectOption } from './select';
+export { StatusBadge } from './status-badge';
+export { Switch } from './switch';
+export { Tag, type TagSize, type TagTone, type TagVariant } from './tag';
+export { SwipeActionRow, SWIPE_ACTION_WIDTH, type SwipeAction, type SwipeActionTone } from './swipe-action-row';
+export { Input } from './input';

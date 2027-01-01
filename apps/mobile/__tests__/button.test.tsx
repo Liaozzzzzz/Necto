@@ -1,17 +1,12 @@
 import React from 'react';
-import {StyleSheet, Text} from 'react-native';
-import ReactTestRenderer, {act} from 'react-test-renderer';
-import {Button} from '@/components';
-import {C} from '@/constants/theme';
+import { StyleSheet, Text } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { Button } from '@/components';
+import { C } from '@/constants/theme';
 
-function buttonNode(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function buttonNode(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
-      node.props.accessibilityRole === 'button' &&
-      node.props.accessibilityLabel === label,
+    (node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel === label,
   )[0];
 }
 
@@ -37,9 +32,7 @@ test('loading disables Button and exposes busy state', () => {
   });
   button.props.onPress();
   expect(onPress).not.toHaveBeenCalled();
-  expect(
-    renderer.root.findAll(node => node.props.testID === 'loading-icon'),
-  ).not.toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'loading-icon')).not.toHaveLength(0);
 });
 
 test('a Button can debounce repeated presses', () => {
@@ -47,9 +40,7 @@ test('a Button can debounce repeated presses', () => {
   const onPress = jest.fn();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   act(() => {
-    renderer = ReactTestRenderer.create(
-      <Button label="保存" debounceMs={300} onPress={onPress} />,
-    );
+    renderer = ReactTestRenderer.create(<Button label="保存" debounceMs={300} onPress={onPress} />);
   });
   if (!renderer) throw new Error('renderer was not created');
   const button = buttonNode(renderer, '保存');
@@ -68,19 +59,14 @@ test('an async Button press owns its loading state until it settles', async () =
   let finish: (() => void) | undefined;
   const onPress = jest.fn(
     () =>
-      new Promise<void>(resolve => {
+      new Promise<void>((resolve) => {
         finish = resolve;
       }),
   );
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <Button
-        label="保存"
-        accessibilityLabel="保存"
-        loading="auto"
-        onPress={onPress}
-      />,
+      <Button label="保存" accessibilityLabel="保存" loading="auto" onPress={onPress} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -110,13 +96,10 @@ test('an async Button press owns its loading state until it settles', async () =
 test('Button exposes pressed and hover styling hooks', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Button label="保存" accessibilityLabel="保存" onPress={jest.fn()} />,
-    );
+    renderer = ReactTestRenderer.create(<Button label="保存" accessibilityLabel="保存" onPress={jest.fn()} />);
   });
   if (!renderer) throw new Error('renderer was not created');
-  const styleFor = (pressed = false) =>
-    StyleSheet.flatten(buttonNode(renderer!, '保存').props.style({pressed}));
+  const styleFor = (pressed = false) => StyleSheet.flatten(buttonNode(renderer!, '保存').props.style({ pressed }));
   const before = styleFor();
   expect(before.backgroundColor).toBe(C.card);
 
@@ -136,20 +119,12 @@ test('Button supports Ant-style color, fill, size, shape and block options', asy
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <Button
-        label="删除"
-        color="danger"
-        fill="outline"
-        size="large"
-        shape="rounded"
-        block
-        onPress={jest.fn()}
-      />,
+      <Button label="删除" color="danger" fill="outline" size="large" shape="rounded" block onPress={jest.fn()} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
   const button = buttonNode(renderer, '删除');
-  const style = StyleSheet.flatten(button.props.style({pressed: false}));
+  const style = StyleSheet.flatten(button.props.style({ pressed: false }));
   expect(style).toMatchObject({
     backgroundColor: 'transparent',
     borderColor: C.danger,
@@ -159,9 +134,7 @@ test('Button supports Ant-style color, fill, size, shape and block options', asy
     alignSelf: 'stretch',
     width: '100%',
   });
-  const textStyle = StyleSheet.flatten(
-    button.findAllByType(Text)[0].props.style,
-  );
+  const textStyle = StyleSheet.flatten(button.findAllByType(Text)[0].props.style);
   expect(textStyle).toMatchObject({
     color: C.danger,
     fontSize: 14,
@@ -170,45 +143,24 @@ test('Button supports Ant-style color, fill, size, shape and block options', asy
 
   await act(async () => {
     renderer?.update(
-      <Button
-        label="删除"
-        color="primary"
-        fill="solid"
-        size="small"
-        shape="rectangular"
-        onPress={jest.fn()}
-      />,
+      <Button label="删除" color="primary" fill="solid" size="small" shape="rectangular" onPress={jest.fn()} />,
     );
   });
-  const solid = StyleSheet.flatten(
-    buttonNode(renderer, '删除').props.style({pressed: false}),
-  );
+  const solid = StyleSheet.flatten(buttonNode(renderer, '删除').props.style({ pressed: false }));
   expect(solid).toMatchObject({
     backgroundColor: C.accent,
     borderColor: C.accent,
     borderRadius: 0,
     minHeight: 32,
   });
-  expect(
-    StyleSheet.flatten(
-      buttonNode(renderer, '删除').findAllByType(Text)[0].props.style,
-    ),
-  ).toMatchObject({color: C.white});
+  expect(StyleSheet.flatten(buttonNode(renderer, '删除').findAllByType(Text)[0].props.style)).toMatchObject({
+    color: C.white,
+  });
 
   await act(async () => {
-    renderer?.update(
-      <Button
-        label="删除"
-        color="primary"
-        fill="none"
-        size="mini"
-        onPress={jest.fn()}
-      />,
-    );
+    renderer?.update(<Button label="删除" color="primary" fill="none" size="mini" onPress={jest.fn()} />);
   });
-  const textOnly = StyleSheet.flatten(
-    buttonNode(renderer, '删除').props.style({pressed: false}),
-  );
+  const textOnly = StyleSheet.flatten(buttonNode(renderer, '删除').props.style({ pressed: false }));
   expect(textOnly).toMatchObject({
     backgroundColor: 'transparent',
     borderWidth: 0,
@@ -220,9 +172,7 @@ test('Button supports iconOnly with an accessible name and square hit area', asy
   const onPress = jest.fn();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Button iconOnly label="返回" icon={<Text>‹</Text>} onPress={onPress} />,
-    );
+    renderer = ReactTestRenderer.create(<Button iconOnly label="返回" icon={<Text>‹</Text>} onPress={onPress} />);
   });
   if (!renderer) throw new Error('renderer was not created');
   const button = buttonNode(renderer, '返回');
@@ -230,9 +180,7 @@ test('Button supports iconOnly with an accessible name and square hit area', asy
     disabled: false,
     busy: false,
   });
-  expect(
-    StyleSheet.flatten(button.props.style({pressed: false})),
-  ).toMatchObject({
+  expect(StyleSheet.flatten(button.props.style({ pressed: false }))).toMatchObject({
     width: 36,
     height: 36,
     minHeight: 36,
@@ -240,9 +188,7 @@ test('Button supports iconOnly with an accessible name and square hit area', asy
     paddingVertical: 0,
     borderRadius: 999,
   });
-  expect(button.findAllByType(Text).map(node => node.props.children)).toEqual([
-    '‹',
-  ]);
+  expect(button.findAllByType(Text).map((node) => node.props.children)).toEqual(['‹']);
   button.props.onPress();
   expect(onPress).toHaveBeenCalledTimes(1);
 });
@@ -252,13 +198,7 @@ test('iconOnly Button keeps its loading and disabled semantics', () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   act(() => {
     renderer = ReactTestRenderer.create(
-      <Button
-        iconOnly
-        label="返回"
-        icon={<Text>‹</Text>}
-        loading
-        onPress={onPress}
-      />,
+      <Button iconOnly label="返回" icon={<Text>‹</Text>} loading onPress={onPress} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');

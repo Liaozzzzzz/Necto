@@ -1,20 +1,13 @@
-import {useAppPreferences} from '@/preferences';
-import React, {useState} from 'react';
-import {Text, View} from 'react-native';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {
-  useToast,
-  Button,
-  PageHeader,
-  PageScroll,
-  Card,
-  Input,
-} from '@/components';
-import {nectoNative} from '@/services/native';
-import {C} from '@/constants/theme';
-import {errorText} from '@/utils';
-import {ui} from '@/styles/common.styles';
+import { useAppPreferences } from '@/preferences';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { useToast, Button, PageHeader, PageScroll, Card, Input } from '@/components';
+import { nectoNative } from '@/services/native';
+import { C } from '@/constants/theme';
+import { errorText } from '@/utils';
+import { ui } from '@/styles/common.styles';
 import styles from './styles';
 
 import '@/i18n';
@@ -33,11 +26,10 @@ export function SendPage({
 }) {
   const { t } = useTranslation();
   useAppPreferences();
-  const {showToast} = useToast();
+  const { showToast } = useToast();
   const [sending, setSending] = useState(false);
   const hasTarget = snapshot.paired && !snapshot.revoked;
-  const canSend =
-    hasTarget && snapshot.phase !== 'paused' && snapshot.phase !== 'loading';
+  const canSend = hasTarget && snapshot.phase !== 'paused' && snapshot.phase !== 'loading';
 
   const send = async () => {
     if (!draft.trim() || sending || !canSend) return;
@@ -53,12 +45,12 @@ export function SendPage({
         via === 'hub'
           ? t('pages-send:index.sent-to-other-devices')
           : via === 'lan'
-          ? t('pages-send:index.sent-over-lan')
-          : via === 'relay'
-          ? t('pages-send:index.sent-over-the-fallback-route')
-          : via === 'queued'
-          ? t('pages-send:index.saved-to-this-devices-history-and-queued-to-send')
-          : t('pages-send:index.sent-via-direct-connection'),
+            ? t('pages-send:index.sent-over-lan')
+            : via === 'relay'
+              ? t('pages-send:index.sent-over-the-fallback-route')
+              : via === 'queued'
+                ? t('pages-send:index.saved-to-this-devices-history-and-queued-to-send')
+                : t('pages-send:index.sent-via-direct-connection'),
       );
     } catch (caught) {
       showToast(errorText(caught), 'danger');
@@ -97,12 +89,14 @@ export function SendPage({
           onBack={onBack}
           backLabel={t('common:back-to-content')}
         />
-      }>
+      }
+    >
       <Card>
         <Text style={ui.eyebrow}>{t('pages-send:index.text-send-text')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-send:index.send-text')}</Text>
         <Text style={ui.body}>
-          {t('pages-send:index.sent-as-soon-as-you-type-it-sent-items-will-appear-in-clipboard')}</Text>
+          {t('pages-send:index.sent-as-soon-as-you-type-it-sent-items-will-appear-in-clipboard')}
+        </Text>
         <Input
           accessibilityLabel={t('pages-send:index.text-to-send')}
           style={styles.composer}
@@ -112,8 +106,8 @@ export function SendPage({
             !hasTarget
               ? t('pages-send:index.no-devices-can-receive-content-yet-connect-one-from-the-devices')
               : snapshot.phase === 'paused'
-              ? t('pages-send:index.sync-paused-resume-to-send')
-              : t('pages-send:index.enter-text-to-send')
+                ? t('pages-send:index.sync-paused-resume-to-send')
+                : t('pages-send:index.enter-text-to-send')
           }
           placeholderTextColor={C.faint}
           multiline
@@ -128,11 +122,7 @@ export function SendPage({
             style={styles.flexButton}
           />
           <Button
-            label={
-              sending
-                ? t('pages-send:index.sending')
-                : t('common:send')
-            }
+            label={sending ? t('pages-send:index.sending') : t('common:send')}
             color="primary"
             disabled={!canSend || !draft.trim() || sending}
             onPress={() => void send()}
@@ -145,9 +135,11 @@ export function SendPage({
         <Text style={ui.eyebrow}>{t('common:files-files')}</Text>
         <Text style={ui.sectionTitle}>{t('pages-send:index.send-files-from-the-share-menu')}</Text>
         <Text style={ui.body}>
-          {t('pages-send:index.tap-share-in-photos-files-or-another-app-and-choose-necto-to-sen')}</Text>
+          {t('pages-send:index.tap-share-in-photos-files-or-another-app-and-choose-necto-to-sen')}
+        </Text>
         <Text style={ui.footnote}>
-          {t('pages-send:index.files-are-sent-over-the-encrypted-file-channel-and-added-to-file')}</Text>
+          {t('pages-send:index.files-are-sent-over-the-encrypted-file-channel-and-added-to-file')}
+        </Text>
       </Card>
     </PageScroll>
   );

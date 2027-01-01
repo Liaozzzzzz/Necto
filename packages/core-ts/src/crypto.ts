@@ -1,7 +1,7 @@
-import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
-import { expand } from "@noble/hashes/hkdf.js";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { blake3Parts, cid, chunkId } from "./ids";
+import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { expand } from '@noble/hashes/hkdf.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { blake3Parts, cid, chunkId } from './ids';
 
 const encoder = new TextEncoder();
 
@@ -10,29 +10,29 @@ export const NONCE_SIZE = 24;
 export const TAG_SIZE = 16;
 
 export function hkdfExpand(prk: Uint8Array, info: Uint8Array, length = KEY_SIZE): Uint8Array {
-  if (prk.length !== KEY_SIZE) throw new Error("hkdfExpand: PRK must be 32 bytes");
+  if (prk.length !== KEY_SIZE) throw new Error('hkdfExpand: PRK must be 32 bytes');
   return expand(sha256, prk, info, length);
 }
 
 export function deriveEnvKey(groupKey: Uint8Array): Uint8Array {
-  return hkdfExpand(groupKey, encoder.encode("necto/1/env"));
+  return hkdfExpand(groupKey, encoder.encode('necto/1/env'));
 }
 export function deriveManifestKey(groupKey: Uint8Array): Uint8Array {
-  return hkdfExpand(groupKey, encoder.encode("necto/1/manifest"));
+  return hkdfExpand(groupKey, encoder.encode('necto/1/manifest'));
 }
 export function deriveMetaKey(groupKey: Uint8Array): Uint8Array {
-  return hkdfExpand(groupKey, encoder.encode("necto/1/meta"));
+  return hkdfExpand(groupKey, encoder.encode('necto/1/meta'));
 }
 export function deriveChunkKey(fileKey: Uint8Array, cidBytes: Uint8Array): Uint8Array {
-  if (cidBytes.length !== 32) throw new Error("deriveChunkKey: cid must be 32 bytes");
-  return hkdfExpand(fileKey, new Uint8Array([...encoder.encode("necto/2/chunk"), ...cidBytes]));
+  if (cidBytes.length !== 32) throw new Error('deriveChunkKey: cid must be 32 bytes');
+  return hkdfExpand(fileKey, new Uint8Array([...encoder.encode('necto/2/chunk'), ...cidBytes]));
 }
 
 /** SAS = (BE32(BLAKE3("necto/1/sas" || transcript)[0..4]) % 1_000_000), zero-padded. */
 export function sas(transcript: Uint8Array): string {
-  const digest = blake3Parts(encoder.encode("necto/1/sas"), transcript);
+  const digest = blake3Parts(encoder.encode('necto/1/sas'), transcript);
   const value = new DataView(digest.buffer, digest.byteOffset, 4).getUint32(0, false);
-  return String(value % 1_000_000).padStart(6, "0");
+  return String(value % 1_000_000).padStart(6, '0');
 }
 
 /**
@@ -46,8 +46,8 @@ export function chunkAad(
   offset: number | bigint,
   chunkLen: number,
 ): Uint8Array {
-  if (contentId.length !== 32) throw new Error("chunkAad: content_id must be 32 bytes");
-  const domain = encoder.encode("necto/2/chunk-aad");
+  if (contentId.length !== 32) throw new Error('chunkAad: content_id must be 32 bytes');
+  const domain = encoder.encode('necto/2/chunk-aad');
   const out = new Uint8Array(domain.length + 32 + 8 + 8 + 4);
   out.set(domain, 0);
   out.set(contentId, domain.length);
@@ -93,16 +93,21 @@ export function openChunk(
   cidBytes: Uint8Array,
   plainLen: number,
 ): Uint8Array {
-  if (cidBytes.length !== 32) throw new Error("openChunk: cid must be 32 bytes");
-  if (ciphertext.length <= TAG_SIZE || ciphertext.length > (512 << 10) + TAG_SIZE) throw new Error("openChunk: ciphertext length out of range");
-  if (!Number.isInteger(plainLen) || plainLen <= 0 || plainLen > (512 << 10)) throw new Error("openChunk: plainLen out of range");
+  if (cidBytes.length !== 32) throw new Error('openChunk: cid must be 32 bytes');
+  if (ciphertext.length <= TAG_SIZE || ciphertext.length > (512 << 10) + TAG_SIZE)
+    throw new Error('openChunk: ciphertext length out of range');
+  if (!Number.isInteger(plainLen) || plainLen <= 0 || plainLen > 512 << 10)
+    throw new Error('openChunk: plainLen out of range');
   const chunkKey = deriveChunkKey(fileKey, cidBytes);
   const aad = chunkAad(contentId, index, offset, ciphertext.length);
   let plain: Uint8Array;
-  try { plain = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).decrypt(ciphertext); }
-  catch { throw new Error("openChunk: decryption failed"); }
-  if (plain.length !== plainLen) throw new Error("openChunk: plaintext length mismatch");
+  try {
+    plain = xchacha20poly1305(chunkKey, new Uint8Array(NONCE_SIZE), aad).decrypt(ciphertext);
+  } catch {
+    throw new Error('openChunk: decryption failed');
+  }
+  if (plain.length !== plainLen) throw new Error('openChunk: plaintext length mismatch');
   const expected = cid(plain.length, plain);
-  for (let i = 0; i < 32; i++) if (expected[i] !== cidBytes[i]) throw new Error("openChunk: cid mismatch");
+  for (let i = 0; i < 32; i++) if (expected[i] !== cidBytes[i]) throw new Error('openChunk: cid mismatch');
   return plain;
 }

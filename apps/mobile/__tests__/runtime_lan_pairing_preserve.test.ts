@@ -10,11 +10,9 @@ it('adding a local LAN peer keeps the existing server session and phase alive', 
     quicBridge: {},
     requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
-  const {
-    createInvitation, encodeBase64, generateIdentity,
-  } = require('@necto/core-ts');
-  const {toHex} = require('@/services/serialization');
+  const { MobileRuntime } = require('@/services/runtime');
+  const { createInvitation, encodeBase64, generateIdentity } = require('@necto/core-ts');
+  const { toHex } = require('@/services/serialization');
 
   const runtime = new MobileRuntime();
   const internal = runtime as unknown as {
@@ -34,24 +32,29 @@ it('adding a local LAN peer keeps the existing server session and phase alive', 
   const sharedGroupId = encodeBase64(new Uint8Array(16).fill(1));
   const sharedState = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(7)}],
-    seenMessageIds: [], seenEventIds: [], peers: [],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(7) }],
+    seenMessageIds: [],
+    seenEventIds: [],
+    peers: [],
   };
   const liveSession = {
     stop: jest.fn(async () => undefined),
     devices: jest.fn(() => []),
   };
   internal.identity = identity;
-  internal.groups = [{
-    id: sharedGroupId, kind: 'shared',
-    binding: {
-      url: 'wss://nas.example/ws/v1',
-      deviceId: encodeBase64(hub.deviceId),
-      ed25519Public: encodeBase64(hub.ed25519Public),
-      groupId: sharedGroupId,
+  internal.groups = [
+    {
+      id: sharedGroupId,
+      kind: 'shared',
+      binding: {
+        url: 'wss://nas.example/ws/v1',
+        deviceId: encodeBase64(hub.deviceId),
+        ed25519Public: encodeBase64(hub.ed25519Public),
+        groupId: sharedGroupId,
+      },
+      state: sharedState,
     },
-    state: sharedState,
-  }];
+  ];
   internal.primaryGroupId = sharedGroupId;
   internal.phase = 'online';
   internal.error = null;
@@ -68,15 +71,21 @@ it('adding a local LAN peer keeps the existing server session and phase alive', 
 
   const inviter = generateIdentity();
   const groupId = new Uint8Array(16).fill(0x55);
-  const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x66)}];
-  const {invitation, token} = createInvitation({
-    identity: inviter, groupId, keyEntries: keys, epoch: 1,
-    nowMs: Date.now() - 1000, ttlMs: 300_000,
+  const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x66) }];
+  const { invitation, token } = createInvitation({
+    identity: inviter,
+    groupId,
+    keyEntries: keys,
+    epoch: 1,
+    nowMs: Date.now() - 1000,
+    ttlMs: 300_000,
   });
 
-  await expect(runtime.pair(invitation.uri(token, {}), () => true, {
-    allowLocalGroup: true,
-  })).rejects.toThrow('本地网络中没有找到该设备');
+  await expect(
+    runtime.pair(invitation.uri(token, {}), () => true, {
+      allowLocalGroup: true,
+    }),
+  ).rejects.toThrow('本地网络中没有找到该设备');
 
   expect(native.discoverHubQuic).toHaveBeenCalledWith(toHex(inviter.deviceId), 2000);
   expect(internal.stopSession).not.toHaveBeenCalled();

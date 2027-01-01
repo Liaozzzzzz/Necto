@@ -14,17 +14,17 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import {
-	DESKTOP_DIR,
-	IS_WIN,
-	ROOT_DIR,
-	commandExists,
-	die,
-	extractEnvironment,
-	installLdflags,
-	requireRun,
-	run,
-	resolveCommand,
-	say,
+  DESKTOP_DIR,
+  IS_WIN,
+  ROOT_DIR,
+  commandExists,
+  die,
+  extractEnvironment,
+  installLdflags,
+  requireRun,
+  run,
+  resolveCommand,
+  say,
 } from './lib-build.mjs';
 
 function wailsVersionWanted() {
@@ -40,15 +40,15 @@ function wailsVersionOf(bin) {
 }
 
 export function ensureWails() {
-	const want = wailsVersionWanted();
-	const localBin = path.join(ROOT_DIR, '.cache', 'tools', 'bin', IS_WIN ? 'wails.exe' : 'wails');
-	const candidates = [
-		process.env.NECTO_WAILS,
-		fs.existsSync(localBin) ? localBin : '',
-		// Resolve to the real exe: spawning it without a cmd.exe wrapper keeps
-		// first-Ctrl+C teardown of `pnpm dev:desktop` clean on Windows.
-		commandExists('wails') ? resolveCommand(IS_WIN ? 'wails.exe' : 'wails') || resolveCommand('wails') : '',
-	];
+  const want = wailsVersionWanted();
+  const localBin = path.join(ROOT_DIR, '.cache', 'tools', 'bin', IS_WIN ? 'wails.exe' : 'wails');
+  const candidates = [
+    process.env.NECTO_WAILS,
+    fs.existsSync(localBin) ? localBin : '',
+    // Resolve to the real exe: spawning it without a cmd.exe wrapper keeps
+    // first-Ctrl+C teardown of `pnpm dev:desktop` clean on Windows.
+    commandExists('wails') ? resolveCommand(IS_WIN ? 'wails.exe' : 'wails') || resolveCommand('wails') : '',
+  ];
   for (const candidate of candidates) {
     if (candidate && wailsVersionOf(candidate) === want) return candidate;
   }
@@ -61,7 +61,10 @@ export function ensureWails() {
     env: { ...process.env, GOBIN: path.dirname(localBin) },
   });
   if (wailsVersionOf(localBin) !== want) {
-    die('run-wails', `Wails CLI 安装后版本仍不匹配（期望 ${want}）；请手动执行: go install github.com/wailsapp/wails/v2/cmd/wails@${want}`);
+    die(
+      'run-wails',
+      `Wails CLI 安装后版本仍不匹配（期望 ${want}）；请手动执行: go install github.com/wailsapp/wails/v2/cmd/wails@${want}`,
+    );
   }
   return localBin;
 }
@@ -73,7 +76,7 @@ export function runWails(args, opts = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const rawArgs = process.argv.slice(2);
   const subcommand = rawArgs[0];
-  const {env, argv} = extractEnvironment(rawArgs, 'run-wails', subcommand === 'dev' ? 'dev' : 'prod');
+  const { env, argv } = extractEnvironment(rawArgs, 'run-wails', subcommand === 'dev' ? 'dev' : 'prod');
   if ((subcommand === 'dev' || subcommand === 'build') && !argv.includes('-ldflags')) {
     argv.push('-ldflags', installLdflags(env));
   }

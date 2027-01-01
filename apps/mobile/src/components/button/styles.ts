@@ -1,5 +1,5 @@
-import {controlHeight, radius, typeScale} from '@/constants/design';
-import {createThemedStyleSheet} from '@/constants/theme';
+import { controlHeight, radius, typeScale } from '@/constants/design';
+import { createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   button: {
@@ -7,7 +7,7 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  block: {alignSelf: 'stretch', width: '100%'},
+  block: { alignSelf: 'stretch', width: '100%' },
   size_mini: {
     minHeight: controlHeight.mini,
     borderRadius: radius.pill,
@@ -32,8 +32,8 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 13,
     paddingHorizontal: 18,
   },
-  shape_rounded: {borderRadius: radius.pill},
-  shape_rectangular: {borderRadius: 0},
+  shape_rounded: { borderRadius: radius.pill },
+  shape_rectangular: { borderRadius: 0 },
   iconOnly_mini: {
     width: 28,
     height: 28,
@@ -62,9 +62,9 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 0,
     paddingHorizontal: 0,
   },
-  disabled: {opacity: 0.45},
-  pressed: {opacity: 0.75},
-  borderless: {borderWidth: 0},
+  disabled: { opacity: 0.45 },
+  pressed: { opacity: 0.75 },
+  borderless: { borderWidth: 0 },
   buttonText: {
     ...typeScale.body,
     fontWeight: '700',
@@ -82,7 +82,7 @@ const styles = createThemedStyleSheet(() => ({
     fontSize: typeScale.strong.fontSize,
     lineHeight: typeScale.strong.lineHeight,
   },
-  content: {flexDirection: 'row', alignItems: 'center', gap: 4},
+  content: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 }));
 
 export default styles;

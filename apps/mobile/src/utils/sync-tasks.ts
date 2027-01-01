@@ -1,38 +1,19 @@
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {
-  deliveryStateFromReason,
-  toHex,
-  type DeliveryOutcome,
-  type HistoryEntry,
-} from '@/services/serialization';
-import {historySourceName, peerDisplayName} from '@/utils/device-names';
-import {contentCategoryOf, type ContentCategory} from '@/utils/content';
-import type {ProjectedFileTransfer} from '@necto/core-ts';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { deliveryStateFromReason, toHex, type DeliveryOutcome, type HistoryEntry } from '@/services/serialization';
+import { peerDisplayName } from '@/utils/device-names';
+import { contentCategoryOf, type ContentCategory } from '@/utils/content';
+import type { ProjectedFileTransfer } from '@necto/core-ts';
 
 /**
  * Task groups are coarser than the wire statuses: pending tasks with a retry
  * count are waiting for their next scheduled attempt, while pending/sending
  * tasks without that marker are currently being worked on.
  */
-export type SyncTaskBucket =
-  | 'active'
-  | 'retrying'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+export type SyncTaskBucket = 'active' | 'retrying' | 'completed' | 'failed' | 'cancelled';
 
-export const SYNC_TASK_BUCKETS: readonly SyncTaskBucket[] = [
-  'active',
-  'retrying',
-  'completed',
-  'failed',
-  'cancelled',
-];
+export const SYNC_TASK_BUCKETS: readonly SyncTaskBucket[] = ['active', 'retrying', 'completed', 'failed', 'cancelled'];
 
-export const DEFAULT_SYNC_TASK_FILTERS: readonly SyncTaskBucket[] = [
-  'active',
-  'retrying',
-];
+export const DEFAULT_SYNC_TASK_FILTERS: readonly SyncTaskBucket[] = ['active', 'retrying'];
 
 export interface SyncTask {
   key: string;
@@ -93,15 +74,15 @@ function incomingState(state: HistoryEntry['receiveState']): DeliveryOutcome {
 }
 
 function peerName(snapshot: RuntimeSnapshot, peerId: string): string {
-  const device = snapshot.devices.find(
-    candidate => toHex(candidate.deviceId) === peerId,
-  );
+  const device = snapshot.devices.find((candidate) => toHex(candidate.deviceId) === peerId);
   return device ? peerDisplayName(device) : peerId.slice(0, 8);
 }
 
 function fileCategory(item: ProjectedFileTransfer): ContentCategory {
-  if (item.mime?.trim().toLowerCase().startsWith('image/') ||
-      /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(item.name)) {
+  if (
+    item.mime?.trim().toLowerCase().startsWith('image/') ||
+    /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(item.name)
+  ) {
     return 'image';
   }
   return 'file';
@@ -132,7 +113,7 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
             name: item.name,
             state: target.state,
             bucket: bucketFor(target.state, target.retryCount),
-            ...(target.reason ? {reason: target.reason} : {}),
+            ...(target.reason ? { reason: target.reason } : {}),
             peerId: target.peerId,
             peerName: target.peerName || peerName(snapshot, target.peerId),
             retryCount: target.retryCount,
@@ -140,7 +121,7 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
             size: item.size,
             transferredBytes: target.bytesDone,
             updatedAtMs: target.updatedAtMs || item.updatedAtMs,
-            ...(target.nextTryMs > 0 ? {nextAttemptAtMs: target.nextTryMs} : {}),
+            ...(target.nextTryMs > 0 ? { nextAttemptAtMs: target.nextTryMs } : {}),
           });
         }
       } else if (item.deliveryState) {
@@ -153,7 +134,7 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
           name: item.name,
           state: item.deliveryState,
           bucket: bucketFor(item.deliveryState, 0),
-          ...(item.deliveryReason ? {reason: item.deliveryReason} : {}),
+          ...(item.deliveryReason ? { reason: item.deliveryReason } : {}),
           retryCount: 0,
           retryLimit,
           size: item.size,
@@ -172,9 +153,9 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
         name: item.name,
         state,
         bucket: bucketFor(state, 0),
-        ...(item.error || item.receiveReason ? {reason: item.receiveReason ?? item.error} : {}),
-        ...(item.sender ? {peerId: item.sender} : {}),
-        ...(item.senderName ? {peerName: item.senderName} : {}),
+        ...(item.error || item.receiveReason ? { reason: item.receiveReason ?? item.error } : {}),
+        ...(item.sender ? { peerId: item.sender } : {}),
+        ...(item.senderName ? { peerName: item.senderName } : {}),
         retryCount: 0,
         retryLimit,
         size: item.size,
@@ -189,8 +170,7 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
     const records = Object.entries(entry.deliveryPeers ?? {});
     if (records.length > 0) {
       for (const [peerId, record] of records) {
-        const stored = deliveryStateFromReason(record.state, record.reason) ??
-          record.state ?? 'pending';
+        const stored = deliveryStateFromReason(record.state, record.reason) ?? record.state ?? 'pending';
         const retryCount = Math.min(record.retryCount ?? 0, retryLimit);
         const bucket = bucketFor(stored, retryCount);
         tasks.push({
@@ -202,19 +182,17 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
           name: taskName(entry),
           state: stored,
           bucket,
-          ...(record.reason ? {reason: record.reason} : {}),
+          ...(record.reason ? { reason: record.reason } : {}),
           peerId,
           peerName: peerName(snapshot, peerId),
           retryCount,
           retryLimit,
-          ...(entry.size !== undefined ? {size: entry.size} : {}),
+          ...(entry.size !== undefined ? { size: entry.size } : {}),
           updatedAtMs: record.updatedAtMs ?? entry.deliveryUpdatedAtMs ?? entry.atMs,
         });
       }
     } else if (entry.deliveryState) {
-      const state = deliveryStateFromReason(
-        entry.deliveryState, entry.deliveryReason,
-      ) ?? entry.deliveryState;
+      const state = deliveryStateFromReason(entry.deliveryState, entry.deliveryReason) ?? entry.deliveryState;
       tasks.push({
         key: `out:${entry.id}`,
         entryId: entry.id,
@@ -224,10 +202,10 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
         name: taskName(entry),
         state,
         bucket: bucketFor(state, 0),
-        ...(entry.deliveryReason ? {reason: entry.deliveryReason} : {}),
+        ...(entry.deliveryReason ? { reason: entry.deliveryReason } : {}),
         retryCount: 0,
         retryLimit,
-        ...(entry.size !== undefined ? {size: entry.size} : {}),
+        ...(entry.size !== undefined ? { size: entry.size } : {}),
         updatedAtMs: entry.deliveryUpdatedAtMs ?? entry.atMs,
       });
     }
@@ -253,8 +231,10 @@ export function buildSyncTasks(snapshot: RuntimeSnapshot): SyncTask[] {
   }
 
   const order = new Map(SYNC_TASK_BUCKETS.map((bucket, index) => [bucket, index]));
-  return tasks.sort((left, right) =>
-    (order.get(left.bucket) ?? 0) - (order.get(right.bucket) ?? 0) ||
-    right.updatedAtMs - left.updatedAtMs ||
-    left.key.localeCompare(right.key));
+  return tasks.sort(
+    (left, right) =>
+      (order.get(left.bucket) ?? 0) - (order.get(right.bucket) ?? 0) ||
+      right.updatedAtMs - left.updatedAtMs ||
+      left.key.localeCompare(right.key),
+  );
 }

@@ -4,13 +4,13 @@
 
 ## 1. 可执行产物
 
-| 产物 | 作用 |
-| --- | --- |
-| `nectod` | 服务器守护进程：打开 `hub.db`、`keys.db`、`master.key` 与 CAS，提供 `/ws/v1` WSS、QUIC（普通与 relay ALPN）、管理 HTTP、内嵌管理台和定期清理 |
-| `necto` | 运维 CLI：管理账号、设备配对、文件投递、文件夹同步、密钥轮换与撤销 |
-| `necto-health` | 容器健康检查：访问 `NECTO_HEALTH_URL`（默认 `http://127.0.0.1:8080/healthz`），仅 2xx 视为成功 |
-| `cmd/quicbridge` | 由 Android 构建脚本编译为 `c-shared` 库，不是独立 CLI；提供 QUIC 连接/流、TLS exporter、帧与文件块原语 |
-| 桌面端 / 移动端 / 管理台 | 分别由 Wails 构建脚本、Android 构建脚本和 Vite 构建；管理台静态产物嵌入 `nectod` |
+| 产物                     | 作用                                                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nectod`                 | 服务器守护进程：打开 `hub.db`、`keys.db`、`master.key` 与 CAS，提供 `/ws/v1` WSS、QUIC（普通与 relay ALPN）、管理 HTTP、内嵌管理台和定期清理 |
+| `necto`                  | 运维 CLI：管理账号、设备配对、文件投递、文件夹同步、密钥轮换与撤销                                                                           |
+| `necto-health`           | 容器健康检查：访问 `NECTO_HEALTH_URL`（默认 `http://127.0.0.1:8080/healthz`），仅 2xx 视为成功                                               |
+| `cmd/quicbridge`         | 由 Android 构建脚本编译为 `c-shared` 库，不是独立 CLI；提供 QUIC 连接/流、TLS exporter、帧与文件块原语                                       |
+| 桌面端 / 移动端 / 管理台 | 分别由 Wails 构建脚本、Android 构建脚本和 Vite 构建；管理台静态产物嵌入 `nectod`                                                             |
 
 `nectod` **不运行文件夹同步接收器**。无头备份目标需要运行 `necto folder` 或桌面端。
 
@@ -25,10 +25,10 @@
 
 配置文件位置：
 
-| 进程 | 默认配置 | 默认数据根 |
-| --- | --- | --- |
-| 服务器 | Linux `/etc/necto/necto.toml`；Windows `%ProgramData%\necto\necto.toml`；macOS `~/Library/Application Support/necto/necto.toml` | `/var/lib/necto`（Linux 默认） |
-| 桌面端 | 数据根目录下 `necto.toml` | Windows `%LOCALAPPDATA%\necto[-dev]`；macOS `~/Library/Application Support/necto[-dev]`；Linux `$XDG_DATA_HOME/necto[-dev]` |
+| 进程   | 默认配置                                                                                                                        | 默认数据根                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 服务器 | Linux `/etc/necto/necto.toml`；Windows `%ProgramData%\necto\necto.toml`；macOS `~/Library/Application Support/necto/necto.toml` | `/var/lib/necto`（Linux 默认）                                                                                              |
+| 桌面端 | 数据根目录下 `necto.toml`                                                                                                       | Windows `%LOCALAPPDATA%\necto[-dev]`；macOS `~/Library/Application Support/necto[-dev]`；Linux `$XDG_DATA_HOME/necto[-dev]` |
 
 `NECTO_CONFIG` 可以直接指定配置文件；`NECTO_ROOT` 可覆盖桌面端数据根。显式指定但缺失的配置会启动失败；未显式指定时允许使用默认值。未知键会产生告警。`dev`/`prod` 是构建时写入的安装身份，不是服务端的运行模式；服务器始终由配置决定端口和数据目录。相关环境变量包括 `NECTO_ROOT`、`NECTO_CONFIG`、`NECTO_LOG`、`NECTO_HUB`、`NECTO_NO_MDNS=1`。
 
@@ -36,20 +36,20 @@
 
 ### 3.1 默认值
 
-| 分组 | 键与默认值 |
-| --- | --- |
-| `[device]` | `name` = 主机名 |
-| `[hub]` | `url=""`、`cert_fingerprint=""`、`enabled=true` |
-| `[network]` | `mdns=true`、`mdns_service=""`（使用 `_necto._udp`）、`listen_port=4433`、`max_block_streams=16`、`connect_timeout_ms=2000`、`idle_timeout_s=15`、`heartbeat_s=5` |
+| 分组          | 键与默认值                                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[device]`    | `name` = 主机名                                                                                                                                                                                                                               |
+| `[hub]`       | `url=""`、`cert_fingerprint=""`、`enabled=true`                                                                                                                                                                                               |
+| `[network]`   | `mdns=true`、`mdns_service=""`（使用 `_necto._udp`）、`listen_port=4433`、`max_block_streams=16`、`connect_timeout_ms=2000`、`idle_timeout_s=15`、`heartbeat_s=5`                                                                             |
 | `[clipboard]` | `enabled=true`、`poll_interval_ms=750`、`max_capture_bytes=67108864`（64 MiB）、`inline_threshold=262144`（256 KiB）、`notify_on_apply=true`、`blocked_apps=["keepass.exe","1Password.exe","KeePassXC.exe"]`、`auto_apply_max_age_minutes=10` |
-| `[retention]` | `clip_max_age_days=30`、`clip_max_items=5000`、`trash_days=7`、`file_ttl_hours=24`、`key_epoch_retention_days=30`、`version_days=30` |
-| `[file]` | `upload_policy="eager"`、`auto_accept=true`、`download_dir=""`（空 = 桌面系统下载目录）、`chunk_cache_bytes=5368709120`（5 GiB）、`max_file_bytes=0`（不限）、`max_concurrent_incoming=3` |
-| `[security]` | `require_pairing=true`、`rotate_interval_days=90` |
-| `[queue]` | `devices_online_ttl_s=30`、`envelope_batch=64`、`retry_backoff=[1,2,4,8,16,30,60]`、`envelope_ttl_hours=168`（7 天）、`max_envelopes_per_device=2000` |
-| `[storage]` | `root` = 平台默认、`quota_bytes=21474836480`（20 GiB）、`gc_grace_hours=24` |
-| `[web]` | `bind="127.0.0.1:8080"`、`enabled=false`、`admin="embed"`、`allowed_origins=[]` |
-| `[log]` | `level="info"`、`dir=""` |
-| `[[folders]]` | `name`、`path`、`mode`（`sync`/`backup`）、`role`（备份时为 `source`/`target`）、可选 `peers` |
+| `[retention]` | `clip_max_age_days=30`、`clip_max_items=5000`、`trash_days=7`、`file_ttl_hours=24`、`key_epoch_retention_days=30`、`version_days=30`                                                                                                          |
+| `[file]`      | `upload_policy="eager"`、`auto_accept=true`、`download_dir=""`（空 = 桌面系统下载目录）、`chunk_cache_bytes=5368709120`（5 GiB）、`max_file_bytes=0`（不限）、`max_concurrent_incoming=3`                                                     |
+| `[security]`  | `require_pairing=true`、`rotate_interval_days=90`                                                                                                                                                                                             |
+| `[queue]`     | `devices_online_ttl_s=30`、`envelope_batch=64`、`retry_backoff=[1,2,4,8,16,30,60]`、`envelope_ttl_hours=168`（7 天）、`max_envelopes_per_device=2000`                                                                                         |
+| `[storage]`   | `root` = 平台默认、`quota_bytes=21474836480`（20 GiB）、`gc_grace_hours=24`                                                                                                                                                                   |
+| `[web]`       | `bind="127.0.0.1:8080"`、`enabled=false`、`admin="embed"`、`allowed_origins=[]`                                                                                                                                                               |
+| `[log]`       | `level="info"`、`dir=""`                                                                                                                                                                                                                      |
+| `[[folders]]` | `name`、`path`、`mode`（`sync`/`backup`）、`role`（备份时为 `source`/`target`）、可选 `peers`                                                                                                                                                 |
 
 说明：
 
@@ -80,19 +80,19 @@ QUIC 监听始终占用 UDP `network.listen_port`（默认 4433）；WSS 与管�
 
 路由全集：
 
-| 方法与路径 | 鉴权 | 用途 |
-| --- | --- | --- |
-| `GET /healthz` | 公开 | 存活与版本 |
-| `POST /api/auth/login` | 公开 | 管理员用户名/密码登录，返回 Bearer token |
-| `GET /api/auth/me`、`POST /api/auth/logout` | 管理员 Bearer | 当前会话与注销 |
-| `GET /api/status` | 管理员 Bearer | 版本、运行时间、队列/存储/设备/审计摘要 |
-| `GET /api/devices` | 管理员 Bearer | 成员列表与在线状态 |
-| `GET /api/queue`、`GET /api/queue/{id}` | 管理员 Bearer | 队列分页与线程详情 |
-| `GET /api/audit` | 管理员 Bearer | 审计日志 |
-| `GET /api/settings`、`POST /api/settings` | 管理员 Bearer | 读取/修改队列设置 |
-| `GET /api/group/info` | 公开 | 当前组/服务器身份与 Ed25519 公钥（用于配对诊断/组信息） |
-| `GET /ws/v1` | 协议握手 | WSS necto/1 绑定；不走管理员 token |
-| `/` 与其余路径 | 公开 | 管理台静态资源或 404（`web.admin="off"` 时关闭） |
+| 方法与路径                                  | 鉴权          | 用途                                                    |
+| ------------------------------------------- | ------------- | ------------------------------------------------------- |
+| `GET /healthz`                              | 公开          | 存活与版本                                              |
+| `POST /api/auth/login`                      | 公开          | 管理员用户名/密码登录，返回 Bearer token                |
+| `GET /api/auth/me`、`POST /api/auth/logout` | 管理员 Bearer | 当前会话与注销                                          |
+| `GET /api/status`                           | 管理员 Bearer | 版本、运行时间、队列/存储/设备/审计摘要                 |
+| `GET /api/devices`                          | 管理员 Bearer | 成员列表与在线状态                                      |
+| `GET /api/queue`、`GET /api/queue/{id}`     | 管理员 Bearer | 队列分页与线程详情                                      |
+| `GET /api/audit`                            | 管理员 Bearer | 审计日志                                                |
+| `GET /api/settings`、`POST /api/settings`   | 管理员 Bearer | 读取/修改队列设置                                       |
+| `GET /api/group/info`                       | 公开          | 当前组/服务器身份与 Ed25519 公钥（用于配对诊断/组信息） |
+| `GET /ws/v1`                                | 协议握手      | WSS necto/1 绑定；不走管理员 token                      |
+| `/` 与其余路径                              | 公开          | 管理台静态资源或 404（`web.admin="off"` 时关闭）        |
 
 - 管理员 token 只接受 `Authorization: Bearer`，不设置 Cookie，保存在浏览器 `sessionStorage`。
 - 管理员登录可读仪表盘、修改队列设置，**不能直接发送内容**；发送需要在“发送”页用可信设备的 6 位验证码完成 SAS，成为浏览器成员（另行取得组密钥）。
@@ -106,19 +106,19 @@ QUIC 监听始终占用 UDP `network.listen_port`（默认 4433）；WSS 与管�
 
 全局选项：`--config <path>`、`--keyfile <path>`、`--version`。子命令与主要选项：
 
-| 命令 | 作用 |
-| --- | --- |
-| `necto admin add <username>` | 创建管理台账号；密码从终端/管道读取，不接受命令行参数 |
-| `necto admin passwd <username>` | 修改密码并吊销该账号会话 |
-| `necto admin disable\|enable <username>` | 禁用/启用账号 |
-| `necto admin list [--json]` | 列出账号 |
-| `necto pair bootstrap [--hub ws(s)://...] [--sas] [--ttl 5m]` | 空设备网络的首台设备邀请；配对过程中使用临时 `Hub bootstrap` 身份，结束后清理，服务器不成为普通成员 |
-| `necto pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]` | 已配对设备生成服务器组邀请 |
-| `necto pair join <necto://pair?...> [--hub ...] [--sas] [--timeout]` | 候选设备加入设备网络 |
-| `necto send <file> [--timeout] [--wait] [--wait-timeout]` | 投递文件；`--wait` 等待传输终态并输出最终状态/字节进度 |
-| `necto folder [--once] [--timeout]` | 运行配置中的文件夹同步/备份；`--once` 扫描一次并等待传输收敛 |
-| `necto key rotate` | 轮换共享组密钥 |
-| `necto revoke <device_id_hex> [--yes]` | 移除成员并轮换密钥 |
+| 命令                                                                     | 作用                                                                                                |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `necto admin add <username>`                                             | 创建管理台账号；密码从终端/管道读取，不接受命令行参数                                               |
+| `necto admin passwd <username>`                                          | 修改密码并吊销该账号会话                                                                            |
+| `necto admin disable\|enable <username>`                                 | 禁用/启用账号                                                                                       |
+| `necto admin list [--json]`                                              | 列出账号                                                                                            |
+| `necto pair bootstrap [--hub ws(s)://...] [--sas] [--ttl 5m]`            | 空设备网络的首台设备邀请；配对过程中使用临时 `Hub bootstrap` 身份，结束后清理，服务器不成为普通成员 |
+| `necto pair invite [--sas] [--host host:port] [--web-port n] [--ttl 5m]` | 已配对设备生成服务器组邀请                                                                          |
+| `necto pair join <necto://pair?...> [--hub ...] [--sas] [--timeout]`     | 候选设备加入设备网络                                                                                |
+| `necto send <file> [--timeout] [--wait] [--wait-timeout]`                | 投递文件；`--wait` 等待传输终态并输出最终状态/字节进度                                              |
+| `necto folder [--once] [--timeout]`                                      | 运行配置中的文件夹同步/备份；`--once` 扫描一次并等待传输收敛                                        |
+| `necto key rotate`                                                       | 轮换共享组密钥                                                                                      |
+| `necto revoke <device_id_hex> [--yes]`                                   | 移除成员并轮换密钥                                                                                  |
 
 `necto` 直接打开配置指定的 `storage.root` 下的 `hub.db` 管理账号；设备配对/发送/文件夹/密钥命令需要相应的本地 `keys.db` 或网络状态。`necto admin` 可在服务器进程运行时执行，但应与服务器使用相同的 `storage.root` 与配置。`necto` 的配对 `--ttl` 上限为 5 分钟；`pair invite --host`/`--web-port` 只影响放进二维码的地址提示，不改变服务实际监听。
 

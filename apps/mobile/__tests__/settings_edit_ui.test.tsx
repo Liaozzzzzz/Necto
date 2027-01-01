@@ -1,9 +1,9 @@
 import React from 'react';
-import ReactTestRenderer, {act} from 'react-test-renderer';
+import ReactTestRenderer, { act } from 'react-test-renderer';
 import Layout from '@/Layout';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {isVisible, visibleText} from '../test-utils/visibility';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { isVisible, visibleText } from '../test-utils/visibility';
 
 function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   return {
@@ -32,12 +32,9 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   };
 }
 
-function findButton(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function findButton(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       isVisible(node) &&
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
@@ -49,25 +46,15 @@ function textOf(renderer: ReactTestRenderer.ReactTestRenderer): string {
   return visibleText(renderer);
 }
 
-function findInput(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function findInput(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
-      node.props.accessibilityLabel === label &&
-      typeof node.props.onChangeText === 'function',
+    (node) => node.props.accessibilityLabel === label && typeof node.props.onChangeText === 'function',
   )[0];
 }
 
-async function openTab(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  testID: string,
-) {
+async function openTab(renderer: ReactTestRenderer.ReactTestRenderer, testID: string) {
   const tab = renderer.root.findAll(
-    node =>
-      node.props.testID === testID &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
   )[0];
   expect(tab).toBeTruthy();
   await act(async () => {
@@ -90,12 +77,8 @@ afterEach(() => {
 });
 
 test('limit rows edit in a dialog and only save after confirmation', async () => {
-  const setRetryCount = jest
-    .spyOn(runtime, 'setFileRetryCount')
-    .mockResolvedValue(undefined);
-  const setRetention = jest
-    .spyOn(runtime, 'setRetentionPolicy')
-    .mockResolvedValue(undefined);
+  const setRetryCount = jest.spyOn(runtime, 'setFileRetryCount').mockResolvedValue(undefined);
+  const setRetention = jest.spyOn(runtime, 'setRetentionPolicy').mockResolvedValue(undefined);
   const renderer = await renderSettings();
   await openTab(renderer, 'settings-open-limits');
 
@@ -107,15 +90,11 @@ test('limit rows edit in a dialog and only save after confirmation', async () =>
   let input = findInput(renderer, '文件发送重试次数');
   expect(input.props.value).toBe('5');
   // An unchanged value cannot be submitted.
-  expect(
-    findButton(renderer, '保存文件发送重试次数').props.accessibilityState,
-  ).toMatchObject({disabled: true});
+  expect(findButton(renderer, '保存文件发送重试次数').props.accessibilityState).toMatchObject({ disabled: true });
   await act(async () => {
     input.props.onChangeText('8');
   });
-  expect(
-    findButton(renderer, '保存文件发送重试次数').props.accessibilityState,
-  ).toMatchObject({disabled: false});
+  expect(findButton(renderer, '保存文件发送重试次数').props.accessibilityState).toMatchObject({ disabled: false });
   await act(async () => {
     findButton(renderer, '取消').props.onPress();
   });
@@ -131,7 +110,7 @@ test('limit rows edit in a dialog and only save after confirmation', async () =>
   });
   await act(async () => {
     findButton(renderer, '保存文件发送重试次数').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setRetryCount).toHaveBeenCalledWith(8);
   expect(textOf(renderer)).toContain('已保存文件发送重试次数。');
@@ -144,9 +123,7 @@ test('limit rows edit in a dialog and only save after confirmation', async () =>
     input.props.onChangeText('99');
   });
   expect(textOf(renderer)).toContain('重试次数需要在 0 到 20 之间。');
-  expect(
-    findButton(renderer, '保存文件发送重试次数').props.accessibilityState,
-  ).toMatchObject({disabled: true});
+  expect(findButton(renderer, '保存文件发送重试次数').props.accessibilityState).toMatchObject({ disabled: true });
   await act(async () => {
     findButton(renderer, '取消').props.onPress();
   });
@@ -164,7 +141,7 @@ test('limit rows edit in a dialog and only save after confirmation', async () =>
   });
   await act(async () => {
     findButton(renderer, '保存剪贴板保留策略').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setRetention).toHaveBeenCalledWith(14, 2000);
   expect(textOf(renderer)).toContain('已保存剪贴板保留策略。');
@@ -175,14 +152,12 @@ test('limit rows edit in a dialog and only save after confirmation', async () =>
 });
 
 test('the device name is renamed in a dialog and cancelled edits are discarded', async () => {
-  const setName = jest
-    .spyOn(runtime, 'setDeviceName')
-    .mockResolvedValue(undefined);
+  const setName = jest.spyOn(runtime, 'setDeviceName').mockResolvedValue(undefined);
   const renderer = await renderSettings();
   await openTab(renderer, 'settings-open-device');
 
   const deviceRow = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.testID === 'settings-edit-device-name' &&
       node.props.accessibilityRole === 'button' &&
       typeof node.props.onPress === 'function',
@@ -198,9 +173,7 @@ test('the device name is renamed in a dialog and cancelled edits are discarded',
   });
   let input = findInput(renderer, '设备名称');
   expect(input.props.value).toBe('Android · vivo V2509A');
-  expect(
-    findButton(renderer, '保存设备名称').props.accessibilityState,
-  ).toMatchObject({disabled: true});
+  expect(findButton(renderer, '保存设备名称').props.accessibilityState).toMatchObject({ disabled: true });
   await act(async () => {
     input.props.onChangeText('书房手机');
   });
@@ -219,20 +192,16 @@ test('the device name is renamed in a dialog and cancelled edits are discarded',
     input.props.onChangeText('');
   });
   expect(textOf(renderer)).toContain('设备名称不能为空。');
-  expect(
-    findButton(renderer, '保存设备名称').props.accessibilityState,
-  ).toMatchObject({disabled: true});
+  expect(findButton(renderer, '保存设备名称').props.accessibilityState).toMatchObject({ disabled: true });
   await act(async () => {
     input.props.onChangeText('  书房手机  ');
   });
   await act(async () => {
     findButton(renderer, '保存设备名称').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setName).toHaveBeenCalledWith('书房手机');
-  expect(textOf(renderer)).toContain(
-    '已保存设备名称。其他设备可能稍后才会刷新显示。',
-  );
+  expect(textOf(renderer)).toContain('已保存设备名称。其他设备可能稍后才会刷新显示。');
   expect(findInput(renderer, '设备名称')).toBeUndefined();
 
   await act(async () => {

@@ -1,13 +1,13 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { ConfirmModal } from "@/components/confirm-modal";
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ConfirmModal } from '@/components/confirm-modal';
 
-describe("ConfirmModal", () => {
-  it("renders through a global portal and locks page scrolling while open", () => {
-    const scroller = document.createElement("main");
-    scroller.style.overflowY = "auto";
-    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 900 });
-    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 300 });
+describe('ConfirmModal', () => {
+  it('renders through a global portal and locks page scrolling while open', () => {
+    const scroller = document.createElement('main');
+    scroller.style.overflowY = 'auto';
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 900 });
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 300 });
     document.body.appendChild(scroller);
 
     const dialog = (open: boolean) => (
@@ -22,22 +22,22 @@ describe("ConfirmModal", () => {
     );
     const { container, rerender } = render(dialog(true));
 
-    const portalDialog = screen.getByRole("dialog");
+    const portalDialog = screen.getByRole('dialog');
     expect(container.contains(portalDialog)).toBe(false);
-    expect(screen.getByRole("dialog")).toHaveAccessibleName("清空未置顶的记录？");
-    expect(scroller.style.overflowY).toBe("hidden");
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('清空未置顶的记录？');
+    expect(scroller.style.overflowY).toBe('hidden');
 
     rerender(dialog(false));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(scroller.style.overflowY).toBe("auto");
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(scroller.style.overflowY).toBe('auto');
 
     scroller.remove();
   });
 
-  it("moves focus into the dialog, traps Tab, and restores the trigger on close", async () => {
+  it('moves focus into the dialog, traps Tab, and restores the trigger on close', async () => {
     const user = userEvent.setup();
-    const trigger = document.createElement("button");
-    trigger.textContent = "打开确认框";
+    const trigger = document.createElement('button');
+    trigger.textContent = '打开确认框';
     document.body.appendChild(trigger);
     trigger.focus();
 
@@ -53,8 +53,8 @@ describe("ConfirmModal", () => {
       />
     );
     const { rerender } = render(dialog(true));
-    const cancel = screen.getByRole("button", { name: "取消" });
-    const confirm = screen.getByRole("button", { name: "确认删除" });
+    const cancel = screen.getByRole('button', { name: '取消' });
+    const confirm = screen.getByRole('button', { name: '确认删除' });
 
     await waitFor(() => expect(cancel).toHaveFocus());
     await user.tab();
@@ -68,5 +68,4 @@ describe("ConfirmModal", () => {
     expect(trigger).toHaveFocus();
     trigger.remove();
   });
-
 });

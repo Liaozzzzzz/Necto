@@ -1,0 +1,37 @@
+# Dependencies / generated output
+node_modules/
+.pnpm-store/
+dist/
+build/
+.cache/
+coverage/
+*.tsbuildinfo
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/.bundle/
+apps/mobile/.expo/
+apps/desktop/frontend/wailsjs/
+apps/desktop/build/
+assets/fonts/
+# Generated / lock files
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+go.sum
+# Native / binary assets
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.ico
+*.woff
+*.woff2
+*.ttf
+*.so
+*.class
+*.bin
+*.hex
+
+# Golden vectors are checked byte-for-byte by protocol tests
+tests/vectors/

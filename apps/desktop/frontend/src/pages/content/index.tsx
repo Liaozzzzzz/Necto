@@ -1,25 +1,29 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { cn } from "@/lib/cn";
-import type { HistoryPanelProps } from "@/lib/content";
-import type {
-  DesktopStatus,
-  FileHistoryItem,
-  HistoryEvent,
-  ToastTone,
-} from "@/lib/types";
-import { ConfirmModal } from "@/components/confirm-modal";
-import { Modal } from "@/components/modal";
-import { TaskManagerModal } from "@/pages/content/components/task-manager-modal";
-import { taskCategoryForClip, taskCategoryForFile, type TaskCategory } from "@/lib/tasks";
-import { DetailPanel, type ContentDetailTarget, type DetailPanelData } from "@/pages/content/components/detail-panel";
-import { DetailPanelContext } from "@/pages/content/components/detail-panel/context";
-import { useHistoryData } from "@/hooks/useHistoryData";
-import { ContentHeader } from "@/pages/content/components/content-header";
-import { ContentTimeline, type ContentRow } from "@/pages/content/components/content-timeline";
-import { ContentFilters, type ChipKey } from "@/pages/content/components/content-filters";
-import { useFileHistory } from "@/pages/content/hooks/useFileHistory";
-import { useContentSend } from "@/pages/content/hooks/useContentSend";
-import { useTranslation } from "react-i18next";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
+import { cn } from '@/lib/cn';
+import type { HistoryPanelProps } from '@/lib/content';
+import type { DesktopStatus, FileHistoryItem, HistoryEvent, ToastTone } from '@/lib/types';
+import { ConfirmModal } from '@/components/confirm-modal';
+import { Modal } from '@/components/modal';
+import { TaskManagerModal } from '@/pages/content/components/task-manager-modal';
+import { taskCategoryForClip, taskCategoryForFile, type TaskCategory } from '@/lib/tasks';
+import { DetailPanel, type ContentDetailTarget, type DetailPanelData } from '@/pages/content/components/detail-panel';
+import { DetailPanelContext } from '@/pages/content/components/detail-panel/context';
+import { useHistoryData } from '@/hooks/useHistoryData';
+import { ContentHeader } from '@/pages/content/components/content-header';
+import { ContentTimeline, type ContentRow } from '@/pages/content/components/content-timeline';
+import { ContentFilters, type ChipKey } from '@/pages/content/components/content-filters';
+import { useFileHistory } from '@/pages/content/hooks/useFileHistory';
+import { useContentSend } from '@/pages/content/hooks/useContentSend';
+import { useTranslation } from 'react-i18next';
 
 /** The list column keeps at least this width, or the detail moves into a side sheet. */
 const CONTENT_LIST_MIN_WIDTH = 520;
@@ -27,13 +31,13 @@ const CONTENT_LIST_MIN_WIDTH = 520;
 const CONTENT_DETAIL_WIDTH = 640;
 const CONTENT_DETAIL_GAP = 16;
 const INLINE_DETAIL_MIN_WIDTH = CONTENT_LIST_MIN_WIDTH + CONTENT_DETAIL_WIDTH + CONTENT_DETAIL_GAP;
-const DETAIL_DRAWER_TITLE_ID = "content-detail-drawer-title";
+const DETAIL_DRAWER_TITLE_ID = 'content-detail-drawer-title';
 
 const clipTs = (event: HistoryEvent) => event.received_at_ms || event.created_at_ms;
 const fileTs = (item: FileHistoryItem) => item.updated_at_ms || item.created_at_ms;
 
 /** One-shot commands issued from the global command palette. */
-export type ContentCommandKind = "compose" | "clipboard" | "files" | "search";
+export type ContentCommandKind = 'compose' | 'clipboard' | 'files' | 'search';
 
 interface ContentViewProps {
   status: DesktopStatus;
@@ -59,7 +63,7 @@ interface ContentViewProps {
  * clipboard items; progress, per-recipient targets and saved paths for
  * transfers). Sending text/files lives on the same page.
  */
-export interface ContentPageProps extends Omit<ContentViewProps, "history"> {
+export interface ContentPageProps extends Omit<ContentViewProps, 'history'> {
   recent: HistoryEvent[];
   setRecent: Dispatch<SetStateAction<HistoryEvent[]>>;
   bridgeMissing: boolean;
@@ -90,13 +94,24 @@ export function ContentPage(props: ContentPageProps) {
   return <ContentView {...props} history={historyData.historyProps} />;
 }
 
-export function ContentView({ status, draft, onDraftChange, onToast, history, refreshToken, fileRetryCount, clipFocus, command, onCommandHandled }: ContentViewProps) {
+export function ContentView({
+  status,
+  draft,
+  onDraftChange,
+  onToast,
+  history,
+  refreshToken,
+  fileRetryCount,
+  clipFocus,
+  command,
+  onCommandHandled,
+}: ContentViewProps) {
   const { t: tr } = useTranslation();
-  const [chip, setChip] = useState<ChipKey>("all");
-  const [search, setSearch] = useState("");
+  const [chip, setChip] = useState<ChipKey>('all');
+  const [search, setSearch] = useState('');
   const [taskManagerOpen, setTaskManagerOpen] = useState(false);
 
-  const [fileQuery, setFileQuery] = useState("");
+  const [fileQuery, setFileQuery] = useState('');
   const [detailTarget, setDetailTarget] = useState<ContentDetailTarget | null>(null);
   const [pendingClipDelete, setPendingClipDelete] = useState<HistoryEvent | null>(null);
   const [deletingClip, setDeletingClip] = useState(false);
@@ -113,7 +128,7 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
     if (!node) return;
     const measure = () => setLayoutWidth(node.clientWidth > 0 ? node.clientWidth : null);
     measure();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
@@ -145,13 +160,13 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   // Deep link: notifications/overview opening one clipboard record.
   useEffect(() => {
     if (clipFocus) {
-      setChip("all");
-      setSearch("");
-      history.onQueryChange("");
+      setChip('all');
+      setSearch('');
+      history.onQueryChange('');
       history.onPinnedOnlyChange(false);
       history.onClearRecipientFilter();
       history.onSelect(clipFocus.id);
-      setDetailTarget({ kind: "clip", id: clipFocus.id });
+      setDetailTarget({ kind: 'clip', id: clipFocus.id });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipFocus?.token]);
@@ -161,16 +176,16 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   useEffect(() => {
     if (history.selectedId) {
       setDetailTarget((current) =>
-        current?.kind === "clip" && current.id === history.selectedId
+        current?.kind === 'clip' && current.id === history.selectedId
           ? current
-          : { kind: "clip", id: history.selectedId! },
+          : { kind: 'clip', id: history.selectedId! },
       );
     } else {
-      setDetailTarget((current) => (current?.kind === "clip" ? null : current));
+      setDetailTarget((current) => (current?.kind === 'clip' ? null : current));
     }
   }, [history.selectedId]);
 
-  const activeTimeRange = history.timeFilter ?? "all";
+  const activeTimeRange = history.timeFilter ?? 'all';
   const {
     items: fileItems,
     hasMore: fileHasMore,
@@ -196,8 +211,7 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
     onToast,
     onFileDeleted: (file) =>
       setDetailTarget((current) =>
-        current?.kind === "file" &&
-        (current.id === file.transfer_id || file.transfer_ids?.includes(current.id))
+        current?.kind === 'file' && (current.id === file.transfer_id || file.transfer_ids?.includes(current.id))
           ? null
           : current,
       ),
@@ -217,15 +231,15 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   const timeline = useMemo(() => {
     const rows: ContentRow[] = [];
     for (const event of history.history) {
-      if (chip !== "all" && taskCategoryForClip(event) !== chip) continue;
+      if (chip !== 'all' && taskCategoryForClip(event) !== chip) continue;
       if (history.pinnedOnly && !event.pinned) continue;
-      rows.push({ key: `clip:${event.id}`, ts: clipTs(event), type: "clip", event });
+      rows.push({ key: `clip:${event.id}`, ts: clipTs(event), type: 'clip', event });
     }
     if (showFiles) {
       for (const item of fileItems) {
-        if (chip !== "all" && taskCategoryForFile(item) !== chip) continue;
+        if (chip !== 'all' && taskCategoryForFile(item) !== chip) continue;
         if (history.pinnedOnly && !item.pinned) continue;
-        rows.push({ key: `file:${item.transfer_id}`, ts: fileTs(item), type: "file", item });
+        rows.push({ key: `file:${item.transfer_id}`, ts: fileTs(item), type: 'file', item });
       }
     }
     return rows.sort((left, right) => right.ts - left.ts);
@@ -237,7 +251,13 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   // base set because clipboard and file history already arrive filtered.
   const categoryCounts = useMemo(() => {
     const counts: Record<TaskCategory, number> = {
-      text: 0, link: 0, html: 0, rtf: 0, image: 0, file: 0, color: 0,
+      text: 0,
+      link: 0,
+      html: 0,
+      rtf: 0,
+      image: 0,
+      file: 0,
+      color: 0,
     };
     let total = 0;
     for (const event of history.history) {
@@ -257,12 +277,13 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
 
   // One selection for both content kinds. The representative transfer_id
   // changes as group copies update, so a file target matches any copy id.
-  const selectedFile = detailTarget?.kind === "file"
-    ? fileItems.find((item) =>
-        item.transfer_id === detailTarget.id || item.transfer_ids?.includes(detailTarget.id),
-      ) ?? null
-    : null;
-  const showClipDetail = detailTarget?.kind === "clip";
+  const selectedFile =
+    detailTarget?.kind === 'file'
+      ? (fileItems.find(
+          (item) => item.transfer_id === detailTarget.id || item.transfer_ids?.includes(detailTarget.id),
+        ) ?? null)
+      : null;
+  const showClipDetail = detailTarget?.kind === 'clip';
 
   // Keyboard shortcuts: "/" focuses the content search from anywhere on the
   // page, and Escape closes the open detail panel or clears a search. Shortcuts
@@ -275,19 +296,19 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
       const target = event.target as HTMLElement | null;
       const typing =
         !!target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable);
-      if (event.key === "/" && !typing) {
+      if (event.key === '/' && !typing) {
         event.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
         return;
       }
-      if (event.key === "Escape") {
+      if (event.key === 'Escape') {
         if (typing && target === searchRef.current) {
-          if (search) setSearch("");
+          if (search) setSearch('');
           else target.blur();
           return;
         }
@@ -295,23 +316,23 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
         if (showClipDetail) {
           history.onCloseDetail?.();
           setDetailTarget(null);
-        } else if (detailTarget?.kind === "file") {
+        } else if (detailTarget?.kind === 'file') {
           setDetailTarget(null);
         }
       }
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detailTarget, history.onCloseDetail, search, showClipDetail]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailTarget, history, search, showClipDetail]);
 
   function selectClip(event: HistoryEvent) {
-    setDetailTarget({ kind: "clip", id: event.id });
+    setDetailTarget({ kind: 'clip', id: event.id });
     history.onSelect(event.id);
   }
 
   function selectFile(item: FileHistoryItem) {
     if (showClipDetail) history.onCloseDetail?.();
-    setDetailTarget({ kind: "file", id: item.transfer_id });
+    setDetailTarget({ kind: 'file', id: item.transfer_id });
   }
 
   async function deleteClipConfirmed() {
@@ -342,15 +363,15 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   // current clipboard, or open the file picker.
   useEffect(() => {
     if (!command) return;
-    if (command.kind === "compose") {
+    if (command.kind === 'compose') {
       setShowSendText(true);
       window.setTimeout(() => composerRef.current?.focus(), 60);
-    } else if (command.kind === "search") {
+    } else if (command.kind === 'search') {
       window.setTimeout(() => {
         searchRef.current?.focus();
         searchRef.current?.select();
       }, 60);
-    } else if (command.kind === "clipboard") {
+    } else if (command.kind === 'clipboard') {
       void sendCurrentClipboard();
     } else {
       void chooseFiles();
@@ -361,24 +382,24 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   }, [command?.token]);
 
   const filtering =
-    chip !== "all" ||
+    chip !== 'all' ||
     search.trim().length > 0 ||
     history.pinnedOnly ||
     Boolean(history.excludeSensitive) ||
     Boolean(history.recipientFilterName) ||
     Boolean(history.originFilter) ||
-    (history.timeFilter ?? "all") !== "all";
+    (history.timeFilter ?? 'all') !== 'all';
   const busyAny = history.busy !== null || fileBusy !== null;
 
   function clearFilters() {
-    setChip("all");
-    setSearch("");
-    history.onQueryChange("");
+    setChip('all');
+    setSearch('');
+    history.onQueryChange('');
     history.onPinnedOnlyChange(false);
     history.onExcludeSensitiveChange?.(false);
     history.onClearRecipientFilter();
-    history.onOriginFilterChange?.("");
-    history.onTimeFilterChange?.("all");
+    history.onOriginFilterChange?.('');
+    history.onTimeFilterChange?.('all');
   }
   const detailOpen = showClipDetail || selectedFile !== null;
   // When the measured layout cannot fit the list minimum plus the wide detail
@@ -393,12 +414,10 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
 
   // The detail receives only the selected target. Its data and operations are
   // provided once through DetailPanelContext instead of a long prop list.
-  const detailChrome = detailDrawer
-    ? { embedded: true, titleId: DETAIL_DRAWER_TITLE_ID }
-    : { embedded: false };
+  const detailChrome = detailDrawer ? { embedded: true, titleId: DETAIL_DRAWER_TITLE_ID } : { embedded: false };
   const detailPanelData: DetailPanelData | null = showClipDetail
     ? {
-        kind: "clip",
+        kind: 'clip',
         ...detailChrome,
         detail: history.detail,
         detailLoading: history.detailLoading,
@@ -415,7 +434,7 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
       }
     : selectedFile
       ? {
-          kind: "file",
+          kind: 'file',
           ...detailChrome,
           item: selectedFile,
           onClose: closeDetail,
@@ -440,10 +459,7 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
   }
 
   return (
-    <div
-      className="animate-fade-up"
-      style={{ "--wails-drop-target": "drop" } as CSSProperties}
-                              >
+    <div className="animate-fade-up" style={{ '--wails-drop-target': 'drop' } as CSSProperties}>
       <ContentHeader
         canSend={canSend}
         paused={Boolean(status.paused)}
@@ -478,51 +494,43 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
 
       <div
         ref={layoutRef}
-        className={cn(
-          "grid items-start gap-4",
-          detailInline && "grid-cols-[minmax(520px,1fr)_640px]",
-        )}
+        className={cn('grid items-start gap-4', detailInline && 'grid-cols-[minmax(520px,1fr)_640px]')}
       >
-      <ContentTimeline
-        history={history}
-        timeline={timeline}
-        detailTarget={detailTarget}
-        filtering={filtering}
-        filesError={filesError}
-        fileHasMore={fileHasMore}
-        filesLoadingMore={filesLoadingMore}
-        showFiles={showFiles}
-        busyAny={busyAny}
-        fileBusy={fileBusy}
-        onClearFilters={clearFilters}
-        onLoadMoreFiles={() => void loadMoreFiles()}
-        onSelectClip={selectClip}
-        onSelectFile={selectFile}
-        onCancelFile={(item) => void cancelFile(item)}
-        onToggleFilePin={(item) => void toggleFilePin(item)}
-        onDeleteClip={setPendingClipDelete}
-        onDeleteFile={setPendingFileDelete}
-      />
+        <ContentTimeline
+          history={history}
+          timeline={timeline}
+          detailTarget={detailTarget}
+          filtering={filtering}
+          filesError={filesError}
+          fileHasMore={fileHasMore}
+          filesLoadingMore={filesLoadingMore}
+          showFiles={showFiles}
+          busyAny={busyAny}
+          fileBusy={fileBusy}
+          onClearFilters={clearFilters}
+          onLoadMoreFiles={() => void loadMoreFiles()}
+          onSelectClip={selectClip}
+          onSelectFile={selectFile}
+          onCancelFile={(item) => void cancelFile(item)}
+          onToggleFilePin={(item) => void toggleFilePin(item)}
+          onDeleteClip={setPendingClipDelete}
+          onDeleteFile={setPendingFileDelete}
+        />
 
-      {detailInline ? renderDetailPanel() : null}
+        {detailInline ? renderDetailPanel() : null}
       </div>
 
       {detailDrawer ? (
-        <Modal
-          open
-          placement="right"
-          labelledBy={DETAIL_DRAWER_TITLE_ID}
-          onDismiss={closeDetail}
-        >
+        <Modal open placement="right" labelledBy={DETAIL_DRAWER_TITLE_ID} onDismiss={closeDetail}>
           {renderDetailPanel()}
         </Modal>
       ) : null}
 
       <ConfirmModal
         open={confirmClear}
-        title={tr("pages-history-page:clear-unpinned-records")}
-        description={tr("pages-history-page:all-unpinned-clipboard-history-on-this-device-will-be-deleted-pi")}
-        confirmLabel={tr("pages-history-page:clear-unpinned")}
+        title={tr('pages-history-page:clear-unpinned-records')}
+        description={tr('pages-history-page:all-unpinned-clipboard-history-on-this-device-will-be-deleted-pi')}
+        confirmLabel={tr('pages-history-page:clear-unpinned')}
         danger
         busy={clearing}
         onConfirm={() => void clearUnpinned()}
@@ -530,9 +538,9 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
       />
       <ConfirmModal
         open={pendingClipDelete !== null}
-        title={tr("pages-history-page:delete-this-record-2")}
-        description={tr("pages-history-page:deleting-removes-the-item-from-this-devices-clipboard-history-an")}
-        confirmLabel={tr("pages-history-page:confirm-deletion")}
+        title={tr('pages-history-page:delete-this-record-2')}
+        description={tr('pages-history-page:deleting-removes-the-item-from-this-devices-clipboard-history-an')}
+        confirmLabel={tr('pages-history-page:confirm-deletion')}
         danger
         busy={deletingClip}
         onConfirm={() => void deleteClipConfirmed()}
@@ -540,9 +548,9 @@ export function ContentView({ status, draft, onDraftChange, onToast, history, re
       />
       <ConfirmModal
         open={pendingFileDelete !== null}
-        title={tr("pages-file-history-page:delete-this-record-title", { 0: pendingFileDelete?.name || "" })}
-        description={tr("pages-file-history-page:deleting-only-removes-this-devices-record")}
-        confirmLabel={tr("pages-file-history-page:confirm-delete")}
+        title={tr('pages-file-history-page:delete-this-record-title', { 0: pendingFileDelete?.name || '' })}
+        description={tr('pages-file-history-page:deleting-only-removes-this-devices-record')}
+        confirmLabel={tr('pages-file-history-page:confirm-delete')}
         danger
         busy={deletingFile}
         onConfirm={() => void deleteFileConfirmed()}

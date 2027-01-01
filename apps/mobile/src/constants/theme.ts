@@ -1,9 +1,4 @@
-import {
-  StyleSheet,
-  type ImageStyle,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 
 /**
  * Necto mobile palettes — "First Light" (晨光), matching the desktop tokens.
@@ -323,9 +318,7 @@ export function getPalette(): Palette {
  */
 export const C: Palette = new Proxy({} as Palette, {
   get(_target, property) {
-    return (PALETTES[activeTheme] as unknown as Record<PropertyKey, unknown>)[
-      property
-    ];
+    return (PALETTES[activeTheme] as unknown as Record<PropertyKey, unknown>)[property];
   },
 });
 
@@ -335,11 +328,11 @@ export const C: Palette = new Proxy({} as Palette, {
  * object literal shape (`C.accent`, etc.) without re-creating themselves on
  * every render.
  */
-type NamedStyles<T> = {[P in keyof T]: ViewStyle | TextStyle | ImageStyle};
+type NamedStyles<T> = { [P in keyof T]: ViewStyle | TextStyle | ImageStyle };
 
-export function createThemedStyleSheet<
-  T extends NamedStyles<T> | NamedStyles<any>,
->(factory: () => T & NamedStyles<any>): T {
+export function createThemedStyleSheet<T extends NamedStyles<T> | NamedStyles<any>>(
+  factory: () => T & NamedStyles<any>,
+): T {
   let cached: T | null = null;
   let cachedRevision = -1;
 

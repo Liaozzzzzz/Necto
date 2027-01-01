@@ -1,15 +1,15 @@
 import React from 'react';
-import {StyleSheet} from 'react-native';
-import ReactTestRenderer, {act} from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
 import Layout from '@/Layout';
-import {DeviceDetail} from '@/pages/devices/DeviceDetail';
-import {C} from '@/constants/theme';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {SWIPE_ACTION_WIDTH} from '@/components/swipe-action-row';
-import {isVisible, visibleText} from '../test-utils/visibility';
+import { DeviceDetail } from '@/pages/devices/DeviceDetail';
+import { C } from '@/constants/theme';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { SWIPE_ACTION_WIDTH } from '@/components/swipe-action-row';
+import { isVisible, visibleText } from '../test-utils/visibility';
 
-const PEER_ID = Uint8Array.from({length: 16}, (_, index) => index + 1);
+const PEER_ID = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
 
 function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   return {
@@ -64,17 +64,14 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
 
 function findTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.testID === `tab-${key}` &&
       node.props['aria-selected'] !== undefined &&
       typeof node.props.onPress === 'function',
   )[0];
 }
 
-function isTabBarHidden(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+function isTabBarHidden(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   let node: ReactTestRenderer.ReactTestInstance | null = findTab(renderer, key);
   if (!node) {
     return true;
@@ -94,21 +91,15 @@ function isTabBarHidden(
   return false;
 }
 
-async function pressTab(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+async function pressTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   await act(async () => {
     findTab(renderer, key).props.onPress();
   });
 }
 
-function findButton(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function findButton(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       isVisible(node) &&
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
@@ -120,27 +111,14 @@ function textOf(renderer: ReactTestRenderer.ReactTestRenderer): string {
   return visibleText(renderer);
 }
 
-async function revealRowActions(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  entryId: string,
-) {
-  const row = renderer.root.findAll(
-    node => node.props.testID === `content-row-${entryId}`,
-  )[0];
-  const layouts = row.findAll(
-    node => typeof node.props.onLayout === 'function',
-  );
-  const rowLayout = layouts.find(
-    node => String(node.parent?.type) === 'PanGestureHandler',
-  );
-  const rightLayout = layouts.find(
-    node =>
-      node.parent?.children.length === 2 &&
-      node.parent.children[1] === node,
-  );
+async function revealRowActions(renderer: ReactTestRenderer.ReactTestRenderer, entryId: string) {
+  const row = renderer.root.findAll((node) => node.props.testID === `content-row-${entryId}`)[0];
+  const layouts = row.findAll((node) => typeof node.props.onLayout === 'function');
+  const rowLayout = layouts.find((node) => String(node.parent?.type) === 'PanGestureHandler');
+  const rightLayout = layouts.find((node) => node.parent?.children.length === 2 && node.parent.children[1] === node);
   await act(async () => {
     rowLayout?.props.onLayout({
-      nativeEvent: {layout: {x: 0, y: 0, width: 361, height: 88}},
+      nativeEvent: { layout: { x: 0, y: 0, width: 361, height: 88 } },
     });
     rightLayout?.props.onLayout({
       nativeEvent: {
@@ -154,14 +132,13 @@ async function revealRowActions(
     });
   });
   const body = renderer.root.findAll(
-    node =>
-      node.props.testID === `content-row-body-${entryId}` &&
-      typeof node.props.onAccessibilityAction === 'function',
+    (node) =>
+      node.props.testID === `content-row-body-${entryId}` && typeof node.props.onAccessibilityAction === 'function',
   )[0];
   expect(body).toBeTruthy();
   await act(async () => {
     body.props.onAccessibilityAction({
-      nativeEvent: {actionName: 'longpress'},
+      nativeEvent: { actionName: 'longpress' },
     });
   });
 }
@@ -169,9 +146,7 @@ async function revealRowActions(
 async function renderShell(overrides: Partial<RuntimeSnapshot> = {}) {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot(overrides)} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot(overrides)} />);
   });
   if (!renderer) throw new Error('renderer was not created');
   return renderer;
@@ -188,13 +163,11 @@ test('recent clipboard rows show device names and open the detail page directly'
   expect(textOf(renderer)).not.toContain('01020304');
 
   const recentRow = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       typeof node.props.onPress === 'function' &&
       node.findAll(
-        child =>
-          child.props.children === '来自电脑的剪贴板内容' &&
-          typeof child.props.onPress !== 'function',
+        (child) => child.props.children === '来自电脑的剪贴板内容' && typeof child.props.onPress !== 'function',
       ).length > 0,
   )[0];
   expect(recentRow).toBeTruthy();
@@ -206,9 +179,7 @@ test('recent clipboard rows show device names and open the detail page directly'
   expect(textOf(renderer)).toContain('内容详情');
   expect(textOf(renderer)).toContain('来自电脑的剪贴板内容');
   expect(textOf(renderer)).toContain('MacBookPro');
-  expect(textOf(renderer)).not.toContain(
-    '发送、同步和查看本机保存的剪贴板内容与文件记录。',
-  );
+  expect(textOf(renderer)).not.toContain('发送、同步和查看本机保存的剪贴板内容与文件记录。');
 
   await act(async () => {
     findButton(renderer, '返回内容').props.onPress();
@@ -222,32 +193,26 @@ test('recent clipboard rows show device names and open the detail page directly'
 });
 
 test('content rows show type and direction tags and open a detail page with toast feedback', async () => {
-  const copyHistoryEntry = jest
-    .spyOn(runtime, 'copyHistoryEntry')
-    .mockResolvedValue(undefined);
+  const copyHistoryEntry = jest.spyOn(runtime, 'copyHistoryEntry').mockResolvedValue(undefined);
   const history = snapshot().history;
-  const toggleHistoryPin = jest
-    .spyOn(runtime, 'toggleHistoryPin')
-    .mockImplementation(async id => {
-      const target = history.find(entry => entry.id === id);
-      if (target) target.pinned = !target.pinned;
-    });
-  const renderer = await renderShell({history});
+  const toggleHistoryPin = jest.spyOn(runtime, 'toggleHistoryPin').mockImplementation(async (id) => {
+    const target = history.find((entry) => entry.id === id);
+    if (target) target.pinned = !target.pinned;
+  });
+  const renderer = await renderShell({ history });
 
   await pressTab(renderer, 'content');
   expect(textOf(renderer)).toContain('MacBookPro');
   expect(textOf(renderer)).toContain('收到');
   expect(
     renderer.root.findAll(
-      node =>
-        typeof node.props.accessibilityHint === 'string' &&
-        node.props.accessibilityHint.includes('文本'),
+      (node) => typeof node.props.accessibilityHint === 'string' && node.props.accessibilityHint.includes('文本'),
     ).length,
   ).toBeGreaterThan(0);
   expect(textOf(renderer)).not.toContain('01020304');
 
   const detailButton = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '查看详情' &&
       typeof node.props.onPress === 'function',
@@ -266,9 +231,7 @@ test('content rows show type and direction tags and open a detail page with toas
   await act(async () => {
     findButton(renderer, '复制这条记录到剪贴板').props.onPress();
   });
-  expect(copyHistoryEntry).toHaveBeenCalledWith(
-    expect.objectContaining({id: 'text-1'}),
-  );
+  expect(copyHistoryEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'text-1' }));
   expect(textOf(renderer)).toContain('已复制到系统剪贴板。');
 
   await act(async () => {
@@ -290,14 +253,12 @@ test('content rows show type and direction tags and open a detail page with toas
 });
 
 test('deleting from the clipboard detail page returns to the history list', async () => {
-  const removeHistoryEntry = jest
-    .spyOn(runtime, 'removeHistoryEntry')
-    .mockResolvedValue(undefined);
+  const removeHistoryEntry = jest.spyOn(runtime, 'removeHistoryEntry').mockResolvedValue(undefined);
   const renderer = await renderShell();
 
   await pressTab(renderer, 'content');
   const detailButton = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '查看详情' &&
       typeof node.props.onPress === 'function',
@@ -322,7 +283,7 @@ test('deleting from the clipboard detail page returns to the history list', asyn
   });
   await act(async () => {
     findButton(renderer, '确认删除').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   expect(removeHistoryEntry).toHaveBeenCalledWith('text-1');
@@ -336,9 +297,7 @@ test('deleting from the clipboard detail page returns to the history list', asyn
 });
 
 test('deleting a clipboard history row asks for confirmation first', async () => {
-  const removeHistoryEntry = jest
-    .spyOn(runtime, 'removeHistoryEntry')
-    .mockResolvedValue(undefined);
+  const removeHistoryEntry = jest.spyOn(runtime, 'removeHistoryEntry').mockResolvedValue(undefined);
   const renderer = await renderShell();
 
   await pressTab(renderer, 'content');
@@ -351,7 +310,7 @@ test('deleting a clipboard history row asks for confirmation first', async () =>
 
   await act(async () => {
     findButton(renderer, '确认删除').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(removeHistoryEntry).toHaveBeenCalledWith('text-1');
   expect(textOf(renderer)).toContain('已删除这条剪贴板记录。');
@@ -364,16 +323,12 @@ test('deleting a clipboard history row asks for confirmation first', async () =>
 
 test('file content rows can be pinned and deleted', async () => {
   const history = snapshot().history;
-  const toggleHistoryPin = jest
-    .spyOn(runtime, 'toggleHistoryPin')
-    .mockImplementation(async id => {
-      const target = history.find(entry => entry.id === id);
-      if (target) target.pinned = !target.pinned;
-    });
-  const removeHistoryEntry = jest
-    .spyOn(runtime, 'removeHistoryEntry')
-    .mockResolvedValue(undefined);
-  const renderer = await renderShell({history});
+  const toggleHistoryPin = jest.spyOn(runtime, 'toggleHistoryPin').mockImplementation(async (id) => {
+    const target = history.find((entry) => entry.id === id);
+    if (target) target.pinned = !target.pinned;
+  });
+  const removeHistoryEntry = jest.spyOn(runtime, 'removeHistoryEntry').mockResolvedValue(undefined);
+  const renderer = await renderShell({ history });
   await pressTab(renderer, 'content');
   expect(textOf(renderer)).toContain('报告.pdf');
 
@@ -391,12 +346,10 @@ test('file content rows can be pinned and deleted', async () => {
   expect(removeHistoryEntry).not.toHaveBeenCalled();
   await act(async () => {
     findButton(renderer, '确认删除').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(removeHistoryEntry).toHaveBeenCalledWith('file-1');
-  expect(textOf(renderer)).toContain(
-    '已删除文件记录；本机保存的文件不会被删除。',
-  );
+  expect(textOf(renderer)).toContain('已删除文件记录；本机保存的文件不会被删除。');
 
   await act(async () => {
     renderer.unmount();
@@ -409,9 +362,9 @@ test('revealed swipe actions use icon-over-label layout with the copy action acc
   await revealRowActions(renderer, 'text-1');
 
   const labels = ['复制这条记录到剪贴板', '置顶这条记录', '删除这条记录'];
-  const actions = labels.map(label => {
+  const actions = labels.map((label) => {
     const button = renderer.root.findAll(
-      node =>
+      (node) =>
         typeof node.type === 'string' &&
         node.props.accessibilityRole === 'button' &&
         node.props.accessibilityLabel === label,
@@ -421,10 +374,7 @@ test('revealed swipe actions use icon-over-label layout with the copy action acc
 
   expect(
     actions.every(
-      style =>
-        style.flexDirection === 'column' &&
-        style.alignItems === 'center' &&
-        style.justifyContent === 'center',
+      (style) => style.flexDirection === 'column' && style.alignItems === 'center' && style.justifyContent === 'center',
     ),
   ).toBe(true);
   expect(actions[0].backgroundColor).toBe(C.accent);
@@ -435,9 +385,7 @@ test('revealed swipe actions use icon-over-label layout with the copy action acc
 });
 
 test('clearing clipboard history opens a confirmation dialog', async () => {
-  const clearUnpinnedHistory = jest
-    .spyOn(runtime, 'clearUnpinnedHistory')
-    .mockResolvedValue(1);
+  const clearUnpinnedHistory = jest.spyOn(runtime, 'clearUnpinnedHistory').mockResolvedValue(1);
   const renderer = await renderShell();
 
   await pressTab(renderer, 'content');
@@ -458,7 +406,7 @@ test('clearing clipboard history opens a confirmation dialog', async () => {
   });
   await act(async () => {
     findButton(renderer, '确认清空').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(clearUnpinnedHistory).toHaveBeenCalledTimes(1);
   expect(textOf(renderer)).toContain('已清空 1 条未置顶内容记录。');
@@ -469,9 +417,7 @@ test('clearing clipboard history opens a confirmation dialog', async () => {
 });
 
 test('settings is a compact menu whose categories open focused sub-pages', async () => {
-  const setLimit = jest
-    .spyOn(runtime, 'setMaxConcurrentIncomingFiles')
-    .mockResolvedValue(undefined);
+  const setLimit = jest.spyOn(runtime, 'setMaxConcurrentIncomingFiles').mockResolvedValue(undefined);
   const renderer = await renderShell();
 
   await pressTab(renderer, 'settings');
@@ -481,16 +427,10 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   expect(textOf(renderer)).toContain('内容与权限');
   expect(textOf(renderer)).toContain('可能休眠');
   expect(textOf(renderer)).not.toContain('设备 ID');
-  expect(
-    renderer.root.findAll(
-      node => typeof node.props.onChangeText === 'function',
-    ),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => typeof node.props.onChangeText === 'function')).toHaveLength(0);
 
   const limitsRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-open-limits' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-open-limits' && typeof node.props.onPress === 'function',
   )[0];
   expect(limitsRow).toBeTruthy();
   await act(async () => {
@@ -499,16 +439,10 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   expect(textOf(renderer)).toContain('同时接收的文件数量');
   expect(textOf(renderer)).toContain('补同步自动应用最近分钟数');
   // Limits are read-only until their row is tapped: no inputs are shown yet.
-  expect(
-    renderer.root.findAll(
-      node => typeof node.props.onChangeText === 'function',
-    ),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => typeof node.props.onChangeText === 'function')).toHaveLength(0);
 
   const limitRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-edit-file-limit' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-edit-file-limit' && typeof node.props.onPress === 'function',
   )[0];
   expect(limitRow).toBeTruthy();
   await act(async () => {
@@ -516,28 +450,22 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   });
 
   let limitInput = renderer.root.findAll(
-    node =>
-      node.props.accessibilityLabel === '同时接收的文件数量' &&
-      typeof node.props.onChangeText === 'function',
+    (node) => node.props.accessibilityLabel === '同时接收的文件数量' && typeof node.props.onChangeText === 'function',
   )[0];
   expect(limitInput).toBeTruthy();
   expect(limitInput.props.value).toBe('3');
-  expect(
-    findButton(renderer, '保存同时接收的文件数量').props.accessibilityState,
-  ).toMatchObject({disabled: true});
+  expect(findButton(renderer, '保存同时接收的文件数量').props.accessibilityState).toMatchObject({ disabled: true });
   await act(async () => {
     limitInput.props.onChangeText('5');
   });
   await act(async () => {
     findButton(renderer, '保存同时接收的文件数量').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setLimit).toHaveBeenCalledWith(5);
   expect(textOf(renderer)).toContain('已保存同时接收的文件数量。');
   limitInput = renderer.root.findAll(
-    node =>
-      node.props.accessibilityLabel === '同时接收的文件数量' &&
-      typeof node.props.onChangeText === 'function',
+    (node) => node.props.accessibilityLabel === '同时接收的文件数量' && typeof node.props.onChangeText === 'function',
   )[0];
   expect(limitInput).toBeUndefined();
 
@@ -547,9 +475,7 @@ test('settings is a compact menu whose categories open focused sub-pages', async
   expect(textOf(renderer)).toContain('关于 Necto');
 
   const deviceRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-open-device' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-open-device' && typeof node.props.onPress === 'function',
   )[0];
   await act(async () => {
     deviceRow.props.onPress();
@@ -563,9 +489,7 @@ test('settings is a compact menu whose categories open focused sub-pages', async
 });
 
 test('server settings own the reconnect dropdown and pause action', async () => {
-  const pauseReconnect = jest
-    .spyOn(runtime, 'pauseReconnect')
-    .mockResolvedValue(undefined);
+  const pauseReconnect = jest.spyOn(runtime, 'pauseReconnect').mockResolvedValue(undefined);
   const renderer = await renderShell();
 
   await pressTab(renderer, 'devices');
@@ -577,21 +501,19 @@ test('server settings own the reconnect dropdown and pause action', async () => 
 
   expect(textOf(renderer)).toContain('暂停自动重连');
   const dropdown = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '暂停自动重连时长' &&
       typeof node.props.onPress === 'function',
   )[0];
   expect(dropdown).toBeTruthy();
-  expect(dropdown.props.accessibilityValue).toMatchObject({text: '1 小时'});
+  expect(dropdown.props.accessibilityValue).toMatchObject({ text: '1 小时' });
   await act(async () => {
     dropdown.props.onPress();
   });
 
   const option = renderer.root.findAll(
-    node =>
-      node.props.testID === 'select-option-30' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'select-option-30' && typeof node.props.onPress === 'function',
   )[0];
   expect(option).toBeTruthy();
   await act(async () => {
@@ -600,7 +522,7 @@ test('server settings own the reconnect dropdown and pause action', async () => 
 
   await act(async () => {
     findButton(renderer, '暂停自动重连').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(pauseReconnect).toHaveBeenCalledWith(30);
 
@@ -614,9 +536,7 @@ test('sync settings keep local sync and LAN controls without server reconnect', 
   await pressTab(renderer, 'settings');
 
   const syncRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-open-sync' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-open-sync' && typeof node.props.onPress === 'function',
   )[0];
   expect(syncRow).toBeTruthy();
   await act(async () => {
@@ -640,9 +560,7 @@ test('device and about settings keep their section content in a card below the f
 
   const openSection = async (testID: string) => {
     const row = renderer.root.findAll(
-      node =>
-        node.props.testID === testID &&
-        typeof node.props.onPress === 'function',
+      (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
     )[0];
     expect(row).toBeTruthy();
     await act(async () => {
@@ -652,40 +570,26 @@ test('device and about settings keep their section content in a card below the f
 
   await openSection('settings-open-device');
   let cards = renderer.root.findAll(
-    node =>
-      typeof node.type === 'string' &&
-      isVisible(node) &&
-      node.props.testID === 'settings-section-card',
+    (node) => typeof node.type === 'string' && isVisible(node) && node.props.testID === 'settings-section-card',
   );
   expect(cards).toHaveLength(1);
   expect(textOf(renderer)).toContain('查看设备名称、型号和设备 ID。');
-  expect(
-    cards[0].findAll(
-      node =>
-        typeof node.type === 'string' && node.props.children === '设备名称',
-    ),
-  ).toHaveLength(1);
+  expect(cards[0].findAll((node) => typeof node.type === 'string' && node.props.children === '设备名称')).toHaveLength(
+    1,
+  );
 
   await act(async () => {
     findButton(renderer, '返回设置').props.onPress();
   });
   await openSection('settings-open-about');
   cards = renderer.root.findAll(
-    node =>
-      typeof node.type === 'string' &&
-      isVisible(node) &&
-      node.props.testID === 'settings-section-card',
+    (node) => typeof node.type === 'string' && isVisible(node) && node.props.testID === 'settings-section-card',
   );
   expect(cards).toHaveLength(1);
   expect(
-    cards[0].findAll(
-      node =>
-        typeof node.type === 'string' && node.props.children === 'Necto 手机版',
-    ),
+    cards[0].findAll((node) => typeof node.type === 'string' && node.props.children === 'Necto 手机版'),
   ).toHaveLength(1);
-  expect(textOf(renderer)).toContain(
-    '本地优先，端到端加密。同步剪贴板、文件和通知。',
-  );
+  expect(textOf(renderer)).toContain('本地优先，端到端加密。同步剪贴板、文件和通知。');
 
   await act(async () => {
     renderer.unmount();
@@ -751,7 +655,7 @@ test('removing a device uses the custom in-app confirmation dialog', async () =>
   });
   await act(async () => {
     findButton(renderer, '确认移除').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(revoke).toHaveBeenCalledWith('0102030405060708090a0b0c0d0e0f10');
   expect(textOf(renderer)).not.toContain('服务器设备管理');
@@ -762,20 +666,15 @@ test('removing a device uses the custom in-app confirmation dialog', async () =>
 });
 
 test('device detail exposes server and local removal as separate actions', async () => {
-  const removeServer = jest
-    .spyOn(runtime, 'removeServerAccess')
-    .mockResolvedValue(2);
-  const unpairLocal = jest
-    .spyOn(runtime, 'unpairLocalDevice')
-    .mockResolvedValue(1);
-  const device = snapshot().devices[0];
+  const removeServer = jest.spyOn(runtime, 'removeServerAccess').mockResolvedValue(2);
+  const unpairLocal = jest.spyOn(runtime, 'unpairLocalDevice').mockResolvedValue(1);
   const peerId = '0102030405060708090a0b0c0d0e0f10';
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <DeviceDetail
         snapshot={snapshot({
-          deviceConnections: {[peerId]: {shared: true, local: true}},
+          deviceConnections: { [peerId]: { shared: true, local: true } },
         })}
         deviceId={peerId}
         onBack={jest.fn()}
@@ -792,7 +691,7 @@ test('device detail exposes server and local removal as separate actions', async
   expect(textOf(renderer)).toContain('解除与 MacBookPro 的局域网配对？');
   await act(async () => {
     findButton(renderer!, '确认移除').props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(unpairLocal).toHaveBeenCalledWith(peerId);
   expect(removeServer).not.toHaveBeenCalled();
@@ -802,9 +701,7 @@ test('device detail exposes server and local removal as separate actions', async
 });
 
 test('device detail uses LAN discovery as reachability and applies per-device sync controls', async () => {
-  const setPeerSyncControl = jest
-    .spyOn(runtime, 'setPeerSyncControl')
-    .mockResolvedValue(undefined);
+  const setPeerSyncControl = jest.spyOn(runtime, 'setPeerSyncControl').mockResolvedValue(undefined);
   const device = snapshot().devices[0];
   const peerId = '0102030405060708090a0b0c0d0e0f10';
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
@@ -812,7 +709,7 @@ test('device detail uses LAN discovery as reachability and applies per-device sy
     renderer = ReactTestRenderer.create(
       <DeviceDetail
         snapshot={snapshot({
-          devices: [{...device, online: false}],
+          devices: [{ ...device, online: false }],
         })}
         deviceId={peerId}
         lanAddress="192.168.1.20:4433"
@@ -830,7 +727,7 @@ test('device detail uses LAN discovery as reachability and applies per-device sy
   expect(page).toContain('已在当前 Wi-Fi 发现这台设备，可通过局域网直连。');
 
   const sendSwitch = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'switch' &&
       node.props.accessibilityLabel === '允许发送到该设备' &&
       typeof node.props.onPress === 'function',
@@ -838,19 +735,19 @@ test('device detail uses LAN discovery as reachability and applies per-device sy
   expect(sendSwitch.props.accessibilityState.checked).toBe(true);
   await act(async () => {
     sendSwitch.props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(setPeerSyncControl).toHaveBeenCalledWith(peerId, {sendEnabled: false});
+  expect(setPeerSyncControl).toHaveBeenCalledWith(peerId, { sendEnabled: false });
 
   const recvSwitch = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'switch' &&
       node.props.accessibilityLabel === '允许接收来自该设备的同步数据' &&
       typeof node.props.onPress === 'function',
   )[0];
   await act(async () => {
     recvSwitch.props.onPress();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(setPeerSyncControl).toHaveBeenLastCalledWith(peerId, {
     recvEnabled: false,

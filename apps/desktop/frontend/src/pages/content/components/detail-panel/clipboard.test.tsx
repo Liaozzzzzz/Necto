@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { DetailPanelView as DetailPanel } from "@/pages/content/components/detail-panel";
-import { makeDetail, makeEvent, makeFileItem } from "@/test/fixtures";
-import type { DesktopDelivery, HistoryDetail } from "@/lib/types";
-import { formatDateTime } from "@/lib/format";
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { DetailPanelView as DetailPanel } from '@/pages/content/components/detail-panel';
+import { makeDetail, makeEvent, makeFileItem } from '@/test/fixtures';
+import type { DesktopDelivery, HistoryDetail } from '@/lib/types';
+import { formatDateTime } from '@/lib/format';
 
 function renderPanel(
   detail: HistoryDetail,
@@ -40,199 +40,231 @@ function renderPanel(
   return handlers;
 }
 
-describe("DetailPanel clipboard previews", () => {
-  it("uses the list content category in the detail eyebrow and type field", () => {
-    renderPanel(makeDetail({ ...makeEvent({ preview: "#c85a3e" }), text: "#c85a3e" }), []);
+describe('DetailPanel clipboard previews', () => {
+  it('uses the list content category in the detail eyebrow and type field', () => {
+    renderPanel(makeDetail({ ...makeEvent({ preview: '#c85a3e' }), text: '#c85a3e' }), []);
     expect(screen.getByText(/颜色 · /)).toBeInTheDocument();
     expect(screen.queryByText(/文本 · /)).not.toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "基础信息" })).getByText("颜色")).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: '基础信息' })).getByText('颜色')).toBeInTheDocument();
   });
 
-  it("uses the list icon tone in the header and drops the old put-back hint", () => {
-    renderPanel(makeDetail({ ...makeEvent({ kind: 1, preview: "网页内容" }), text: "" }), []);
-    const heading = screen.getByRole("heading", { name: "内容详情" });
-    expect(heading.previousElementSibling).toHaveClass("bg-info-soft", "text-info");
+  it('uses the list icon tone in the header and drops the old put-back hint', () => {
+    renderPanel(makeDetail({ ...makeEvent({ kind: 1, preview: '网页内容' }), text: '' }), []);
+    const heading = screen.getByRole('heading', { name: '内容详情' });
+    expect(heading.previousElementSibling).toHaveClass('bg-info-soft', 'text-info');
     expect(screen.queryByText(/只会写入系统剪贴板/)).not.toBeInTheDocument();
   });
 
-  it("shows 无法预览 inside Content preview when no content representation is available", () => {
-    renderPanel(makeDetail({ ...makeEvent({ kind: 4, preview: "" }), text: "" }), []);
-    const preview = screen.getByRole("region", { name: "内容预览" });
-    expect(within(preview).getByText("无法预览")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "内容详情" })).toBeInTheDocument();
+  it('shows 无法预览 inside Content preview when no content representation is available', () => {
+    renderPanel(makeDetail({ ...makeEvent({ kind: 4, preview: '' }), text: '' }), []);
+    const preview = screen.getByRole('region', { name: '内容预览' });
+    expect(within(preview).getByText('无法预览')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '内容详情' })).toBeInTheDocument();
   });
 
-  it("renders a colour swatch and its value inside Content preview", () => {
-    renderPanel(makeDetail({ ...makeEvent({ preview: "#c85a3e" }), text: "#c85a3e" }), []);
-    const preview = screen.getByRole("region", { name: "内容预览" });
-    const swatch = within(preview).getByTestId("clip-detail-color-swatch");
-    expect(swatch).toHaveStyle({ backgroundColor: "#c85a3e" });
-    expect(within(preview).getByText("#c85a3e")).toBeInTheDocument();
+  it('renders a colour swatch and its value inside Content preview', () => {
+    renderPanel(makeDetail({ ...makeEvent({ preview: '#c85a3e' }), text: '#c85a3e' }), []);
+    const preview = screen.getByRole('region', { name: '内容预览' });
+    const swatch = within(preview).getByTestId('clip-detail-color-swatch');
+    expect(swatch).toHaveStyle({ backgroundColor: '#c85a3e' });
+    expect(within(preview).getByText('#c85a3e')).toBeInTheDocument();
   });
 
-  it("renders a PNG preview from the on-demand event content", () => {
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a3", kind: 3, preview: "" });
-    const detail = makeDetail({ ...event, text: "", content_base64: "iVBORw0KGgo=" });
+  it('renders a PNG preview from the on-demand event content', () => {
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a3', kind: 3, preview: '' });
+    const detail = makeDetail({ ...event, text: '', content_base64: 'iVBORw0KGgo=' });
     renderPanel(detail);
-    const image = screen.getByRole("img", { name: "剪贴板图片预览" });
-    expect(image).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    const image = screen.getByRole('img', { name: '剪贴板图片预览' });
+    expect(image).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=');
   });
 
-  it("renders HTML only inside a scriptless, CSP-restricted sandbox and formats its source", async () => {
+  it('renders HTML only inside a scriptless, CSP-restricted sandbox and formats its source', async () => {
     const user = userEvent.setup();
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a4", kind: 1, preview: "" });
-    const detail = makeDetail({ ...event, text: "", content_base64: "PHA+aGVsbG8gPGI+cmljaDwvYj48L3A+" });
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a4', kind: 1, preview: '' });
+    const detail = makeDetail({ ...event, text: '', content_base64: 'PHA+aGVsbG8gPGI+cmljaDwvYj48L3A+' });
     renderPanel(detail);
-    const frame = screen.getByTitle("网页内容预览");
-    expect(frame).toHaveAttribute("sandbox", "");
-    expect(frame).toHaveAttribute("scrolling", "auto");
-    expect(frame.className).toContain("max-h-[320px]");
-    expect(frame.className).toContain("overflow-y-auto");
-    expect(frame.getAttribute("srcdoc")).toContain("hello <b>rich</b>");
-    expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
-    await user.click(screen.getByText("查看网页源代码"));
+    const frame = screen.getByTitle('网页内容预览');
+    expect(frame).toHaveAttribute('sandbox', '');
+    expect(frame).toHaveAttribute('scrolling', 'auto');
+    expect(frame.className).toContain('max-h-[320px]');
+    expect(frame.className).toContain('overflow-y-auto');
+    expect(frame.getAttribute('srcdoc')).toContain('hello <b>rich</b>');
+    expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'");
+    await user.click(screen.getByText('查看网页源代码'));
     const source = screen.getByText(/hello <b>rich<\/b>/);
-    expect(source.tagName).toBe("PRE");
-    expect(source.textContent).toBe("<p>\n  hello <b>rich</b>\n</p>");
+    expect(source.tagName).toBe('PRE');
+    expect(source.textContent).toBe('<p>\n  hello <b>rich</b>\n</p>');
   });
 
-  it("shows RTF source text when available", () => {
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a5", kind: 2, preview: "" });
-    const detail = makeDetail({ ...event, text: "", content_base64: "e1xydGYxIGhlbGxvfQ==" });
+  it('shows RTF source text when available', () => {
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a5', kind: 2, preview: '' });
+    const detail = makeDetail({ ...event, text: '', content_base64: 'e1xydGYxIGhlbGxvfQ==' });
     renderPanel(detail);
-    expect(screen.getByText("{\\rtf1 hello}")).toBeInTheDocument();
+    expect(screen.getByText('{\\rtf1 hello}')).toBeInTheDocument();
   });
 });
 
-describe("DetailPanel clipboard delivery ledger", () => {
-  it("shows direction and aggregate delivery state under the title alongside the pinned marker", () => {
-    const local = "11111111111111111111111111111111";
+describe('DetailPanel clipboard delivery ledger', () => {
+  it('shows direction and aggregate delivery state under the title alongside the pinned marker', () => {
+    const local = '11111111111111111111111111111111';
     const detail = makeDetail({
-      ...makeEvent({origin: local, pinned: true, sent_to_device: true, preview: "summary"}),
-      text: "summary",
+      ...makeEvent({ origin: local, pinned: true, sent_to_device: true, preview: 'summary' }),
+      text: 'summary',
     });
     const rows: DesktopDelivery[] = [
-      {peer_id: "11111111111111111111111111111111", peer_name: "客厅电脑", state: "delivered", updated_at_ms: 1},
-      {peer_id: "22222222222222222222222222222222", peer_name: "书房手机", state: "failed", updated_at_ms: 2},
+      { peer_id: '11111111111111111111111111111111', peer_name: '客厅电脑', state: 'delivered', updated_at_ms: 1 },
+      { peer_id: '22222222222222222222222222222222', peer_name: '书房手机', state: 'failed', updated_at_ms: 2 },
     ];
-    renderPanel(detail, rows, {localDeviceId: local});
+    renderPanel(detail, rows, { localDeviceId: local });
 
-    const summary = screen.getByTestId("content-detail-summary");
-    expect(within(summary).getByText("发送")).toBeInTheDocument();
-    expect(within(summary).getByText("部分送达")).toBeInTheDocument();
-    expect(within(summary).getByText("1/2")).toBeInTheDocument();
-    expect(within(summary).getByText("已置顶")).toBeInTheDocument();
-    expect(screen.getByTestId("content-detail-actions")).toBeInTheDocument();
+    const summary = screen.getByTestId('content-detail-summary');
+    expect(within(summary).getByText('发送')).toBeInTheDocument();
+    expect(within(summary).getByText('部分送达')).toBeInTheDocument();
+    expect(within(summary).getByText('1/2')).toBeInTheDocument();
+    expect(within(summary).getByText('已置顶')).toBeInTheDocument();
+    expect(screen.getByTestId('content-detail-actions')).toBeInTheDocument();
   });
 
-  it("uses the shared delivery and basic-info section labels for clipboard records", () => {
-    const detail = makeDetail({text: "shared sections"});
-    renderPanel(detail, [{
-      peer_id: "11111111111111111111111111111111",
-      peer_name: "客厅电脑",
-      state: "delivered",
-      updated_at_ms: 1,
-    }]);
+  it('uses the shared delivery and basic-info section labels for clipboard records', () => {
+    const detail = makeDetail({ text: 'shared sections' });
+    renderPanel(detail, [
+      {
+        peer_id: '11111111111111111111111111111111',
+        peer_name: '客厅电脑',
+        state: 'delivered',
+        updated_at_ms: 1,
+      },
+    ]);
 
-    expect(screen.getByRole("region", {name: "投递状态"})).toBeInTheDocument();
-    expect(screen.getByRole("region", {name: "基础信息"})).toBeInTheDocument();
-    expect(screen.getByRole("region", {name: "内容预览"})).toBeInTheDocument();
-    expect(screen.queryByText("DELIVERIES · 发送状态")).not.toBeInTheDocument();
-    expect(screen.queryByText("按收件人查看状态")).not.toBeInTheDocument();
-    const panel = screen.getByTestId("clip-detail");
+    expect(screen.getByRole('region', { name: '投递状态' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '基础信息' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '内容预览' })).toBeInTheDocument();
+    expect(screen.queryByText('DELIVERIES · 发送状态')).not.toBeInTheDocument();
+    expect(screen.queryByText('按收件人查看状态')).not.toBeInTheDocument();
+    const panel = screen.getByTestId('clip-detail');
     // Primary actions close the panel in their own bar after the content.
-    const footer = panel.querySelector("footer");
+    const footer = panel.querySelector('footer');
     expect(footer).not.toBeNull();
-    const rail = within(footer as HTMLElement).getByTestId("content-detail-actions");
-    expect(within(rail).getByRole("button", {name: "放回剪贴板"})).toBeInTheDocument();
+    const rail = within(footer as HTMLElement).getByTestId('content-detail-actions');
+    expect(within(rail).getByRole('button', { name: '放回剪贴板' })).toBeInTheDocument();
   });
 
-  it("shows per-recipient state, last change time and action or placeholder", () => {
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a6", preview: "synced" });
-    const detail = makeDetail({ ...event, text: "synced" });
-    const rows: DesktopDelivery[] = [
-      { peer_id: "11111111111111111111111111111111", peer_name: "客厅电脑", state: "delivered", updated_at_ms: 1_766_000_001_000, retry_count: 1, route_transport: "lan", route_state: "connected", last_route_transport: "lan" },
-      { peer_id: "22222222222222222222222222222222", peer_name: "书房手机", state: "failed", retry_count: 3, updated_at_ms: 0, reason: "", last_error: "no applier" },
-    ];
-    renderPanel(detail, rows);
-    expect(screen.getByText("时间")).toBeInTheDocument();
-    expect(screen.getByText("操作")).toBeInTheDocument();
-    expect(screen.getByText("客厅电脑")).toBeInTheDocument();
-    expect(screen.getByText("已送达")).toBeInTheDocument();
-    expect(screen.queryByText("no applier")).not.toBeInTheDocument();
-    // A delivered recipient has no action: the last column shows a dash.
-    const deliveredRow = screen.getByText("客厅电脑").closest("tr") as HTMLElement;
-    expect(within(deliveredRow).getByText("已送达")).toBeInTheDocument();
-    expect(within(deliveredRow).getByText(formatDateTime(1_766_000_001_000))).toBeInTheDocument();
-    expect(within(deliveredRow).getByText("-")).toBeInTheDocument();
-    // A failed recipient keeps its retry action; an unknown time shows a dash.
-    const failedRow = screen.getByText("书房手机").closest("tr") as HTMLElement;
-    expect(within(failedRow).getByRole("button", { name: "重试" })).toBeInTheDocument();
-    expect(within(failedRow).getByText("—")).toBeInTheDocument();
-  });
-
-  it("shows a stored sensitive receipt as received, without offering a retry", () => {
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a9", preview: "sensitive" });
-    const detail = makeDetail({ ...event, text: "sensitive", sensitive: true });
+  it('shows per-recipient state, last change time and action or placeholder', () => {
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a6', preview: 'synced' });
+    const detail = makeDetail({ ...event, text: 'synced' });
     const rows: DesktopDelivery[] = [
       {
-        peer_id: "55555555555555555555555555555555",
-        peer_name: "客厅电脑",
-        state: "delivered",
+        peer_id: '11111111111111111111111111111111',
+        peer_name: '客厅电脑',
+        state: 'delivered',
+        updated_at_ms: 1_766_000_001_000,
+        retry_count: 1,
+        route_transport: 'lan',
+        route_state: 'connected',
+        last_route_transport: 'lan',
+      },
+      {
+        peer_id: '22222222222222222222222222222222',
+        peer_name: '书房手机',
+        state: 'failed',
+        retry_count: 3,
+        updated_at_ms: 0,
+        reason: '',
+        last_error: 'no applier',
+      },
+    ];
+    renderPanel(detail, rows);
+    expect(screen.getByText('时间')).toBeInTheDocument();
+    expect(screen.getByText('操作')).toBeInTheDocument();
+    expect(screen.getByText('客厅电脑')).toBeInTheDocument();
+    expect(screen.getByText('已送达')).toBeInTheDocument();
+    expect(screen.queryByText('no applier')).not.toBeInTheDocument();
+    // A delivered recipient has no action: the last column shows a dash.
+    const deliveredRow = screen.getByText('客厅电脑').closest('tr') as HTMLElement;
+    expect(within(deliveredRow).getByText('已送达')).toBeInTheDocument();
+    expect(within(deliveredRow).getByText(formatDateTime(1_766_000_001_000))).toBeInTheDocument();
+    expect(within(deliveredRow).getByText('-')).toBeInTheDocument();
+    // A failed recipient keeps its retry action; an unknown time shows a dash.
+    const failedRow = screen.getByText('书房手机').closest('tr') as HTMLElement;
+    expect(within(failedRow).getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(within(failedRow).getByText('—')).toBeInTheDocument();
+  });
+
+  it('shows a stored sensitive receipt as received, without offering a retry', () => {
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a9', preview: 'sensitive' });
+    const detail = makeDetail({ ...event, text: 'sensitive', sensitive: true });
+    const rows: DesktopDelivery[] = [
+      {
+        peer_id: '55555555555555555555555555555555',
+        peer_name: '客厅电脑',
+        state: 'delivered',
         retry_count: 0,
         updated_at_ms: 1_766_000_001_000,
         copies: {
-          "group": {
-            state: "delivered",
+          group: {
+            state: 'delivered',
             updated_at_ms: 1_766_000_001_000,
-            reason: "sensitive: stored; manual confirmation required",
+            reason: 'sensitive: stored; manual confirmation required',
           },
         },
       },
     ];
     renderPanel(detail, rows);
-    expect(within(screen.getByTestId("content-detail-summary")).getByText("已送达")).toBeInTheDocument();
-    expect(screen.queryByText("敏感内容已送达；等待对方在历史中手动放回剪贴板。")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('content-detail-summary')).getByText('已送达')).toBeInTheDocument();
+    expect(screen.queryByText('敏感内容已送达；等待对方在历史中手动放回剪贴板。')).not.toBeInTheDocument();
     expect(screen.queryByText(/manual confirmation/)).not.toBeInTheDocument();
     expect(screen.queryByText(/尝试 1 次/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
   });
 
-  it("retries only the chosen recipient", async () => {
+  it('retries only the chosen recipient', async () => {
     const user = userEvent.setup();
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a7", preview: "retry" });
-    const detail = makeDetail({ ...event, text: "retry" });
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a7', preview: 'retry' });
+    const detail = makeDetail({ ...event, text: 'retry' });
     const rows: DesktopDelivery[] = [
-      { peer_id: "33333333333333333333333333333333", peer_name: "客厅电脑", state: "failed", retry_count: 2, updated_at_ms: 0, last_error: "offline" },
+      {
+        peer_id: '33333333333333333333333333333333',
+        peer_name: '客厅电脑',
+        state: 'failed',
+        retry_count: 2,
+        updated_at_ms: 0,
+        last_error: 'offline',
+      },
     ];
     const retry = vi.fn();
     renderPanel(detail, rows, { onRetryDelivery: retry });
-    await user.click(screen.getByRole("button", { name: "重试" }));
+    await user.click(screen.getByRole('button', { name: '重试' }));
     expect(retry).toHaveBeenCalledWith(event.id, rows[0].peer_id);
   });
 
-  it("offers a recipient filter from a delivery ledger row", async () => {
+  it('offers a recipient filter from a delivery ledger row', async () => {
     const user = userEvent.setup();
-    const event = makeEvent({ id: "019b3dc0-0000-7000-8000-0000000000a8", preview: "filter me" });
-    const detail = makeDetail({ ...event, text: "filter me" });
+    const event = makeEvent({ id: '019b3dc0-0000-7000-8000-0000000000a8', preview: 'filter me' });
+    const detail = makeDetail({ ...event, text: 'filter me' });
     const rows: DesktopDelivery[] = [
-      { peer_id: "44444444444444444444444444444444", peer_name: "客厅电脑", state: "delivered", updated_at_ms: 1_766_000_001_000, retry_count: 1 },
+      {
+        peer_id: '44444444444444444444444444444444',
+        peer_name: '客厅电脑',
+        state: 'delivered',
+        updated_at_ms: 1_766_000_001_000,
+        retry_count: 1,
+      },
     ];
     const filter = vi.fn();
     renderPanel(detail, rows, { onFilterRecipient: filter });
-    await user.click(screen.getByRole("button", { name: "客厅电脑" }));
-    expect(filter).toHaveBeenCalledWith(rows[0].peer_id, "客厅电脑");
+    await user.click(screen.getByRole('button', { name: '客厅电脑' }));
+    expect(filter).toHaveBeenCalledWith(rows[0].peer_id, '客厅电脑');
   });
 });
 
-describe("DetailPanel clipboard details and actions", () => {
-  it("shows sensitive and degraded badges and uses the manual share action", async () => {
+describe('DetailPanel clipboard details and actions', () => {
+  it('shows sensitive and degraded badges and uses the manual share action', async () => {
     const detail = makeDetail({
       kind: 1,
       sensitive: true,
-      sensitive_rule: "password_field",
+      sensitive_rule: 'password_field',
       degraded_from: 1,
-      text: "password = hidden",
+      text: 'password = hidden',
     });
     const onShare = vi.fn();
     renderPanel(detail, [], { onShare });
@@ -240,103 +272,103 @@ describe("DetailPanel clipboard details and actions", () => {
     expect(screen.getAllByText(/格式已转换/).length).toBeGreaterThan(0);
     // The sensitive notice sits above everything else, including Basic info.
     const notice = screen.getByText(/敏感内容：默认只保存在本机/).closest('[role="note"]') as HTMLElement;
-    const basicInfo = screen.getByRole("region", { name: "基础信息" });
+    const basicInfo = screen.getByRole('region', { name: '基础信息' });
     expect(notice.compareDocumentPosition(basicInfo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: /确认发送/ }));
+    await userEvent.click(screen.getByRole('button', { name: /确认发送/ }));
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
 
-  it("lets a locally created clipboard record be sent again", async () => {
-    const local = "11111111111111111111111111111111";
-    const detail = makeDetail({ origin: local, text: "send me again" });
+  it('lets a locally created clipboard record be sent again', async () => {
+    const local = '11111111111111111111111111111111';
+    const detail = makeDetail({ origin: local, text: 'send me again' });
     const onShare = vi.fn();
     renderPanel(detail, [], { onShare, localDeviceId: local });
-    await userEvent.click(screen.getByRole("button", { name: "再次发送" }));
+    await userEvent.click(screen.getByRole('button', { name: '再次发送' }));
     expect(onShare).toHaveBeenCalledWith(detail.id);
   });
 
-  it("does not offer resend for content received from another device", () => {
-    const local = "11111111111111111111111111111111";
-    const remote = "22222222222222222222222222222222";
-    const detail = makeDetail({ origin: remote, text: "from phone" });
+  it('does not offer resend for content received from another device', () => {
+    const local = '11111111111111111111111111111111';
+    const remote = '22222222222222222222222222222222';
+    const detail = makeDetail({ origin: remote, text: 'from phone' });
     renderPanel(detail, [], { onShare: vi.fn(), localDeviceId: local });
-    expect(screen.queryByRole("button", { name: "再次发送" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "确认发送" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '再次发送' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '确认发送' })).not.toBeInTheDocument();
   });
 
-  it("keeps primary actions in the bottom bar and pin/delete as header utilities", () => {
-    const detail = makeDetail({ sensitive: true, text: "password = hidden" });
+  it('keeps primary actions in the bottom bar and pin/delete as header utilities', () => {
+    const detail = makeDetail({ sensitive: true, text: 'password = hidden' });
     renderPanel(detail, [], { onShare: vi.fn() });
-    const apply = screen.getByRole("button", { name: "放回剪贴板" });
-    const rail = screen.getByTestId("content-detail-actions");
-    const share = within(rail).getByRole("button", { name: "确认发送" });
+    const apply = screen.getByRole('button', { name: '放回剪贴板' });
+    const rail = screen.getByTestId('content-detail-actions');
+    const share = within(rail).getByRole('button', { name: '确认发送' });
 
     for (const button of [apply, share]) {
-      expect(button).toHaveClass("whitespace-nowrap");
+      expect(button).toHaveClass('whitespace-nowrap');
     }
-    expect(apply).toHaveClass("flex-1");
+    expect(apply).toHaveClass('flex-1');
     expect(apply.parentElement).toBe(rail);
     expect(share.parentElement).toBe(rail);
 
     // The action bar sits after the body; pin and delete stay header utilities.
-    const panel = screen.getByTestId("clip-detail");
-    const header = panel.querySelector("header") as HTMLElement;
+    const panel = screen.getByTestId('clip-detail');
+    const header = panel.querySelector('header') as HTMLElement;
     expect(header.contains(rail)).toBe(false);
-    const pin = within(header).getByRole("button", { name: "置顶" });
-    const remove = within(header).getByRole("button", { name: "删除这条记录" });
+    const pin = within(header).getByRole('button', { name: '置顶' });
+    const remove = within(header).getByRole('button', { name: '删除这条记录' });
     expect(rail.contains(pin)).toBe(false);
     expect(rail.contains(remove)).toBe(false);
-    expect(pin).toHaveAttribute("aria-pressed", "false");
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it("labels source devices with names", () => {
-    const local = "11111111111111111111111111111111";
-    const remote = "22222222222222222222222222222222";
-    const event = makeEvent({ origin: remote, preview: "from phone" });
-    const detail = makeDetail({ ...event, text: "from phone" });
+  it('labels source devices with names', () => {
+    const local = '11111111111111111111111111111111';
+    const remote = '22222222222222222222222222222222';
+    const event = makeEvent({ origin: remote, preview: 'from phone' });
+    const detail = makeDetail({ ...event, text: 'from phone' });
     renderPanel(detail, [], {
-      originLabels: { [local]: "书房电脑", [remote]: "书房手机" },
+      originLabels: { [local]: '书房电脑', [remote]: '书房手机' },
       localDeviceId: local,
     });
-    const basicInfo = screen.getByRole("region", { name: "基础信息" });
-    expect(within(basicInfo).getByText("书房手机")).toBeInTheDocument();
+    const basicInfo = screen.getByRole('region', { name: '基础信息' });
+    expect(within(basicInfo).getByText('书房手机')).toBeInTheDocument();
     expect(screen.queryByText(/书房手机 · /)).not.toBeInTheDocument();
   });
 
-  it("shows 本机 for the local source instead of a device name", () => {
-    const local = "11111111111111111111111111111111";
+  it('shows 本机 for the local source instead of a device name', () => {
+    const local = '11111111111111111111111111111111';
     const event = makeEvent({ origin: local });
-    renderPanel(makeDetail({ ...event, text: "local" }), [], {
-      originLabels: { [local]: "书房电脑" },
+    renderPanel(makeDetail({ ...event, text: 'local' }), [], {
+      originLabels: { [local]: '书房电脑' },
       localDeviceId: local,
     });
-    const basicInfo = screen.getByRole("region", { name: "基础信息" });
-    expect(within(basicInfo).getByText("本机")).toBeInTheDocument();
+    const basicInfo = screen.getByRole('region', { name: '基础信息' });
+    expect(within(basicInfo).getByText('本机')).toBeInTheDocument();
     expect(screen.queryByText(/本机 · /)).not.toBeInTheDocument();
   });
 
-  it("asks before deleting the selected clipboard record from its detail pane", async () => {
+  it('asks before deleting the selected clipboard record from its detail pane', async () => {
     const user = userEvent.setup();
     const event = makeEvent({
-      id: "019b3dc0-0000-7000-8000-0000000000b2",
-      preview: "delete detail",
+      id: '019b3dc0-0000-7000-8000-0000000000b2',
+      preview: 'delete detail',
     });
-    const detail = makeDetail({ ...event, text: "delete detail" });
+    const detail = makeDetail({ ...event, text: 'delete detail' });
     const onDelete = vi.fn();
     renderPanel(detail, [], { onDelete });
 
-    await user.click(screen.getByRole("button", { name: "删除这条记录" }));
+    await user.click(screen.getByRole('button', { name: '删除这条记录' }));
     expect(onDelete).not.toHaveBeenCalled();
 
-    const dialog = screen.getByRole("dialog", { name: "删除这条记录？" });
-    await user.click(within(dialog).getByRole("button", { name: "确认删除" }));
+    const dialog = screen.getByRole('dialog', { name: '删除这条记录？' });
+    await user.click(within(dialog).getByRole('button', { name: '确认删除' }));
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith(event.id));
   });
 });
 
-it("clears an open clipboard delete confirmation when the shared component switches to a file", async () => {
+it('clears an open clipboard delete confirmation when the shared component switches to a file', async () => {
   const user = userEvent.setup();
-  const detail = makeDetail({text: "delete before switching"});
+  const detail = makeDetail({ text: 'delete before switching' });
   const handlers = {
     onClose: vi.fn(),
     onApply: vi.fn(),
@@ -345,22 +377,14 @@ it("clears an open clipboard delete confirmation when the shared component switc
     onRetryDelivery: vi.fn(),
     onFilterRecipient: vi.fn(),
   };
-  const view = render(
-    <DetailPanel
-      kind="clip"
-      detail={detail}
-      detailLoading={false}
-      deliveries={[]}
-      {...handlers}
-    />,
-  );
-  await user.click(screen.getByRole("button", { name: "删除这条记录" }));
-  expect(screen.getByRole("dialog", {name: "删除这条记录？"})).toBeInTheDocument();
+  const view = render(<DetailPanel kind="clip" detail={detail} detailLoading={false} deliveries={[]} {...handlers} />);
+  await user.click(screen.getByRole('button', { name: '删除这条记录' }));
+  expect(screen.getByRole('dialog', { name: '删除这条记录？' })).toBeInTheDocument();
 
   view.rerender(
     <DetailPanel
       kind="file"
-      item={makeFileItem({direction: "in", receive_state: "received"})}
+      item={makeFileItem({ direction: 'in', receive_state: 'received' })}
       onClose={vi.fn()}
       onCancel={vi.fn()}
       onCancelTarget={vi.fn()}
@@ -368,5 +392,5 @@ it("clears an open clipboard delete confirmation when the shared component switc
       onDelete={vi.fn()}
     />,
   );
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });

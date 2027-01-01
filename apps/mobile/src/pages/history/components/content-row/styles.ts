@@ -1,4 +1,4 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   swipeRow: {
@@ -14,8 +14,8 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 12,
     backgroundColor: C.card,
   },
-  contentPressed: {backgroundColor: C.paperQuiet},
-  info: {flex: 1, minWidth: 0},
+  contentPressed: { backgroundColor: C.paperQuiet },
+  info: { flex: 1, minWidth: 0 },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -29,7 +29,7 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     color: C.ink,
   },
-  fileName: {fontWeight: '700'},
+  fileName: { fontWeight: '700' },
   statusRow: {
     flexDirection: 'row',
     flexWrap: 'nowrap',

@@ -1,12 +1,29 @@
-import { randomBytes } from "@noble/hashes/utils.js";
-import { decodeControl, decodeSealedMessage, encodeControl, encodeSealedMessage, MessageTypes, SealedKind, type Control, type SealedMessage } from "./message";
-import { DIRECTION_C2S, DIRECTION_S2C, FRAME_MAX_PAYLOAD, FrameType, openPayload, sealPayload, type Frame } from "./frame";
-import { NONCE_SIZE } from "./crypto";
+import { randomBytes } from '@noble/hashes/utils.js';
+import {
+  decodeControl,
+  decodeSealedMessage,
+  encodeControl,
+  encodeSealedMessage,
+  MessageTypes,
+  SealedKind,
+  type Control,
+  type SealedMessage,
+} from './message';
+import {
+  DIRECTION_C2S,
+  DIRECTION_S2C,
+  FRAME_MAX_PAYLOAD,
+  FrameType,
+  openPayload,
+  sealPayload,
+  type Frame,
+} from './frame';
+import { NONCE_SIZE } from './crypto';
 
 export class SessionError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "SessionError";
+    this.name = 'SessionError';
   }
 }
 
@@ -20,39 +37,51 @@ export class Session {
   private closed = false;
 
   private constructor(c2s: Uint8Array, s2c: Uint8Array, server: boolean) {
-    if (c2s.length !== 32 || s2c.length !== 32) throw new SessionError("session: c2s/s2c keys must be 32 bytes");
+    if (c2s.length !== 32 || s2c.length !== 32) throw new SessionError('session: c2s/s2c keys must be 32 bytes');
     this.sendKey = server ? s2c.slice() : c2s.slice();
     this.recvKey = server ? c2s.slice() : s2c.slice();
     this.sendDir = server ? DIRECTION_S2C : DIRECTION_C2S;
     this.recvDir = server ? DIRECTION_C2S : DIRECTION_S2C;
   }
 
-  static client(c2s: Uint8Array, s2c: Uint8Array): Session { return new Session(c2s, s2c, false); }
-  static server(c2s: Uint8Array, s2c: Uint8Array): Session { return new Session(c2s, s2c, true); }
+  static client(c2s: Uint8Array, s2c: Uint8Array): Session {
+    return new Session(c2s, s2c, false);
+  }
+  static server(c2s: Uint8Array, s2c: Uint8Array): Session {
+    return new Session(c2s, s2c, true);
+  }
 
-  private ensureOpen(): void { if (this.closed) throw new SessionError("session: session is closed"); }
+  private ensureOpen(): void {
+    if (this.closed) throw new SessionError('session: session is closed');
+  }
 
   sealMessage(message: SealedMessage, flags = 0, nonce?: Uint8Array, random: RandomBytes = randomBytes): Frame {
     this.ensureOpen();
     const plaintext = encodeSealedMessage(message);
     const n = nonce ?? random(NONCE_SIZE);
-    if (n.length !== NONCE_SIZE) throw new SessionError("session: nonce must be 24 bytes");
+    if (n.length !== NONCE_SIZE) throw new SessionError('session: nonce must be 24 bytes');
     const sealed = sealPayload(this.sendKey, FrameType.Sealed, flags, plaintext, this.sendDir, n);
     return sealed.frame;
   }
 
   openMessage(frame: Frame): SealedMessage {
     this.ensureOpen();
-    if (frame.type !== FrameType.Sealed) throw new SessionError("session: frame type is not SEALED");
+    if (frame.type !== FrameType.Sealed) throw new SessionError('session: frame type is not SEALED');
     const plain = openPayload(this.recvKey, frame, this.recvDir);
     return decodeSealedMessage(plain);
   }
 
-  sealPayload(frameType: number, flags: number, plaintext: Uint8Array, nonce?: Uint8Array, random: RandomBytes = randomBytes): Frame {
+  sealPayload(
+    frameType: number,
+    flags: number,
+    plaintext: Uint8Array,
+    nonce?: Uint8Array,
+    random: RandomBytes = randomBytes,
+  ): Frame {
     this.ensureOpen();
-    if (plaintext.length + NONCE_SIZE + 16 > FRAME_MAX_PAYLOAD) throw new SessionError("session: payload too large");
+    if (plaintext.length + NONCE_SIZE + 16 > FRAME_MAX_PAYLOAD) throw new SessionError('session: payload too large');
     const n = nonce ?? random(NONCE_SIZE);
-    if (n.length !== NONCE_SIZE) throw new SessionError("session: nonce must be 24 bytes");
+    if (n.length !== NONCE_SIZE) throw new SessionError('session: nonce must be 24 bytes');
     return sealPayload(this.sendKey, frameType, flags, plaintext, this.sendDir, n).frame;
   }
 
@@ -86,7 +115,7 @@ export class Session {
 
   openControl(frame: Frame): Control {
     const m = this.openMessage(frame);
-    if (m.kind !== SealedKind.Control) throw new SessionError("session: message kind is not Control");
+    if (m.kind !== SealedKind.Control) throw new SessionError('session: message kind is not Control');
     return decodeControl(m.payload);
   }
 
@@ -98,15 +127,20 @@ export class Session {
 }
 
 const UNPAIRED_ALLOWED = new Set<number>([
-  MessageTypes.PairHello, MessageTypes.PairAccept, MessageTypes.PairConfirm, MessageTypes.PairReject,
-  MessageTypes.PairRequest, MessageTypes.PairOffer, MessageTypes.DevList,
+  MessageTypes.PairHello,
+  MessageTypes.PairAccept,
+  MessageTypes.PairConfirm,
+  MessageTypes.PairReject,
+  MessageTypes.PairRequest,
+  MessageTypes.PairOffer,
+  MessageTypes.DevList,
 ]);
 
 /** Enforce the needs_pairing rule: only Pair* or DevList Control messages. */
 export function checkPairingPolicy(message: SealedMessage, needsPairing: boolean): void {
   if (!needsPairing) return;
   if (message.kind !== SealedKind.Control) {
-    throw new SessionError("session: peer is not paired; only Control Pair*/DevList is allowed");
+    throw new SessionError('session: peer is not paired; only Control Pair*/DevList is allowed');
   }
   const control = decodeControl(message.payload);
   if (!UNPAIRED_ALLOWED.has(control.type)) {

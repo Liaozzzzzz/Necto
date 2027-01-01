@@ -1,0 +1,13 @@
+---
+description: Necto 仓库的编码、工具链、目录结构与验证硬约束
+globs: ["**/*"]
+alwaysApply: true
+---
+
+本仓库的 AI 编码约束以根目录 `AGENTS.md` 与 `docs/engineering/code-quality.md` 为准。任何改动都必须：
+
+- 遵守目录结构（页面入口 `pages/<page>/index.tsx`、公共组件 `components/<component>/index.tsx`、页面私有组件在页面内）。
+- 遵守 Prettier（`pnpm format`）与 ESLint（`pnpm lint`，0 warning/error），不要绕过 husky/commitlint。
+- 禁止新增 `any`、未使用变量/导入；遵守 Rules of Hooks。
+- 交付前运行对应端的 lint、format:check、typecheck 与测试命令（见 `docs/engineering/code-quality.md`）。
+- 仅在用户明确要求时 commit，使用 Conventional Commits。

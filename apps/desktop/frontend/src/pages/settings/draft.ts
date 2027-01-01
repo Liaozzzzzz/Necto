@@ -1,4 +1,4 @@
-import type { DesktopSettings } from "@/lib/types";
+import type { DesktopSettings } from '@/lib/types';
 
 export interface SettingsDraft {
   device_name: string;
@@ -10,7 +10,7 @@ export interface SettingsDraft {
   max_concurrent_incoming: number;
   max_concurrent_outgoing: number;
   max_file_bytes_mib: number;
-  upload_policy: "eager" | "lazy";
+  upload_policy: 'eager' | 'lazy';
   auto_accept: boolean;
   catch_up_enabled: boolean;
   file_retry_count: number;
@@ -31,7 +31,7 @@ export function draftFrom(settings: DesktopSettings): SettingsDraft {
     max_concurrent_incoming: settings.max_concurrent_incoming,
     max_concurrent_outgoing: settings.max_concurrent_outgoing,
     max_file_bytes_mib: Math.round((settings.max_file_bytes ?? 128 * 1024 * 1024) / (1024 * 1024)),
-    upload_policy: settings.upload_policy ?? "eager",
+    upload_policy: settings.upload_policy ?? 'eager',
     auto_accept: settings.auto_accept ?? true,
     catch_up_enabled: settings.catch_up_enabled ?? true,
     file_retry_count: settings.file_retry_count ?? 5,

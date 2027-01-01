@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   previewBox: {
@@ -18,14 +17,14 @@ const styles = createThemedStyleSheet(() => ({
     color: C.accent,
     marginBottom: 4,
   },
-  preview: {fontSize: 13, lineHeight: 19, color: C.ink},
+  preview: { fontSize: 13, lineHeight: 19, color: C.ink },
   note: {
     fontSize: 12,
     lineHeight: 18,
     color: C.muted,
     marginTop: 8,
   },
-  errorBox: {marginTop: 10},
-  action: {flex: 1},
+  errorBox: { marginTop: 10 },
+  action: { flex: 1 },
 }));
 export default styles;

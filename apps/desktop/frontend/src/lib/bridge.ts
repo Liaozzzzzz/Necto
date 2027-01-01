@@ -24,8 +24,8 @@ import type {
   HistoryQuery,
   SettingsUpdate,
   SpoolReport,
-} from "@/lib/types";
-import { t } from "@/i18n";
+} from '@/lib/types';
+import { t } from '@/i18n';
 
 type Unsubscribe = () => void;
 
@@ -82,7 +82,12 @@ export interface WailsDesktopBindings {
   ChooseFilesToSend(): Promise<DesktopTransferResult[]>;
   CancelTransfer(transferID: string): Promise<boolean>;
   GetFolders(): Promise<DesktopFolder[]>;
-  GetFolderVersions(folderName: string, path: string, trashedOnly: boolean, limit: number): Promise<DesktopFileVersion[]>;
+  GetFolderVersions(
+    folderName: string,
+    path: string,
+    trashedOnly: boolean,
+    limit: number,
+  ): Promise<DesktopFileVersion[]>;
   RestoreFolderVersion(id: string): Promise<string>;
   PurgeFolderVersion(id: string): Promise<void>;
   SyncFoldersNow(): Promise<void>;
@@ -119,34 +124,34 @@ declare global {
 
 export class BridgeUnavailableError extends Error {
   constructor() {
-    super(t("lib:bridge.not-connected-to-the-local-service-open-this-from-the-necto-desk"));
-    this.name = "BridgeUnavailableError";
+    super(t('lib:bridge.not-connected-to-the-local-service-open-this-from-the-necto-desk'));
+    this.name = 'BridgeUnavailableError';
   }
 }
 
 function bindings(): WailsDesktopBindings {
-  const app = typeof window === "undefined" ? undefined : window.go?.main?.DesktopApp;
+  const app = typeof window === 'undefined' ? undefined : window.go?.main?.DesktopApp;
   if (!app) throw new BridgeUnavailableError();
   return app;
 }
 
 export function hasDesktopBridge(): boolean {
-  return typeof window !== "undefined" && Boolean(window.go?.main?.DesktopApp);
+  return typeof window !== 'undefined' && Boolean(window.go?.main?.DesktopApp);
 }
 
 export function errorText(reason: unknown): string {
   if (reason instanceof Error) return reason.message;
-  if (typeof reason === "string" && reason.trim()) return reason;
-  if (reason && typeof reason === "object") {
+  if (typeof reason === 'string' && reason.trim()) return reason;
+  if (reason && typeof reason === 'object') {
     const candidate = reason as { message?: unknown; error?: unknown };
-    if (typeof candidate.message === "string" && candidate.message.trim()) return candidate.message;
-    if (typeof candidate.error === "string" && candidate.error.trim()) return candidate.error;
+    if (typeof candidate.message === 'string' && candidate.message.trim()) return candidate.message;
+    if (typeof candidate.error === 'string' && candidate.error.trim()) return candidate.error;
   }
-  return t("lib:bridge.the-action-didnt-complete-please-try-again-later");
+  return t('lib:bridge.the-action-didnt-complete-please-try-again-later');
 }
 
 function subscribe(eventName: string, callback: () => void): Unsubscribe {
-  const runtime = typeof window === "undefined" ? undefined : window.runtime;
+  const runtime = typeof window === 'undefined' ? undefined : window.runtime;
   if (!runtime?.EventsOn) return () => undefined;
   return runtime.EventsOn(eventName, callback);
 }
@@ -161,12 +166,12 @@ export const desktop = {
   },
   getHistory(query: Partial<HistoryQuery> = {}): Promise<HistoryEvent[]> {
     return bindings().GetHistory({
-      query: query.query ?? "",
+      query: query.query ?? '',
       limit: query.limit ?? 100,
       before_ms: query.before_ms ?? 0,
       pinned_only: query.pinned_only ?? false,
       kind: query.kind ?? null,
-      origin: query.origin ?? "",
+      origin: query.origin ?? '',
       since_ms: query.since_ms ?? 0,
       until_ms: query.until_ms ?? 0,
       exclude_sensitive: query.exclude_sensitive ?? false,
@@ -201,10 +206,10 @@ export const desktop = {
   },
   getFileHistory(query: Partial<FileHistoryQuery> = {}): Promise<FileHistoryResult> {
     return bindings().GetFileHistory({
-      query: query.query ?? "",
-      direction: query.direction ?? "all",
-      status: query.status ?? "all",
-      time_range: query.time_range ?? "all",
+      query: query.query ?? '',
+      direction: query.direction ?? 'all',
+      status: query.status ?? 'all',
+      time_range: query.time_range ?? 'all',
       limit: query.limit ?? 50,
       offset: query.offset ?? 0,
     });
@@ -312,12 +317,12 @@ export const desktop = {
     return bindings().AnswerPairingConfirmation(accept);
   },
   onPairingJoinSas(callback: (sas: string, inviterName?: string) => void): Unsubscribe {
-    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    const runtime = typeof window === 'undefined' ? undefined : window.runtime;
     if (!runtime?.EventsOn) return () => undefined;
-    return runtime.EventsOn("pairing:join-sas", (payload) => {
-      if (payload && typeof payload === "object" && typeof (payload as {sas?: unknown}).sas === "string") {
-        const value = payload as {sas: string; inviterName?: unknown};
-        callback(value.sas, typeof value.inviterName === "string" ? value.inviterName : undefined);
+    return runtime.EventsOn('pairing:join-sas', (payload) => {
+      if (payload && typeof payload === 'object' && typeof (payload as { sas?: unknown }).sas === 'string') {
+        const value = payload as { sas: string; inviterName?: unknown };
+        callback(value.sas, typeof value.inviterName === 'string' ? value.inviterName : undefined);
       }
     });
   },
@@ -339,7 +344,12 @@ export const desktop = {
   getFolders(): Promise<DesktopFolder[]> {
     return bindings().GetFolders();
   },
-  getFolderVersions(folderName: string, path: string, trashedOnly: boolean, limit = 100): Promise<DesktopFileVersion[]> {
+  getFolderVersions(
+    folderName: string,
+    path: string,
+    trashedOnly: boolean,
+    limit = 100,
+  ): Promise<DesktopFileVersion[]> {
     return bindings().GetFolderVersions(folderName, path, trashedOnly, limit);
   },
   restoreFolderVersion(id: string): Promise<string> {
@@ -373,26 +383,26 @@ export const desktop = {
     return bindings().ReplyNotification(notificationID, origin, text);
   },
   onStatusChanged(callback: () => void): Unsubscribe {
-    return subscribe("status:changed", callback);
+    return subscribe('status:changed', callback);
   },
   onHistoryChanged(callback: () => void): Unsubscribe {
-    return subscribe("history:changed", callback);
+    return subscribe('history:changed', callback);
   },
   onDevicesChanged(callback: () => void): Unsubscribe {
-    return subscribe("devices:changed", callback);
+    return subscribe('devices:changed', callback);
   },
   onTransferChanged(callback: () => void): Unsubscribe {
-    return subscribe("transfer:changed", callback);
+    return subscribe('transfer:changed', callback);
   },
   onNotification(callback: (notification: DesktopNotification) => void): Unsubscribe {
-    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    const runtime = typeof window === 'undefined' ? undefined : window.runtime;
     if (!runtime?.EventsOn) return () => undefined;
-    return runtime.EventsOn("notification:received", (payload) => {
-      if (payload && typeof payload === "object") callback(payload as DesktopNotification);
+    return runtime.EventsOn('notification:received', (payload) => {
+      if (payload && typeof payload === 'object') callback(payload as DesktopNotification);
     });
   },
   onFileDrop(callback: (paths: string[]) => void): Unsubscribe {
-    const runtime = typeof window === "undefined" ? undefined : window.runtime;
+    const runtime = typeof window === 'undefined' ? undefined : window.runtime;
     if (!runtime?.OnFileDrop) return () => undefined;
     runtime.OnFileDrop((_x, _y, paths) => callback(paths), true);
     return () => runtime.OnFileDropOff?.();

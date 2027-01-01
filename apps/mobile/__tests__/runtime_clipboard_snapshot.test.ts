@@ -6,7 +6,7 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import {toHex, type StoredBinding} from '@/services/serialization';
+import { toHex, type StoredBinding } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -16,8 +16,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const readClipboard = nectoNative!.readClipboard as jest.Mock;
 
@@ -26,7 +26,7 @@ function runtimeWithOnlineSession(sendClip: jest.Mock): MobileRuntime {
   const identity: DeviceIdentity = generateIdentity();
   const state: DeviceSessionState = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(2) }],
     seenMessageIds: [],
     seenEventIds: [],
     peers: [],
@@ -48,7 +48,7 @@ function runtimeWithOnlineSession(sendClip: jest.Mock): MobileRuntime {
   internal.binding = binding;
   internal.state = state;
   internal.phase = 'online';
-  internal.session = {devices: () => [], sendClip} as unknown as DeviceSession;
+  internal.session = { devices: () => [], sendClip } as unknown as DeviceSession;
   return runtime;
 }
 
@@ -58,7 +58,7 @@ beforeEach(() => {
 
 test('a confirmed clipboard snapshot is sent without reading the clipboard again', async () => {
   const eventId = new Uint8Array(16).fill(7);
-  const sendClip = jest.fn(async (..._args: unknown[]) => ({eventId}));
+  const sendClip = jest.fn(async (..._args: unknown[]) => ({ eventId }));
   const runtime = runtimeWithOnlineSession(sendClip);
   const confirmed = {
     hasText: true,
@@ -73,10 +73,8 @@ test('a confirmed clipboard snapshot is sent without reading the clipboard again
   expect(sendClip).toHaveBeenCalledTimes(1);
   const [kind, payload, options] = sendClip.mock.calls[0];
   expect(kind).toBe(ClipKind.HTML);
-  expect(new TextDecoder().decode(payload as Uint8Array)).toBe(
-    '<b>confirmed</b>',
-  );
-  expect(options).toMatchObject({mime: 'text/html', preview: 'preview'});
+  expect(new TextDecoder().decode(payload as Uint8Array)).toBe('<b>confirmed</b>');
+  expect(options).toMatchObject({ mime: 'text/html', preview: 'preview' });
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     kind: 'text',
     direction: 'out',
@@ -139,7 +137,7 @@ test('the explicit current-clipboard action keeps sensitive content local', asyn
 
 test('an online sender tries its paired LAN peer before the hub for rich clips', async () => {
   const eventId = new Uint8Array(16).fill(9);
-  const sendClip = jest.fn(async (..._args: unknown[]) => ({eventId}));
+  const sendClip = jest.fn(async (..._args: unknown[]) => ({ eventId }));
   const runtime = runtimeWithOnlineSession(sendClip);
   const peer = generateIdentity();
   const internal = runtime as unknown as {
@@ -147,26 +145,31 @@ test('an online sender tries its paired LAN peer before the hub for rich clips',
   };
   internal.state = {
     ...internal.state,
-    peers: [{
-      deviceId: peer.deviceId,
-      name: 'Office PC',
-      online: false,
-      platform: 1,
-      capabilities: 0x1f,
-      idPub: peer.ed25519Public,
-      xPub: peer.x25519Public,
-    }],
+    peers: [
+      {
+        deviceId: peer.deviceId,
+        name: 'Office PC',
+        online: false,
+        platform: 1,
+        capabilities: 0x1f,
+        idPub: peer.ed25519Public,
+        xPub: peer.x25519Public,
+      },
+    ],
   };
   const sendToPeer = jest
-    .spyOn(runtime as unknown as {
-      sendClipToPeer(
-        deviceIdHex: string,
-        kind: number,
-        payload: Uint8Array,
-        options: {mime?: string; preview?: string},
-      ): Promise<{origin: 'lan'; eventId: string}>;
-    }, 'sendClipToPeer')
-    .mockResolvedValue({origin: 'lan', eventId: 'd'.repeat(32)});
+    .spyOn(
+      runtime as unknown as {
+        sendClipToPeer(
+          deviceIdHex: string,
+          kind: number,
+          payload: Uint8Array,
+          options: { mime?: string; preview?: string },
+        ): Promise<{ origin: 'lan'; eventId: string }>;
+      },
+      'sendClipToPeer',
+    )
+    .mockResolvedValue({ origin: 'lan', eventId: 'd'.repeat(32) });
 
   await runtime.sendClipboardSnapshot({
     hasText: true,

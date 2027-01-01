@@ -206,10 +206,10 @@ PC 与 App 的设置页都增加一个「存储管理」区域（PC 放在设置
 
 可配置项（本地设置，随设备保存）：
 
-| 设置 | 默认值 | 建议校验范围 | 说明 |
-| --- | --- | --- | --- |
+| 设置           | 默认值   | 建议校验范围                | 说明                                     |
+| -------------- | -------- | --------------------------- | ---------------------------------------- |
 | spool 存储上限 | 1024 MiB | 64 MiB – 8 GiB，步进 64 MiB | 超过后按下述回收策略处理，不静默写爆磁盘 |
-| spool TTL | 24 小时 | 1 – 720 小时，步进 1 小时 | 滑动 TTL，按最后一次有效进展计算 |
+| spool TTL      | 24 小时  | 1 – 720 小时，步进 1 小时   | 滑动 TTL，按最后一次有效进展计算         |
 
 行为：
 
@@ -233,18 +233,18 @@ PC 与 App 的设置页都增加一个「存储管理」区域（PC 放在设置
 
 两端使用同一张迁移表；平台代码可以分别是 Go/TypeScript，但必须由同一组契约测试校验：
 
-| 输入事件 | target 当前状态 | 结果 |
-|---|---|---|
-| FileOffer 排队 | pending | sending (route 选定) |
-| FileAccept(true) | sending | sending (记录 Have，LAN 流缺失块 / hub 按 §7 缺失并集上传) |
-| FileAccept(false) | sending/pending | rejected（终态，不回退） |
-| Chunk ack/进度 | sending | sending (单调更新 bytes_done) |
-| LAN 可恢复失败 | sending (route=lan) | sending (route 改 hub 或回 pending，route_epoch++) |
-| hub 当前离线 | sending (route=hub) | pending/sending，保留现状等待重连 |
-| 滑动 TTL 到期无进展 | pending/sending | failed（终态，reason=expired） |
-| 全部 chunk 确认 + 全文件校验 | sending | delivered（终态） |
-| 重试耗尽/永久错误 | sending/pending | failed（终态） |
-| 用户取消 / FileCancel(Cancelled) | pending/sending | cancelled（终态） |
+| 输入事件                         | target 当前状态     | 结果                                                       |
+| -------------------------------- | ------------------- | ---------------------------------------------------------- |
+| FileOffer 排队                   | pending             | sending (route 选定)                                       |
+| FileAccept(true)                 | sending             | sending (记录 Have，LAN 流缺失块 / hub 按 §7 缺失并集上传) |
+| FileAccept(false)                | sending/pending     | rejected（终态，不回退）                                   |
+| Chunk ack/进度                   | sending             | sending (单调更新 bytes_done)                              |
+| LAN 可恢复失败                   | sending (route=lan) | sending (route 改 hub 或回 pending，route_epoch++)         |
+| hub 当前离线                     | sending (route=hub) | pending/sending，保留现状等待重连                          |
+| 滑动 TTL 到期无进展              | pending/sending     | failed（终态，reason=expired）                             |
+| 全部 chunk 确认 + 全文件校验     | sending             | delivered（终态）                                          |
+| 重试耗尽/永久错误                | sending/pending     | failed（终态）                                             |
+| 用户取消 / FileCancel(Cancelled) | pending/sending     | cancelled（终态）                                          |
 
 约束：
 
@@ -275,13 +275,13 @@ TransferCoordinator (跨平台契约/状态迁移；PC 在 Go service，App 在 
 
 移动端「重数据、重 IO」的组件一律下沉 quicbridge（同进程 JNI，非独立服务），「状态机」留在 core-ts：
 
-| 组件 | 归属 | 理由 |
-|---|---|---|
-| ChunkSpool、ChunkRefLedger、TTL/容量清理 | quicbridge：内嵌 `core/cas` + `core/localstore` | Prepare 产出的密文块在 Go 侧就地落盘，整块零桥拷贝（对比：TS 持 spool 时每块要过 1~2 次 JNI 拷贝 + 数千次 RN FS promise）；批量目录扫描/回收不占 Hermes 线程；与 PC 同一份实现，杜绝第二套 spool 漂移 |
-| transfers/file_targets 账本持久化 | quicbridge：`core/localstore` 开独立 `necto-transfers.db`（事务/WAL） | AsyncStorage 的非事务 JSON 保证不了 §8 的原子迁移与「终态不回退」；复用桌面 schema 和迁移脚本，「同名字、同含义」由代码共享而非约定达成 |
-| TransferCoordinator reducer、路由选择、退避调度 | core-ts（TS） | 协议泵（FileOffer/FileAccept/进度）与 UI 编排在 TS；reducer 下放 native 等于重写 runtime.ts 分享路径，且让 §11 的 Go/TS 契约测试变成同语言自证，失去交叉验证意义 |
-| `file_key` 落盘 | Kotlin `SecureStore`（Android Keystore 封） | Keystore 只在 Kotlin 侧可达，Go .so 碰不到；prepare/upload 时按现有 group key 的同款方式过桥注入 |
-| Ledger/Spool 访问 | 窄接口 `LedgerBridge` / `SpoolBridge`（接口在 core-ts 声明，JNI 实现） | `LedgerBridge`：`applyTransition`（单事务提交状态迁移+引用变更）、`batchUpdate`、`listDueTargets`；`SpoolBridge`：`sealToFile`（Prepare→落盘一步完成）、`missingFor`（按 Have 查缺）、`prune`。错误通道沿用现有 `setCError` 模式 |
+| 组件                                            | 归属                                                                   | 理由                                                                                                                                                                                                                             |
+| ----------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ChunkSpool、ChunkRefLedger、TTL/容量清理        | quicbridge：内嵌 `core/cas` + `core/localstore`                        | Prepare 产出的密文块在 Go 侧就地落盘，整块零桥拷贝（对比：TS 持 spool 时每块要过 1~2 次 JNI 拷贝 + 数千次 RN FS promise）；批量目录扫描/回收不占 Hermes 线程；与 PC 同一份实现，杜绝第二套 spool 漂移                            |
+| transfers/file_targets 账本持久化               | quicbridge：`core/localstore` 开独立 `necto-transfers.db`（事务/WAL）  | AsyncStorage 的非事务 JSON 保证不了 §8 的原子迁移与「终态不回退」；复用桌面 schema 和迁移脚本，「同名字、同含义」由代码共享而非约定达成                                                                                          |
+| TransferCoordinator reducer、路由选择、退避调度 | core-ts（TS）                                                          | 协议泵（FileOffer/FileAccept/进度）与 UI 编排在 TS；reducer 下放 native 等于重写 runtime.ts 分享路径，且让 §11 的 Go/TS 契约测试变成同语言自证，失去交叉验证意义                                                                 |
+| `file_key` 落盘                                 | Kotlin `SecureStore`（Android Keystore 封）                            | Keystore 只在 Kotlin 侧可达，Go .so 碰不到；prepare/upload 时按现有 group key 的同款方式过桥注入                                                                                                                                 |
+| Ledger/Spool 访问                               | 窄接口 `LedgerBridge` / `SpoolBridge`（接口在 core-ts 声明，JNI 实现） | `LedgerBridge`：`applyTransition`（单事务提交状态迁移+引用变更）、`batchUpdate`、`listDueTargets`；`SpoolBridge`：`sealToFile`（Prepare→落盘一步完成）、`missingFor`（按 Have 查缺）、`prune`。错误通道沿用现有 `setCError` 模式 |
 
 约束：
 

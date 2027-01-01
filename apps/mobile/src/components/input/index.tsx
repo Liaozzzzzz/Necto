@@ -1,29 +1,23 @@
-import React, {useState} from 'react';
-import {TextInput, type TextInputProps} from 'react-native';
+import React, { useState } from 'react';
+import { TextInput, type TextInputProps } from 'react-native';
 import styles from './styles';
 
 /**
  * Shared text input with the same focus treatment as the desktop shell
  * (stronger border, vermilion focus border and a soft focus shadow).
  */
-export function Input({
-  style,
-  editable = true,
-  onFocus,
-  onBlur,
-  ...props
-}: TextInputProps) {
+export function Input({ style, editable = true, onFocus, onBlur, ...props }: TextInputProps) {
   const [focused, setFocused] = useState(false);
 
   return (
     <TextInput
       {...props}
       editable={editable}
-      onFocus={event => {
+      onFocus={(event) => {
         setFocused(true);
         onFocus?.(event);
       }}
-      onBlur={event => {
+      onBlur={(event) => {
         setFocused(false);
         onBlur?.(event);
       }}

@@ -1,12 +1,12 @@
 import React from 'react';
-import {BackHandler, Dimensions, Keyboard, StyleSheet} from 'react-native';
-import ReactTestRenderer, {act} from 'react-test-renderer';
+import { BackHandler, Dimensions, Keyboard, StyleSheet } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
 import Layout from '@/Layout';
-import {OverviewPage} from '@/pages/overview';
-import {SendPage} from '@/pages/send';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {isVisible, visibleText} from '../test-utils/visibility';
+import { OverviewPage } from '@/pages/overview';
+import { SendPage } from '@/pages/send';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { isVisible, visibleText } from '../test-utils/visibility';
 
 // Jest resolves the iOS no-op BackHandler by default; use RN's test mock so
 // the Android hardware-back path can be exercised.
@@ -26,7 +26,7 @@ function snapshot(): RuntimeSnapshot {
     deviceName: 'Android · vivo V2509A',
     devices: [
       {
-        deviceId: Uint8Array.from({length: 16}, (_, index) => index + 1),
+        deviceId: Uint8Array.from({ length: 16 }, (_, index) => index + 1),
         name: 'MacBookPro',
         online: true,
         platform: 1,
@@ -64,17 +64,14 @@ function snapshot(): RuntimeSnapshot {
 
 function findTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.testID === `tab-${key}` &&
       node.props['aria-selected'] !== undefined &&
       typeof node.props.onPress === 'function',
   )[0];
 }
 
-function isTabBarHidden(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+function isTabBarHidden(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   let node: ReactTestRenderer.ReactTestInstance | null = findTab(renderer, key);
   if (!node) {
     return true;
@@ -94,31 +91,22 @@ function isTabBarHidden(
   return false;
 }
 
-async function pressTab(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+async function pressTab(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   await act(async () => {
     findTab(renderer, key).props.onPress();
   });
 }
 
-function findContentCategory(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+function findContentCategory(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.testID === `content-category-${key}` &&
       node.props.accessibilityRole === 'tab' &&
       typeof node.props.onPress === 'function',
   )[0];
 }
 
-async function pressContentCategory(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  key: string,
-) {
+async function pressContentCategory(renderer: ReactTestRenderer.ReactTestRenderer, key: string) {
   await act(async () => {
     findContentCategory(renderer, key).props.onPress();
   });
@@ -126,7 +114,7 @@ async function pressContentCategory(
 
 function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       isVisible(node) &&
       typeof node.props.onChangeText === 'function' &&
       typeof node.props.placeholder === 'string' &&
@@ -134,12 +122,9 @@ function findComposer(renderer: ReactTestRenderer.ReactTestRenderer) {
   )[0];
 }
 
-function findButton(
-  renderer: ReactTestRenderer.ReactTestRenderer,
-  label: string,
-) {
+function findButton(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       isVisible(node) &&
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
@@ -155,16 +140,9 @@ test('a connected phone gets four tabs with one unified content tab', async () =
   if (!renderer) throw new Error('renderer was not created');
 
   const tabs = renderer.root.findAll(
-    node =>
-      node.props['aria-selected'] !== undefined &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props['aria-selected'] !== undefined && typeof node.props.onPress === 'function',
   );
-  expect([...new Set(tabs.map(tab => tab.props['aria-label']))]).toEqual([
-    '总览',
-    '内容',
-    '设备',
-    '设置',
-  ]);
+  expect([...new Set(tabs.map((tab) => tab.props['aria-label']))]).toEqual(['总览', '内容', '设备', '设置']);
   expect(findTab(renderer, 'clipboard')).toBeUndefined();
   expect(findTab(renderer, 'files')).toBeUndefined();
   expect(findTab(renderer, 'history')).toBeUndefined();
@@ -175,24 +153,16 @@ test('a connected phone gets four tabs with one unified content tab', async () =
 
   await pressTab(renderer, 'content');
   expect(findTab(renderer, 'content').props['aria-selected']).toBe(true);
-  expect(visibleText(renderer)).toContain(
-    '发送、同步和查看本机保存的剪贴板内容与文件记录。',
-  );
-  expect(
-    findContentCategory(renderer, 'all').props.accessibilityState.selected,
-  ).toBe(true);
+  expect(visibleText(renderer)).toContain('发送、同步和查看本机保存的剪贴板内容与文件记录。');
+  expect(findContentCategory(renderer, 'all').props.accessibilityState.selected).toBe(true);
   expect(findContentCategory(renderer, 'file')).toBeTruthy();
   expect(visibleText(renderer)).toContain('测试文字');
   expect(visibleText(renderer)).toContain('报告.pdf');
   expect(findButton(renderer, '发送当前剪贴板')).toBeTruthy();
 
   await pressContentCategory(renderer, 'text');
-  expect(
-    findContentCategory(renderer, 'text').props.accessibilityState.selected,
-  ).toBe(true);
-  expect(
-    findContentCategory(renderer, 'all').props.accessibilityState.selected,
-  ).toBe(false);
+  expect(findContentCategory(renderer, 'text').props.accessibilityState.selected).toBe(true);
+  expect(findContentCategory(renderer, 'all').props.accessibilityState.selected).toBe(false);
   expect(visibleText(renderer)).toContain('测试文字');
   expect(visibleText(renderer)).not.toContain('报告.pdf');
 
@@ -221,14 +191,10 @@ test('a connected phone gets four tabs with one unified content tab', async () =
   expect(visibleText(renderer)).toContain('已连接');
 
   await pressTab(renderer, 'settings');
-  expect(visibleText(renderer)).toContain(
-    '管理本机、同步、内容权限与运行偏好。',
-  );
+  expect(visibleText(renderer)).toContain('管理本机、同步、内容权限与运行偏好。');
   expect(visibleText(renderer)).toContain('手机通知会加密同步到其他设备');
   expect(visibleText(renderer)).toContain('已开启');
-  expect(
-    renderer.root.findAll(node => node.props.testID === 'settings-open-server'),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'settings-open-server')).toHaveLength(0);
 
   await pressTab(renderer, 'content');
   await act(async () => {
@@ -258,9 +224,7 @@ test('system back pops a settings sub-page instead of exiting the app', async ()
 
   await pressTab(renderer, 'settings');
   const limitsRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-open-limits' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-open-limits' && typeof node.props.onPress === 'function',
   )[0];
   await act(async () => {
     limitsRow.props.onPress();
@@ -341,9 +305,7 @@ test('secondary pages hide the bottom tab bar and restore it after going back', 
 
   await pressTab(renderer, 'settings');
   const limitsRow = renderer.root.findAll(
-    node =>
-      node.props.testID === 'settings-open-limits' &&
-      typeof node.props.onPress === 'function',
+    (node) => node.props.testID === 'settings-open-limits' && typeof node.props.onPress === 'function',
   )[0];
   await act(async () => {
     limitsRow.props.onPress();
@@ -365,14 +327,10 @@ test('secondary pages hide the bottom tab bar and restore it after going back', 
 test('the bottom tab bar hides while the keyboard is open instead of rising above it', async () => {
   type Listener = (event?: unknown) => void;
   const listeners: Record<string, Listener[]> = {};
-  const keyboardSpy = jest
-    .spyOn(Keyboard, 'addListener')
-    .mockImplementation((eventName, listener) => {
-      (listeners[eventName] ??= []).push(listener as Listener);
-      return {remove: jest.fn()} as unknown as ReturnType<
-        typeof Keyboard.addListener
-      >;
-    });
+  const keyboardSpy = jest.spyOn(Keyboard, 'addListener').mockImplementation((eventName, listener) => {
+    (listeners[eventName] ??= []).push(listener as Listener);
+    return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+  });
 
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   try {
@@ -384,19 +342,17 @@ test('the bottom tab bar hides while the keyboard is open instead of rising abov
     await pressTab(renderer, 'content');
     expect(findTab(renderer, 'content').props['aria-selected']).toBe(true);
 
-    const showListeners =
-      listeners.keyboardWillShow ?? listeners.keyboardDidShow ?? [];
+    const showListeners = listeners.keyboardWillShow ?? listeners.keyboardDidShow ?? [];
     await act(async () => {
-      showListeners.forEach(listener => listener());
+      showListeners.forEach((listener) => listener());
     });
     expect(isTabBarHidden(renderer, 'content')).toBe(true);
     expect(visibleText(renderer)).toContain('内容类别');
 
-    const hideListeners =
-      listeners.keyboardWillHide ?? listeners.keyboardDidHide ?? [];
+    const hideListeners = listeners.keyboardWillHide ?? listeners.keyboardDidHide ?? [];
     await act(async () => {
-      hideListeners.forEach(listener => listener());
-      await new Promise(resolve => setTimeout(resolve, 300));
+      hideListeners.forEach((listener) => listener());
+      await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect(isTabBarHidden(renderer, 'content')).toBe(false);
     expect(findTab(renderer, 'content').props['aria-selected']).toBe(true);
@@ -443,18 +399,14 @@ test('bottom tab icons share one canvas and have no tinted active background', a
   if (!renderer) throw new Error('renderer was not created');
 
   for (const key of ['overview', 'content', 'devices', 'settings']) {
-    const icons = renderer.root.findAll(
-      node => node.props.testID === `tab-icon-${key}`,
-    );
+    const icons = renderer.root.findAll((node) => node.props.testID === `tab-icon-${key}`);
     expect(icons.length).toBeGreaterThan(0);
-    const icon = icons.find(node => node.props.style) ?? icons[0];
+    const icon = icons.find((node) => node.props.style) ?? icons[0];
     expect(StyleSheet.flatten(icon.props.style)).toMatchObject({
       width: 24,
       height: 24,
     });
-    expect(
-      StyleSheet.flatten(findTab(renderer, key).props.style).backgroundColor,
-    ).toBe('transparent');
+    expect(StyleSheet.flatten(findTab(renderer, key).props.style).backgroundColor).toBe('transparent');
   }
 
   await pressTab(renderer, 'content');
@@ -473,14 +425,11 @@ test('a recent file opens its content detail from overview', async () => {
   if (!renderer) throw new Error('renderer was not created');
 
   const fileRow = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       typeof node.props.onPress === 'function' &&
-      node.findAll(
-        child =>
-          child.props.children === '报告.pdf' &&
-          typeof child.props.onPress !== 'function',
-      ).length > 0,
+      node.findAll((child) => child.props.children === '报告.pdf' && typeof child.props.onPress !== 'function').length >
+        0,
   )[0];
   expect(fileRow).toBeTruthy();
   await act(async () => {
@@ -513,19 +462,15 @@ test('a recent clipboard row opens its detail while keeping the list filter', as
 
   await pressTab(renderer, 'content');
   await pressContentCategory(renderer, 'text');
-  expect(
-    findContentCategory(renderer, 'text').props.accessibilityState.selected,
-  ).toBe(true);
+  expect(findContentCategory(renderer, 'text').props.accessibilityState.selected).toBe(true);
 
   await pressTab(renderer, 'overview');
   const recentClipboardRow = renderer.root.findAll(
-    node =>
+    (node) =>
       isVisible(node) &&
       node.props.accessibilityRole === 'button' &&
       typeof node.props.onPress === 'function' &&
-      node.findAll(
-        child => child.props.children === '测试文字' && isVisible(child),
-      ).length > 0,
+      node.findAll((child) => child.props.children === '测试文字' && isVisible(child)).length > 0,
   )[0];
   expect(recentClipboardRow).toBeTruthy();
   await act(async () => {
@@ -536,9 +481,7 @@ test('a recent clipboard row opens its detail while keeping the list filter', as
   await act(async () => {
     findButton(renderer!, '返回内容').props.onPress();
   });
-  expect(
-    findContentCategory(renderer, 'text').props.accessibilityState.selected,
-  ).toBe(true);
+  expect(findContentCategory(renderer, 'text').props.accessibilityState.selected).toBe(true);
   expect(visibleText(renderer)).toContain('测试文字');
 
   await pressContentCategory(renderer, 'all');
@@ -556,21 +499,30 @@ test('an active file share shows progress above every tab', async () => {
       <Layout
         snapshot={{
           ...snapshot(),
-          fileTransfers: [{
-            transferId: 'video-share', transferIds: ['video-share'], direction: 'out',
-            state: 'active', originId: 'video-share', name: '90 分钟视频.mp4',
-            size: 1000, bytesDone: 420, createdAtMs: 1, updatedAtMs: 1,
-            targets: [], deliveryState: 'sending', deliveryPeers: {},
-          }],
+          fileTransfers: [
+            {
+              transferId: 'video-share',
+              transferIds: ['video-share'],
+              direction: 'out',
+              state: 'active',
+              originId: 'video-share',
+              name: '90 分钟视频.mp4',
+              size: 1000,
+              bytesDone: 420,
+              createdAtMs: 1,
+              updatedAtMs: 1,
+              targets: [],
+              deliveryState: 'sending',
+              deliveryPeers: {},
+            },
+          ],
         }}
       />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
 
-  const progress = renderer.root.findAll(
-    node => node.props.accessibilityRole === 'progressbar',
-  )[0];
+  const progress = renderer.root.findAll((node) => node.props.accessibilityRole === 'progressbar')[0];
   expect(progress).toBeTruthy();
   expect(progress.props.accessibilityValue).toEqual({
     min: 0,
@@ -580,11 +532,9 @@ test('an active file share shows progress above every tab', async () => {
   expect(visibleText(renderer)).toContain('分享发送中');
   expect(visibleText(renderer)).toContain('90 分钟视频.mp4');
   expect(visibleText(renderer)).toContain('42%');
-  const cancel = jest
-    .spyOn(runtime, 'cancelFileTransfer')
-    .mockImplementation(() => undefined);
+  const cancel = jest.spyOn(runtime, 'cancelFileTransfer').mockImplementation(() => undefined);
   const cancelButton = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '取消分享' &&
       typeof node.props.onPress === 'function',
@@ -596,11 +546,7 @@ test('an active file share shows progress above every tab', async () => {
   cancel.mockRestore();
 
   await pressTab(renderer, 'content');
-  expect(
-    renderer.root.findAll(
-      node => node.props.accessibilityRole === 'progressbar',
-    ),
-  ).not.toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.accessibilityRole === 'progressbar')).not.toHaveLength(0);
 
   await act(async () => {
     renderer?.unmount();
@@ -614,35 +560,73 @@ test('a multi-device file share keeps only active recipient cards in the top str
       <Layout
         snapshot={{
           ...snapshot(),
-          fileTransfers: [{
-            transferId: 'multi-share', transferIds: ['multi-share'], direction: 'out',
-            state: 'active', originId: 'multi-share', name: '92MB 视频.mp4',
-            size: 1000, bytesDone: 420, createdAtMs: 1, updatedAtMs: 1,
-            deliveryState: 'sending', deliveryPeers: {},
-            targets: [
-              {
-                peerId: 'a1'.repeat(16), peerName: 'OnePlus GM1910', state: 'sending',
-                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 420,
-                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
-              },
-              {
-                peerId: 'b2'.repeat(16), peerName: 'MacBookPro', state: 'pending',
-                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 0,
-                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
-              },
-              {
-                peerId: 'c3'.repeat(16), peerName: 'Pixel 9', state: 'rejected',
-                reason: 'storage_full', retryCount: 0, retryLimit: 5,
-                updatedAtMs: 1, bytesDone: 0, nextTryMs: 0, route: 'lan',
-                transferIds: ['multi-share'],
-              },
-              {
-                peerId: 'd4'.repeat(16), peerName: 'iPad Air', state: 'delivered',
-                retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 1000,
-                nextTryMs: 0, route: 'lan', transferIds: ['multi-share'],
-              },
-            ],
-          }],
+          fileTransfers: [
+            {
+              transferId: 'multi-share',
+              transferIds: ['multi-share'],
+              direction: 'out',
+              state: 'active',
+              originId: 'multi-share',
+              name: '92MB 视频.mp4',
+              size: 1000,
+              bytesDone: 420,
+              createdAtMs: 1,
+              updatedAtMs: 1,
+              deliveryState: 'sending',
+              deliveryPeers: {},
+              targets: [
+                {
+                  peerId: 'a1'.repeat(16),
+                  peerName: 'OnePlus GM1910',
+                  state: 'sending',
+                  retryCount: 0,
+                  retryLimit: 5,
+                  updatedAtMs: 1,
+                  bytesDone: 420,
+                  nextTryMs: 0,
+                  route: 'lan',
+                  transferIds: ['multi-share'],
+                },
+                {
+                  peerId: 'b2'.repeat(16),
+                  peerName: 'MacBookPro',
+                  state: 'pending',
+                  retryCount: 0,
+                  retryLimit: 5,
+                  updatedAtMs: 1,
+                  bytesDone: 0,
+                  nextTryMs: 0,
+                  route: 'lan',
+                  transferIds: ['multi-share'],
+                },
+                {
+                  peerId: 'c3'.repeat(16),
+                  peerName: 'Pixel 9',
+                  state: 'rejected',
+                  reason: 'storage_full',
+                  retryCount: 0,
+                  retryLimit: 5,
+                  updatedAtMs: 1,
+                  bytesDone: 0,
+                  nextTryMs: 0,
+                  route: 'lan',
+                  transferIds: ['multi-share'],
+                },
+                {
+                  peerId: 'd4'.repeat(16),
+                  peerName: 'iPad Air',
+                  state: 'delivered',
+                  retryCount: 0,
+                  retryLimit: 5,
+                  updatedAtMs: 1,
+                  bytesDone: 1000,
+                  nextTryMs: 0,
+                  route: 'lan',
+                  transferIds: ['multi-share'],
+                },
+              ],
+            },
+          ],
         }}
       />,
     );
@@ -656,39 +640,27 @@ test('a multi-device file share keeps only active recipient cards in the top str
   expect(text).toContain('待发送');
   expect(text).not.toContain('已拒绝');
   expect(text).not.toContain('已送达');
-  const strip = renderer.root.findAll(
-    node => node.props.testID === 'transfer-progress-strip',
-  )[0];
+  const strip = renderer.root.findAll((node) => node.props.testID === 'transfer-progress-strip')[0];
   expect(strip).toBeTruthy();
   expect(strip.props.horizontal).toBe(true);
   expect(StyleSheet.flatten(strip.props.style).flexGrow).toBe(0);
-  expect(
-    StyleSheet.flatten(strip.props.contentContainerStyle).alignItems,
-  ).toBe('flex-start');
-  const card = renderer.root.findAll(
-    node => node.props.testID === 'share-target-' + 'b2'.repeat(16),
-  )[0];
-  expect(StyleSheet.flatten(card.props.style).width).toBe(
-    Dimensions.get('window').width - 28,
-  );
+  expect(StyleSheet.flatten(strip.props.contentContainerStyle).alignItems).toBe('flex-start');
+  const card = renderer.root.findAll((node) => node.props.testID === 'share-target-' + 'b2'.repeat(16))[0];
+  expect(StyleSheet.flatten(card.props.style).width).toBe(Dimensions.get('window').width - 28);
   for (const peerId of ['a1'.repeat(16), 'b2'.repeat(16)]) {
-    expect(renderer.root.findAll(
-      node => node.props.testID === `share-target-track-${peerId}`,
-    ).length).toBeGreaterThan(0);
+    expect(
+      renderer.root.findAll((node) => node.props.testID === `share-target-track-${peerId}`).length,
+    ).toBeGreaterThan(0);
   }
   for (const peerId of ['c3'.repeat(16), 'd4'.repeat(16)]) {
-    expect(renderer.root.findAll(
-      node => node.props.testID === `share-target-${peerId}`,
-    )).toHaveLength(0);
+    expect(renderer.root.findAll((node) => node.props.testID === `share-target-${peerId}`)).toHaveLength(0);
   }
   expect(
-    renderer.root.findAll(node => node.props.testID === 'share-target-' + 'b2'.repeat(16)).length,
+    renderer.root.findAll((node) => node.props.testID === 'share-target-' + 'b2'.repeat(16)).length,
   ).toBeGreaterThan(0);
-  const cancel = jest
-    .spyOn(runtime, 'cancelFileTarget')
-    .mockImplementation(() => undefined);
+  const cancel = jest.spyOn(runtime, 'cancelFileTarget').mockImplementation(() => undefined);
   const cancelTarget = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '取消向 OnePlus GM1910 的发送' &&
       typeof node.props.onPress === 'function',
@@ -711,29 +683,43 @@ test('a server upload has its own card while server-routed device cards stay hid
       <Layout
         snapshot={{
           ...snapshot(),
-          fileTransfers: [{
-            transferId: 'server-upload-share', transferIds: ['server-upload-share'],
-            direction: 'out', state: 'active', originId: 'server-upload-share',
-            name: 'large.mp4', size: 1000, bytesDone: 400,
-            createdAtMs: 1, updatedAtMs: 1, deliveryState: 'sending',
-            deliveryPeers: {},
-            targets: [{
-              peerId: 'a1'.repeat(16), peerName: 'Office PC', state: 'sending',
-              retryCount: 0, retryLimit: 5, updatedAtMs: 1, bytesDone: 400,
-              nextTryMs: 0, route: 'hub', transferIds: ['server-upload-share'],
-            }],
-          }],
+          fileTransfers: [
+            {
+              transferId: 'server-upload-share',
+              transferIds: ['server-upload-share'],
+              direction: 'out',
+              state: 'active',
+              originId: 'server-upload-share',
+              name: 'large.mp4',
+              size: 1000,
+              bytesDone: 400,
+              createdAtMs: 1,
+              updatedAtMs: 1,
+              deliveryState: 'sending',
+              deliveryPeers: {},
+              targets: [
+                {
+                  peerId: 'a1'.repeat(16),
+                  peerName: 'Office PC',
+                  state: 'sending',
+                  retryCount: 0,
+                  retryLimit: 5,
+                  updatedAtMs: 1,
+                  bytesDone: 400,
+                  nextTryMs: 0,
+                  route: 'hub',
+                  transferIds: ['server-upload-share'],
+                },
+              ],
+            },
+          ],
         }}
       />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
-  expect(
-    renderer.root.findAll(node => node.props.testID === 'server-upload-card'),
-  ).not.toHaveLength(0);
-  expect(
-    renderer.root.findAll(node => node.props.testID === `share-target-${'a1'.repeat(16)}`),
-  ).not.toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'server-upload-card')).not.toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === `share-target-${'a1'.repeat(16)}`)).not.toHaveLength(0);
   expect(visibleText(renderer)).toContain('上传到服务器');
   expect(visibleText(renderer)).toContain('本机 → 服务器');
 
@@ -775,19 +761,11 @@ test('the receiver shows a live incoming-file progress banner above every tab', 
   expect(text).toContain('来自 OnePlus GM1910');
   expect(text).toContain('42%');
   expect(text).toContain('局域网');
-  expect(
-    renderer.root.findAll(
-      node => node.props.testID === 'incoming-file-abc123',
-    ).length,
-  ).toBeGreaterThan(0);
-  expect(renderer.root.findAll(
-    node => node.props.testID === 'incoming-file-track-abc123',
-  ).length).toBeGreaterThan(0);
-  const decline = jest
-    .spyOn(runtime, 'declineIncomingTransfer')
-    .mockResolvedValue(true);
+  expect(renderer.root.findAll((node) => node.props.testID === 'incoming-file-abc123').length).toBeGreaterThan(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'incoming-file-track-abc123').length).toBeGreaterThan(0);
+  const decline = jest.spyOn(runtime, 'declineIncomingTransfer').mockResolvedValue(true);
   const declineButton = renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === '拒收 92MB 视频.mp4' &&
       typeof node.props.onPress === 'function',
@@ -807,19 +785,14 @@ test('server connection errors stay off the local overview', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <OverviewPage
-        snapshot={{...snapshot(), error: '同步连接中断'}}
-        onNavigate={() => undefined}
-      />,
+      <OverviewPage snapshot={{ ...snapshot(), error: '同步连接中断' }} onNavigate={() => undefined} />,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
 
   expect(visibleText(renderer)).toContain('本机同步已开启');
   expect(visibleText(renderer)).not.toContain('同步连接中断');
-  expect(
-    renderer.root.findAll(node => node.props.accessibilityRole === 'alert'),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.accessibilityRole === 'alert')).toHaveLength(0);
   await act(async () => {
     renderer?.unmount();
   });
@@ -828,9 +801,7 @@ test('server connection errors stay off the local overview', async () => {
 test('the local overview shows runtime data and local readiness', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <OverviewPage snapshot={snapshot()} onNavigate={() => undefined} />,
-    );
+    renderer = ReactTestRenderer.create(<OverviewPage snapshot={snapshot()} onNavigate={() => undefined} />);
   });
   if (!renderer) throw new Error('renderer was not created');
 
@@ -857,10 +828,7 @@ test('the overview shows the local sync switch instead of server connectivity', 
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     await act(async () => {
       renderer = ReactTestRenderer.create(
-        <OverviewPage
-          snapshot={{...snapshot(), phase}}
-          onNavigate={() => undefined}
-        />,
+        <OverviewPage snapshot={{ ...snapshot(), phase }} onNavigate={() => undefined} />,
       );
     });
     if (!renderer) throw new Error('renderer was not created');
@@ -881,7 +849,7 @@ test('an offline composer keeps sending and clipboard fill available', async () 
   await act(async () => {
     renderer = ReactTestRenderer.create(
       <SendPage
-        snapshot={{...snapshot(), phase: 'offline', transport: null}}
+        snapshot={{ ...snapshot(), phase: 'offline', transport: null }}
         draft=""
         onDraftChange={() => undefined}
       />,
@@ -889,19 +857,13 @@ test('an offline composer keeps sending and clipboard fill available', async () 
   });
   if (!renderer) throw new Error('renderer was not created');
 
-  const input = renderer.root.findAll(
-    node => typeof node.props.onChangeText === 'function',
-  )[0];
+  const input = renderer.root.findAll((node) => typeof node.props.onChangeText === 'function')[0];
   expect(input.props.editable).toBe(true);
   expect(input.props.placeholder).toContain('输入要发送的文字');
 
   const labels = renderer.root
-    .findAll(
-      node =>
-        node.props.accessibilityRole === 'button' &&
-        typeof node.props.onPress === 'function',
-    )
-    .map(node => node.props.accessibilityLabel);
+    .findAll((node) => node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function')
+    .map((node) => node.props.accessibilityLabel);
   expect(labels).toContain('发送');
   expect(labels).toContain('填入剪贴板文本');
 
@@ -949,9 +911,7 @@ test('keeps tabs, local history and both access actions without any pair', async
   expect(findTab(renderer, 'devices').props['aria-selected']).toBe(true);
 
   await pressTab(renderer, 'settings');
-  expect(
-    renderer.root.findAll(node => node.props.testID === 'settings-open-server'),
-  ).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.testID === 'settings-open-server')).toHaveLength(0);
   expect(visibleText(renderer)).not.toContain('远程接入、设备邀请与自动重连');
 
   await act(async () => {

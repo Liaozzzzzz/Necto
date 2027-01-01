@@ -1,4 +1,4 @@
-import {mobileRuntime} from '@/services/app-runtime';
+import { mobileRuntime } from '@/services/app-runtime';
 
 let headlessPromise: Promise<void> | null = null;
 
@@ -14,7 +14,9 @@ async function runHeadless(): Promise<void> {
   }, 2000);
   // Keep the task pending: HeadlessJsTaskService keeps its wake lock until the
   // returned promise settles. The process is still owned by NectoService.
-  await new Promise<void>(() => { void timer; });
+  await new Promise<void>(() => {
+    void timer;
+  });
 }
 
 /** Registered as the NectoHeadless task from index.js. */

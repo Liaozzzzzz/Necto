@@ -1,34 +1,82 @@
-import { asMap, decodeCbor, getBool, getBytes, getText, getUint } from "./cbor";
-import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from "./message";
-import { WssClient, type WssClientConfig } from "./wss_client";
-import { decodeEnvelope, encodeEnvelope, openEnvelope, sealEnvelopeCBOR, type Envelope, type EnvelopeHeader } from "./envelope";
-import { ClipAckResult, ClipKind, decodeClipAck, decodeClipPut, encodeClipAck, encodeClipPut, type ClipAck, type ClipPut } from "./clipboard";
-import { decodeItemState, encodeItemState, type ItemState } from "./itemstate";
-import { decodeGroupLeave, encodeGroupLeave } from "./group_leave";
-import { StreamingFastCdc, fastCdcSplit } from "./chunker";
-import { CHUNKER_FASTCDC, COMPRESS_NONE, computeManifestId, decodeManifest, encodeManifest, type ChunkRef, type Manifest } from "./manifest";
-import { openChunk, sealChunk } from "./crypto";
+import { asMap, decodeCbor, getBool, getBytes, getText, getUint } from './cbor';
+import { decodeControl, MessageTypes, SealedKind, type SealedMessage } from './message';
+import { WssClient, type WssClientConfig } from './wss_client';
 import {
-  CancelReason, decodeChunkFrame, decodeFileAccept, decodeFileCancel, decodeFileDone, decodeFileOffer,
-  encodeChunkFetch, encodeChunkFrame, encodeFileAccept, encodeFileCancel, encodeFileDone, encodeFileOffer,
-  type ChunkFetch, type ChunkWant, type FileAccept, type FileCancel, type FileDone, type FileOffer,
-} from "./transfer";
-import { blobId, chunkId, contentId, manifestId, uuidV7 } from "./ids";
-import { decodeBase64, encodeBase64 } from "./base64";
-import { decodeKeyGrant, encodeKeyGrant, keyGrantID, openKeyGrant, sealKeyGrant } from "./keygrant";
-import { decodeNotifyPut, decodeNotifyReply, encodeNotifyPut, encodeNotifyReply, type NotifyPut, type NotifyReply } from "./notify";
+  decodeEnvelope,
+  encodeEnvelope,
+  openEnvelope,
+  sealEnvelopeCBOR,
+  type Envelope,
+  type EnvelopeHeader,
+} from './envelope';
 import {
-  ContentType, RejectReason, contentTypeForClip, decodePeerPolicy, encodePeerPolicy, receiveDisabledReason,
+  ClipAckResult,
+  ClipKind,
+  decodeClipAck,
+  decodeClipPut,
+  encodeClipAck,
+  encodeClipPut,
+  type ClipAck,
+  type ClipPut,
+} from './clipboard';
+import { decodeItemState, encodeItemState, type ItemState } from './itemstate';
+import { decodeGroupLeave, encodeGroupLeave } from './group_leave';
+import { StreamingFastCdc, fastCdcSplit } from './chunker';
+import {
+  CHUNKER_FASTCDC,
+  COMPRESS_NONE,
+  computeManifestId,
+  decodeManifest,
+  encodeManifest,
+  type ChunkRef,
+  type Manifest,
+} from './manifest';
+import { openChunk, sealChunk } from './crypto';
+import {
+  CancelReason,
+  decodeChunkFrame,
+  decodeFileAccept,
+  decodeFileCancel,
+  decodeFileDone,
+  decodeFileOffer,
+  encodeChunkFetch,
+  encodeChunkFrame,
+  encodeFileAccept,
+  encodeFileCancel,
+  encodeFileDone,
+  encodeFileOffer,
+  type ChunkFetch,
+  type ChunkWant,
+  type FileAccept,
+  type FileCancel,
+  type FileDone,
+  type FileOffer,
+} from './transfer';
+import { blobId, chunkId, contentId, manifestId, uuidV7 } from './ids';
+import { decodeBase64, encodeBase64 } from './base64';
+import { decodeKeyGrant, encodeKeyGrant, keyGrantID, openKeyGrant, sealKeyGrant } from './keygrant';
+import {
+  decodeNotifyPut,
+  decodeNotifyReply,
+  encodeNotifyPut,
+  encodeNotifyReply,
+  type NotifyPut,
+  type NotifyReply,
+} from './notify';
+import {
+  ContentType,
+  RejectReason,
+  contentTypeForClip,
+  decodePeerPolicy,
+  encodePeerPolicy,
+  receiveDisabledReason,
   type PeerPolicySnapshot,
-} from "./content_policy";
-import type { KeyEntry } from "./pairwrap";
-import type { DeviceIdentity, RandomBytes } from "./identity";
-import type { HubBindingInfo, MemberTransport, SendClipResult, SendFileResult } from "./member_session";
-import type {
-  NativeIncomingChunkProgress,
-  NativeIncomingFileOpenResult,
-} from "./quic_client";
-import { randomBytes as nobleRandomBytes } from "@noble/hashes/utils.js";
+} from './content_policy';
+import type { KeyEntry } from './pairwrap';
+import type { DeviceIdentity, RandomBytes } from './identity';
+import type { HubBindingInfo, MemberTransport, SendClipResult, SendFileResult } from './member_session';
+import type { NativeIncomingChunkProgress, NativeIncomingFileOpenResult } from './quic_client';
+import { randomBytes as nobleRandomBytes } from '@noble/hashes/utils.js';
 
 export class DeviceSessionError extends Error {
   /** True when retrying the same operation cannot succeed. */
@@ -36,12 +84,9 @@ export class DeviceSessionError extends Error {
   /** Structured FileCancel reason when the peer ended a file transfer. */
   readonly cancelReason?: CancelReason;
 
-  constructor(
-    message: string,
-    details?: {terminal?: boolean; cancelReason?: CancelReason},
-  ) {
+  constructor(message: string, details?: { terminal?: boolean; cancelReason?: CancelReason }) {
     super(message);
-    this.name = "DeviceSessionError";
+    this.name = 'DeviceSessionError';
     if (details?.terminal !== undefined) this.terminal = details.terminal;
     if (details?.cancelReason !== undefined) this.cancelReason = details.cancelReason;
   }
@@ -76,7 +121,7 @@ export interface PendingOutboxEntry {
   payload: string;
   createdAtMs: number;
   attempts: number;
-  kind: "clip" | "clip_ack" | "control" | "notify" | "file";
+  kind: 'clip' | 'clip_ack' | 'control' | 'notify' | 'file';
   /** Content-policy class of a queued clip/file; absent in older state. */
   contentType?: number;
   /** Hex recipient device ids; empty means an explicitly unknown/broadcast target. */
@@ -175,11 +220,11 @@ export interface DeviceFileProgress {
   receivedBytes: number;
   receivedChunks: number;
   chunkCount: number;
-  phase: "receiving" | "saving" | "done" | "failed" | "cancelled";
+  phase: 'receiving' | 'saving' | 'done' | 'failed' | 'cancelled';
   reason?: string;
   originId?: Uint8Array;
   contentId?: Uint8Array;
-  source?: "lan" | "server";
+  source?: 'lan' | 'server';
 }
 
 /** Inputs for an optional native receiver-side chunk decryptor. */
@@ -221,7 +266,7 @@ export interface DeviceSendTextOptions {
   sensitive?: boolean;
   timeoutMs?: number;
   /** Called with the ids as soon as the envelope is queued, before the ack wait. */
-  onQueued?: (sent: {msgId: Uint8Array; eventId: Uint8Array; seq: number}) => void;
+  onQueued?: (sent: { msgId: Uint8Array; eventId: Uint8Array; seq: number }) => void;
 }
 
 export interface DeviceSendClipOptions extends DeviceSendTextOptions {
@@ -246,7 +291,7 @@ export interface DeviceSendFileOptions {
   mime?: string;
   timeoutMs?: number;
   /** Hub file sends: "lazy" waits for FileAccept before uploading chunks. */
-  uploadPolicy?: "eager" | "lazy";
+  uploadPolicy?: 'eager' | 'lazy';
   /** Direct-peer file sends only: resend chunks after a FileDone timeout (default 2). */
   directRetries?: number;
   /** Direct-peer sends only: FileAccept wait (default 5s, the desktop LAN timeout). */
@@ -281,8 +326,8 @@ export interface FilePlannedEvent {
   transferId: Uint8Array;
   groupId: Uint8Array;
   targets: Uint8Array[];
-  route: "lan" | "hub";
-  uploadPolicy: "eager" | "lazy";
+  route: 'lan' | 'hub';
+  uploadPolicy: 'eager' | 'lazy';
 }
 
 export interface FileFinishedEvent {
@@ -410,10 +455,7 @@ export interface DeviceSessionConfig {
    */
   onClip?: (record: DeviceClipRecord) => void | Promise<void>;
   /** Multi-group item-level state (pin/unpin/delete) addressed by origin_id. */
-  onItemState?: (
-    state: ItemState,
-    context: { groupId: Uint8Array; sender: Uint8Array },
-  ) => void | Promise<void>;
+  onItemState?: (state: ItemState, context: { groupId: Uint8Array; sender: Uint8Array }) => void | Promise<void>;
   onClipAck?: (record: DeviceClipAck) => void | Promise<void>;
   onNotification?: (record: DeviceNotification) => void | Promise<void>;
   onNotificationReply?: (record: DeviceNotificationReply) => void | Promise<void>;
@@ -436,14 +478,12 @@ export interface DeviceSessionConfig {
     fileKey?: Uint8Array,
     contentId?: Uint8Array,
   ) => Promise<NativeIncomingFileOpenResult>;
-  consumeIncomingFileChunk?: (
-    chunkFrame: Uint8Array,
-  ) => Promise<NativeIncomingChunkProgress | null>;
+  consumeIncomingFileChunk?: (chunkFrame: Uint8Array) => Promise<NativeIncomingChunkProgress | null>;
   closeIncomingFile?: (handle: number) => Promise<void>;
   /** Upper bound for one incoming file (default 128 MiB). */
   maxIncomingFileBytes?: number;
   /** Default hub upload policy when a send does not specify one. */
-  defaultUploadPolicy?: "eager" | "lazy";
+  defaultUploadPolicy?: 'eager' | 'lazy';
   /** Reject FileOffer instead of accepting it automatically when false. */
   autoAcceptFiles?: boolean;
   /** Max incoming files downloading concurrently; further offers queue. 0 = unlimited. */
@@ -633,8 +673,8 @@ const OUTBOX_FLUSH_INTERVAL_MS = 25_000;
 const TRANSPORT_PING_INTERVAL_MS = 5_000;
 
 function hexBytes(bytes: Uint8Array): string {
-  let out = "";
-  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+  let out = '';
+  for (const byte of bytes) out += byte.toString(16).padStart(2, '0');
   return out;
 }
 
@@ -650,20 +690,20 @@ function errorFrom(value: unknown): Error {
 }
 
 /** Message of the decode-time content_id check in clipboard.ts. */
-const CONTENT_ID_MISMATCH = "clipboard: content_id does not match inline payload";
+const CONTENT_ID_MISMATCH = 'clipboard: content_id does not match inline payload';
 
 /**
  * eventId/origin/seq of a ClipPut whose payload failed validation, so the
  * receiver can still answer with a ClipAck instead of dropping it silently.
  */
-function clipIdentityFields(msgBytes: Uint8Array): Pick<ClipPut, "eventId" | "origin" | "seq"> | null {
+function clipIdentityFields(msgBytes: Uint8Array): Pick<ClipPut, 'eventId' | 'origin' | 'seq'> | null {
   try {
     const map = asMap(decodeCbor(msgBytes));
     const eventId = getBytes(map, 1);
     const origin = getBytes(map, 2);
     const seq = map.get(3);
     if (eventId.length !== 16 || origin.length !== 16) return null;
-    if (typeof seq !== "number" && typeof seq !== "bigint") return null;
+    if (typeof seq !== 'number' && typeof seq !== 'bigint') return null;
     return { eventId, origin, seq };
   } catch {
     return null;
@@ -675,30 +715,42 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, what
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new DeviceSessionError(`device: timeout waiting for ${what}`)), timeoutMs);
     promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
     );
   });
 }
 
 function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(new DeviceSessionError("device: file transfer cancelled"));
+  if (signal.aborted) return Promise.reject(new DeviceSessionError('device: file transfer cancelled'));
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => {
-      signal.removeEventListener("abort", onAbort);
-      reject(new DeviceSessionError("device: file transfer cancelled"));
+      signal.removeEventListener('abort', onAbort);
+      reject(new DeviceSessionError('device: file transfer cancelled'));
     };
-    signal.addEventListener("abort", onAbort, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
-      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
-      (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
     );
   });
 }
 
 function capabilityNumber(value: unknown): number | bigint {
-  return typeof value === "number" || typeof value === "bigint" ? value : 0;
+  return typeof value === 'number' || typeof value === 'bigint' ? value : 0;
 }
 
 function clonePeer(peer: DevicePeerRecord): DevicePeerRecord {
@@ -751,12 +803,10 @@ export class DeviceSession {
     fileKey?: Uint8Array,
     contentId?: Uint8Array,
   ) => Promise<NativeIncomingFileOpenResult>;
-  private readonly consumeIncomingFileChunk?: (
-    chunkFrame: Uint8Array,
-  ) => Promise<NativeIncomingChunkProgress | null>;
+  private readonly consumeIncomingFileChunk?: (chunkFrame: Uint8Array) => Promise<NativeIncomingChunkProgress | null>;
   private readonly closeIncomingFile?: (handle: number) => Promise<void>;
   private readonly maxIncomingFileBytes: number;
-  private readonly defaultUploadPolicy: "eager" | "lazy";
+  private readonly defaultUploadPolicy: 'eager' | 'lazy';
   private readonly autoAcceptFiles: boolean;
   private readonly incomingFileLimiter: IncomingFileLimiter;
   private autoApplyMaxAgeMs: number;
@@ -765,7 +815,7 @@ export class DeviceSession {
   private readonly onIncomingFilePlanned?: (event: IncomingFilePlannedEvent) => void | Promise<void>;
   private readonly onFileTargetDelivered?: (event: FileTargetDeliveredEvent) => void | Promise<void>;
   private readonly onFileTransferProgress?: (event: FileTransferProgressEvent) => void | Promise<void>;
-  private readonly persistedProgress = new Map<string, {bytes: number; at: number}>();
+  private readonly persistedProgress = new Map<string, { bytes: number; at: number }>();
   private readonly spoolCanAdmit?: (requiredBytes: number) => boolean | Promise<boolean>;
   private readonly directPeer: boolean;
   private readonly onStateChange?: (state: DeviceSessionState) => void;
@@ -785,7 +835,12 @@ export class DeviceSession {
   private readonly isGroupMember?: (groupId: Uint8Array, sender: Uint8Array) => boolean;
   private readonly keyReceivedAt = new Map<number, number>();
   private hubEpoch = 0;
-  private epochWaiters: { epoch: number; resolve: () => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
+  private epochWaiters: {
+    epoch: number;
+    resolve: () => void;
+    reject: (err: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
   private readonly lastSeqByOrigin = new Map<string, number>();
   private readonly peers = new Map<string, DevicePeerRecord>();
   private readonly revokedPeers = new Set<string>();
@@ -795,15 +850,24 @@ export class DeviceSession {
   private seenMessages: string[];
   private seenEvents: string[];
   private readonly pendingAcks = new Map<string, PendingAck>();
-  private get pendingFiles(): Map<string, PendingFile> { return this.fileState.pendingFiles; }
-  private get incomingFiles(): Map<string, IncomingFile> { return this.fileState.incomingFiles; }
-  private get incomingQueue(): string[] { return this.fileState.incomingQueue; }
+  private get pendingFiles(): Map<string, PendingFile> {
+    return this.fileState.pendingFiles;
+  }
+  private get incomingFiles(): Map<string, IncomingFile> {
+    return this.fileState.incomingFiles;
+  }
+  private get incomingQueue(): string[] {
+    return this.fileState.incomingQueue;
+  }
   /** Outstanding application-level Ping nonces waiting for their Pong. */
-  private readonly pongWaiters = new Map<string, {
-    resolve: () => void;
-    reject: (err: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-  }>();
+  private readonly pongWaiters = new Map<
+    string,
+    {
+      resolve: () => void;
+      reject: (err: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
 
   private nextSeq: number;
   private outbox: PendingOutboxEntry[] = [];
@@ -817,18 +881,14 @@ export class DeviceSession {
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
-  private constructor(
-    config: DeviceSessionConfig,
-    transport: MemberTransport,
-    random: RandomBytes,
-    now: () => number,
-  ) {
+  private constructor(config: DeviceSessionConfig, transport: MemberTransport, random: RandomBytes, now: () => number) {
     this.identity = config.identity;
     this.hub = config.hub;
     this.transport = transport;
     this.random = random;
     this.now = now;
-    this.capabilities = config.capabilities ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
+    this.capabilities =
+      config.capabilities ?? DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest;
     this.platform = config.platform ?? 3;
     this.acceptedClipKinds = new Set(config.acceptedClipKinds ?? [ClipKind.Text]);
     this.onClip = config.onClip;
@@ -843,13 +903,14 @@ export class DeviceSession {
     this.consumeIncomingFileChunk = config.consumeIncomingFileChunk;
     this.closeIncomingFile = config.closeIncomingFile;
     this.maxIncomingFileBytes = config.maxIncomingFileBytes ?? DEFAULT_MAX_INCOMING_FILE_BYTES;
-    this.defaultUploadPolicy = config.defaultUploadPolicy === "lazy" ? "lazy" : "eager";
+    this.defaultUploadPolicy = config.defaultUploadPolicy === 'lazy' ? 'lazy' : 'eager';
     this.autoAcceptFiles = config.autoAcceptFiles !== false;
     // Concurrency is process-wide (one shared limiter for every hub/direct
     // session); the config number only seeds a standalone limiter for tests.
     const incomingLimit = Number(config.maxConcurrentIncomingFiles ?? 0);
     this.fileState = config.fileState ?? new DeviceFileTransferState();
-    this.incomingFileLimiter = config.incomingFileLimiter ??
+    this.incomingFileLimiter =
+      config.incomingFileLimiter ??
       new IncomingFileLimiter(Number.isFinite(incomingLimit) && incomingLimit > 0 ? Math.floor(incomingLimit) : 0);
     this.incomingLimiterUnsubscribe = this.incomingFileLimiter.subscribe(() => this.pumpIncomingFiles());
     const maxAge = Number(config.autoApplyMaxAgeMs ?? 0);
@@ -888,16 +949,16 @@ export class DeviceSession {
       this.extraGroupKeys.set(hexBytes(group.groupId), map);
     }
     for (const [groupIdHex, members] of Object.entries(config.groupMembers ?? {})) {
-      this.groupMemberSets.set(groupIdHex.toLowerCase(), new Set(members.map(id => id.toLowerCase())));
+      this.groupMemberSets.set(groupIdHex.toLowerCase(), new Set(members.map((id) => id.toLowerCase())));
     }
     this.isGroupMember = config.isGroupMember;
-    if (this.keys.size === 0) throw new DeviceSessionError("device: at least one epoch key is required");
+    if (this.keys.size === 0) throw new DeviceSessionError('device: at least one epoch key is required');
     for (const [origin, seq] of Object.entries(config.originSeqs ?? {})) {
       if (Number.isSafeInteger(seq) && seq >= 0) this.lastSeqByOrigin.set(origin, seq);
     }
     for (const entry of config.outbox ?? []) {
-      if (entry && typeof entry.msgId === "string" && typeof entry.payload === "string") {
-        this.outbox.push({...entry, attempts: 0});
+      if (entry && typeof entry.msgId === 'string' && typeof entry.payload === 'string') {
+        this.outbox.push({ ...entry, attempts: 0 });
       }
     }
     for (const peer of config.peers ?? []) {
@@ -917,27 +978,33 @@ export class DeviceSession {
   }
 
   static async connect(config: DeviceSessionConfig): Promise<DeviceSession> {
-    if (config.identity.deviceId.length !== 16 || config.hub.deviceId.length !== 16 || config.hub.groupId.length !== 16) {
-      throw new DeviceSessionError("device: invalid identity/hub binding lengths");
+    if (
+      config.identity.deviceId.length !== 16 ||
+      config.hub.deviceId.length !== 16 ||
+      config.hub.groupId.length !== 16
+    ) {
+      throw new DeviceSessionError('device: invalid identity/hub binding lengths');
     }
     const random = config.random ?? nobleRandomBytes;
     const now = config.nowMs ?? (() => Date.now());
     let transport = config.transport;
     if (!transport) {
-      const capabilities = config.capabilities
-        ?? (DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest);
+      const capabilities =
+        config.capabilities ?? DeviceCapabilities.Text | DeviceCapabilities.FileDrop | DeviceCapabilities.Manifest;
       const clientConfig: WssClientConfig = {
-        identity: config.identity, capabilities, random,
-        peerLookup: (id) => equalBytes(id, config.hub.deviceId) ? config.hub.ed25519Public : undefined,
+        identity: config.identity,
+        capabilities,
+        random,
+        peerLookup: (id) => (equalBytes(id, config.hub.deviceId) ? config.hub.ed25519Public : undefined),
       };
       const client = await WssClient.connect(config.hub.url, clientConfig);
       if (!equalBytes(client.result.peerDeviceId, config.hub.deviceId)) {
         client.close();
-        throw new DeviceSessionError("device: connected hub device_id does not match the saved binding");
+        throw new DeviceSessionError('device: connected hub device_id does not match the saved binding');
       }
       transport = client;
     } else if (!equalBytes(transport.result.peerDeviceId, config.hub.deviceId)) {
-      throw new DeviceSessionError("device: transport peer device_id does not match the saved binding");
+      throw new DeviceSessionError('device: transport peer device_id does not match the saved binding');
     }
     const session = new DeviceSession(config, transport, random, now);
     transport.setChunkHandler((payload) => {
@@ -945,9 +1012,7 @@ export class DeviceSession {
       return session.receiveChunkFrame(payload);
     });
     const nativeChunkTransport = transport as typeof transport & {
-      setNativeChunkHandler?: (
-        handler?: (progress: NativeIncomingChunkProgress) => void | Promise<void>,
-      ) => void;
+      setNativeChunkHandler?: (handler?: (progress: NativeIncomingChunkProgress) => void | Promise<void>) => void;
     };
     nativeChunkTransport.setNativeChunkHandler?.((progress) => {
       session.lastPeerActivityAt = now();
@@ -959,7 +1024,7 @@ export class DeviceSession {
 
   /** Starts the single receive pump. Without it, only receiveOnce() works. */
   start(): void {
-    if (this.closed) throw new DeviceSessionError("device: session is closed");
+    if (this.closed) throw new DeviceSessionError('device: session is closed');
     if (this.running) return;
     this.running = true;
     this.loopPromise = this.loop();
@@ -967,8 +1032,8 @@ export class DeviceSession {
     this.flushTimer = setInterval(() => this.flushOutbox(), OUTBOX_FLUSH_INTERVAL_MS);
     this.pingTimer = setInterval(() => this.sendTransportPing(), TRANSPORT_PING_INTERVAL_MS);
     for (const timer of [this.flushTimer, this.pingTimer]) {
-      if (timer && typeof (timer as unknown as {unref?: () => void}).unref === "function") {
-        (timer as unknown as {unref: () => void}).unref();
+      if (timer && typeof (timer as unknown as { unref?: () => void }).unref === 'function') {
+        (timer as unknown as { unref: () => void }).unref();
       }
     }
     this.flushOutbox();
@@ -982,11 +1047,13 @@ export class DeviceSession {
   /** Hub keep-alive: a transport-level ping that expects no application reply. */
   private sendTransportPing(): void {
     if (this.closed || !this.running) return;
-    const ping = (this.transport as {sendTransportPing?: (payload: Uint8Array) => void}).sendTransportPing;
-    if (typeof ping !== "function") return;
+    const ping = (this.transport as { sendTransportPing?: (payload: Uint8Array) => void }).sendTransportPing;
+    if (typeof ping !== 'function') return;
     try {
       ping.call(this.transport, this.random(8));
-    } catch { /* heartbeat is best effort */ }
+    } catch {
+      /* heartbeat is best effort */
+    }
   }
 
   /**
@@ -996,21 +1063,27 @@ export class DeviceSession {
    */
   ping(timeoutMs = 2_000): Promise<void> {
     if (this.closed || !this.running) {
-      return Promise.reject(new DeviceSessionError("device: session is not running"));
+      return Promise.reject(new DeviceSessionError('device: session is not running'));
     }
     const nonce = this.random(8);
     const key = hexBytes(nonce);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pongWaiters.delete(key);
-        reject(new DeviceSessionError("device: ping timeout"));
+        reject(new DeviceSessionError('device: ping timeout'));
       }, timeoutMs);
-      if (typeof (timer as unknown as {unref?: () => void}).unref === "function") {
-        (timer as unknown as {unref: () => void}).unref();
+      if (typeof (timer as unknown as { unref?: () => void }).unref === 'function') {
+        (timer as unknown as { unref: () => void }).unref();
       }
-      this.pongWaiters.set(key, {resolve, reject, timer});
+      this.pongWaiters.set(key, { resolve, reject, timer });
       try {
-        this.transport.sendControl(MessageTypes.Ping, new Map<number, any>([[1, nonce], [2, this.now()]]));
+        this.transport.sendControl(
+          MessageTypes.Ping,
+          new Map<number, any>([
+            [1, nonce],
+            [2, this.now()],
+          ]),
+        );
       } catch (err) {
         clearTimeout(timer);
         this.pongWaiters.delete(key);
@@ -1021,7 +1094,7 @@ export class DeviceSession {
 
   /** Wait for one inbound message and dispatch it. Useful in tests and for a caller-owned pump. */
   async receiveOnce(): Promise<void> {
-    if (this.closed) throw new DeviceSessionError("device: session is closed");
+    if (this.closed) throw new DeviceSessionError('device: session is closed');
     const message = await this.transport.receiveMessage();
     this.lastPeerActivityAt = this.now();
     await this.dispatch(message);
@@ -1066,20 +1139,37 @@ export class DeviceSession {
   private noteError(value: unknown): void {
     const err = errorFrom(value);
     this.lastError = err;
-    try { this.onError?.(err); } catch { /* a reporting callback must not stop the pump */ }
+    try {
+      this.onError?.(err);
+    } catch {
+      /* a reporting callback must not stop the pump */
+    }
   }
 
   private announceProfile(name: string): void {
-    this.transport.sendControl(MessageTypes.MemberProfile, new Map<number, any>([
-      [1, name], [2, this.platform], [3, this.capabilities],
-    ]));
+    this.transport.sendControl(
+      MessageTypes.MemberProfile,
+      new Map<number, any>([
+        [1, name],
+        [2, this.platform],
+        [3, this.capabilities],
+      ]),
+    );
   }
 
-  get nextSequence(): number { return this.nextSeq; }
-  get isRunning(): boolean { return this.running; }
-  get error(): Error | null { return this.lastError; }
+  get nextSequence(): number {
+    return this.nextSeq;
+  }
+  get isRunning(): boolean {
+    return this.running;
+  }
+  get error(): Error | null {
+    return this.lastError;
+  }
   /** Wall-clock time of the last message received from the peer. */
-  get lastPeerActivityMs(): number { return this.lastPeerActivityAt; }
+  get lastPeerActivityMs(): number {
+    return this.lastPeerActivityAt;
+  }
 
   currentEpoch(): number {
     let epoch = 0;
@@ -1110,7 +1200,10 @@ export class DeviceSession {
     }
     const key = hexBytes(groupId);
     let map = this.extraGroupKeys.get(key);
-    if (!map) { map = new Map(); this.extraGroupKeys.set(key, map); }
+    if (!map) {
+      map = new Map();
+      this.extraGroupKeys.set(key, map);
+    }
     for (const entry of keys) map.set(entry.epoch, entry.key.slice());
   }
 
@@ -1134,7 +1227,8 @@ export class DeviceSession {
   private groupKeyForEpoch(groupId: Uint8Array, epoch: number): Uint8Array {
     const map = this.groupKeyMap(groupId);
     const key = map?.get(epoch);
-    if (!key || key.length !== 32) throw new DeviceSessionError(`device: missing group ${hexBytes(groupId)} epoch ${epoch} key`);
+    if (!key || key.length !== 32)
+      throw new DeviceSessionError(`device: missing group ${hexBytes(groupId)} epoch ${epoch} key`);
     return key;
   }
 
@@ -1159,7 +1253,7 @@ export class DeviceSession {
     };
     if (this.revokedPeers.size > 0) state.revokedPeerIds = [...this.revokedPeers].sort();
     if (this.lastSeqByOrigin.size > 0) state.originSeqs = Object.fromEntries(this.lastSeqByOrigin);
-    if (this.outbox.length > 0) state.outbox = this.outbox.map((entry) => ({...entry}));
+    if (this.outbox.length > 0) state.outbox = this.outbox.map((entry) => ({ ...entry }));
     return state;
   }
 
@@ -1244,15 +1338,20 @@ export class DeviceSession {
     if (!changed) {
       for (const [id, peer] of next) {
         const current = this.peers.get(id);
-        if (!current || current.idPub === undefined && peer.idPub !== undefined ||
-            current.xPub === undefined && peer.xPub !== undefined ||
-            (peer.name ?? "") !== (current.name ?? "") ||
-            peer.online !== current.online) {
+        if (
+          !current ||
+          (current.idPub === undefined && peer.idPub !== undefined) ||
+          (current.xPub === undefined && peer.xPub !== undefined) ||
+          (peer.name ?? '') !== (current.name ?? '') ||
+          peer.online !== current.online
+        ) {
           changed = true;
           break;
         }
-        if (current.idPub && peer.idPub && !equalBytes(current.idPub, peer.idPub) ||
-            current.xPub && peer.xPub && !equalBytes(current.xPub, peer.xPub)) {
+        if (
+          (current.idPub && peer.idPub && !equalBytes(current.idPub, peer.idPub)) ||
+          (current.xPub && peer.xPub && !equalBytes(current.xPub, peer.xPub))
+        ) {
           changed = true;
           break;
         }
@@ -1276,7 +1375,7 @@ export class DeviceSession {
 
   /** Envelopes still waiting for an EnvelopeAck or EnvelopeReject. */
   outboxEntries(): PendingOutboxEntry[] {
-    return this.outbox.map((entry) => ({...entry}));
+    return this.outbox.map((entry) => ({ ...entry }));
   }
 
   /**
@@ -1288,15 +1387,15 @@ export class DeviceSession {
   cancelOutboxEntries(allowed: (entry: PendingOutboxEntry) => boolean): PendingOutboxEntry[] {
     const removed: PendingOutboxEntry[] = [];
     for (const entry of this.outbox.slice()) {
-      if (entry.contentType === undefined || (entry.kind !== "clip" && entry.kind !== "file")) continue;
+      if (entry.contentType === undefined || (entry.kind !== 'clip' && entry.kind !== 'file')) continue;
       if (allowed(entry)) continue;
       if (!this.removeOutbox(entry.msgId)) continue;
       const waiter = this.pendingAcks.get(entry.msgId);
       if (waiter) {
         this.pendingAcks.delete(entry.msgId);
-        waiter.reject(new DeviceSessionError("device: send permission changed"));
+        waiter.reject(new DeviceSessionError('device: send permission changed'));
       }
-      removed.push({...entry});
+      removed.push({ ...entry });
     }
     if (removed.length > 0) this.emitState();
     return removed;
@@ -1305,10 +1404,10 @@ export class DeviceSession {
   /** Adopt outbox entries persisted by a previous connection. */
   restoreOutbox(entries: PendingOutboxEntry[]): void {
     for (const entry of entries) {
-      if (!entry || typeof entry.msgId !== "string" || typeof entry.payload !== "string") continue;
+      if (!entry || typeof entry.msgId !== 'string' || typeof entry.payload !== 'string') continue;
       if (this.outbox.some((existing) => existing.msgId === entry.msgId)) continue;
       // Writes counted by the previous connection say nothing about this one.
-      this.outbox.push({...entry, attempts: 0});
+      this.outbox.push({ ...entry, attempts: 0 });
     }
     this.trimOutbox();
   }
@@ -1324,7 +1423,7 @@ export class DeviceSession {
   /** Cap the queue; redundant receiver acks are dropped before user content. */
   private trimOutbox(): void {
     while (this.outbox.length > MAX_OUTBOX) {
-      const ackIndex = this.outbox.findIndex((entry) => entry.kind === "clip_ack");
+      const ackIndex = this.outbox.findIndex((entry) => entry.kind === 'clip_ack');
       this.outbox.splice(ackIndex >= 0 ? ackIndex : 0, 1);
     }
   }
@@ -1334,13 +1433,17 @@ export class DeviceSession {
    * entry for flushOutbox(); the caller still waits for the EnvelopeAck.
    */
   private sendReliable(
-    kind: PendingOutboxEntry["kind"],
+    kind: PendingOutboxEntry['kind'],
     envBytes: Uint8Array,
     msgId: Uint8Array,
-    meta?: Pick<PendingOutboxEntry, "contentType" | "recipients" | "eventId">,
+    meta?: Pick<PendingOutboxEntry, 'contentType' | 'recipients' | 'eventId'>,
   ): void {
     const entry: PendingOutboxEntry = {
-      msgId: hexBytes(msgId), payload: encodeBase64(envBytes), createdAtMs: this.now(), attempts: 0, kind,
+      msgId: hexBytes(msgId),
+      payload: encodeBase64(envBytes),
+      createdAtMs: this.now(),
+      attempts: 0,
+      kind,
       ...(meta ?? {}),
     };
     this.outbox.push(entry);
@@ -1371,8 +1474,8 @@ export class DeviceSession {
       if (this.closed || !this.running) return;
       // A fresh entry that was written is left alone; one whose write failed
       // or that has gone unacknowledged for OUTBOX_RETRY_MS is sent again.
-      const writtenRecently = !this.failedWrites.has(entry.msgId) &&
-        entry.attempts > 0 && now - entry.createdAtMs < OUTBOX_RETRY_MS;
+      const writtenRecently =
+        !this.failedWrites.has(entry.msgId) && entry.attempts > 0 && now - entry.createdAtMs < OUTBOX_RETRY_MS;
       if (writtenRecently) continue;
       this.writeOutboxEntry(entry);
     }
@@ -1380,14 +1483,16 @@ export class DeviceSession {
 
   /** Known members from the latest DevList (self excluded), in DevList order. */
   devices(): DevicePeerRecord[] {
-    return [...this.peers.values()]
-      .filter((peer) => !this.revokedPeers.has(hexBytes(peer.deviceId)))
-      .map(clonePeer);
+    return [...this.peers.values()].filter((peer) => !this.revokedPeers.has(hexBytes(peer.deviceId))).map(clonePeer);
   }
 
   private emitState(): void {
     if (!this.onStateChange) return;
-    try { this.onStateChange(this.stateSnapshot()); } catch (err) { this.noteError(err); }
+    try {
+      this.onStateChange(this.stateSnapshot());
+    } catch (err) {
+      this.noteError(err);
+    }
   }
 
   /** Wait for a hub DevList that confirms the requested epoch. */
@@ -1395,10 +1500,12 @@ export class DeviceSession {
     if (this.hubEpoch >= epoch) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       const waiter = {
-        epoch, resolve, reject,
+        epoch,
+        resolve,
+        reject,
         timer: setTimeout(() => {
           this.epochWaiters = this.epochWaiters.filter((item) => item !== waiter);
-          reject(new DeviceSessionError("device: waiting for server confirmation timed out"));
+          reject(new DeviceSessionError('device: waiting for server confirmation timed out'));
         }, timeoutMs),
       };
       this.epochWaiters.push(waiter);
@@ -1433,8 +1540,9 @@ export class DeviceSession {
   }
 
   private fileOutboxMeta(
-    options: {recipients?: Uint8Array[]}, msgId: Uint8Array,
-  ): Pick<PendingOutboxEntry, "contentType" | "recipients" | "eventId"> {
+    options: { recipients?: Uint8Array[] },
+    msgId: Uint8Array,
+  ): Pick<PendingOutboxEntry, 'contentType' | 'recipients' | 'eventId'> {
     return {
       contentType: ContentType.File,
       recipients: (options.recipients ?? (this.directPeer ? [this.hub.deviceId] : [])).map(hexBytes),
@@ -1458,12 +1566,16 @@ export class DeviceSession {
     const step = Math.max(1, Math.floor(size / 100));
     const finished = bounded >= size;
     if (!finished && last && now - last.at < 1000 && bounded - last.bytes < step) return;
-    this.persistedProgress.set(key, {bytes: bounded, at: now});
+    this.persistedProgress.set(key, { bytes: bounded, at: now });
     if (finished) this.persistedProgress.delete(key);
     try {
-      void Promise.resolve(callback({
-        transferId: transferId.slice(), bytesDone: bounded, size,
-      })).catch(err => this.noteError(err));
+      void Promise.resolve(
+        callback({
+          transferId: transferId.slice(),
+          bytesDone: bounded,
+          size,
+        }),
+      ).catch((err) => this.noteError(err));
     } catch (err) {
       this.noteError(err);
     }
@@ -1491,10 +1603,10 @@ export class DeviceSession {
   private waitForAck(msgId: Uint8Array, timeoutMs?: number): Promise<void> {
     const key = hexBytes(msgId);
     if (this.closed) {
-      return Promise.reject(new DeviceSessionError("device: session is closed"));
+      return Promise.reject(new DeviceSessionError('device: session is closed'));
     }
     if (!this.running) {
-      return Promise.reject(new DeviceSessionError("device: session is stopped"));
+      return Promise.reject(new DeviceSessionError('device: session is stopped'));
     }
     return new Promise<void>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1503,39 +1615,61 @@ export class DeviceSession {
         this.pendingAcks.delete(key);
       };
       const waiter: PendingAck = {
-        resolve: () => { finish(); resolve(); },
-        reject: (err) => { finish(); reject(err); },
+        resolve: () => {
+          finish();
+          resolve();
+        },
+        reject: (err) => {
+          finish();
+          reject(err);
+        },
       };
       this.pendingAcks.set(key, waiter);
       if (timeoutMs !== undefined && timeoutMs > 0) {
-        timer = setTimeout(() => waiter.reject(new DeviceSessionError("device: timeout waiting for EnvelopeAck")), timeoutMs);
+        timer = setTimeout(
+          () => waiter.reject(new DeviceSessionError('device: timeout waiting for EnvelopeAck')),
+          timeoutMs,
+        );
       }
     });
   }
 
   /** Send one item-level ItemState action (pin/unpin/delete) to this session's group. */
-  async sendItemState(state: ItemState, options: {timeoutMs?: number; recipients?: Uint8Array[]; groupId?: Uint8Array} = {}): Promise<void> {
+  async sendItemState(
+    state: ItemState,
+    options: { timeoutMs?: number; recipients?: Uint8Array[]; groupId?: Uint8Array } = {},
+  ): Promise<void> {
     this.ensureRunning();
     const now = this.now();
     const msgId = uuidV7(now, this.random(10));
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
     const header: EnvelopeHeader = {
-      groupId, epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: 7 * 24 * 60 * 60 * 1000, recipients: options.recipients ?? [],
+      groupId,
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: 7 * 24 * 60 * 60 * 1000,
+      recipients: options.recipients ?? [],
       bodyType: MessageTypes.ItemState,
     };
-    const env = sealEnvelopeCBOR(header, this.groupKeyForEpoch(groupId, epoch), this.identity.ed25519Seed, encodeItemState(state));
+    const env = sealEnvelopeCBOR(
+      header,
+      this.groupKeyForEpoch(groupId, epoch),
+      this.identity.ed25519Seed,
+      encodeItemState(state),
+    );
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.sendReliable("control", encodeEnvelope(env), msgId);
+    this.sendReliable('control', encodeEnvelope(env), msgId);
     await ack;
   }
 
   /** Publish a text ClipPut and wait for the hub's EnvelopeAck. */
   async sendText(text: string, options: DeviceSendTextOptions = {}): Promise<SendClipResult> {
     const textBytes = new TextEncoder().encode(text);
-    const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join("") : undefined);
-    return this.sendClip(ClipKind.Text, textBytes, { ...options, preview, mime: "text/plain" });
+    const preview = options.preview ?? (text.length > 0 ? [...text].slice(0, 200).join('') : undefined);
+    return this.sendClip(ClipKind.Text, textBytes, { ...options, preview, mime: 'text/plain' });
   }
 
   /**
@@ -1548,31 +1682,48 @@ export class DeviceSession {
     const now = this.now();
     const seq = options.seq === undefined ? this.nextSeq : options.seq;
     if (!Number.isSafeInteger(seq) || seq < 0) {
-      throw new DeviceSessionError("device: seq must be a non-negative safe integer");
+      throw new DeviceSessionError('device: seq must be a non-negative safe integer');
     }
     const eventId = options.eventId ? options.eventId.slice() : uuidV7(now, this.random(10));
-    if (eventId.length !== 16) throw new DeviceSessionError("device: event_id must be 16 bytes");
+    if (eventId.length !== 16) throw new DeviceSessionError('device: event_id must be 16 bytes');
     const msgId = uuidV7(now, this.random(10));
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
-    if (groupId.length !== 16) throw new DeviceSessionError("device: group_id must be 16 bytes");
+    if (groupId.length !== 16) throw new DeviceSessionError('device: group_id must be 16 bytes');
     const cid = contentId(kind, payload);
     const originId = options.originId ? options.originId.slice() : eventId.slice();
     const clip: ClipPut = {
-      eventId, origin: this.identity.deviceId.slice(), originId, seq, createdAtMs: now, contentId: cid,
-      kind, payload: { inline: payload.slice(), len: payload.length },
-      sensitive: options.sensitive ?? false, preview: options.preview, mime: options.mime,
-      pinned: options.pinned ?? false, ttlMs: options.ttlMs ?? 0, ts: now, schema: 1,
+      eventId,
+      origin: this.identity.deviceId.slice(),
+      originId,
+      seq,
+      createdAtMs: now,
+      contentId: cid,
+      kind,
+      payload: { inline: payload.slice(), len: payload.length },
+      sensitive: options.sensitive ?? false,
+      preview: options.preview,
+      mime: options.mime,
+      pinned: options.pinned ?? false,
+      ttlMs: options.ttlMs ?? 0,
+      ts: now,
+      schema: 1,
     };
     const body = encodeClipPut(clip);
     const epoch = this.groupEpoch(groupId);
     const header: EnvelopeHeader = {
-      groupId, epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.ClipPut, backlog: this.backlogFor(options.recipients),
+      groupId,
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: options.envelopeTtlMs ?? 0,
+      recipients: options.recipients ?? [],
+      bodyType: MessageTypes.ClipPut,
+      backlog: this.backlogFor(options.recipients),
     };
     const env = sealEnvelopeCBOR(header, this.groupKeyForEpoch(groupId, epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.sendReliable("clip", encodeEnvelope(env), msgId, {
+    this.sendReliable('clip', encodeEnvelope(env), msgId, {
       contentType: contentTypeForClip(kind, payload),
       recipients: (options.recipients ?? (this.directPeer ? [this.hub.deviceId] : [])).map(hexBytes),
       eventId: hexBytes(eventId),
@@ -1581,7 +1732,11 @@ export class DeviceSession {
       this.nextSeq = Math.max(this.nextSeq + 1, seq + 1);
       this.emitState();
     }
-    try { options.onQueued?.({msgId: msgId.slice(), eventId: eventId.slice(), seq}); } catch (err) { this.noteError(err); }
+    try {
+      options.onQueued?.({ msgId: msgId.slice(), eventId: eventId.slice(), seq });
+    } catch (err) {
+      this.noteError(err);
+    }
     await ack;
     return { msgId, eventId, originId, seq, epoch, contentId: cid };
   }
@@ -1599,13 +1754,13 @@ export class DeviceSession {
    */
   async sendFile(data: Uint8Array, name: string, options: DeviceSendFileOptions = {}): Promise<SendFileResult> {
     this.ensureRunning();
-    if (typeof this.transport.sendChunkFrame !== "function") {
-      throw new DeviceSessionError("device: transport cannot upload chunks");
+    if (typeof this.transport.sendChunkFrame !== 'function') {
+      throw new DeviceSessionError('device: transport cannot upload chunks');
     }
     if (this.directPeer) {
       const peer = this.peers.get(hexBytes(this.hub.deviceId));
       if (peer && (Number(peer.capabilities) & DeviceCapabilities.FileDrop) === 0) {
-        throw new DeviceSessionError("device: direct peer does not advertise FILE_DROP");
+        throw new DeviceSessionError('device: direct peer does not advertise FILE_DROP');
       }
     }
     const now = options.fileCreatedAtMs ?? this.now();
@@ -1613,11 +1768,11 @@ export class DeviceSession {
     const epoch = this.groupEpoch(groupId);
     const groupKey = this.groupKeyForEpoch(groupId, epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
-    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
+    if (transferId.length !== 16) throw new DeviceSessionError('device: random source returned too few bytes');
     const contentIdValue = options.contentId ? options.contentId.slice() : blobId(data);
-    if (contentIdValue.length !== 32) throw new DeviceSessionError("device: content_id must be 32 bytes");
+    if (contentIdValue.length !== 32) throw new DeviceSessionError('device: content_id must be 32 bytes');
     const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
-    if (fileKey.length !== 32) throw new DeviceSessionError("device: file_key must be 32 bytes");
+    if (fileKey.length !== 32) throw new DeviceSessionError('device: file_key must be 32 bytes');
     const parts = fastCdcSplit(data);
     const refs: ChunkRef[] = [];
     const frames: Uint8Array[] = [];
@@ -1625,31 +1780,58 @@ export class DeviceSession {
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const sealed = sealChunk(fileKey, contentIdValue, i, offset, part);
-      frames.push(encodeChunkFrame({
-        transferId, index: i, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
-      }));
+      frames.push(
+        encodeChunkFrame({
+          transferId,
+          index: i,
+          offset,
+          chunkLen: sealed.ciphertext.length,
+          chunk: sealed.ciphertext,
+        }),
+      );
       refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
       offset += part.length;
     }
-    const lazy = this.directPeer || (options.uploadPolicy ?? this.defaultUploadPolicy) === "lazy";
+    const lazy = this.directPeer || (options.uploadPolicy ?? this.defaultUploadPolicy) === 'lazy';
     const manifest = {
-      version: 1, name, size: data.length, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
-      mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
+      version: 1,
+      name,
+      size: data.length,
+      chunker: CHUNKER_FASTCDC,
+      epoch,
+      chunks: refs,
+      mime: options.mime,
+      createdAtMs: now,
+      compress: COMPRESS_NONE,
     };
     const manifestBytes = encodeManifest(manifest);
     const manifestDigest = computeManifestId(manifest);
     const offer: FileOffer = {
-      transferId, name, size: data.length, mime: options.mime, manifestDigest, chunkCount: refs.length,
-      chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-      keepSeed: false, ttlMs: 0, originId: options.originId ? options.originId.slice() : this.random(16),
-      contentId: contentIdValue, fileKey,
+      transferId,
+      name,
+      size: data.length,
+      mime: options.mime,
+      manifestDigest,
+      chunkCount: refs.length,
+      chunks: refs,
+      manifest: manifestBytes,
+      compress: COMPRESS_NONE,
+      mode: 0,
+      keepSeed: false,
+      ttlMs: 0,
+      originId: options.originId ? options.originId.slice() : this.random(16),
+      contentId: contentIdValue,
+      fileKey,
     };
     const offerBody = encodeFileOffer(offer);
     await options.onFilePlanned?.({
-      offer, chunks: refs, transferId: transferId.slice(), groupId: groupId.slice(),
-      targets: options.recipients?.length
-        ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
-      route: this.directPeer ? "lan" : "hub", uploadPolicy: lazy ? "lazy" : "eager",
+      offer,
+      chunks: refs,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      targets: options.recipients?.length ? options.recipients.map((id) => id.slice()) : [this.hub.deviceId.slice()],
+      route: this.directPeer ? 'lan' : 'hub',
+      uploadPolicy: lazy ? 'lazy' : 'eager',
     });
     this.ensureRunning();
     if (this.incomingChunkSpool) {
@@ -1671,51 +1853,74 @@ export class DeviceSession {
     }
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
+      groupId: groupId.slice(),
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: options.envelopeTtlMs ?? 0,
+      recipients: options.recipients ?? [],
+      bodyType: MessageTypes.FileOffer,
+      threadId: transferId.slice(),
+      backlog: this.backlogFor(options.recipients),
     };
     const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
     const transferKey = hexBytes(transferId);
     let outcome: Promise<FileDone>;
     let resolveOutcome!: (done: FileDone) => void;
     let rejectOutcome!: (err: Error) => void;
-    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    outcome = new Promise<FileDone>((resolve, reject) => {
+      resolveOutcome = resolve;
+      rejectOutcome = reject;
+    });
     // Keep the promise observed even if the ack path fails first.
     outcome.catch(() => undefined);
     let accepted: Promise<FileAccept> | undefined;
     let resolveAccept: ((accept: FileAccept) => void) | undefined;
     let rejectAccept: ((err: Error) => void) | undefined;
     if (lazy) {
-      accepted = new Promise<FileAccept>((resolve, reject) => { resolveAccept = resolve; rejectAccept = reject; });
+      accepted = new Promise<FileAccept>((resolve, reject) => {
+        resolveAccept = resolve;
+        rejectAccept = reject;
+      });
       accepted.catch(() => undefined);
     }
     this.pendingFiles.set(transferKey, {
-      transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
-      resolveAccept, rejectAccept, peer: this.directPeer ? this.hub.deviceId.slice() : undefined,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      resolve: resolveOutcome,
+      reject: rejectOutcome,
+      resolveAccept,
+      rejectAccept,
+      peer: this.directPeer ? this.hub.deviceId.slice() : undefined,
       owner: this,
     });
     const ensureNotAborted = (): void => {
-      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+      if (options.signal?.aborted) throw new DeviceSessionError('device: file transfer cancelled');
     };
     let transferFinished = false;
     let transferFailureReason: string | undefined;
     try {
       const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
-      const acceptTimeoutMs = options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
-        ? options.directAcceptTimeoutMs : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
-      const stallTimeoutMs = options.directStallTimeoutMs && options.directStallTimeoutMs > 0
-        ? options.directStallTimeoutMs : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
+      const acceptTimeoutMs =
+        options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
+          ? options.directAcceptTimeoutMs
+          : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
+      const stallTimeoutMs =
+        options.directStallTimeoutMs && options.directStallTimeoutMs > 0
+          ? options.directStallTimeoutMs
+          : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
       // A direct peer must acknowledge the offer promptly. Waiting for the
       // whole multi-minute send timeout here leaves a stale LAN session at
       // "sending" without ever scheduling the target's retry.
       const ack = this.waitForAck(msgId, this.directPeer ? acceptTimeoutMs : options.timeoutMs);
-      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
+      this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await ack;
       let done: FileDone;
       if (this.directPeer) {
-        let accept = await withTimeout(accepted!, acceptTimeoutMs, "FileAccept");
-        if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+        let accept = await withTimeout(accepted!, acceptTimeoutMs, 'FileAccept');
+        if (!accept.accept)
+          throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`);
         const retries = Math.max(0, Math.min(5, options.directRetries ?? 2));
         let completed: FileDone | undefined;
         for (let attempt = 0; attempt <= retries; attempt++) {
@@ -1729,13 +1934,13 @@ export class DeviceSession {
             if (have.has(hexBytes(refs[i].chunkId))) continue;
             const pending = this.transport.sendChunkFrame!(frames[i]);
             sentThisRound += 1;
-            if (pending) await withTimeout(withAbort(pending, options.signal), stallTimeoutMs, "chunk send");
+            if (pending) await withTimeout(withAbort(pending, options.signal), stallTimeoutMs, 'chunk send');
             options.onProgress?.(have.size + sentThisRound, frames.length);
             options.onBytesProgress?.(refs[i].offset + refs[i].len, data.length);
-        this.reportFileProgress(transferId, refs[i].offset + refs[i].len, data.length);
+            this.reportFileProgress(transferId, refs[i].offset + refs[i].len, data.length);
           }
           try {
-            completed = await withTimeout(outcome, stallTimeoutMs, "FileDone");
+            completed = await withTimeout(outcome, stallTimeoutMs, 'FileDone');
             break;
           } catch (err) {
             // A remote decline/cancel is terminal; never re-offer the file
@@ -1755,21 +1960,25 @@ export class DeviceSession {
             if (!pending) throw err;
             pending.resolveAccept = resolveRetry;
             pending.rejectAccept = rejectRetry;
-            this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
-            accept = await withTimeout(retryAccept, acceptTimeoutMs, "FileAccept");
-            if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+            this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
+            accept = await withTimeout(retryAccept, acceptTimeoutMs, 'FileAccept');
+            if (!accept.accept)
+              throw new DeviceSessionError(
+                `device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`,
+              );
           }
         }
-        if (!completed) throw new DeviceSessionError("device: direct file send ended without FileDone");
+        if (!completed) throw new DeviceSessionError('device: direct file send ended without FileDone');
         done = completed;
       } else {
         if (lazy) {
-          const accept = await withTimeout(accepted!, options.timeoutMs, "FileAccept");
-          if (!accept.accept) throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+          const accept = await withTimeout(accepted!, options.timeoutMs, 'FileAccept');
+          if (!accept.accept)
+            throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`);
           // FileAccept.have applies to the lazy hub route too: never upload
           // chunks the receiver already holds on a LAN attempt that fell back
           // to hub (same rule as the desktop hub-union upload).
-          const acceptedHave = new Set((accept.have ?? []).map(id => hexBytes(id)));
+          const acceptedHave = new Set((accept.have ?? []).map((id) => hexBytes(id)));
           for (let i = 0; i < frames.length; i++) {
             options.onProgress?.(i + 1, frames.length);
             options.onBytesProgress?.(refs[i].offset + refs[i].len, data.length);
@@ -1779,19 +1988,26 @@ export class DeviceSession {
             if (pending) await withAbort(pending, options.signal);
           }
         }
-        done = await withTimeout(outcome, options.timeoutMs, "FileDone");
+        done = await withTimeout(outcome, options.timeoutMs, 'FileDone');
       }
-      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      if (!done.ok)
+        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ''}`);
       transferFinished = true;
       return {
-        msgId, transferId: transferId.slice(), name, size: data.length, chunkCount: refs.length,
-        manifestDigest, blobId: done.blobId.slice(), epoch,
+        msgId,
+        transferId: transferId.slice(),
+        name,
+        size: data.length,
+        chunkCount: refs.length,
+        manifestDigest,
+        blobId: done.blobId.slice(),
+        epoch,
       };
     } catch (err) {
       transferFailureReason = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted) {
         this.cancelFile(transferId);
-        throw new DeviceSessionError("device: file transfer cancelled");
+        throw new DeviceSessionError('device: file transfer cancelled');
       }
       throw err;
     } finally {
@@ -1799,7 +2015,8 @@ export class DeviceSession {
       fileKey.fill(0);
       for (const ref of refs) ref.cid.fill(0);
       await options.onFileFinished?.({
-        transferId: transferId.slice(), ok: transferFinished,
+        transferId: transferId.slice(),
+        ok: transferFinished,
         ...(transferFinished || !transferFailureReason ? {} : { reason: transferFailureReason }),
       });
     }
@@ -1817,23 +2034,23 @@ export class DeviceSession {
     options: ResumeFileTransferOptions,
   ): Promise<SendFileResult> {
     this.ensureRunning();
-    if (typeof this.transport.sendChunkFrame !== "function") {
-      throw new DeviceSessionError("device: transport cannot upload chunks");
+    if (typeof this.transport.sendChunkFrame !== 'function') {
+      throw new DeviceSessionError('device: transport cannot upload chunks');
     }
     const manifest = decodeManifest(manifestBytes);
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
     if (manifest.epoch !== epoch) {
-      throw new DeviceSessionError("device: file transfer epoch is stale", {
+      throw new DeviceSessionError('device: file transfer epoch is stale', {
         terminal: true,
       });
     }
     if (!offer.fileKey || offer.fileKey.length !== 32) {
-      throw new DeviceSessionError("device: resume requires the protected file_key");
+      throw new DeviceSessionError('device: resume requires the protected file_key');
     }
     const transferId = offer.transferId.slice();
     if (transferId.length !== 16) {
-      throw new DeviceSessionError("device: invalid resume FileOffer");
+      throw new DeviceSessionError('device: invalid resume FileOffer');
     }
     const transferKey = hexBytes(transferId);
     const groupKey = this.groupKeyForEpoch(groupId, epoch);
@@ -1854,31 +2071,39 @@ export class DeviceSession {
     });
     accepted.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
-      transferId: transferId.slice(), groupId: groupId.slice(),
-      resolve: resolveOutcome, reject: rejectOutcome,
-      resolveAccept, rejectAccept, owner: this,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      resolve: resolveOutcome,
+      reject: rejectOutcome,
+      resolveAccept,
+      rejectAccept,
+      owner: this,
     });
     try {
       const offerBody = encodeFileOffer(offer);
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-        sentAtMs: now, ttlMs: 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+        groupId: groupId.slice(),
+        epoch,
+        sender: this.identity.deviceId.slice(),
+        msgId,
+        sentAtMs: now,
+        ttlMs: 0,
+        recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer,
+        threadId: transferId.slice(),
         backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const resumeTimeoutMs = options.timeoutMs ?? 30_000;
-      const acceptTimeoutMs = this.directPeer
-        ? Math.min(DIRECT_ACCEPT_TIMEOUT_MS, resumeTimeoutMs) : resumeTimeoutMs;
+      const acceptTimeoutMs = this.directPeer ? Math.min(DIRECT_ACCEPT_TIMEOUT_MS, resumeTimeoutMs) : resumeTimeoutMs;
       const ackTimeoutMs = this.directPeer ? acceptTimeoutMs : options.timeoutMs;
       const ack = this.waitForAck(msgId, ackTimeoutMs);
-      this.sendReliable("file", encodeEnvelope(env), msgId,
-        this.fileOutboxMeta(options, msgId));
+      this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
-      let accept = await withTimeout(accepted, acceptTimeoutMs, "FileAccept");
+      let accept = await withTimeout(accepted, acceptTimeoutMs, 'FileAccept');
       if (!accept.accept) {
-        throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+        throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`);
       }
       if (accept.needManifest) {
         let resolveRetry!: (value: FileAccept) => void;
@@ -1889,25 +2114,34 @@ export class DeviceSession {
         });
         retryAccept.catch(() => undefined);
         const pending = this.pendingFiles.get(transferKey);
-        if (!pending) throw new DeviceSessionError("device: resume transfer disappeared");
+        if (!pending) throw new DeviceSessionError('device: resume transfer disappeared');
         pending.resolveAccept = resolveRetry;
         pending.rejectAccept = rejectRetry;
         const followOffer: FileOffer = {
-          ...offer, chunks: undefined, manifest: manifestBytes,
+          ...offer,
+          chunks: undefined,
+          manifest: manifestBytes,
         };
         const followBody = encodeFileOffer(followOffer);
         const followNow = this.now();
         const followId = uuidV7(followNow, this.random(10));
-        const followEnv = sealEnvelopeCBOR({
-          ...header, msgId: followId, sentAtMs: followNow, ttlMs: 0,
-        }, groupKey, this.identity.ed25519Seed, followBody);
+        const followEnv = sealEnvelopeCBOR(
+          {
+            ...header,
+            msgId: followId,
+            sentAtMs: followNow,
+            ttlMs: 0,
+          },
+          groupKey,
+          this.identity.ed25519Seed,
+          followBody,
+        );
         const followAck = this.waitForAck(followId, ackTimeoutMs);
-        this.sendReliable("file", encodeEnvelope(followEnv), followId,
-          this.fileOutboxMeta(options, followId));
+        this.sendReliable('file', encodeEnvelope(followEnv), followId, this.fileOutboxMeta(options, followId));
         await withAbort(followAck, options.signal);
-        accept = await withTimeout(retryAccept, acceptTimeoutMs, "FileAccept");
+        accept = await withTimeout(retryAccept, acceptTimeoutMs, 'FileAccept');
         if (!accept.accept) {
-          throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+          throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`);
         }
       }
       const have = new Set(accept.have.map(hexBytes));
@@ -1916,24 +2150,33 @@ export class DeviceSession {
         if (have.has(hexBytes(ref.chunkId))) continue;
         const ciphertext = await options.loadChunk(ref.chunkId);
         if (!ciphertext || ciphertext.length !== ref.len + 16) {
-          throw new DeviceSessionError("device: file transfer source_missing", {
+          throw new DeviceSessionError('device: file transfer source_missing', {
             terminal: true,
           });
         }
         const frame = encodeChunkFrame({
-          transferId, index, offset: ref.offset, chunkLen: ciphertext.length, chunk: ciphertext,
+          transferId,
+          index,
+          offset: ref.offset,
+          chunkLen: ciphertext.length,
+          chunk: ciphertext,
         });
         const pending = this.transport.sendChunkFrame(frame);
         if (pending) await withAbort(pending, options.signal);
       }
-      const done = await withTimeout(outcome, resumeTimeoutMs, "FileDone");
+      const done = await withTimeout(outcome, resumeTimeoutMs, 'FileDone');
       if (!done.ok) {
-        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ''}`);
       }
       return {
-        msgId, transferId: transferId.slice(), name: offer.name, size: manifest.size,
-        chunkCount: manifest.chunks.length, manifestDigest: offer.manifestDigest.slice(),
-        blobId: done.blobId.slice(), epoch,
+        msgId,
+        transferId: transferId.slice(),
+        name: offer.name,
+        size: manifest.size,
+        chunkCount: manifest.chunks.length,
+        manifestDigest: offer.manifestDigest.slice(),
+        blobId: done.blobId.slice(),
+        epoch,
       };
     } finally {
       this.pendingFiles.delete(transferKey);
@@ -1953,34 +2196,40 @@ export class DeviceSession {
     options: DeviceSendFileOptions = {},
   ): Promise<SendFileResult> {
     this.ensureRunning();
-    if (typeof this.transport.sendChunkFrame !== "function") {
-      throw new DeviceSessionError("device: transport cannot upload chunks");
+    if (typeof this.transport.sendChunkFrame !== 'function') {
+      throw new DeviceSessionError('device: transport cannot upload chunks');
     }
-    if (this.directPeer || (options.uploadPolicy ?? this.defaultUploadPolicy) === "lazy") {
-      throw new DeviceSessionError("device: streaming file send requires an eager hub upload");
+    if (this.directPeer || (options.uploadPolicy ?? this.defaultUploadPolicy) === 'lazy') {
+      throw new DeviceSessionError('device: streaming file send requires an eager hub upload');
     }
     if (!Number.isSafeInteger(size) || size < 0) {
-      throw new DeviceSessionError("device: invalid file size");
+      throw new DeviceSessionError('device: invalid file size');
     }
     const now = this.now();
     const groupId = options.groupId ? options.groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(groupId);
     const groupKey = this.groupKeyForEpoch(groupId, epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
-    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
-    if (!options.contentId) throw new DeviceSessionError("device: file send requires content_id");
+    if (transferId.length !== 16) throw new DeviceSessionError('device: random source returned too few bytes');
+    if (!options.contentId) throw new DeviceSessionError('device: file send requires content_id');
     const contentIdValue = options.contentId.slice();
-    if (contentIdValue.length !== 32) throw new DeviceSessionError("device: content_id must be 32 bytes");
+    if (contentIdValue.length !== 32) throw new DeviceSessionError('device: content_id must be 32 bytes');
     const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
-    if (fileKey.length !== 32) throw new DeviceSessionError("device: file_key must be 32 bytes");
+    if (fileKey.length !== 32) throw new DeviceSessionError('device: file_key must be 32 bytes');
     const transferKey = hexBytes(transferId);
     let outcome: Promise<FileDone>;
     let resolveOutcome!: (done: FileDone) => void;
     let rejectOutcome!: (err: Error) => void;
-    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    outcome = new Promise<FileDone>((resolve, reject) => {
+      resolveOutcome = resolve;
+      rejectOutcome = reject;
+    });
     outcome.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
-      transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      resolve: resolveOutcome,
+      reject: rejectOutcome,
       owner: this,
     });
     const refs: ChunkRef[] = [];
@@ -1992,12 +2241,18 @@ export class DeviceSession {
       const chunker = new StreamingFastCdc();
       let lastYieldAt = Date.now();
       const upload = async (part: Uint8Array): Promise<void> => {
-        if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+        if (options.signal?.aborted) throw new DeviceSessionError('device: file transfer cancelled');
         const sealed = sealChunk(fileKey, contentIdValue, index, offset, part);
         await this.persistOutgoingCiphertext(transferId, sealed.ciphertext);
-        const pending = this.transport.sendChunkFrame!(encodeChunkFrame({
-          transferId, index, offset, chunkLen: sealed.ciphertext.length, chunk: sealed.ciphertext,
-        }));
+        const pending = this.transport.sendChunkFrame!(
+          encodeChunkFrame({
+            transferId,
+            index,
+            offset,
+            chunkLen: sealed.ciphertext.length,
+            chunk: sealed.ciphertext,
+          }),
+        );
         refs.push({ offset, len: part.length, chunkId: sealed.chunkId, plainLen: part.length, cid: sealed.cid });
         offset += part.length;
         index += 1;
@@ -2011,7 +2266,7 @@ export class DeviceSession {
       };
       for await (const piece of source) {
         if (!(piece instanceof Uint8Array)) {
-          throw new DeviceSessionError("device: file stream yielded a non-byte chunk");
+          throw new DeviceSessionError('device: file stream yielded a non-byte chunk');
         }
         if (piece.length === 0) continue;
         for (const part of chunker.push(piece)) await upload(part);
@@ -2020,51 +2275,86 @@ export class DeviceSession {
       if (offset !== size) {
         throw new DeviceSessionError(`device: file stream yielded ${offset} bytes, declared size is ${size}`);
       }
-      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+      if (options.signal?.aborted) throw new DeviceSessionError('device: file transfer cancelled');
 
       const manifest = {
-        version: 1, name, size, chunker: CHUNKER_FASTCDC, epoch, chunks: refs,
-        mime: options.mime, createdAtMs: now, compress: COMPRESS_NONE,
+        version: 1,
+        name,
+        size,
+        chunker: CHUNKER_FASTCDC,
+        epoch,
+        chunks: refs,
+        mime: options.mime,
+        createdAtMs: now,
+        compress: COMPRESS_NONE,
       };
       const manifestBytes = encodeManifest(manifest);
       const manifestDigest = computeManifestId(manifest);
       const offer: FileOffer = {
-        transferId, name, size, mime: options.mime, manifestDigest, chunkCount: refs.length,
-        chunks: refs, manifest: manifestBytes, compress: COMPRESS_NONE, mode: 0,
-        keepSeed: false, ttlMs: 0, originId: options.originId ? options.originId.slice() : this.random(16),
-        contentId: contentIdValue, fileKey,
+        transferId,
+        name,
+        size,
+        mime: options.mime,
+        manifestDigest,
+        chunkCount: refs.length,
+        chunks: refs,
+        manifest: manifestBytes,
+        compress: COMPRESS_NONE,
+        mode: 0,
+        keepSeed: false,
+        ttlMs: 0,
+        originId: options.originId ? options.originId.slice() : this.random(16),
+        contentId: contentIdValue,
+        fileKey,
       };
       const offerBody = encodeFileOffer(offer);
       await options.onFilePlanned?.({
-        offer, chunks: refs, transferId: transferId.slice(), groupId: groupId.slice(),
-        targets: options.recipients?.length
-          ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
-        route: "hub", uploadPolicy: "eager",
+        offer,
+        chunks: refs,
+        transferId: transferId.slice(),
+        groupId: groupId.slice(),
+        targets: options.recipients?.length ? options.recipients.map((id) => id.slice()) : [this.hub.deviceId.slice()],
+        route: 'hub',
+        uploadPolicy: 'eager',
       });
       this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-        sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
+        groupId: groupId.slice(),
+        epoch,
+        sender: this.identity.deviceId.slice(),
+        msgId,
+        sentAtMs: now,
+        ttlMs: options.envelopeTtlMs ?? 0,
+        recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer,
+        threadId: transferId.slice(),
+        backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
-      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
+      this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
-      const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
-      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      const done = await withAbort(withTimeout(outcome, options.timeoutMs, 'FileDone'), options.signal);
+      if (!done.ok)
+        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ''}`);
       transferFinished = true;
       options.onProgress?.(refs.length, refs.length);
       return {
-        msgId, transferId: transferId.slice(), name, size, chunkCount: refs.length,
-        manifestDigest, blobId: done.blobId.slice(), epoch,
+        msgId,
+        transferId: transferId.slice(),
+        name,
+        size,
+        chunkCount: refs.length,
+        manifestDigest,
+        blobId: done.blobId.slice(),
+        epoch,
       };
     } catch (err) {
       transferFailureReason = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted) {
         this.cancelFile(transferId);
-        throw new DeviceSessionError("device: file transfer cancelled");
+        throw new DeviceSessionError('device: file transfer cancelled');
       }
       throw err;
     } finally {
@@ -2072,7 +2362,8 @@ export class DeviceSession {
       fileKey.fill(0);
       for (const ref of refs) ref.cid.fill(0);
       await options.onFileFinished?.({
-        transferId: transferId.slice(), ok: transferFinished,
+        transferId: transferId.slice(),
+        ok: transferFinished,
         ...(transferFinished || !transferFailureReason ? {} : { reason: transferFailureReason }),
       });
     }
@@ -2090,11 +2381,11 @@ export class DeviceSession {
     options: DeviceSendFileOptions = {},
   ): Promise<SendFileResult> {
     this.ensureRunning();
-    if (typeof this.transport.sendChunkFrame !== "function") {
-      throw new DeviceSessionError("device: transport cannot upload chunks");
+    if (typeof this.transport.sendChunkFrame !== 'function') {
+      throw new DeviceSessionError('device: transport cannot upload chunks');
     }
-    if ((options.uploadPolicy ?? this.defaultUploadPolicy) === "lazy") {
-      throw new DeviceSessionError("device: prepared file send requires an eager hub upload");
+    if ((options.uploadPolicy ?? this.defaultUploadPolicy) === 'lazy') {
+      throw new DeviceSessionError('device: prepared file send requires an eager hub upload');
     }
     if (this.directPeer) {
       return this.sendPreparedFileDirect(open, name, options);
@@ -2104,20 +2395,26 @@ export class DeviceSession {
     const epoch = this.groupEpoch(groupId);
     const groupKey = this.groupKeyForEpoch(groupId, epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
-    if (transferId.length !== 16) throw new DeviceSessionError("device: random source returned too few bytes");
-    if (!options.contentId) throw new DeviceSessionError("device: file send requires content_id");
+    if (transferId.length !== 16) throw new DeviceSessionError('device: random source returned too few bytes');
+    if (!options.contentId) throw new DeviceSessionError('device: file send requires content_id');
     const contentIdValue = options.contentId.slice();
-    if (contentIdValue.length !== 32) throw new DeviceSessionError("device: content_id must be 32 bytes");
+    if (contentIdValue.length !== 32) throw new DeviceSessionError('device: content_id must be 32 bytes');
     const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
-    if (fileKey.length !== 32) throw new DeviceSessionError("device: file_key must be 32 bytes");
+    if (fileKey.length !== 32) throw new DeviceSessionError('device: file_key must be 32 bytes');
     const transferKey = hexBytes(transferId);
     let outcome: Promise<FileDone>;
     let resolveOutcome!: (done: FileDone) => void;
     let rejectOutcome!: (err: Error) => void;
-    outcome = new Promise<FileDone>((resolve, reject) => { resolveOutcome = resolve; rejectOutcome = reject; });
+    outcome = new Promise<FileDone>((resolve, reject) => {
+      resolveOutcome = resolve;
+      rejectOutcome = reject;
+    });
     outcome.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
-      transferId: transferId.slice(), groupId: groupId.slice(), resolve: resolveOutcome, reject: rejectOutcome,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      resolve: resolveOutcome,
+      reject: rejectOutcome,
       owner: this,
     });
     let prepared: PreparedFileChunks | undefined;
@@ -2128,22 +2425,35 @@ export class DeviceSession {
     let transferFailureReason: string | undefined;
     try {
       prepared = await open({
-        transferId: transferId.slice(), epoch, groupKey, fileKey, contentId: contentIdValue, nowMs: now,
+        transferId: transferId.slice(),
+        epoch,
+        groupKey,
+        fileKey,
+        contentId: contentIdValue,
+        nowMs: now,
       });
       const declaredSize = prepared.size;
       if (!Number.isSafeInteger(declaredSize) || declaredSize < 0) {
-        throw new DeviceSessionError("device: invalid prepared file size");
+        throw new DeviceSessionError('device: invalid prepared file size');
       }
       let uploadedDirectly = false;
       if (prepared.uploadDirect && !(options.uploadResumeBytes ?? 0)) {
         const direct = await prepared.uploadDirect(this.transport, {
-          transferId: transferId.slice(), epoch, groupKey, nowMs: now,
-          signal: options.signal, onBytesProgress: options.onBytesProgress,
+          transferId: transferId.slice(),
+          epoch,
+          groupKey,
+          nowMs: now,
+          signal: options.signal,
+          onBytesProgress: options.onBytesProgress,
         });
         if (direct) {
-          if (!Number.isSafeInteger(direct.chunkCount) || direct.chunkCount < 0 ||
-              !Number.isSafeInteger(direct.uploadedBytes) || direct.uploadedBytes < 0) {
-            throw new DeviceSessionError("device: prepared file returned invalid upload counts");
+          if (
+            !Number.isSafeInteger(direct.chunkCount) ||
+            direct.chunkCount < 0 ||
+            !Number.isSafeInteger(direct.uploadedBytes) ||
+            direct.uploadedBytes < 0
+          ) {
+            throw new DeviceSessionError('device: prepared file returned invalid upload counts');
           }
           uploadedBytes = direct.uploadedBytes;
           chunkCount = direct.chunkCount;
@@ -2151,21 +2461,18 @@ export class DeviceSession {
         }
       }
       if (!uploadedDirectly) {
-        const resumeBytes = Math.max(
-          0,
-          Math.min(options.uploadResumeBytes ?? 0, declaredSize),
-        );
+        const resumeBytes = Math.max(0, Math.min(options.uploadResumeBytes ?? 0, declaredSize));
         if (resumeBytes > 0) {
           options.onBytesProgress?.(resumeBytes, declaredSize);
           this.reportFileProgress(transferId, resumeBytes, declaredSize);
         }
         let scannedBytes = 0;
         for (;;) {
-          if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+          if (options.signal?.aborted) throw new DeviceSessionError('device: file transfer cancelled');
           const next = await prepared.nextFrame();
           if (!next) break;
           if (!(next.frame instanceof Uint8Array) || next.frame.length === 0 || next.plainLen <= 0) {
-            throw new DeviceSessionError("device: prepared file yielded an invalid chunk");
+            throw new DeviceSessionError('device: prepared file yielded an invalid chunk');
           }
           await this.persistOutgoingCiphertext(transferId, decodeChunkFrame(next.frame).chunk);
           scannedBytes += next.plainLen;
@@ -2187,65 +2494,98 @@ export class DeviceSession {
         }
       }
       if (uploadedBytes !== declaredSize) {
-        throw new DeviceSessionError(`device: prepared file yielded ${uploadedBytes} bytes, declared size is ${declaredSize}`);
+        throw new DeviceSessionError(
+          `device: prepared file yielded ${uploadedBytes} bytes, declared size is ${declaredSize}`,
+        );
       }
       if (uploadedDirectly) {
         options.onBytesProgress?.(uploadedBytes, declaredSize);
         this.reportFileProgress(transferId, uploadedBytes, declaredSize);
       }
-      if (options.signal?.aborted) throw new DeviceSessionError("device: file transfer cancelled");
+      if (options.signal?.aborted) throw new DeviceSessionError('device: file transfer cancelled');
       const finished = await prepared.finish({ name, mime: options.mime, epoch, createdAtMs: now });
       if (finished.size !== declaredSize || finished.chunkCount !== chunkCount) {
-        throw new DeviceSessionError("device: prepared file manifest does not match its chunks");
+        throw new DeviceSessionError('device: prepared file manifest does not match its chunks');
       }
       const manifestDigest = manifestId(finished.manifest);
       const offer: FileOffer = {
-        transferId, name, size: declaredSize, mime: options.mime, manifestDigest, chunkCount,
-        manifest: finished.manifest, compress: COMPRESS_NONE, mode: 0,
-        keepSeed: false, ttlMs: 0, originId: options.originId ? options.originId.slice() : this.random(16),
-        contentId: contentIdValue, fileKey,
+        transferId,
+        name,
+        size: declaredSize,
+        mime: options.mime,
+        manifestDigest,
+        chunkCount,
+        manifest: finished.manifest,
+        compress: COMPRESS_NONE,
+        mode: 0,
+        keepSeed: false,
+        ttlMs: 0,
+        originId: options.originId ? options.originId.slice() : this.random(16),
+        contentId: contentIdValue,
+        fileKey,
       };
       const offerBody = encodeFileOffer(offer);
       await options.onFilePlanned?.({
-        offer, chunks: decodeManifest(finished.manifest).chunks, transferId: transferId.slice(),
+        offer,
+        chunks: decodeManifest(finished.manifest).chunks,
+        transferId: transferId.slice(),
         groupId: groupId.slice(),
-        targets: options.recipients?.length
-          ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
-        route: "hub", uploadPolicy: "eager",
+        targets: options.recipients?.length ? options.recipients.map((id) => id.slice()) : [this.hub.deviceId.slice()],
+        route: 'hub',
+        uploadPolicy: 'eager',
       });
       this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-        sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(), backlog: this.backlogFor(options.recipients),
+        groupId: groupId.slice(),
+        epoch,
+        sender: this.identity.deviceId.slice(),
+        msgId,
+        sentAtMs: now,
+        ttlMs: options.envelopeTtlMs ?? 0,
+        recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer,
+        threadId: transferId.slice(),
+        backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const ack = this.waitForAck(msgId, options.timeoutMs);
-      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
+      this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await withAbort(ack, options.signal);
-      const done = await withAbort(withTimeout(outcome, options.timeoutMs, "FileDone"), options.signal);
-      if (!done.ok) throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+      const done = await withAbort(withTimeout(outcome, options.timeoutMs, 'FileDone'), options.signal);
+      if (!done.ok)
+        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ''}`);
       transferFinished = true;
       options.onProgress?.(chunkCount, chunkCount);
       return {
-        msgId, transferId: transferId.slice(), name, size: declaredSize, chunkCount,
-        manifestDigest, blobId: done.blobId.slice(), epoch,
+        msgId,
+        transferId: transferId.slice(),
+        name,
+        size: declaredSize,
+        chunkCount,
+        manifestDigest,
+        blobId: done.blobId.slice(),
+        epoch,
       };
     } catch (err) {
       transferFailureReason = err instanceof Error ? err.message : String(err);
       if (options.signal?.aborted) {
         this.cancelFile(transferId);
-        throw new DeviceSessionError("device: file transfer cancelled");
+        throw new DeviceSessionError('device: file transfer cancelled');
       }
       throw err;
     } finally {
       this.pendingFiles.delete(transferKey);
       if (prepared) {
-        try { await prepared.close(); } catch { /* best effort cleanup */ }
+        try {
+          await prepared.close();
+        } catch {
+          /* best effort cleanup */
+        }
       }
       await options.onFileFinished?.({
-        transferId: transferId.slice(), ok: transferFinished,
+        transferId: transferId.slice(),
+        ok: transferFinished,
         ...(transferFinished || !transferFailureReason ? {} : { reason: transferFailureReason }),
       });
     }
@@ -2264,15 +2604,15 @@ export class DeviceSession {
     options: DeviceSendFileOptions = {},
   ): Promise<SendFileResult> {
     this.ensureRunning();
-    if (typeof this.transport.sendChunkFrame !== "function") {
-      throw new DeviceSessionError("device: transport cannot upload chunks");
+    if (typeof this.transport.sendChunkFrame !== 'function') {
+      throw new DeviceSessionError('device: transport cannot upload chunks');
     }
     if (!this.directPeer) {
-      throw new DeviceSessionError("device: prepared direct file send requires a direct peer");
+      throw new DeviceSessionError('device: prepared direct file send requires a direct peer');
     }
     const peer = this.peers.get(hexBytes(this.hub.deviceId));
     if (peer && (Number(peer.capabilities) & DeviceCapabilities.FileDrop) === 0) {
-      throw new DeviceSessionError("device: direct peer does not advertise FILE_DROP");
+      throw new DeviceSessionError('device: direct peer does not advertise FILE_DROP');
     }
     // Retries reuse the same transfer id; the manifest timestamp must stay
     // fixed too or its digest changes and the receiver rejects the resumed
@@ -2283,13 +2623,13 @@ export class DeviceSession {
     const groupKey = this.groupKeyForEpoch(groupId, epoch);
     const transferId = options.transferId ? options.transferId.slice() : this.random(16);
     if (transferId.length !== 16) {
-      throw new DeviceSessionError("device: random source returned too few bytes");
+      throw new DeviceSessionError('device: random source returned too few bytes');
     }
-    if (!options.contentId) throw new DeviceSessionError("device: file send requires content_id");
+    if (!options.contentId) throw new DeviceSessionError('device: file send requires content_id');
     const contentIdValue = options.contentId.slice();
-    if (contentIdValue.length !== 32) throw new DeviceSessionError("device: content_id must be 32 bytes");
+    if (contentIdValue.length !== 32) throw new DeviceSessionError('device: content_id must be 32 bytes');
     const fileKey = options.fileKey ? options.fileKey.slice() : this.random(32);
-    if (fileKey.length !== 32) throw new DeviceSessionError("device: file_key must be 32 bytes");
+    if (fileKey.length !== 32) throw new DeviceSessionError('device: file_key must be 32 bytes');
     const transferKey = hexBytes(transferId);
     let resolveOutcome!: (done: FileDone) => void;
     let rejectOutcome!: (err: Error) => void;
@@ -2306,15 +2646,20 @@ export class DeviceSession {
     });
     accepted.catch(() => undefined);
     this.pendingFiles.set(transferKey, {
-      transferId: transferId.slice(), groupId: groupId.slice(),
-      resolve: resolveOutcome, reject: rejectOutcome,
-      resolveAccept, rejectAccept, peer: this.hub.deviceId.slice(), owner: this,
+      transferId: transferId.slice(),
+      groupId: groupId.slice(),
+      resolve: resolveOutcome,
+      reject: rejectOutcome,
+      resolveAccept,
+      rejectAccept,
+      peer: this.hub.deviceId.slice(),
+      owner: this,
     });
     let remoteCancelError: Error | undefined;
     const uploadAbort = new AbortController();
     const forwardAbort = () => uploadAbort.abort();
     if (options.signal?.aborted) uploadAbort.abort();
-    else options.signal?.addEventListener("abort", forwardAbort, {once: true});
+    else options.signal?.addEventListener('abort', forwardAbort, { once: true });
     this.pendingFiles.get(transferKey)!.onRemoteCancel = (error) => {
       remoteCancelError = error;
       uploadAbort.abort();
@@ -2325,17 +2670,25 @@ export class DeviceSession {
     let transferFailureReason: string | undefined;
     try {
       prepared = await open({
-        transferId: transferId.slice(), epoch, groupKey, fileKey, contentId: contentIdValue, nowMs: now,
+        transferId: transferId.slice(),
+        epoch,
+        groupKey,
+        fileKey,
+        contentId: contentIdValue,
+        nowMs: now,
       });
       const declaredSize = prepared.size;
       if (!Number.isSafeInteger(declaredSize) || declaredSize < 0) {
-        throw new DeviceSessionError("device: invalid prepared file size");
+        throw new DeviceSessionError('device: invalid prepared file size');
       }
       if (!prepared.prepareManifest) {
-        throw new DeviceSessionError("device: direct prepared file source cannot build a manifest");
+        throw new DeviceSessionError('device: direct prepared file source cannot build a manifest');
       }
       const finished = await prepared.prepareManifest({
-        name, mime: options.mime, epoch, createdAtMs: now,
+        name,
+        mime: options.mime,
+        epoch,
+        createdAtMs: now,
       });
       const manifest = decodeManifest(finished.manifest);
       if (
@@ -2343,120 +2696,150 @@ export class DeviceSession {
         manifest.size !== declaredSize ||
         finished.chunkCount !== manifest.chunks.length
       ) {
-        throw new DeviceSessionError("device: prepared file manifest does not match its file");
+        throw new DeviceSessionError('device: prepared file manifest does not match its file');
       }
       const manifestDigest = manifestId(finished.manifest);
       const offer: FileOffer = {
-        transferId, name, size: declaredSize, mime: options.mime, manifestDigest,
-        chunkCount: finished.chunkCount, manifest: finished.manifest,
-        compress: COMPRESS_NONE, mode: 0, keepSeed: false, ttlMs: 0,
+        transferId,
+        name,
+        size: declaredSize,
+        mime: options.mime,
+        manifestDigest,
+        chunkCount: finished.chunkCount,
+        manifest: finished.manifest,
+        compress: COMPRESS_NONE,
+        mode: 0,
+        keepSeed: false,
+        ttlMs: 0,
         originId: options.originId ? options.originId.slice() : this.random(16),
-        contentId: contentIdValue, fileKey,
+        contentId: contentIdValue,
+        fileKey,
       };
       const offerBody = encodeFileOffer(offer);
       await options.onFilePlanned?.({
-        offer, chunks: decodeManifest(finished.manifest).chunks, transferId: transferId.slice(),
+        offer,
+        chunks: decodeManifest(finished.manifest).chunks,
+        transferId: transferId.slice(),
         groupId: groupId.slice(),
-        targets: options.recipients?.length
-          ? options.recipients.map(id => id.slice()) : [this.hub.deviceId.slice()],
-        route: "lan", uploadPolicy: "lazy",
+        targets: options.recipients?.length ? options.recipients.map((id) => id.slice()) : [this.hub.deviceId.slice()],
+        route: 'lan',
+        uploadPolicy: 'lazy',
       });
       this.ensureRunning();
       const msgId = uuidV7(now, this.random(10));
       const header: EnvelopeHeader = {
-        groupId: groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-        sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-        bodyType: MessageTypes.FileOffer, threadId: transferId.slice(),
+        groupId: groupId.slice(),
+        epoch,
+        sender: this.identity.deviceId.slice(),
+        msgId,
+        sentAtMs: now,
+        ttlMs: options.envelopeTtlMs ?? 0,
+        recipients: options.recipients ?? [],
+        bodyType: MessageTypes.FileOffer,
+        threadId: transferId.slice(),
         backlog: this.backlogFor(options.recipients),
       };
       const env = sealEnvelopeCBOR(header, groupKey, this.identity.ed25519Seed, offerBody);
       const directTimeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
-      const acceptTimeoutMs = options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
-        ? options.directAcceptTimeoutMs : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
-      const stallTimeoutMs = options.directStallTimeoutMs && options.directStallTimeoutMs > 0
-        ? options.directStallTimeoutMs : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
+      const acceptTimeoutMs =
+        options.directAcceptTimeoutMs && options.directAcceptTimeoutMs > 0
+          ? options.directAcceptTimeoutMs
+          : Math.min(DIRECT_ACCEPT_TIMEOUT_MS, directTimeoutMs);
+      const stallTimeoutMs =
+        options.directStallTimeoutMs && options.directStallTimeoutMs > 0
+          ? options.directStallTimeoutMs
+          : Math.min(DIRECT_STALL_TIMEOUT_MS, directTimeoutMs);
       // FileAccept is the direct sender's real deadline. Do not let a lost
       // transport-level EnvelopeAck swallow the whole file timeout.
       const ack = this.waitForAck(msgId, acceptTimeoutMs);
-      this.sendReliable("file", encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
+      this.sendReliable('file', encodeEnvelope(env), msgId, this.fileOutboxMeta(options, msgId));
       await ack;
-      const accept = await withTimeout(accepted, acceptTimeoutMs, "FileAccept");
+      const accept = await withTimeout(accepted, acceptTimeoutMs, 'FileAccept');
       if (!accept.accept) {
-        throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+        throw new DeviceSessionError(`device: file offer was rejected${accept.reason ? `: ${accept.reason}` : ''}`);
       }
       if (options.signal?.aborted) {
-        throw new DeviceSessionError("device: file transfer cancelled");
+        throw new DeviceSessionError('device: file transfer cancelled');
       }
       const have = new Set(accept.have.map(hexBytes));
-      let uploaded: {chunkCount: number; uploadedBytes: number} | null;
+      let uploaded: { chunkCount: number; uploadedBytes: number } | null;
       if (have.size === 0) {
         if (!prepared.uploadDirect) {
-          throw new DeviceSessionError("device: direct prepared file upload is unavailable");
+          throw new DeviceSessionError('device: direct prepared file upload is unavailable');
         }
         uploaded = await prepared.uploadDirect(this.transport, {
-          transferId: transferId.slice(), epoch, groupKey, nowMs: now,
-          signal: uploadAbort.signal, onBytesProgress: options.onBytesProgress,
+          transferId: transferId.slice(),
+          epoch,
+          groupKey,
+          nowMs: now,
+          signal: uploadAbort.signal,
+          onBytesProgress: options.onBytesProgress,
         });
       } else {
         let chunkCount = 0;
         let uploadedBytes = 0;
         for (let index = 0; ; index++) {
           if (uploadAbort.signal.aborted) {
-            throw new DeviceSessionError("device: file transfer cancelled");
+            throw new DeviceSessionError('device: file transfer cancelled');
           }
           const next = await prepared.nextFrame();
           if (!next) break;
           const ref = manifest.chunks[index];
-          if (!ref) throw new DeviceSessionError("device: prepared file yielded too many chunks");
+          if (!ref) throw new DeviceSessionError('device: prepared file yielded too many chunks');
           await this.persistOutgoingCiphertext(transferId, decodeChunkFrame(next.frame).chunk);
           chunkCount += 1;
           uploadedBytes += next.plainLen;
           if (!have.has(hexBytes(ref.chunkId))) {
             const pending = this.transport.sendChunkFrame!(next.frame);
-            if (pending) await withTimeout(withAbort(pending, uploadAbort.signal), stallTimeoutMs, "chunk send");
+            if (pending) await withTimeout(withAbort(pending, uploadAbort.signal), stallTimeoutMs, 'chunk send');
           }
           options.onBytesProgress?.(uploadedBytes, declaredSize);
           this.reportFileProgress(transferId, uploadedBytes, declaredSize);
         }
-        uploaded = {chunkCount, uploadedBytes};
+        uploaded = { chunkCount, uploadedBytes };
       }
       if (!uploaded) {
-        throw new DeviceSessionError("device: direct prepared file upload is unavailable");
+        throw new DeviceSessionError('device: direct prepared file upload is unavailable');
       }
-      if (
-        uploaded.uploadedBytes !== declaredSize ||
-        uploaded.chunkCount !== finished.chunkCount
-      ) {
-        throw new DeviceSessionError("device: prepared file manifest does not match its chunks");
+      if (uploaded.uploadedBytes !== declaredSize || uploaded.chunkCount !== finished.chunkCount) {
+        throw new DeviceSessionError('device: prepared file manifest does not match its chunks');
       }
       await prepared.finish({
-        name, mime: options.mime, epoch, createdAtMs: now,
+        name,
+        mime: options.mime,
+        epoch,
+        createdAtMs: now,
       });
       if (remoteCancelError) throw remoteCancelError;
       if (options.signal?.aborted) {
-        throw new DeviceSessionError("device: file transfer cancelled");
+        throw new DeviceSessionError('device: file transfer cancelled');
       }
-      const done = await withTimeout(outcome, stallTimeoutMs, "FileDone");
+      const done = await withTimeout(outcome, stallTimeoutMs, 'FileDone');
       if (!done.ok) {
-        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ""}`);
+        throw new DeviceSessionError(`device: file transfer failed${done.reason ? `: ${done.reason}` : ''}`);
       }
       options.onBytesProgress?.(declaredSize, declaredSize);
       this.reportFileProgress(transferId, declaredSize, declaredSize);
       options.onProgress?.(finished.chunkCount, finished.chunkCount);
       transferFinished = true;
       return {
-        msgId, transferId: transferId.slice(), name, size: declaredSize,
-        chunkCount: finished.chunkCount, manifestDigest,
-        blobId: done.blobId.slice(), epoch,
+        msgId,
+        transferId: transferId.slice(),
+        name,
+        size: declaredSize,
+        chunkCount: finished.chunkCount,
+        manifestDigest,
+        blobId: done.blobId.slice(),
+        epoch,
       };
     } catch (err) {
       // A receiver's FileCancel aborts the in-flight upload so the socket
       // write stops, but the abort error is only a local consequence. Report
       // the peer's structured terminal reason to onFileFinished instead so a
       // declined transfer is persisted as rejected, never as cancelled.
-      const failure = remoteCancelError ?? (options.signal?.aborted
-        ? new DeviceSessionError("device: file transfer cancelled")
-        : err);
+      const failure =
+        remoteCancelError ??
+        (options.signal?.aborted ? new DeviceSessionError('device: file transfer cancelled') : err);
       transferFailureReason = failure instanceof Error ? failure.message : String(failure);
       if (remoteCancelError) throw remoteCancelError;
       if (options.signal?.aborted) {
@@ -2465,13 +2848,18 @@ export class DeviceSession {
       }
       throw err;
     } finally {
-      options.signal?.removeEventListener("abort", forwardAbort);
+      options.signal?.removeEventListener('abort', forwardAbort);
       this.pendingFiles.delete(transferKey);
       if (prepared) {
-        try { await prepared.close(); } catch { /* best effort cleanup */ }
+        try {
+          await prepared.close();
+        } catch {
+          /* best effort cleanup */
+        }
       }
       await options.onFileFinished?.({
-        transferId: transferId.slice(), ok: transferFinished,
+        transferId: transferId.slice(),
+        ok: transferFinished,
         ...(transferFinished || !transferFailureReason ? {} : { reason: transferFailureReason }),
       });
     }
@@ -2489,12 +2877,17 @@ export class DeviceSession {
     if (pending) {
       const peer = pending.peer ?? this.hub.deviceId;
       this.pendingFiles.delete(key);
-      const err = new DeviceSessionError("device: file transfer cancelled");
+      const err = new DeviceSessionError('device: file transfer cancelled');
       pending.reject(err);
       pending.rejectAccept?.(err);
       const cancel: FileCancel = { transferId: transferId.slice(), reason: CancelReason.Cancelled };
-      void this.sendFileBody(peer, MessageTypes.FileCancel, encodeFileCancel(cancel), transferId, pending.groupId)
-        .catch((failure) => this.noteError(failure));
+      void this.sendFileBody(
+        peer,
+        MessageTypes.FileCancel,
+        encodeFileCancel(cancel),
+        transferId,
+        pending.groupId,
+      ).catch((failure) => this.noteError(failure));
       return true;
     }
     const incoming = this.incomingFiles.get(key);
@@ -2522,56 +2915,73 @@ export class DeviceSession {
     // unrelated transport.
     if (incoming.owner !== this) return incoming.owner.declineIncomingFile(transferId);
     if (incoming.finalizing) return false;
-    await this.failIncoming(incoming, CancelReason.Rejected, "declined");
+    await this.failIncoming(incoming, CancelReason.Rejected, 'declined');
     return true;
   }
 
   /** Publish a notification mirror record (NotifyPut) and await EnvelopeAck. */
-  async sendNotification(put: NotifyPut, options: DeviceSendNotificationOptions = {}): Promise<DeviceNotificationSendResult> {
+  async sendNotification(
+    put: NotifyPut,
+    options: DeviceSendNotificationOptions = {},
+  ): Promise<DeviceNotificationSendResult> {
     this.ensureRunning();
     const body = encodeNotifyPut(put);
     const now = this.now();
     const msgId = uuidV7(now, this.random(10));
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: options.recipients ?? [],
-      bodyType: MessageTypes.NotifyPut, threadId: put.id.length === 16 ? put.id.slice() : undefined,
+      groupId: this.hub.groupId.slice(),
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: options.envelopeTtlMs ?? 0,
+      recipients: options.recipients ?? [],
+      bodyType: MessageTypes.NotifyPut,
+      threadId: put.id.length === 16 ? put.id.slice() : undefined,
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.sendReliable("notify", encodeEnvelope(env), msgId);
+    this.sendReliable('notify', encodeEnvelope(env), msgId);
     await ack;
-    return {msgId, epoch};
+    return { msgId, epoch };
   }
 
   /** Reply to a notification; the Envelope is addressed only to its origin device. */
   async sendNotificationReply(
-    notificationId: Uint8Array, text: string, originDeviceId: Uint8Array,
-    options: {timeoutMs?: number; envelopeTtlMs?: number} = {},
+    notificationId: Uint8Array,
+    text: string,
+    originDeviceId: Uint8Array,
+    options: { timeoutMs?: number; envelopeTtlMs?: number } = {},
   ): Promise<DeviceNotificationSendResult> {
     this.ensureRunning();
-    if (originDeviceId.length !== 16) throw new DeviceSessionError("device: notification origin must be 16 bytes");
-    const reply: NotifyReply = {notificationId: notificationId.slice(), text, sentAtMs: this.now()};
+    if (originDeviceId.length !== 16) throw new DeviceSessionError('device: notification origin must be 16 bytes');
+    const reply: NotifyReply = { notificationId: notificationId.slice(), text, sentAtMs: this.now() };
     const body = encodeNotifyReply(reply);
     const now = this.now();
     const msgId = uuidV7(now, this.random(10));
     const epoch = this.currentEpoch();
     const header: EnvelopeHeader = {
-      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: options.envelopeTtlMs ?? 0, recipients: [originDeviceId.slice()],
-      bodyType: MessageTypes.NotifyReply, threadId: notificationId.length === 16 ? notificationId.slice() : undefined,
+      groupId: this.hub.groupId.slice(),
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: options.envelopeTtlMs ?? 0,
+      recipients: [originDeviceId.slice()],
+      bodyType: MessageTypes.NotifyReply,
+      threadId: notificationId.length === 16 ? notificationId.slice() : undefined,
     };
     const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, body);
     const ack = this.waitForAck(msgId, options.timeoutMs);
-    this.sendReliable("notify", encodeEnvelope(env), msgId);
+    this.sendReliable('notify', encodeEnvelope(env), msgId);
     await ack;
-    return {msgId, epoch};
+    return { msgId, epoch };
   }
 
   private ensureRunning(): void {
-    if (this.closed) throw new DeviceSessionError("device: session is closed");
-    if (!this.running) throw new DeviceSessionError("device: receive pump is not running; call start() first");
+    if (this.closed) throw new DeviceSessionError('device: session is closed');
+    if (!this.running) throw new DeviceSessionError('device: receive pump is not running; call start() first');
   }
 
   private handleKeyGrant(payload: Uint8Array): void {
@@ -2584,21 +2994,27 @@ export class DeviceSession {
       this.keyReceivedAt.set(entry.epoch, receivedAtMs);
     }
     this.emitState();
-    this.transport.sendControl(MessageTypes.KeyAck, new Map<number, any>([
-      [1, grant.epoch], [2, keyGrantID(grant)],
-    ]));
+    this.transport.sendControl(
+      MessageTypes.KeyAck,
+      new Map<number, any>([
+        [1, grant.epoch],
+        [2, keyGrantID(grant)],
+      ]),
+    );
   }
 
   private async handleEnvelope(payload: Uint8Array): Promise<void> {
     const env = decodeEnvelope(payload);
     const now = this.now();
     if (Number(env.ttlMs) > 0 && now > env.sentAtMs + Number(env.ttlMs) + 5 * 60_000) {
-      this.noteError(new DeviceSessionError("device: expired envelope"));
+      this.noteError(new DeviceSessionError('device: expired envelope'));
       return;
     }
-    if (env.recipients.length > 0 &&
-        !env.recipients.some(recipient => equalBytes(recipient, this.identity.deviceId))) {
-      this.noteError(new DeviceSessionError("device: envelope is not addressed to this device"));
+    if (
+      env.recipients.length > 0 &&
+      !env.recipients.some((recipient) => equalBytes(recipient, this.identity.deviceId))
+    ) {
+      this.noteError(new DeviceSessionError('device: envelope is not addressed to this device'));
       return;
     }
     let routed = true;
@@ -2608,19 +3024,34 @@ export class DeviceSession {
       routed = false;
       this.noteError(err);
     } finally {
-      try { this.transport.sendDeliveredAck([env.msgId]); } catch (err) { this.noteError(err); }
+      try {
+        this.transport.sendDeliveredAck([env.msgId]);
+      } catch (err) {
+        this.noteError(err);
+      }
       if (this.directPeer) {
         try {
           if (routed) {
-            this.transport.sendControl(MessageTypes.EnvelopeAck, new Map<number, any>([
-              [1, env.msgId.slice()], [2, this.now()],
-            ]));
+            this.transport.sendControl(
+              MessageTypes.EnvelopeAck,
+              new Map<number, any>([
+                [1, env.msgId.slice()],
+                [2, this.now()],
+              ]),
+            );
           } else {
-            this.transport.sendControl(MessageTypes.EnvelopeReject, new Map<number, any>([
-              [1, env.msgId.slice()], [2, 0x0105], [3, "peer envelope rejected"],
-            ]));
+            this.transport.sendControl(
+              MessageTypes.EnvelopeReject,
+              new Map<number, any>([
+                [1, env.msgId.slice()],
+                [2, 0x0105],
+                [3, 'peer envelope rejected'],
+              ]),
+            );
           }
-        } catch (err) { this.noteError(err); }
+        } catch (err) {
+          this.noteError(err);
+        }
       }
     }
   }
@@ -2643,9 +3074,13 @@ export class DeviceSession {
         const ack = decodeClipAck(opened.msgBytes);
         if (equalBytes(ack.origin, this.identity.deviceId) && this.onClipAck) {
           await this.onClipAck({
-            sender: env.sender.slice(), eventId: ack.eventId.slice(), seq: ack.seq,
+            sender: env.sender.slice(),
+            eventId: ack.eventId.slice(),
+            seq: ack.seq,
             groupId: env.groupId.slice(),
-            result: ack.result, reason: ack.reason, appliedAtMs: ack.appliedAtMs,
+            result: ack.result,
+            reason: ack.reason,
+            appliedAtMs: ack.appliedAtMs,
           });
         }
         return;
@@ -2670,9 +3105,11 @@ export class DeviceSession {
         // be the actor stored in the signed record.
         if (state.actor.length === 0) state.actor = env.sender.slice();
         this.rememberMessage(env.msgId);
-        if (this.onItemState) await this.onItemState(state, {
-          groupId: env.groupId.slice(), sender: env.sender.slice(),
-        });
+        if (this.onItemState)
+          await this.onItemState(state, {
+            groupId: env.groupId.slice(),
+            sender: env.sender.slice(),
+          });
         return;
       }
       case MessageTypes.Revoke: {
@@ -2701,7 +3138,7 @@ export class DeviceSession {
       }
       case MessageTypes.ClipPin:
       case MessageTypes.ClipDelete:
-        throw new DeviceSessionError("device: retired ClipPin/ClipDelete message");
+        throw new DeviceSessionError('device: retired ClipPin/ClipDelete message');
       default:
         return;
     }
@@ -2717,13 +3154,14 @@ export class DeviceSession {
       if (err instanceof Error && err.message === CONTENT_ID_MISMATCH) {
         const fields = clipIdentityFields(msgBytes);
         if (fields && equalBytes(fields.origin, env.sender)) {
-          this.sendClipAck(env, fields, ClipAckResult.Rejected, "content_id does not match payload");
+          this.sendClipAck(env, fields, ClipAckResult.Rejected, 'content_id does not match payload');
           return;
         }
       }
       throw err;
     }
-    if (!equalBytes(clip.origin, env.sender)) throw new DeviceSessionError("device: ClipPut origin does not match envelope sender");
+    if (!equalBytes(clip.origin, env.sender))
+      throw new DeviceSessionError('device: ClipPut origin does not match envelope sender');
     const contentType = contentTypeForClip(clip.kind, clip.payload.inline);
     const outcomeKey = hexBytes(clip.eventId);
     const sendOutcome = (result: number, reason?: string, appliedAtMs = this.now()) => {
@@ -2748,10 +3186,10 @@ export class DeviceSession {
       // terminal "already handled" on the sender. Reconstruct the outcome the
       // same way the normal path would have reported it.
       if (!clip.sensitive) {
-        const stale = this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 &&
-          this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
+        const stale =
+          this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 && this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
         if (stale) {
-          this.sendClipAck(env, clip, ClipAckResult.Stored, "stale clipboard backlog; stored to history only");
+          this.sendClipAck(env, clip, ClipAckResult.Stored, 'stale clipboard backlog; stored to history only');
         } else {
           this.sendClipAck(env, clip, ClipAckResult.Applied);
         }
@@ -2769,7 +3207,7 @@ export class DeviceSession {
     if (clip.payload.inline !== undefined && clip.kind !== ClipKind.FileList) {
       const expected = contentId(clip.kind, clip.payload.inline);
       if (!equalBytes(expected, clip.contentId)) {
-        sendOutcome(ClipAckResult.Rejected, "content_id does not match payload");
+        sendOutcome(ClipAckResult.Rejected, 'content_id does not match payload');
         return;
       }
     }
@@ -2780,11 +3218,11 @@ export class DeviceSession {
     if (clipSeq > (this.lastSeqByOrigin.get(originKey) ?? -1)) this.lastSeqByOrigin.set(originKey, clipSeq);
     if (freshMessage) this.emitState();
     if (clip.payload.inline === undefined) {
-      sendOutcome(ClipAckResult.Skipped, "unsupported clip kind or payload");
+      sendOutcome(ClipAckResult.Skipped, 'unsupported clip kind or payload');
       return;
     }
     if (!this.acceptedClipKinds.has(clip.kind)) {
-      sendOutcome(ClipAckResult.Skipped, "unsupported clip kind");
+      sendOutcome(ClipAckResult.Skipped, 'unsupported clip kind');
       return;
     }
     if (this.receiveAllowed && !(await this.receiveAllowed(hexBytes(env.sender), contentType))) {
@@ -2796,65 +3234,97 @@ export class DeviceSession {
       return;
     }
     if (!this.onClip) {
-      sendOutcome(ClipAckResult.Skipped, "no clipboard handler configured");
+      sendOutcome(ClipAckResult.Skipped, 'no clipboard handler configured');
       return;
     }
-    const text = clip.kind === ClipKind.Text ? new TextDecoder().decode(clip.payload.inline) : "";
+    const text = clip.kind === ClipKind.Text ? new TextDecoder().decode(clip.payload.inline) : '';
     const record: DeviceClipRecord = {
-      eventId: clip.eventId.slice(), origin: clip.origin.slice(), originId: clip.originId.slice(),
-      groupId: env.groupId.slice(), seq: Number(clip.seq),
-      contentId: clip.contentId.slice(), createdAtMs: clip.createdAtMs, receivedAtMs: this.now(),
-      kind: clip.kind, text, inline: clip.payload.inline.slice(),
-      preview: clip.preview, mime: clip.mime, sensitive: clip.sensitive, pinned: clip.pinned,
+      eventId: clip.eventId.slice(),
+      origin: clip.origin.slice(),
+      originId: clip.originId.slice(),
+      groupId: env.groupId.slice(),
+      seq: Number(clip.seq),
+      contentId: clip.contentId.slice(),
+      createdAtMs: clip.createdAtMs,
+      receivedAtMs: this.now(),
+      kind: clip.kind,
+      text,
+      inline: clip.payload.inline.slice(),
+      preview: clip.preview,
+      mime: clip.mime,
+      sensitive: clip.sensitive,
+      pinned: clip.pinned,
     };
-    const stale = this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 &&
-      this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
+    const stale =
+      this.autoApplyMaxAgeMs > 0 && clip.createdAtMs > 0 && this.now() - clip.createdAtMs > this.autoApplyMaxAgeMs;
     try {
       await this.onClip(record);
       if (clip.sensitive) {
-        sendOutcome(ClipAckResult.Stored, "sensitive: stored; manual confirmation required");
+        sendOutcome(ClipAckResult.Stored, 'sensitive: stored; manual confirmation required');
       } else if (stale) {
-        sendOutcome(ClipAckResult.Stored, "stale clipboard backlog; stored to history only");
+        sendOutcome(ClipAckResult.Stored, 'stale clipboard backlog; stored to history only');
       } else {
         sendOutcome(ClipAckResult.Applied);
       }
     } catch (err) {
       this.noteError(err);
-      sendOutcome(ClipAckResult.Failed,
-        clip.sensitive ? "sensitive clip store failed" : "clipboard apply failed");
+      sendOutcome(ClipAckResult.Failed, clip.sensitive ? 'sensitive clip store failed' : 'clipboard apply failed');
     }
   }
 
   private sendClipAck(
-    env: Envelope, clip: {eventId: Uint8Array; origin: Uint8Array; seq: number | bigint; originId?: Uint8Array},
-    result: number, reason?: string, appliedAtMs = this.now(),
+    env: Envelope,
+    clip: { eventId: Uint8Array; origin: Uint8Array; seq: number | bigint; originId?: Uint8Array },
+    result: number,
+    reason?: string,
+    appliedAtMs = this.now(),
   ): void {
     const key = this.groupKeyMap(env.groupId)?.get(env.epoch);
     if (!key) return;
     const ack: ClipAck = {
-      eventId: clip.eventId.slice(), origin: clip.origin.slice(), originId: clip.originId?.slice(), seq: clip.seq,
-      result, reason, appliedAtMs,
+      eventId: clip.eventId.slice(),
+      origin: clip.origin.slice(),
+      originId: clip.originId?.slice(),
+      seq: clip.seq,
+      result,
+      reason,
+      appliedAtMs,
     };
     const now = this.now();
     const header: EnvelopeHeader = {
-      groupId: env.groupId.slice(), epoch: env.epoch, sender: this.identity.deviceId.slice(),
-      msgId: uuidV7(now, this.random(10)), sentAtMs: now, ttlMs: 0,
-      recipients: [clip.origin.slice()], bodyType: MessageTypes.ClipAck,
+      groupId: env.groupId.slice(),
+      epoch: env.epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId: uuidV7(now, this.random(10)),
+      sentAtMs: now,
+      ttlMs: 0,
+      recipients: [clip.origin.slice()],
+      bodyType: MessageTypes.ClipAck,
     };
     const ackEnv = sealEnvelopeCBOR(header, key, this.identity.ed25519Seed, encodeClipAck(ack));
-    this.sendReliable("clip_ack", encodeEnvelope(ackEnv), header.msgId);
+    this.sendReliable('clip_ack', encodeEnvelope(ackEnv), header.msgId);
   }
 
   private async sendFileBody(
-    recipient: Uint8Array, bodyType: number, body: Uint8Array, threadId: Uint8Array, groupId?: Uint8Array,
+    recipient: Uint8Array,
+    bodyType: number,
+    body: Uint8Array,
+    threadId: Uint8Array,
+    groupId?: Uint8Array,
   ): Promise<void> {
     const now = this.now();
     const gid = groupId && groupId.length === 16 ? groupId.slice() : this.hub.groupId.slice();
     const epoch = this.groupEpoch(gid);
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      groupId: gid, epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType,
+      groupId: gid,
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: 0,
+      recipients: [recipient.slice()],
+      bodyType,
       threadId: threadId.length === 16 ? threadId.slice() : undefined,
     };
     const env = sealEnvelopeCBOR(header, this.groupKeyForEpoch(gid, epoch), this.identity.ed25519Seed, body);
@@ -2868,10 +3338,21 @@ export class DeviceSession {
     const epoch = this.currentEpoch();
     const msgId = uuidV7(now, this.random(10));
     const header: EnvelopeHeader = {
-      groupId: this.hub.groupId.slice(), epoch, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: 0, recipients: [recipient.slice()], bodyType: MessageTypes.PeerPolicy,
+      groupId: this.hub.groupId.slice(),
+      epoch,
+      sender: this.identity.deviceId.slice(),
+      msgId,
+      sentAtMs: now,
+      ttlMs: 0,
+      recipients: [recipient.slice()],
+      bodyType: MessageTypes.PeerPolicy,
     };
-    const env = sealEnvelopeCBOR(header, this.keyForEpoch(epoch), this.identity.ed25519Seed, encodePeerPolicy(snapshot));
+    const env = sealEnvelopeCBOR(
+      header,
+      this.keyForEpoch(epoch),
+      this.identity.ed25519Seed,
+      encodePeerPolicy(snapshot),
+    );
     this.transport.sendEnvelope(encodeEnvelope(env));
   }
 
@@ -2886,26 +3367,26 @@ export class DeviceSession {
   async revokePeer(deviceId: Uint8Array): Promise<number> {
     this.ensureRunning();
     if (!this.transport.sendMessage) {
-      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+      throw new DeviceSessionError('device: this transport cannot send rotation grants');
     }
     if (deviceId.length !== 16 || equalBytes(deviceId, this.identity.deviceId)) {
-      throw new DeviceSessionError("device: invalid revocation target");
+      throw new DeviceSessionError('device: invalid revocation target');
     }
     const targetKey = hexBytes(deviceId);
     if (!this.peers.has(targetKey)) {
-      throw new DeviceSessionError("device: revocation target is not an active peer");
+      throw new DeviceSessionError('device: revocation target is not an active peer');
     }
     const previousEpoch = this.currentEpoch();
-    if (previousEpoch === 0xffffffff) throw new DeviceSessionError("device: epoch overflow");
+    if (previousEpoch === 0xffffffff) throw new DeviceSessionError('device: epoch overflow');
     const newEpoch = previousEpoch + 1;
     const now = this.now();
     const newKey = this.random(32);
-    if (newKey.length !== 32) throw new DeviceSessionError("device: random source returned too few bytes");
+    if (newKey.length !== 32) throw new DeviceSessionError('device: random source returned too few bytes');
     const remaining: DevicePeerRecord[] = [];
     for (const peer of this.peers.values()) {
       if (equalBytes(peer.deviceId, deviceId) || equalBytes(peer.deviceId, this.identity.deviceId)) continue;
       if (!peer.xPub || peer.xPub.length !== 32) {
-        throw new DeviceSessionError("device: remaining peer has no X25519 public key for rotation");
+        throw new DeviceSessionError('device: remaining peer has no X25519 public key for rotation');
       }
       remaining.push(peer);
     }
@@ -2913,19 +3394,37 @@ export class DeviceSession {
     this.keys.set(newEpoch, newKey.slice());
     for (const peer of remaining) {
       const grant = sealKeyGrant({
-        groupId: this.hub.groupId.slice(), recipientDeviceId: peer.deviceId.slice(),
-        recipientXPub: peer.xPub!, epoch: newEpoch,
-        entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: this.random,
+        groupId: this.hub.groupId.slice(),
+        recipientDeviceId: peer.deviceId.slice(),
+        recipientXPub: peer.xPub!,
+        epoch: newEpoch,
+        entries: [{ epoch: newEpoch, key: newKey }],
+        issuedAtMs: now,
+        random: this.random,
       });
-      this.transport.sendMessage({kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant)});
+      this.transport.sendMessage({ kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant) });
     }
-    this.transport.sendControl(MessageTypes.KeyRotate, new Map<number, any>([
-      [1, this.hub.groupId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
-    ]));
-    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, this.hub.groupId.slice()], [2, deviceId.slice()], [3, newEpoch], [4, previousEpoch],
-      [5, now], [6, 4],
-    ]));
+    this.transport.sendControl(
+      MessageTypes.KeyRotate,
+      new Map<number, any>([
+        [1, this.hub.groupId.slice()],
+        [2, newEpoch],
+        [3, previousEpoch],
+        [4, now],
+        [5, 4],
+      ]),
+    );
+    this.transport.sendControl(
+      MessageTypes.Revoke,
+      new Map<number, any>([
+        [1, this.hub.groupId.slice()],
+        [2, deviceId.slice()],
+        [3, newEpoch],
+        [4, previousEpoch],
+        [5, now],
+        [6, 4],
+      ]),
+    );
     // Drop the member from the local view as soon as the revocation has been
     // announced, so a lagging confirmation cannot leave it in the device list.
     this.peers.delete(targetKey);
@@ -2946,19 +3445,19 @@ export class DeviceSession {
   async leaveSharedGroup(): Promise<number> {
     this.ensureRunning();
     if (!this.transport.sendMessage) {
-      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+      throw new DeviceSessionError('device: this transport cannot send rotation grants');
     }
     const previousEpoch = this.currentEpoch();
-    if (previousEpoch === 0xffffffff) throw new DeviceSessionError("device: epoch overflow");
+    if (previousEpoch === 0xffffffff) throw new DeviceSessionError('device: epoch overflow');
     const newEpoch = previousEpoch + 1;
     const now = this.now();
     const newKey = this.random(32);
-    if (newKey.length !== 32) throw new DeviceSessionError("device: random source returned too few bytes");
+    if (newKey.length !== 32) throw new DeviceSessionError('device: random source returned too few bytes');
     const remaining: DevicePeerRecord[] = [];
     for (const peer of this.peers.values()) {
       if (equalBytes(peer.deviceId, this.identity.deviceId)) continue;
       if (!peer.xPub || peer.xPub.length !== 32) {
-        throw new DeviceSessionError("device: remaining peer has no X25519 public key for rotation");
+        throw new DeviceSessionError('device: remaining peer has no X25519 public key for rotation');
       }
       remaining.push(peer);
     }
@@ -2966,19 +3465,37 @@ export class DeviceSession {
     this.keys.set(newEpoch, newKey.slice());
     for (const peer of remaining) {
       const grant = sealKeyGrant({
-        groupId: this.hub.groupId.slice(), recipientDeviceId: peer.deviceId.slice(),
-        recipientXPub: peer.xPub!, epoch: newEpoch,
-        entries: [{epoch: newEpoch, key: newKey}], issuedAtMs: now, random: this.random,
+        groupId: this.hub.groupId.slice(),
+        recipientDeviceId: peer.deviceId.slice(),
+        recipientXPub: peer.xPub!,
+        epoch: newEpoch,
+        entries: [{ epoch: newEpoch, key: newKey }],
+        issuedAtMs: now,
+        random: this.random,
       });
-      this.transport.sendMessage({kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant)});
+      this.transport.sendMessage({ kind: SealedKind.KeyGrant, payload: encodeKeyGrant(grant) });
     }
-    this.transport.sendControl(MessageTypes.KeyRotate, new Map<number, any>([
-      [1, this.hub.groupId.slice()], [2, newEpoch], [3, previousEpoch], [4, now], [5, 4],
-    ]));
-    this.transport.sendControl(MessageTypes.Revoke, new Map<number, any>([
-      [1, this.hub.groupId.slice()], [2, this.identity.deviceId.slice()], [3, newEpoch],
-      [4, previousEpoch], [5, now], [6, 4],
-    ]));
+    this.transport.sendControl(
+      MessageTypes.KeyRotate,
+      new Map<number, any>([
+        [1, this.hub.groupId.slice()],
+        [2, newEpoch],
+        [3, previousEpoch],
+        [4, now],
+        [5, 4],
+      ]),
+    );
+    this.transport.sendControl(
+      MessageTypes.Revoke,
+      new Map<number, any>([
+        [1, this.hub.groupId.slice()],
+        [2, this.identity.deviceId.slice()],
+        [3, newEpoch],
+        [4, previousEpoch],
+        [5, now],
+        [6, 4],
+      ]),
+    );
     return newEpoch;
   }
 
@@ -2998,11 +3515,7 @@ export class DeviceSession {
     }
   }
 
-  private emitFileProgress(
-    state: IncomingFile,
-    phase: DeviceFileProgress["phase"],
-    reason?: string,
-  ): void {
+  private emitFileProgress(state: IncomingFile, phase: DeviceFileProgress['phase'], reason?: string): void {
     if (state.owner !== this) {
       state.owner.emitFileProgress(state, phase, reason);
       return;
@@ -3019,7 +3532,7 @@ export class DeviceSession {
       this.onFileProgress({
         transferId: state.transferId.slice(),
         sender: state.sender.slice(),
-        ...(state.groupId ? {groupId: state.groupId.slice()} : {}),
+        ...(state.groupId ? { groupId: state.groupId.slice() } : {}),
         name: manifest?.name ?? state.offer.name,
         mime: manifest?.mime ?? state.offer.mime,
         size: manifest?.size ?? state.offer.size,
@@ -3027,10 +3540,10 @@ export class DeviceSession {
         receivedChunks,
         chunkCount: manifest?.chunks.length ?? state.offer.chunkCount,
         phase,
-        ...(reason ? {reason} : {}),
-        ...(state.offer.originId ? {originId: state.offer.originId.slice()} : {}),
-        ...(state.offer.contentId ? {contentId: state.offer.contentId.slice()} : {}),
-        source: this.directPeer ? "lan" : "server",
+        ...(reason ? { reason } : {}),
+        ...(state.offer.originId ? { originId: state.offer.originId.slice() } : {}),
+        ...(state.offer.contentId ? { contentId: state.offer.contentId.slice() } : {}),
+        source: this.directPeer ? 'lan' : 'server',
       });
     } catch (err) {
       this.noteError(err);
@@ -3038,25 +3551,37 @@ export class DeviceSession {
   }
 
   private async rejectIncoming(state: IncomingFile, reason: string): Promise<void> {
-    this.emitFileProgress(state, "failed", reason);
+    this.emitFileProgress(state, 'failed', reason);
     this.forgetIncoming(hexBytes(state.transferId));
     const accept: FileAccept = {
-      transferId: state.transferId.slice(), accept: false, needManifest: false,
-      have: [], reason, concurrency: 1,
+      transferId: state.transferId.slice(),
+      accept: false,
+      needManifest: false,
+      have: [],
+      reason,
+      concurrency: 1,
     };
-    await this.sendFileBody(state.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId, state.groupId);
+    await this.sendFileBody(
+      state.sender,
+      MessageTypes.FileAccept,
+      encodeFileAccept(accept),
+      state.transferId,
+      state.groupId,
+    );
     this.pumpIncomingFiles();
   }
 
-  private async failIncoming(
-    state: IncomingFile,
-    reason: CancelReason,
-    detail?: string,
-  ): Promise<void> {
-    this.emitFileProgress(state, "failed", detail ?? String(reason));
+  private async failIncoming(state: IncomingFile, reason: CancelReason, detail?: string): Promise<void> {
+    this.emitFileProgress(state, 'failed', detail ?? String(reason));
     this.forgetIncoming(hexBytes(state.transferId));
-    const cancel: FileCancel = {transferId: state.transferId.slice(), reason};
-    await this.sendFileBody(state.sender, MessageTypes.FileCancel, encodeFileCancel(cancel), state.transferId, state.groupId);
+    const cancel: FileCancel = { transferId: state.transferId.slice(), reason };
+    await this.sendFileBody(
+      state.sender,
+      MessageTypes.FileCancel,
+      encodeFileCancel(cancel),
+      state.transferId,
+      state.groupId,
+    );
     this.pumpIncomingFiles();
   }
 
@@ -3068,15 +3593,25 @@ export class DeviceSession {
 
   private async handleFileOffer(env: Envelope, msgBytes: Uint8Array): Promise<void> {
     let offer: FileOffer;
-    try { offer = decodeFileOffer(msgBytes); } catch (err) { this.noteError(err); return; }
+    try {
+      offer = decodeFileOffer(msgBytes);
+    } catch (err) {
+      this.noteError(err);
+      return;
+    }
     const keyHex = hexBytes(offer.transferId);
     let state = this.incomingFiles.get(keyHex);
     if (state && !equalBytes(state.sender, env.sender)) return;
     if (!state) {
       if (!this.groupKeyMap(env.groupId)?.has(env.epoch)) return;
       state = {
-        transferId: offer.transferId.slice(), groupId: env.groupId.slice(), sender: env.sender.slice(), offer,
-        chunks: new Map(), finalizing: false, owner: this,
+        transferId: offer.transferId.slice(),
+        groupId: env.groupId.slice(),
+        sender: env.sender.slice(),
+        offer,
+        chunks: new Map(),
+        finalizing: false,
+        owner: this,
       };
       this.incomingFiles.set(keyHex, state);
     } else {
@@ -3086,11 +3621,11 @@ export class DeviceSession {
       state.owner = this;
     }
     if (offer.mode === 0 && (!offer.fileKey || !offer.contentId)) {
-      await this.rejectIncoming(state, "unsupported");
+      await this.rejectIncoming(state, 'unsupported');
       return;
     }
-    if (this.fileTransferDeclined && await this.fileTransferDeclined(offer.transferId)) {
-      await this.rejectIncoming(state, "recipient_declined");
+    if (this.fileTransferDeclined && (await this.fileTransferDeclined(offer.transferId))) {
+      await this.rejectIncoming(state, 'recipient_declined');
       return;
     }
     if (this.receiveAllowed && !(await this.receiveAllowed(hexBytes(env.sender), ContentType.File))) {
@@ -3101,38 +3636,67 @@ export class DeviceSession {
       await this.rejectIncoming(state, RejectReason.CatchUpDisabled);
       return;
     }
-    if (offer.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
-    if (this.maxIncomingFileBytes > 0 && offer.size > this.maxIncomingFileBytes) {
-      await this.rejectIncoming(state, "too large");
+    if (offer.compress !== COMPRESS_NONE) {
+      await this.rejectIncoming(state, 'unsupported');
       return;
     }
-    if (!this.autoAcceptFiles) { await this.rejectIncoming(state, "auto accept disabled"); return; }
+    if (this.maxIncomingFileBytes > 0 && offer.size > this.maxIncomingFileBytes) {
+      await this.rejectIncoming(state, 'too large');
+      return;
+    }
+    if (!this.autoAcceptFiles) {
+      await this.rejectIncoming(state, 'auto accept disabled');
+      return;
+    }
     if (this.spoolCanAdmit && !(await this.spoolCanAdmit(offer.size))) {
-      await this.rejectIncoming(state, "storage_full");
+      await this.rejectIncoming(state, 'storage_full');
       return;
     }
 
     if (!offer.manifest) {
       const accept: FileAccept = {
-        transferId: state.transferId.slice(), accept: true, needManifest: true,
-        have: [], concurrency: 4,
+        transferId: state.transferId.slice(),
+        accept: true,
+        needManifest: true,
+        have: [],
+        concurrency: 4,
       };
-      await this.sendFileBody(env.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId, env.groupId);
+      await this.sendFileBody(
+        env.sender,
+        MessageTypes.FileAccept,
+        encodeFileAccept(accept),
+        state.transferId,
+        env.groupId,
+      );
       return;
     }
     let manifest: Manifest;
-    try { manifest = decodeManifest(offer.manifest); } catch (err) { await this.rejectIncoming(state, "invalid manifest"); return; }
-    if (manifest.epoch !== env.epoch) { await this.rejectIncoming(state, "epoch mismatch"); return; }
-    if (manifest.compress !== COMPRESS_NONE) { await this.rejectIncoming(state, "unsupported"); return; }
+    try {
+      manifest = decodeManifest(offer.manifest);
+    } catch (err) {
+      await this.rejectIncoming(state, 'invalid manifest');
+      return;
+    }
+    if (manifest.epoch !== env.epoch) {
+      await this.rejectIncoming(state, 'epoch mismatch');
+      return;
+    }
+    if (manifest.compress !== COMPRESS_NONE) {
+      await this.rejectIncoming(state, 'unsupported');
+      return;
+    }
     state.manifest = manifest;
     try {
       await this.onIncomingFilePlanned?.({
-        offer, manifest, transferId: state.transferId.slice(),
-        groupId: env.groupId.slice(), sender: env.sender.slice(),
+        offer,
+        manifest,
+        transferId: state.transferId.slice(),
+        groupId: env.groupId.slice(),
+        sender: env.sender.slice(),
       });
     } catch (err) {
       this.noteError(err);
-      await this.rejectIncoming(state, "storage unavailable");
+      await this.rejectIncoming(state, 'storage unavailable');
       return;
     }
     let nativeCompleteBlob: Uint8Array | undefined;
@@ -3147,13 +3711,17 @@ export class DeviceSession {
       if (groupKey) {
         try {
           const opened = await this.openIncomingFile(
-            offer.manifest, groupKey, state.transferId, offer.fileKey, offer.contentId,
+            offer.manifest,
+            groupKey,
+            state.transferId,
+            offer.fileKey,
+            offer.contentId,
           );
           if (opened.size !== manifest.size) {
             if (this.closeIncomingFile) {
               void this.closeIncomingFile(opened.handle).catch(() => undefined);
             }
-            this.noteError(new DeviceSessionError("device: native receive file size does not match manifest"));
+            this.noteError(new DeviceSessionError('device: native receive file size does not match manifest'));
           } else {
             const haveHex = new Set((opened.have ?? []).map(hexBytes));
             const receivedIndices = new Set<number>();
@@ -3188,8 +3756,7 @@ export class DeviceSession {
         const ciphertext = await this.incomingChunkSpool.read(ref.chunkId).catch(() => null);
         if (!ciphertext) continue;
         try {
-          const plain = openChunk(offer.fileKey!, offer.contentId!, i, ref.offset,
-            ciphertext, ref.cid, ref.plainLen);
+          const plain = openChunk(offer.fileKey!, offer.contentId!, i, ref.offset, ciphertext, ref.cid, ref.plainLen);
           state.chunks.set(i, plain);
         } catch {
           // Corrupt/wrong-key spool bytes are equivalent to a missing chunk.
@@ -3204,8 +3771,11 @@ export class DeviceSession {
       }
     }
     const accept: FileAccept = {
-      transferId: state.transferId.slice(), accept: true, needManifest: false,
-      have, concurrency: 4,
+      transferId: state.transferId.slice(),
+      accept: true,
+      needManifest: false,
+      have,
+      concurrency: 4,
     };
     if (this.incomingFileLimiter && this.directPeer && !nativeCompleteBlob) {
       if (!this.incomingFileLimiter.tryAcquire(state)) {
@@ -3215,7 +3785,13 @@ export class DeviceSession {
       }
       state.started = true;
     }
-    await this.sendFileBody(env.sender, MessageTypes.FileAccept, encodeFileAccept(accept), state.transferId, env.groupId);
+    await this.sendFileBody(
+      env.sender,
+      MessageTypes.FileAccept,
+      encodeFileAccept(accept),
+      state.transferId,
+      env.groupId,
+    );
     if (nativeCompleteBlob) {
       await this.handleNativeIncomingChunk({
         transferId: hexBytes(state.transferId),
@@ -3228,7 +3804,7 @@ export class DeviceSession {
       return;
     }
     this.activateIncomingFile(keyHex);
-    this.emitFileProgress(state, "receiving");
+    this.emitFileProgress(state, 'receiving');
     await this.finalizeIncomingIfComplete(keyHex);
   }
 
@@ -3239,12 +3815,15 @@ export class DeviceSession {
     state.manifest.chunks.forEach((ref, index) => {
       if (!state.chunks.has(index)) {
         missing.push({
-          chunkId: ref.chunkId.slice(), index, offset: ref.offset, chunkLen: ref.len + 16,
+          chunkId: ref.chunkId.slice(),
+          index,
+          offset: ref.offset,
+          chunkLen: ref.len + 16,
         });
       }
     });
     for (let i = 0; i < missing.length; i += 256) {
-      this.sendChunkFetch({transferId: state.transferId.slice(), want: missing.slice(i, i + 256)});
+      this.sendChunkFetch({ transferId: state.transferId.slice(), want: missing.slice(i, i + 256) });
     }
   }
 
@@ -3265,12 +3844,20 @@ export class DeviceSession {
         }
       }
       const accept: FileAccept = {
-        transferId: state.transferId.slice(), accept: true, needManifest: false,
-        have, concurrency: 4,
+        transferId: state.transferId.slice(),
+        accept: true,
+        needManifest: false,
+        have,
+        concurrency: 4,
       };
-      await this.sendFileBody(state.sender, MessageTypes.FileAccept,
-        encodeFileAccept(accept), state.transferId, state.groupId);
-      this.emitFileProgress(state, "receiving");
+      await this.sendFileBody(
+        state.sender,
+        MessageTypes.FileAccept,
+        encodeFileAccept(accept),
+        state.transferId,
+        state.groupId,
+      );
+      this.emitFileProgress(state, 'receiving');
       await this.finalizeIncomingIfComplete(keyHex);
     } catch (err) {
       this.noteError(err);
@@ -3338,7 +3925,7 @@ export class DeviceSession {
   setDeviceName(name: string): void {
     const trimmed = name.trim();
     if (!trimmed || [...trimmed].length > 120) {
-      throw new DeviceSessionError("device: invalid device name");
+      throw new DeviceSessionError('device: invalid device name');
     }
     if (this.running) this.announceProfile(trimmed);
   }
@@ -3356,16 +3943,10 @@ export class DeviceSession {
       if (hasNative) {
         if (this.receiveAllowed) {
           for (const candidate of [...this.incomingFiles.values()]) {
-            if (
-              !candidate.native ||
-              await this.receiveAllowed(hexBytes(candidate.sender), ContentType.File)
-            ) {
+            if (!candidate.native || (await this.receiveAllowed(hexBytes(candidate.sender), ContentType.File))) {
               continue;
             }
-            await this.rejectIncoming(
-              candidate,
-              receiveDisabledReason(ContentType.File),
-            );
+            await this.rejectIncoming(candidate, receiveDisabledReason(ContentType.File));
             return;
           }
         }
@@ -3378,8 +3959,7 @@ export class DeviceSession {
             const frame = decodeChunkFrame(payload);
             const state = this.incomingFiles.get(hexBytes(frame.transferId));
             if (state?.native) {
-              await this.failIncoming(state, CancelReason.ChecksumMismatch)
-                .catch(failure => this.noteError(failure));
+              await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
             }
           } catch (decodeError) {
             this.noteError(decodeError);
@@ -3393,7 +3973,12 @@ export class DeviceSession {
       }
     }
     let frame;
-    try { frame = decodeChunkFrame(payload); } catch (err) { this.noteError(err); return; }
+    try {
+      frame = decodeChunkFrame(payload);
+    } catch (err) {
+      this.noteError(err);
+      return;
+    }
     const keyHex = hexBytes(frame.transferId);
     const state = this.incomingFiles.get(keyHex);
     if (!state || !state.manifest) return;
@@ -3416,7 +4001,7 @@ export class DeviceSession {
     const offerContentId = state.offer.contentId;
     if (!key || !fileKey || !offerContentId) return;
     try {
-          const plain = this.openIncomingChunk
+      const plain = this.openIncomingChunk
         ? await this.openIncomingChunk({
             groupKey: key,
             fileKey,
@@ -3431,7 +4016,7 @@ export class DeviceSession {
         : openChunk(fileKey, offerContentId, frame.index, frame.offset, frame.chunk, ref.cid, ref.plainLen);
       await this.incomingChunkSpool?.write(state.transferId, ref.chunkId, frame.chunk);
       state.chunks.set(frame.index, plain);
-      this.emitFileProgress(state, "receiving");
+      this.emitFileProgress(state, 'receiving');
     } catch (err) {
       this.noteError(err);
       await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
@@ -3440,18 +4025,16 @@ export class DeviceSession {
     await this.finalizeIncomingIfComplete(keyHex);
   }
 
-  private async handleNativeIncomingChunk(
-    result: NativeIncomingChunkProgress,
-  ): Promise<void> {
+  private async handleNativeIncomingChunk(result: NativeIncomingChunkProgress): Promise<void> {
     const keyHex = result.transferId;
     const state = this.incomingFiles.get(keyHex);
     if (!state?.native || !state.manifest || state.finalizing) return;
     state.native.receivedBytes = result.receivedBytes;
     state.native.receivedChunks = result.receivedChunks;
-    if (typeof result.index === "number") {
+    if (typeof result.index === 'number') {
       state.native.receivedIndices?.add(result.index);
     }
-    this.emitFileProgress(state, result.complete ? "saving" : "receiving");
+    this.emitFileProgress(state, result.complete ? 'saving' : 'receiving');
     if (!result.complete) return;
     if (!result.blobId) {
       await this.failIncoming(state, CancelReason.ChecksumMismatch).catch((failure) => this.noteError(failure));
@@ -3470,7 +4053,7 @@ export class DeviceSession {
       stagedPath: state.native.path,
       originId: state.offer.originId?.slice(),
       contentId: state.offer.contentId?.slice(),
-      ...(state.groupId ? {groupId: state.groupId.slice()} : {}),
+      ...(state.groupId ? { groupId: state.groupId.slice() } : {}),
     };
     try {
       await this.onFileReceived?.(record);
@@ -3482,17 +4065,19 @@ export class DeviceSession {
         ok: true,
       };
       await this.sendFileBody(
-        state.sender, MessageTypes.FileDone, encodeFileDone(done),
-        state.transferId, state.groupId,
+        state.sender,
+        MessageTypes.FileDone,
+        encodeFileDone(done),
+        state.transferId,
+        state.groupId,
       );
-      this.emitFileProgress(state, "done");
+      this.emitFileProgress(state, 'done');
       this.forgetIncoming(keyHex);
       this.pumpIncomingFiles();
     } catch (err) {
       this.noteError(err);
       if (this.incomingFiles.has(keyHex)) {
-        await this.failIncoming(state, CancelReason.StorageFull)
-          .catch((failure) => this.noteError(failure));
+        await this.failIncoming(state, CancelReason.StorageFull).catch((failure) => this.noteError(failure));
       }
     }
   }
@@ -3509,19 +4094,26 @@ export class DeviceSession {
       for (let i = 0; i < manifest.chunks.length; i++) {
         const ref = manifest.chunks[i];
         const chunk = state.chunks.get(i);
-        if (!chunk || chunk.length !== ref.plainLen) throw new DeviceSessionError("device: incomplete or malformed incoming chunk");
+        if (!chunk || chunk.length !== ref.plainLen)
+          throw new DeviceSessionError('device: incomplete or malformed incoming chunk');
         data.set(chunk, offset);
         offset += chunk.length;
       }
-      if (offset !== manifest.size) throw new DeviceSessionError("device: incoming file size does not match manifest");
+      if (offset !== manifest.size) throw new DeviceSessionError('device: incoming file size does not match manifest');
       const digest = blobId(data);
       const record: DeviceFileRecord = {
-        transferId: state.transferId.slice(), sender: state.sender.slice(), name: manifest.name,
-        mime: manifest.mime ?? state.offer.mime, size: manifest.size, blobId: digest, data,
-        originId: state.offer.originId?.slice(), contentId: state.offer.contentId?.slice(),
-        ...(state.groupId ? {groupId: state.groupId.slice()} : {}),
+        transferId: state.transferId.slice(),
+        sender: state.sender.slice(),
+        name: manifest.name,
+        mime: manifest.mime ?? state.offer.mime,
+        size: manifest.size,
+        blobId: digest,
+        data,
+        originId: state.offer.originId?.slice(),
+        contentId: state.offer.contentId?.slice(),
+        ...(state.groupId ? { groupId: state.groupId.slice() } : {}),
       };
-      this.emitFileProgress(state, "saving");
+      this.emitFileProgress(state, 'saving');
       try {
         await this.onFileReceived?.(record);
       } catch (err) {
@@ -3530,11 +4122,20 @@ export class DeviceSession {
         return;
       }
       const done: FileDone = {
-        transferId: state.transferId.slice(), blobId: digest, size: manifest.size,
-        chunkCount: manifest.chunks.length, ok: true,
+        transferId: state.transferId.slice(),
+        blobId: digest,
+        size: manifest.size,
+        chunkCount: manifest.chunks.length,
+        ok: true,
       };
-      await this.sendFileBody(state.sender, MessageTypes.FileDone, encodeFileDone(done), state.transferId, state.groupId);
-      this.emitFileProgress(state, "done");
+      await this.sendFileBody(
+        state.sender,
+        MessageTypes.FileDone,
+        encodeFileDone(done),
+        state.transferId,
+        state.groupId,
+      );
+      this.emitFileProgress(state, 'done');
       this.forgetIncoming(keyHex);
       this.pumpIncomingFiles();
     } catch (err) {
@@ -3550,7 +4151,7 @@ export class DeviceSession {
     const pending = this.pendingFiles.get(hexBytes(accept.transferId));
     if (!pending) return;
     if (!accept.accept) {
-      const err = new DeviceSessionError(`device: file offer rejected${accept.reason ? `: ${accept.reason}` : ""}`);
+      const err = new DeviceSessionError(`device: file offer rejected${accept.reason ? `: ${accept.reason}` : ''}`);
       pending.reject(err);
       pending.rejectAccept?.(err);
       return;
@@ -3562,10 +4163,14 @@ export class DeviceSession {
     const done: FileDone = decodeFileDone(msgBytes);
     const pending = this.pendingFiles.get(hexBytes(done.transferId));
     if (pending) pending.resolve(done);
-    Promise.resolve(this.onFileTargetDelivered?.({
-      transferId: done.transferId.slice(), peerId: sender.slice(), ok: done.ok,
-      ...(done.reason ? {reason: done.reason} : {}),
-    })).catch(err => this.noteError(err));
+    Promise.resolve(
+      this.onFileTargetDelivered?.({
+        transferId: done.transferId.slice(),
+        peerId: sender.slice(),
+        ok: done.ok,
+        ...(done.reason ? { reason: done.reason } : {}),
+      }),
+    ).catch((err) => this.noteError(err));
   }
 
   private handleFileCancel(msgBytes: Uint8Array, sender: Uint8Array): void {
@@ -3588,15 +4193,20 @@ export class DeviceSession {
       // the string reason and must not turn checksum/storage/timeout cancels
       // into a user cancellation.
       const failureToken =
-        cancel.reason === CancelReason.ChecksumMismatch ? "checksum_mismatch"
-          : cancel.reason === CancelReason.StorageFull ? "storage_full"
-            : cancel.reason === CancelReason.Timeout ? "timeout" : "";
-      const message = cancel.reason === CancelReason.Rejected
-        ? "device: file offer was rejected: recipient_declined"
-        : failureToken
-          ? `device: file transfer failed: ${failureToken}`
-          : `device: file transfer cancelled (${cancel.reason})`;
-      const error = new DeviceSessionError(message, {terminal: true, cancelReason: cancel.reason});
+        cancel.reason === CancelReason.ChecksumMismatch
+          ? 'checksum_mismatch'
+          : cancel.reason === CancelReason.StorageFull
+            ? 'storage_full'
+            : cancel.reason === CancelReason.Timeout
+              ? 'timeout'
+              : '';
+      const message =
+        cancel.reason === CancelReason.Rejected
+          ? 'device: file offer was rejected: recipient_declined'
+          : failureToken
+            ? `device: file transfer failed: ${failureToken}`
+            : `device: file transfer cancelled (${cancel.reason})`;
+      const error = new DeviceSessionError(message, { terminal: true, cancelReason: cancel.reason });
       pending.reject(error);
       pending.rejectAccept?.(error);
       pending.onRemoteCancel?.(error);
@@ -3604,7 +4214,7 @@ export class DeviceSession {
     const incoming = this.incomingFiles.get(key);
     if (incoming && (!sender || equalBytes(incoming.sender, sender))) {
       handled = true;
-      this.emitFileProgress(incoming, "cancelled", "sender_cancelled");
+      this.emitFileProgress(incoming, 'cancelled', 'sender_cancelled');
       this.forgetIncoming(key);
       this.pumpIncomingFiles();
     }
@@ -3616,8 +4226,12 @@ export class DeviceSession {
     const put = decodeNotifyPut(msgBytes);
     this.rememberMessage(env.msgId);
     this.emitState();
-    const record: DeviceNotification = {...put, sender: env.sender.slice()};
-    try { await this.onNotification?.(record); } catch (err) { this.noteError(err); }
+    const record: DeviceNotification = { ...put, sender: env.sender.slice() };
+    try {
+      await this.onNotification?.(record);
+    } catch (err) {
+      this.noteError(err);
+    }
   }
 
   private async handleNotificationReply(env: Envelope, msgBytes: Uint8Array): Promise<void> {
@@ -3625,8 +4239,12 @@ export class DeviceSession {
     const reply = decodeNotifyReply(msgBytes);
     this.rememberMessage(env.msgId);
     this.emitState();
-    const record: DeviceNotificationReply = {...reply, sender: env.sender.slice()};
-    try { await this.onNotificationReply?.(record); } catch (err) { this.noteError(err); }
+    const record: DeviceNotificationReply = { ...reply, sender: env.sender.slice() };
+    try {
+      await this.onNotificationReply?.(record);
+    } catch (err) {
+      this.noteError(err);
+    }
   }
 
   private async handleControl(payload: Uint8Array): Promise<void> {
@@ -3635,7 +4253,13 @@ export class DeviceSession {
       case MessageTypes.Ping: {
         const nonce = getBytes(c.msg, 1);
         const sentAt = c.msg.get(2) ?? 0;
-        this.transport.sendControl(MessageTypes.Pong, new Map<number, any>([[1, nonce], [2, sentAt]]));
+        this.transport.sendControl(
+          MessageTypes.Pong,
+          new Map<number, any>([
+            [1, nonce],
+            [2, sentAt],
+          ]),
+        );
         return;
       }
       case MessageTypes.Pong: {
@@ -3664,18 +4288,30 @@ export class DeviceSession {
       case MessageTypes.EnvelopeReject: {
         const key = hexBytes(getBytes(c.msg, 1));
         let code = 0;
-        let reason = "";
-        try { code = getUint(c.msg, 2); } catch { /* optional */ }
-        try { reason = getText(c.msg, 3); } catch { /* optional */ }
+        let reason = '';
+        try {
+          code = getUint(c.msg, 2);
+        } catch {
+          /* optional */
+        }
+        try {
+          reason = getText(c.msg, 3);
+        } catch {
+          /* optional */
+        }
         // A transient hub refusal (storage busy, quota, rate limit) stays in
         // the outbox so the retry timer offers it again; a permanent one
         // will never be acknowledged, so drop it.
         if (!RETRYABLE_ENVELOPE_REJECT_CODES.has(code) && this.removeOutbox(key)) this.emitState();
         const pending = this.pendingAcks.get(key);
         if (!pending) return;
-        pending.reject(new DeviceSessionError(code === 0x000b || code === 0x0002
-          ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ""}`
-          : `device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        pending.reject(
+          new DeviceSessionError(
+            code === 0x000b || code === 0x0002
+              ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ''}`
+              : `device: envelope rejected (0x${code.toString(16)})${reason ? `: ${reason}` : ''}`,
+          ),
+        );
         return;
       }
       case MessageTypes.DevList:
@@ -3685,14 +4321,26 @@ export class DeviceSession {
         // Direct LAN peers announce their display metadata on connect and
         // after a rename. The hub path rides DevList instead.
         if (!this.directPeer) return;
-        let name = "";
-        try { name = getText(c.msg, 1); } catch { return; }
+        let name = '';
+        try {
+          name = getText(c.msg, 1);
+        } catch {
+          return;
+        }
         if (!name.trim()) return;
         const peer = this.peers.get(hexBytes(this.hub.deviceId));
         if (!peer) return;
         peer.name = name;
-        try { peer.platform = Number(getUint(c.msg, 2)); } catch { /* optional */ }
-        try { peer.capabilities = getUint(c.msg, 3); } catch { /* optional */ }
+        try {
+          peer.platform = Number(getUint(c.msg, 2));
+        } catch {
+          /* optional */
+        }
+        try {
+          peer.capabilities = getUint(c.msg, 3);
+        } catch {
+          /* optional */
+        }
         this.emitState();
         return;
       }
@@ -3704,12 +4352,24 @@ export class DeviceSession {
       }
       case MessageTypes.Error: {
         let code = 0;
-        let reason = "";
-        try { code = getUint(c.msg, 1); } catch { /* optional */ }
-        try { reason = getText(c.msg, 2); } catch { /* optional */ }
-        this.noteError(new DeviceSessionError(code === 0x000b || code === 0x0002
-          ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ""}`
-          : `device: hub error (0x${code.toString(16)})${reason ? `: ${reason}` : ""}`));
+        let reason = '';
+        try {
+          code = getUint(c.msg, 1);
+        } catch {
+          /* optional */
+        }
+        try {
+          reason = getText(c.msg, 2);
+        } catch {
+          /* optional */
+        }
+        this.noteError(
+          new DeviceSessionError(
+            code === 0x000b || code === 0x0002
+              ? `当前 Necto 版本与对端不兼容，请升级 Necto 后重试${reason ? `：${reason}` : ''}`
+              : `device: hub error (0x${code.toString(16)})${reason ? `: ${reason}` : ''}`,
+          ),
+        );
         return;
       }
       default:
@@ -3731,22 +4391,39 @@ export class DeviceSession {
         if (this.revokedPeers.has(idKey)) continue;
         const previous = this.peers.get(idKey);
         let name: string | undefined;
-        try { name = getText(device, 2); } catch { name = previous?.name; }
+        try {
+          name = getText(device, 2);
+        } catch {
+          name = previous?.name;
+        }
         let online = false;
-        try { online = getBool(device, 3); } catch { /* optional */ }
+        try {
+          online = getBool(device, 3);
+        } catch {
+          /* optional */
+        }
         let platform = previous?.platform ?? 0;
-        try { platform = getUint(device, 6); } catch { /* optional */ }
+        try {
+          platform = getUint(device, 6);
+        } catch {
+          /* optional */
+        }
         const capabilities = capabilityNumber(device.get(5));
         const rawIdPub = device.get(9);
         const rawXPub = device.get(10);
-        const idPub = rawIdPub instanceof Uint8Array && rawIdPub.length === 32 ? rawIdPub.slice() : previous?.idPub?.slice();
+        const idPub =
+          rawIdPub instanceof Uint8Array && rawIdPub.length === 32 ? rawIdPub.slice() : previous?.idPub?.slice();
         const xPub = rawXPub instanceof Uint8Array && rawXPub.length === 32 ? rawXPub.slice() : previous?.xPub?.slice();
         next.set(idKey, { deviceId: id.slice(), name, online, platform, capabilities, idPub, xPub });
         try {
           const epoch = getUint(device, 8);
           if (epoch > listedEpoch) listedEpoch = epoch;
-        } catch { /* optional */ }
-      } catch { /* skip malformed member */ }
+        } catch {
+          /* optional */
+        }
+      } catch {
+        /* skip malformed member */
+      }
     }
     this.peers.clear();
     for (const [id, peer] of next) this.peers.set(id, peer);
@@ -3756,7 +4433,11 @@ export class DeviceSession {
     }
     this.emitState();
     if (this.onDevicesChanged) {
-      try { this.onDevicesChanged(this.devices(), msg.get(2) === true); } catch (err) { this.noteError(err); }
+      try {
+        this.onDevicesChanged(this.devices(), msg.get(2) === true);
+      } catch (err) {
+        this.noteError(err);
+      }
     }
   }
 
@@ -3774,12 +4455,22 @@ export class DeviceSession {
     if (!key) return false;
     const now = this.now();
     const msgId = uuidV7(now, this.random(10));
-    const body = encodeGroupLeave({groupId: groupId.slice(), targetDevice: target.slice()});
-    const env = sealEnvelopeCBOR({
-      groupId: groupId.slice(), epoch: 1, sender: this.identity.deviceId.slice(), msgId,
-      sentAtMs: now, ttlMs: 5 * 60_000, recipients: [target.slice()],
-      bodyType: MessageTypes.Revoke,
-    }, key, this.identity.ed25519Seed, body);
+    const body = encodeGroupLeave({ groupId: groupId.slice(), targetDevice: target.slice() });
+    const env = sealEnvelopeCBOR(
+      {
+        groupId: groupId.slice(),
+        epoch: 1,
+        sender: this.identity.deviceId.slice(),
+        msgId,
+        sentAtMs: now,
+        ttlMs: 5 * 60_000,
+        recipients: [target.slice()],
+        bodyType: MessageTypes.Revoke,
+      },
+      key,
+      this.identity.ed25519Seed,
+      body,
+    );
     this.transport.sendEnvelope(encodeEnvelope(env));
     return true;
   }
@@ -3788,9 +4479,9 @@ export class DeviceSession {
   sendKeyGrantPayload(payload: Uint8Array): void {
     this.ensureRunning();
     if (!this.transport.sendMessage) {
-      throw new DeviceSessionError("device: this transport cannot send rotation grants");
+      throw new DeviceSessionError('device: this transport cannot send rotation grants');
     }
-    this.transport.sendMessage({kind: SealedKind.KeyGrant, payload});
+    this.transport.sendMessage({ kind: SealedKind.KeyGrant, payload });
   }
 
   /**
@@ -3799,14 +4490,26 @@ export class DeviceSession {
    * after a reconnect until the hub's DevList includes the member.
    */
   admitMember(member: {
-    deviceId: Uint8Array; idPub: Uint8Array; xPub: Uint8Array;
-    name?: string; platform?: number; capabilities?: number | bigint; joinedAtMs?: number;
+    deviceId: Uint8Array;
+    idPub: Uint8Array;
+    xPub: Uint8Array;
+    name?: string;
+    platform?: number;
+    capabilities?: number | bigint;
+    joinedAtMs?: number;
   }): void {
-    this.transport.sendControl(MessageTypes.MemberAdmit, new Map<number, any>([
-      [1, member.deviceId.slice()], [2, member.idPub.slice()], [3, member.xPub.slice()],
-      [4, member.name ?? "Paired device"], [5, member.platform ?? 0],
-      [6, member.capabilities ?? 0], [7, member.joinedAtMs ?? this.now()],
-    ]));
+    this.transport.sendControl(
+      MessageTypes.MemberAdmit,
+      new Map<number, any>([
+        [1, member.deviceId.slice()],
+        [2, member.idPub.slice()],
+        [3, member.xPub.slice()],
+        [4, member.name ?? 'Paired device'],
+        [5, member.platform ?? 0],
+        [6, member.capabilities ?? 0],
+        [7, member.joinedAtMs ?? this.now()],
+      ]),
+    );
   }
 
   /** Stop the pump, reject pending waits, close the transport and wipe keys. */
@@ -3819,15 +4522,23 @@ export class DeviceSession {
     this.flushTimer = null;
     this.pingTimer = null;
     this.incomingLimiterUnsubscribe();
-    try { this.transport.close(); } catch { /* best effort */ }
-    const stopped = () => new DeviceSessionError("device: session stopped");
+    try {
+      this.transport.close();
+    } catch {
+      /* best effort */
+    }
+    const stopped = () => new DeviceSessionError('device: session stopped');
     for (const waiter of [...this.pendingAcks.values()]) waiter.reject(stopped());
     this.pendingAcks.clear();
     for (const [key, pending] of [...this.pendingFiles]) {
       if (pending.owner !== this) continue;
       pending.reject(stopped());
       pending.rejectAccept?.(stopped());
-      try { pending.onStop?.(); } catch { /* best effort */ }
+      try {
+        pending.onStop?.();
+      } catch {
+        /* best effort */
+      }
       this.pendingFiles.delete(key);
     }
     for (const waiter of [...this.pongWaiters.values()]) {
@@ -3836,11 +4547,15 @@ export class DeviceSession {
     }
     this.pongWaiters.clear();
     if (this.loopPromise) {
-      try { await this.loopPromise; } catch { /* already reported */ }
+      try {
+        await this.loopPromise;
+      } catch {
+        /* already reported */
+      }
     }
     for (const [key, state] of [...this.incomingFiles]) {
       if (state.owner !== this) continue;
-      this.emitFileProgress(state, "cancelled");
+      this.emitFileProgress(state, 'cancelled');
       if (state.started) this.incomingFileLimiter.release(state);
       if (state.native && this.closeIncomingFile) {
         void this.closeIncomingFile(state.native.handle).catch(() => undefined);
@@ -3858,6 +4573,10 @@ export class DeviceSession {
     this.keys.clear();
     this.keyReceivedAt.clear();
     this.failedWrites.clear();
-    try { this.onStopped?.(); } catch { /* best effort */ }
+    try {
+      this.onStopped?.();
+    } catch {
+      /* best effort */
+    }
   }
 }

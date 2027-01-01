@@ -1,40 +1,21 @@
 import React from 'react';
-import {Text, View} from 'react-native';
-import {ContentTypeCount} from '@necto/core-ts';
-import {
-  normalizeSyncPermissions,
-  type RuntimeSnapshot,
-} from '@/services/runtime';
-import {
-  Icon,
-  type IconName,
-  List,
-  ListItem,
-  PageHeader,
-  PageScroll,
-  Tag,
-} from '@/components';
-import {C, THEME_OPTIONS} from '@/constants/theme';
-import {LOCALES, t} from '@/i18n';
-import {useAppPreferences} from '@/preferences';
-import {ui} from '@/styles/common.styles';
+import { Text, View } from 'react-native';
+import { ContentTypeCount } from '@necto/core-ts';
+import { normalizeSyncPermissions, type RuntimeSnapshot } from '@/services/runtime';
+import { Icon, type IconName, List, ListItem, PageHeader, PageScroll, Tag } from '@/components';
+import { C, THEME_OPTIONS } from '@/constants/theme';
+import { LOCALES, t } from '@/i18n';
+import { useAppPreferences } from '@/preferences';
+import { ui } from '@/styles/common.styles';
 import styles from './SettingsMenu.styles';
 import { useTranslation } from 'react-i18next';
 
 export type SettingsSectionKey =
-  | 'device'
-  | 'sync'
-  | 'server'
-  | 'permissions'
-  | 'limits'
-  | 'notifications'
-  | 'battery'
-  | 'appearance'
-  | 'about';
+  'device' | 'sync' | 'server' | 'permissions' | 'limits' | 'notifications' | 'battery' | 'appearance' | 'about';
 
 type StatusTone = 'ok' | 'warn' | 'muted';
 
-function StatusPill({label, tone}: {label: string; tone: StatusTone}) {
+function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
   return (
     <Tag
       size="small"
@@ -44,16 +25,12 @@ function StatusPill({label, tone}: {label: string; tone: StatusTone}) {
           style={[
             styles.statusDot,
             {
-              backgroundColor:
-                tone === 'ok'
-                  ? C.accent
-                  : tone === 'warn'
-                  ? C.gold
-                  : C.faint,
+              backgroundColor: tone === 'ok' ? C.accent : tone === 'warn' ? C.gold : C.faint,
             },
           ]}
         />
-      }>
+      }
+    >
       {label}
     </Tag>
   );
@@ -73,7 +50,7 @@ function MenuRow({
   title: string;
   summary: string;
   last: boolean;
-  status?: {label: string; tone: StatusTone};
+  status?: { label: string; tone: StatusTone };
   onPress: () => void;
 }) {
   return (
@@ -97,13 +74,7 @@ function MenuRow({
   );
 }
 
-function SettingsGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function SettingsGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={styles.group}>
       <Text style={styles.groupLabel}>{label}</Text>
@@ -117,12 +88,12 @@ function syncStatus(snapshot: RuntimeSnapshot): {
   tone: StatusTone;
 } {
   if (snapshot.phase === 'paused') {
-    return {label: t('common:paused'), tone: 'warn'};
+    return { label: t('common:paused'), tone: 'warn' };
   }
   if (snapshot.phase === 'loading' || snapshot.localReady === false) {
-    return {label: t('pages-settings:settings-menu.reading'), tone: 'muted'};
+    return { label: t('pages-settings:settings-menu.reading'), tone: 'muted' };
   }
-  return {label: t('pages-settings:settings-menu.syncing'), tone: 'ok'};
+  return { label: t('pages-settings:settings-menu.syncing'), tone: 'ok' };
 }
 
 export function SettingsMenu({
@@ -133,50 +104,42 @@ export function SettingsMenu({
   onOpen: (section: SettingsSectionKey) => void;
 }) {
   const { t } = useTranslation();
-  const {preferences} = useAppPreferences();
-  const appearanceSummary =
-    t('pages-settings:settings-menu.theme-language', {0: t(
-      THEME_OPTIONS.find(theme => theme.id === preferences.theme)?.label ?? 'common:pine',
-    ), 1: LOCALES.find(
-      locale => locale.id === preferences.locale,
-    )?.label ?? t('common:simplified-chinese')});
+  const { preferences } = useAppPreferences();
+  const appearanceSummary = t('pages-settings:settings-menu.theme-language', {
+    0: t(THEME_OPTIONS.find((theme) => theme.id === preferences.theme)?.label ?? 'common:pine'),
+    1: LOCALES.find((locale) => locale.id === preferences.locale)?.label ?? t('common:simplified-chinese'),
+  });
   const notificationStatus = {
     label:
       snapshot.notificationListenerEnabled === null
         ? t('pages-settings:settings-menu.checking')
         : snapshot.notificationListenerEnabled
-        ? t('common:on')
-        : t('common:off'),
+          ? t('common:on')
+          : t('common:off'),
     tone: (snapshot.notificationListenerEnabled === null
       ? 'muted'
       : snapshot.notificationListenerEnabled
-      ? 'ok'
-      : 'warn') as StatusTone,
+        ? 'ok'
+        : 'warn') as StatusTone,
   };
   const batteryStatus = {
     label:
       snapshot.batteryIgnored === null
         ? t('pages-settings:settings-menu.checking')
         : snapshot.batteryIgnored
-        ? t('common:no-limit')
-        : t('common:may-sleep'),
-    tone: (snapshot.batteryIgnored === null
-      ? 'muted'
-      : snapshot.batteryIgnored
-      ? 'ok'
-      : 'warn') as StatusTone,
+          ? t('common:no-limit')
+          : t('common:may-sleep'),
+    tone: (snapshot.batteryIgnored === null ? 'muted' : snapshot.batteryIgnored ? 'ok' : 'warn') as StatusTone,
   };
   const sync = syncStatus(snapshot);
   const fileLimit = snapshot.maxConcurrentIncomingFiles ?? 3;
   const clipAge = snapshot.autoApplyMaxAgeMinutes ?? 10;
   const permissions = normalizeSyncPermissions(snapshot.syncPermissions);
   const count = (mask: number) =>
-    Array.from({length: ContentTypeCount}, (_, type) => type).filter(
-      type => ((mask >>> type) & 1) === 1,
-    ).length;
+    Array.from({ length: ContentTypeCount }, (_, type) => type).filter((type) => ((mask >>> type) & 1) === 1).length;
   const permissionSummary =
-    t('pages-settings:settings-menu.global-sending-types', {0: count(permissions.sendMask), 1: ContentTypeCount}) +
-    t('pages-settings:settings-menu.receiving-types', {0: count(permissions.recvMask), 1: ContentTypeCount});
+    t('pages-settings:settings-menu.global-sending-types', { 0: count(permissions.sendMask), 1: ContentTypeCount }) +
+    t('pages-settings:settings-menu.receiving-types', { 0: count(permissions.recvMask), 1: ContentTypeCount });
 
   return (
     <PageScroll
@@ -184,9 +147,12 @@ export function SettingsMenu({
         <PageHeader
           eyebrow={t('pages-settings:settings-menu.settings-settings')}
           title={t('common:settings')}
-          description={t('pages-settings:settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen')}
+          description={t(
+            'pages-settings:settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen',
+          )}
         />
-      }>
+      }
+    >
       <SettingsGroup label={t('pages-settings:settings-menu.this-device-connections')}>
         <MenuRow
           testID="settings-open-device"
@@ -221,7 +187,10 @@ export function SettingsMenu({
           testID="settings-open-limits"
           icon="file"
           title={t('common:files-clipboard')}
-          summary={t('pages-settings:settings-menu.receive-files-at-once-auto-apply-for-min', {0: fileLimit, 1: clipAge})}
+          summary={t('pages-settings:settings-menu.receive-files-at-once-auto-apply-for-min', {
+            0: fileLimit,
+            1: clipAge,
+          })}
           last={false}
           onPress={() => onOpen('limits')}
         />
@@ -264,7 +233,8 @@ export function SettingsMenu({
       </SettingsGroup>
 
       <Text style={ui.footnote}>
-        {t('pages-settings:settings-menu.tap-a-category-to-view-or-change-settings-saved-changes-apply-im')}</Text>
+        {t('pages-settings:settings-menu.tap-a-category-to-view-or-change-settings-saved-changes-apply-im')}
+      </Text>
     </PageScroll>
   );
 }

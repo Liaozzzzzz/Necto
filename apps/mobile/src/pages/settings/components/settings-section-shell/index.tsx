@@ -1,6 +1,6 @@
-import {t} from '@/i18n';
-import React, {type PropsWithChildren} from 'react';
-import {PageHeader, PageScroll, Card} from '@/components';
+import { t } from '@/i18n';
+import React, { type PropsWithChildren } from 'react';
+import { PageHeader, PageScroll, Card } from '@/components';
 
 /** Shared back header for the settings sub-pages opened from the menu. */
 export function SettingsSectionShell({
@@ -32,12 +32,9 @@ export function SettingsSectionShell({
           onBack={onBack}
           backLabel={backLabel}
         />
-      }>
-      {card ? (
-        <Card testID="settings-section-card">{children}</Card>
-      ) : (
-        children
-      )}
+      }
+    >
+      {card ? <Card testID="settings-section-card">{children}</Card> : children}
     </PageScroll>
   );
 }

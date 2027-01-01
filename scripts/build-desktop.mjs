@@ -31,7 +31,7 @@ import { ensureWails } from './run-wails.mjs';
 
 const SCRIPT = 'build-desktop';
 const version = readVersion();
-const {env, argv} = extractEnvironment(process.argv.slice(2), SCRIPT, 'prod');
+const { env, argv } = extractEnvironment(process.argv.slice(2), SCRIPT, 'prod');
 
 // Same platform selection as build-release.sh: Windows/Linux build the
 // Windows amd64 zip; macOS builds the host arch (NECTO_MACOS_ARCH overrides).
@@ -55,17 +55,33 @@ const goos = osName === 'macos' ? 'darwin' : 'windows';
 const wails = ensureWails();
 const wailsOut = env === 'dev' ? 'necto-desktop-dev' : 'necto-desktop';
 say(`构建 ${osName === 'macos' ? 'macOS' : 'Windows'} 桌面 (${goos}/${arch})`);
-requireRun(wails, [
-  'build', '-platform', `${goos}/${arch}`, '-clean', '-skipbindings', '-trimpath',
-  '-o', wailsOut, '-ldflags', installLdflags(env),
-], {
-  cwd: DESKTOP_DIR,
-  stdio: 'inherit',
-});
+requireRun(
+  wails,
+  [
+    'build',
+    '-platform',
+    `${goos}/${arch}`,
+    '-clean',
+    '-skipbindings',
+    '-trimpath',
+    '-o',
+    wailsOut,
+    '-ldflags',
+    installLdflags(env),
+  ],
+  {
+    cwd: DESKTOP_DIR,
+    stdio: 'inherit',
+  },
+);
 
-const appSrc = osName === 'macos'
-  ? path.join(DESKTOP_DIR, 'build', 'bin', 'Necto.app')
-  : [path.join(DESKTOP_DIR, 'build', 'bin', `${wailsOut}.exe`), path.join(DESKTOP_DIR, 'build', 'bin', wailsOut)].find(fs.existsSync);
+const appSrc =
+  osName === 'macos'
+    ? path.join(DESKTOP_DIR, 'build', 'bin', 'Necto.app')
+    : [
+        path.join(DESKTOP_DIR, 'build', 'bin', `${wailsOut}.exe`),
+        path.join(DESKTOP_DIR, 'build', 'bin', wailsOut),
+      ].find(fs.existsSync);
 if (!appSrc || !fs.existsSync(appSrc)) die(SCRIPT, `Wails 未生成 ${wailsOut}`);
 
 const stage = tmpStage('necto-desktop-');
@@ -78,12 +94,20 @@ try {
     const bundleID = env === 'dev' ? 'com.necto.app.dev' : 'com.necto.app';
     if (commandExists('plutil')) {
       requireRun('plutil', ['-replace', 'CFBundleIdentifier', '-string', bundleID, infoPlist], { stdio: 'inherit' });
-      requireRun('plutil', ['-replace', 'CFBundleName', '-string', env === 'dev' ? 'Necto Dev' : 'Necto', infoPlist], { stdio: 'inherit' });
-      requireRun('plutil', ['-replace', 'CFBundleDisplayName', '-string', env === 'dev' ? 'Necto Dev' : 'Necto', infoPlist], { stdio: 'inherit' });
+      requireRun('plutil', ['-replace', 'CFBundleName', '-string', env === 'dev' ? 'Necto Dev' : 'Necto', infoPlist], {
+        stdio: 'inherit',
+      });
+      requireRun(
+        'plutil',
+        ['-replace', 'CFBundleDisplayName', '-string', env === 'dev' ? 'Necto Dev' : 'Necto', infoPlist],
+        { stdio: 'inherit' },
+      );
     }
     if (commandExists('codesign')) {
       say('macOS ad-hoc 签名');
-      requireRun('codesign', ['--force', '--deep', '--sign', '-', '--identifier', bundleID, appBundle], { stdio: 'inherit' });
+      requireRun('codesign', ['--force', '--deep', '--sign', '-', '--identifier', bundleID, appBundle], {
+        stdio: 'inherit',
+      });
       requireRun('codesign', ['--verify', '--deep', '--strict', appBundle], { stdio: 'inherit' });
     }
   } else {
@@ -92,11 +116,22 @@ try {
 
   say(`构建配套 CLI (necto, ${goos}/${arch})`);
   // `-ldflags=-s -w` stays one argument so the Windows shell path quotes it.
-  requireRun('go', ['build', '-trimpath', '-ldflags=-s -w', '-o', path.join(stage, goos === 'windows' ? 'necto.exe' : 'necto'), './cmd/necto'], {
-    cwd: ROOT_DIR,
-    stdio: 'inherit',
-    env: { ...process.env, CGO_ENABLED: '0', GOOS: goos, GOARCH: arch },
-  });
+  requireRun(
+    'go',
+    [
+      'build',
+      '-trimpath',
+      '-ldflags=-s -w',
+      '-o',
+      path.join(stage, goos === 'windows' ? 'necto.exe' : 'necto'),
+      './cmd/necto',
+    ],
+    {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      env: { ...process.env, CGO_ENABLED: '0', GOOS: goos, GOARCH: arch },
+    },
+  );
 
   const outDir = releaseOutDir(version, argv, SCRIPT);
   fs.mkdirSync(outDir, { recursive: true });

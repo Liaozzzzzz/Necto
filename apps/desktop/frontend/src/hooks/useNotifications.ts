@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { desktop, errorText } from "@/lib/bridge";
-import type { DesktopNotification, ToastTone } from "@/lib/types";
-import { t } from "@/i18n";
+import { useCallback, useEffect, useState } from 'react';
+import { desktop, errorText } from '@/lib/bridge';
+import type { DesktopNotification, ToastTone } from '@/lib/types';
+import { t } from '@/i18n';
 
 interface UseNotificationsOptions {
   bridgeMissing: boolean;
@@ -12,7 +12,7 @@ interface UseNotificationsOptions {
 /** Queue of mirrored phone notifications with reply and dismiss handling. */
 export function useNotifications({ bridgeMissing, localReady, showToast }: UseNotificationsOptions) {
   const [notifications, setNotifications] = useState<DesktopNotification[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,10 +33,7 @@ export function useNotifications({ bridgeMissing, localReady, showToast }: UseNo
       })
       .catch(() => undefined);
     const offNotification = desktop.onNotification((notification) => {
-      setNotifications((previous) => [
-        notification,
-        ...previous.filter((existing) => existing.id !== notification.id),
-      ]);
+      setNotifications((previous) => [notification, ...previous.filter((existing) => existing.id !== notification.id)]);
     });
     return () => {
       cancelled = true;
@@ -47,7 +44,7 @@ export function useNotifications({ bridgeMissing, localReady, showToast }: UseNo
   const active = notifications[0] ?? null;
 
   useEffect(() => {
-    setDraft("");
+    setDraft('');
     setError(null);
   }, [active?.id]);
 
@@ -62,7 +59,7 @@ export function useNotifications({ bridgeMissing, localReady, showToast }: UseNo
     try {
       await desktop.replyNotification(active.id, active.origin, draft.trim());
       setNotifications((previous) => previous.slice(1));
-      showToast(t("hooks:use-notifications.reply-sent-back-to-the-phone"), "success");
+      showToast(t('hooks:use-notifications.reply-sent-back-to-the-phone'), 'success');
     } catch (caught) {
       setError(errorText(caught));
     } finally {

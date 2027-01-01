@@ -1,5 +1,5 @@
-import {typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   value: {
@@ -9,7 +9,7 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     color: C.ink,
   },
-  flush: {paddingHorizontal: 0},
+  flush: { paddingHorizontal: 0 },
 }));
 
 export default styles;

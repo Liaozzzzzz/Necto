@@ -22,6 +22,34 @@
     "dev:desktop": "node scripts/run-wails.mjs dev",
     "dev:mobile": "npm --prefix apps/mobile run dev -- --host 0.0.0.0 --port 8081",
     "typecheck:core-ts": "pnpm --filter @necto/core-ts typecheck",
-    "typecheck:mobile": "pnpm --dir apps/mobile run typecheck"
+    "typecheck:mobile": "pnpm --dir apps/mobile run typecheck",
+    "lint": "pnpm lint:web && pnpm lint:mobile",
+    "lint:web": "pnpm --filter @necto/admin run lint && pnpm --filter @necto/desktop-frontend run lint",
+    "lint:web:fix": "pnpm --filter @necto/admin run lint:fix && pnpm --filter @necto/desktop-frontend run lint:fix",
+    "lint:mobile": "pnpm --dir apps/mobile run lint",
+    "lint:mobile:fix": "pnpm --dir apps/mobile run lint:fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
+    "lint-staged": "lint-staged",
+    "typecheck:admin": "pnpm --filter @necto/admin run typecheck",
+    "typecheck:desktop": "pnpm --filter @necto/desktop-frontend run typecheck",
+    "typecheck": "pnpm typecheck:core-ts && pnpm typecheck:admin && pnpm typecheck:desktop && pnpm typecheck:mobile"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.3.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.1",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.1",
+    "prettier": "3.10.3",
+    "typescript-eslint": "8.79.0"
   }
 }

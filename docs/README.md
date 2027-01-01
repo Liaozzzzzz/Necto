@@ -6,22 +6,23 @@
 
 ## 文档索引
 
-| 文档 | 回答什么问题 |
-| --- | --- |
-| [architecture.md](./architecture.md) | 系统由什么组成，本机/共享组/本地组如何关联，item/copy/路线与主要数据流 |
-| [protocol.md](./protocol.md) | `necto/1` 的帧、握手、信封、消息类型、配对、KeyGrant、兼容与保留协议面 |
-| [security.md](./security.md) | 威胁模型、密钥管理、服务器/成员/浏览器权限边界、敏感内容与已知限制 |
-| [storage.md](./storage.md) | `necto.db` / `hub.db` / `keys.db`、schema 迁移、item 模型、CAS、保留与清理 |
-| [clipboard.md](./clipboard.md) | 剪贴板内容模型、捕获/应用、富格式与大小边界、ItemState、搜索 |
-| [transfer.md](./transfer.md) | 文件投递、分块/清单、eager/lazy、收件人状态、续传/取消与平台差异 |
-| [folders.md](./folders.md) | 文件夹同步/备份、向量与冲突、版本/回收站、路径安全与参与端 |
-| [runtime.md](./runtime.md) | `nectod` 启动、`necto.toml` 全键表、CLI、HTTP API 与运行边界 |
-| [platform.md](./platform.md) | 桌面、Android、管理台的进程/桥接/导航/主题/i18n 与平台能力 |
-| [testing.md](./testing.md) | 测试分层、Go/TS vectors、CI 实际命令、E2E 与人工验证缺口 |
-| [deployment.md](./deployment.md) | 构建/发布、dev-prod 安装身份、Docker/systemd/UGOS、升级备份 |
-| [信息架构](./design/information-architecture.md) | 桌面/移动/管理台的界面入口、导航、共享内容语义与主题/i18n 规则 |
-| [内容详情](./design/content-detail.md) | 内容列表进入详情后的信息层级、状态/操作矩阵与实现映射 |
-| [移动端 UI 组件库](./design/mobile-ui-kit.md) | 移动端 token、Button/Dialog/组件的使用约定 |
+| 文档                                                         | 回答什么问题                                                                     |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| [architecture.md](./architecture.md)                         | 系统由什么组成，本机/共享组/本地组如何关联，item/copy/路线与主要数据流           |
+| [protocol.md](./protocol.md)                                 | `necto/1` 的帧、握手、信封、消息类型、配对、KeyGrant、兼容与保留协议面           |
+| [security.md](./security.md)                                 | 威胁模型、密钥管理、服务器/成员/浏览器权限边界、敏感内容与已知限制               |
+| [storage.md](./storage.md)                                   | `necto.db` / `hub.db` / `keys.db`、schema 迁移、item 模型、CAS、保留与清理       |
+| [clipboard.md](./clipboard.md)                               | 剪贴板内容模型、捕获/应用、富格式与大小边界、ItemState、搜索                     |
+| [transfer.md](./transfer.md)                                 | 文件投递、分块/清单、eager/lazy、收件人状态、续传/取消与平台差异                 |
+| [folders.md](./folders.md)                                   | 文件夹同步/备份、向量与冲突、版本/回收站、路径安全与参与端                       |
+| [runtime.md](./runtime.md)                                   | `nectod` 启动、`necto.toml` 全键表、CLI、HTTP API 与运行边界                     |
+| [platform.md](./platform.md)                                 | 桌面、Android、管理台的进程/桥接/导航/主题/i18n 与平台能力                       |
+| [engineering/code-quality.md](./engineering/code-quality.md) | Prettier / ESLint / commitlint / husky / lint-staged 与三端目录结构、AI 写码约束 |
+| [testing.md](./testing.md)                                   | 测试分层、Go/TS vectors、CI 实际命令、E2E 与人工验证缺口                         |
+| [deployment.md](./deployment.md)                             | 构建/发布、dev-prod 安装身份、Docker/systemd/UGOS、升级备份                      |
+| [信息架构](./design/information-architecture.md)             | 桌面/移动/管理台的界面入口、导航、共享内容语义与主题/i18n 规则                   |
+| [内容详情](./design/content-detail.md)                       | 内容列表进入详情后的信息层级、状态/操作矩阵与实现映射                            |
+| [移动端 UI 组件库](./design/mobile-ui-kit.md)                | 移动端 token、Button/Dialog/组件的使用约定                                       |
 
 `proposals/` 存放**待实现设计**。目前包含 [敏感信息检测设置设计](./proposals/sensitive-detection-settings.md)：该文档用于后续实现，不代表当前已经具备可配置规则、自定义规则、原生 RE2 检测或接收端策略复检；当前敏感行为见 [security.md](./security.md) 与 [clipboard.md](./clipboard.md)。
 
@@ -36,19 +37,19 @@
 
 ## 领域术语
 
-| 术语 | 当前含义 |
-| --- | --- |
-| 服务器 | `nectod`；对应用户界面中的“服务器”，不是只做 LAN 设备的 NAS 概念 |
-| 共享组 | 由服务器管理成员的设备网络；每设备至多一个、每服务器一个 |
-| 本地组 | 恰好两台设备的局域网组；每设备可多个、不经过服务器 |
-| item | 用户一次复制/发送的逻辑内容，主键 `(origin_device, origin_id)` |
-| copy | 某个 item 在一个组里的加密信封或文件传输，有独立的组内消息/序列/传输标识 |
-| epoch | 组密钥版本；共享组可轮换，本地组恒为 1 |
-| ItemState | item 级 pin/unpin/delete（read 预留），不是单 copy 状态 |
-| delivery | 收件人级应用结果；区别于队列接收（EnvelopeAck）与取件（DeliveredAck） |
-| 文件目标 | `file_targets` 中一个收件人的文件传输状态（pending/sending/delivered/rejected/failed/cancelled） |
-| CAS | 按密文哈希寻址的块存储；普通文件投递与文件夹同步的去重/加密 AAD 不同 |
-| store-and-forward | 服务器先保存加密信封/块，再等设备上线补送；不是端到端实时通道 |
+| 术语              | 当前含义                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| 服务器            | `nectod`；对应用户界面中的“服务器”，不是只做 LAN 设备的 NAS 概念                                 |
+| 共享组            | 由服务器管理成员的设备网络；每设备至多一个、每服务器一个                                         |
+| 本地组            | 恰好两台设备的局域网组；每设备可多个、不经过服务器                                               |
+| item              | 用户一次复制/发送的逻辑内容，主键 `(origin_device, origin_id)`                                   |
+| copy              | 某个 item 在一个组里的加密信封或文件传输，有独立的组内消息/序列/传输标识                         |
+| epoch             | 组密钥版本；共享组可轮换，本地组恒为 1                                                           |
+| ItemState         | item 级 pin/unpin/delete（read 预留），不是单 copy 状态                                          |
+| delivery          | 收件人级应用结果；区别于队列接收（EnvelopeAck）与取件（DeliveredAck）                            |
+| 文件目标          | `file_targets` 中一个收件人的文件传输状态（pending/sending/delivered/rejected/failed/cancelled） |
+| CAS               | 按密文哈希寻址的块存储；普通文件投递与文件夹同步的去重/加密 AAD 不同                             |
+| store-and-forward | 服务器先保存加密信封/块，再等设备上线补送；不是端到端实时通道                                    |
 
 `acked`、`stored`、`sent`、`delivered` 在不同层有不同含义：文档会明确写出层，不要只按中文“已送达”推断底层状态。
 

@@ -1,5 +1,5 @@
-@import "tailwindcss";
-@import "@necto/web-shared/tokens.css";
+@import 'tailwindcss';
+@import '@necto/web-shared/tokens.css';
 
 @theme {
   --font-sans: var(--n-font-sans);
@@ -82,7 +82,7 @@
   body {
     @apply m-0 min-w-80 overflow-hidden bg-paper font-sans text-body text-ink antialiased;
     text-rendering: optimizeLegibility;
-    font-feature-settings: "cv11", "ss01";
+    font-feature-settings: 'cv11', 'ss01';
   }
 
   p,
@@ -99,8 +99,8 @@
     font-size: max(12px, 0.92em);
   }
 
-  input[type="checkbox"],
-  input[type="radio"] {
+  input[type='checkbox'],
+  input[type='radio'] {
     accent-color: var(--n-vermilion);
   }
 

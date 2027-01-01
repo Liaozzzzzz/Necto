@@ -1,19 +1,10 @@
 import React from 'react';
-import {Pressable, Text, View} from 'react-native';
-import type {HistoryEntry} from '@/services/serialization';
-import {
-  CONTENT_CATEGORY_LABELS,
-  contentCategoryOf,
-  formatWhen,
-} from '@/utils';
-import {C} from '@/constants/theme';
-import {
-  Icon,
-  SwipeActionRow,
-  Tag,
-  type SwipeAction,
-} from '@/components';
-import {ContentVisual} from '@/pages/history/components/content-visual';
+import { Pressable, Text, View } from 'react-native';
+import type { HistoryEntry } from '@/services/serialization';
+import { CONTENT_CATEGORY_LABELS, contentCategoryOf, formatWhen } from '@/utils';
+import { C } from '@/constants/theme';
+import { Icon, SwipeActionRow, Tag, type SwipeAction } from '@/components';
+import { ContentVisual } from '@/pages/history/components/content-visual';
 import {
   transferReceiveStatusColor,
   transferReceiveStatusLabel,
@@ -23,27 +14,12 @@ import {
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 type ActionKind = 'copy' | 'share' | 'pin' | 'delete';
 
-function ActionGlyph({
-  kind,
-  color,
-  pinned = false,
-}: {
-  kind: ActionKind;
-  color: string;
-  pinned?: boolean;
-}) {
-  return (
-    <Icon
-      name={kind}
-      size={16}
-      color={color}
-      active={kind === 'pin' && pinned}
-    />
-  );
+function ActionGlyph({ kind, color, pinned = false }: { kind: ActionKind; color: string; pinned?: boolean }) {
+  return <Icon name={kind} size={16} color={color} active={kind === 'pin' && pinned} />;
 }
 
 /**
@@ -74,77 +50,63 @@ export function ContentHistoryRow({
   onDelete: () => void;
   onTogglePin: () => void;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   const isFile = entry.kind === 'file';
   const copyBusy = busy === `copy:${entry.id}`;
   const shareBusy = busy === `share:${entry.id}`;
   const deleteBusy = busy === `delete:${entry.id}`;
   const pinBusy = busy === `pin:${entry.id}`;
   const category = contentCategoryOf(entry);
-  const deliveryPeers = entry.direction === 'out'
-    ? Object.values(entry.deliveryPeers ?? {})
-    : [];
-  const deliveredPeers = deliveryPeers.filter(peer => peer.state === 'delivered').length;
-  const outgoingStatusText = entry.direction === 'out' && entry.deliveryState
-    ? `${transferStatusLabel(t, entry.deliveryState, entry.deliveryReason)}${
-        deliveryPeers.length > 1 && deliveredPeers > 0 && entry.deliveryState !== 'delivered'
-          ? ` ${deliveredPeers}/${deliveryPeers.length}`
-          : ''
-      }`
-    : '';
-  const incomingState = entry.direction === 'in'
-    ? entry.receiveState ?? (entry.kind === 'file' ? undefined : 'received')
-    : undefined;
-  const rowStatusText = entry.direction === 'in'
-    ? transferReceiveStatusLabel(t, incomingState)
-    : outgoingStatusText;
-  const rowStatusColor = entry.direction === 'in'
-    ? transferReceiveStatusColor(incomingState)
-    : transferStatusColor(entry.deliveryState);
+  const deliveryPeers = entry.direction === 'out' ? Object.values(entry.deliveryPeers ?? {}) : [];
+  const deliveredPeers = deliveryPeers.filter((peer) => peer.state === 'delivered').length;
+  const outgoingStatusText =
+    entry.direction === 'out' && entry.deliveryState
+      ? `${transferStatusLabel(t, entry.deliveryState, entry.deliveryReason)}${
+          deliveryPeers.length > 1 && deliveredPeers > 0 && entry.deliveryState !== 'delivered'
+            ? ` ${deliveredPeers}/${deliveryPeers.length}`
+            : ''
+        }`
+      : '';
+  const incomingState =
+    entry.direction === 'in' ? (entry.receiveState ?? (entry.kind === 'file' ? undefined : 'received')) : undefined;
+  const rowStatusText = entry.direction === 'in' ? transferReceiveStatusLabel(t, incomingState) : outgoingStatusText;
+  const rowStatusColor =
+    entry.direction === 'in' ? transferReceiveStatusColor(incomingState) : transferStatusColor(entry.deliveryState);
 
   const title = isFile
     ? entry.name || t('common:unnamed-file')
-    : entry.text?.replace(/\s+/g, ' ').trim() ||
-      t(CONTENT_CATEGORY_LABELS[category]);
-  const direction = entry.direction === 'local'
-    ? t('common:this-device')
-    : entry.direction === 'out'
-    ? t('common:send')
-    : t('components:direction-tag.index.received');
-  const directionLabel = entry.direction === 'in'
-    ? t('utils:device-names.from', {0: source})
-    : direction;
+    : entry.text?.replace(/\s+/g, ' ').trim() || t(CONTENT_CATEGORY_LABELS[category]);
+  const direction =
+    entry.direction === 'local'
+      ? t('common:this-device')
+      : entry.direction === 'out'
+        ? t('common:send')
+        : t('components:direction-tag.index.received');
+  const directionLabel = entry.direction === 'in' ? t('utils:device-names.from', { 0: source }) : direction;
   const kindLabel = t(CONTENT_CATEGORY_LABELS[category]);
-  const accessibilityHint = `${title} · ${direction} · ${kindLabel}${
-    entry.pinned ? ` · ${t('common:pinned')}` : ''
-  }`;
+  const accessibilityHint = `${title} · ${direction} · ${kindLabel}${entry.pinned ? ` · ${t('common:pinned')}` : ''}`;
   const firstActionAccessibilityLabel = isFile
     ? `${t('common:share')} ${entry.name || t('common:files')}`
     : t('common:copy-this-entry-to-the-clipboard');
   const pinAccessibilityLabel = isFile
     ? `${entry.pinned ? t('common:unpin') : t('common:pin')} ${entry.name || t('common:files')}`
     : entry.pinned
-    ? t('common:unpin-this-entry')
-    : t('common:pin-this-record');
+      ? t('common:unpin-this-entry')
+      : t('common:pin-this-record');
   const deleteAccessibilityLabel = isFile
     ? t('pages-history:components.content-row.index.delete-record', {
         0: entry.name || t('common:files'),
       })
     : t('common:delete-this-record');
   const firstActionDisabled =
-    busy !== null ||
-    (isFile
-      ? !entry.path || !onShare
-      : (!entry.text && !entry.payloadBase64) || !onCopy);
+    busy !== null || (isFile ? !entry.path || !onShare : (!entry.text && !entry.payloadBase64) || !onCopy);
 
   const actions: SwipeAction[] = [
     {
       key: isFile ? 'share' : 'copy',
       label: isFile ? t('common:share') : t('common:copy'),
       accessibilityLabel: firstActionAccessibilityLabel,
-      icon: color => (
-        <ActionGlyph kind={isFile ? 'share' : 'copy'} color={color} />
-      ),
+      icon: (color) => <ActionGlyph kind={isFile ? 'share' : 'copy'} color={color} />,
       onPress: () => {
         onActionsOpenChange(false);
         if (isFile) {
@@ -156,21 +118,13 @@ export function ContentHistoryRow({
       tone: 'primary',
       disabled: firstActionDisabled,
       busy: isFile ? shareBusy : copyBusy,
-      testID: isFile
-        ? `content-share-${entry.id}`
-        : `content-copy-${entry.id}`,
+      testID: isFile ? `content-share-${entry.id}` : `content-copy-${entry.id}`,
     },
     {
       key: 'pin',
       label: entry.pinned ? t('common:unpin') : t('common:pin'),
       accessibilityLabel: pinAccessibilityLabel,
-      icon: color => (
-        <ActionGlyph
-          kind="pin"
-          color={color}
-          pinned={entry.pinned === true}
-        />
-      ),
+      icon: (color) => <ActionGlyph kind="pin" color={color} pinned={entry.pinned === true} />,
       onPress: () => {
         onActionsOpenChange(false);
         onTogglePin();
@@ -184,7 +138,7 @@ export function ContentHistoryRow({
       key: 'delete',
       label: t('common:delete'),
       accessibilityLabel: deleteAccessibilityLabel,
-      icon: color => <ActionGlyph kind="delete" color={color} />,
+      icon: (color) => <ActionGlyph kind="delete" color={color} />,
       onPress: () => {
         onActionsOpenChange(false);
         onDelete();
@@ -200,35 +154,24 @@ export function ContentHistoryRow({
     <>
       <ContentVisual entry={entry} />
       <View style={styles.info}>
-        <View
-          testID={`content-title-row-${entry.id}`}
-          style={styles.titleRow}>
+        <View testID={`content-title-row-${entry.id}`} style={styles.titleRow}>
           <Text
             testID={`content-title-text-${entry.id}`}
             style={[styles.title, isFile && styles.fileName]}
             numberOfLines={1}
-            ellipsizeMode="tail">
+            ellipsizeMode="tail"
+          >
             {title}
           </Text>
           {entry.pinned ? (
-            <Icon
-              testID={`content-pinned-${entry.id}`}
-              name="pin"
-              color={C.gold}
-              size={13}
-              active
-            />
+            <Icon testID={`content-pinned-${entry.id}`} name="pin" color={C.gold} size={13} active />
           ) : null}
         </View>
         <View style={styles.statusRow}>
           <Text style={styles.time}>{formatWhen(entry.atMs)}</Text>
           <Text style={styles.dot}>·</Text>
           {entry.direction !== 'local' ? (
-            <Icon
-              name={entry.direction === 'out' ? 'sent' : 'received'}
-              color={C.muted}
-              size={11}
-            />
+            <Icon name={entry.direction === 'out' ? 'sent' : 'received'} color={C.muted} size={11} />
           ) : null}
           <Text style={styles.source} numberOfLines={1}>
             {directionLabel}
@@ -238,11 +181,9 @@ export function ContentHistoryRow({
               <Text style={styles.dot}>·</Text>
               <Text
                 testID={`content-row-status-${entry.id}`}
-                style={[
-                  styles.transferStatus,
-                  {color: rowStatusColor},
-                ]}
-                numberOfLines={1}>
+                style={[styles.transferStatus, { color: rowStatusColor }]}
+                numberOfLines={1}
+              >
                 {rowStatusText}
               </Text>
             </>
@@ -256,9 +197,7 @@ export function ContentHistoryRow({
       </View>
       <View style={styles.detailsColumn} pointerEvents="none">
         {onOpen ? (
-          <View
-            testID={`content-detail-arrow-${entry.id}`}
-            style={styles.detailArrow}>
+          <View testID={`content-detail-arrow-${entry.id}`} style={styles.detailArrow}>
             <Icon name="chevron-right" color={C.faint} size={16} />
           </View>
         ) : null}
@@ -272,14 +211,15 @@ export function ContentHistoryRow({
         actions={actions}
         open={actionsOpen}
         onOpenChange={onActionsOpenChange}
-        actionsTestID={`content-actions-${entry.id}`}>
+        actionsTestID={`content-actions-${entry.id}`}
+      >
         {onOpen ? (
           <Pressable
             testID={`content-row-body-${entry.id}`}
             accessibilityRole="button"
             accessibilityLabel={t('pages-history:components.content-row.index.view-details')}
             accessibilityHint={accessibilityHint}
-            accessibilityState={{expanded: actionsOpen}}
+            accessibilityState={{ expanded: actionsOpen }}
             accessibilityActions={
               actionsOpen
                 ? undefined
@@ -290,11 +230,8 @@ export function ContentHistoryRow({
                     },
                   ]
             }
-            onAccessibilityAction={event => {
-              if (
-                event.nativeEvent.actionName === 'longpress' &&
-                !actionsOpen
-              ) {
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'longpress' && !actionsOpen) {
                 onActionsOpenChange(true);
               }
             }}
@@ -305,10 +242,8 @@ export function ContentHistoryRow({
                 onOpen();
               }
             }}
-            style={({pressed}) => [
-              styles.content,
-              pressed && styles.contentPressed,
-            ]}>
+            style={({ pressed }) => [styles.content, pressed && styles.contentPressed]}
+          >
             {content}
           </Pressable>
         ) : (

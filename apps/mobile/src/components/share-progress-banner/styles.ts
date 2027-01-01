@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   incomingList: {},
@@ -7,7 +6,7 @@ const styles = createThemedStyleSheet(() => ({
   // opting out it fills the remaining screen and stretches every card to the
   // viewport height. Keep the strip content-height and let cards size
   // themselves (contentContainerStyle also stops cross-axis stretching).
-  transferStrip: {paddingTop: 10, flexGrow: 0, flexShrink: 0},
+  transferStrip: { paddingTop: 10, flexGrow: 0, flexShrink: 0 },
   transferStripContent: {
     paddingHorizontal: 14,
     gap: 10,
@@ -25,10 +24,10 @@ const styles = createThemedStyleSheet(() => ({
     shadowColor: C.ink,
     shadowOpacity: 0.05,
     shadowRadius: 6,
-    shadowOffset: {width: 0, height: 2},
+    shadowOffset: { width: 0, height: 2 },
   },
-  shareProgressHead: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  shareProgressCopy: {flex: 1},
+  shareProgressHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  shareProgressCopy: { flex: 1 },
   shareProgressEyebrow: {
     fontSize: 12,
     lineHeight: 18,
@@ -58,8 +57,8 @@ const styles = createThemedStyleSheet(() => ({
     borderColor: C.line,
     backgroundColor: C.paperQuiet,
   },
-  shareCancelDisabled: {opacity: 0.55},
-  shareCancelText: {fontSize: 12, fontWeight: '700', color: C.muted},
+  shareCancelDisabled: { opacity: 0.55 },
+  shareCancelText: { fontSize: 12, fontWeight: '700', color: C.muted },
   shareProgressTrack: {
     height: 6,
     borderRadius: 3,
@@ -88,7 +87,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingTop: 7,
     gap: 5,
   },
-  shareTargetHead: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  shareTargetHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   shareTargetName: {
     flex: 1,
     fontSize: 12,

@@ -1,15 +1,15 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {AppState} from 'react-native';
-import ReactTestRenderer, {act} from 'react-test-renderer';
+import { AppState } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
 import Layout from '@/Layout';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {loadDismissedClipboardSignatures} from '@/services/clipboard-dismissals';
-import {nectoNative} from '@/services/native';
-import type {RuntimeSnapshot} from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { loadDismissedClipboardSignatures } from '@/services/clipboard-dismissals';
+import { nectoNative } from '@/services/native';
+import type { RuntimeSnapshot } from '@/services/runtime';
 
 jest.mock('@/services/native', () => ({
-  nectoNative: {readClipboard: jest.fn()},
+  nectoNative: { readClipboard: jest.fn() },
   quicBridge: null,
 }));
 
@@ -38,12 +38,12 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
 }
 
 function clip(text: string) {
-  return {hasText: true, sensitive: false, text};
+  return { hasText: true, sensitive: false, text };
 }
 
 function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
   return renderer.root.findAll(
-    node =>
+    (node) =>
       node.props.accessibilityRole === 'button' &&
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
@@ -51,13 +51,11 @@ function button(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
 }
 
 async function flush(): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function changeHandler(): (state: string) => void {
-  const calls = (AppState.addEventListener as jest.Mock).mock.calls.filter(
-    ([event]) => event === 'change',
-  );
+  const calls = (AppState.addEventListener as jest.Mock).mock.calls.filter(([event]) => event === 'change');
   return calls[calls.length - 1][1];
 }
 
@@ -75,14 +73,10 @@ afterEach(() => {
 test('offers new clipboard text, sends the confirmed snapshot and reports success', async () => {
   const copy = clip('刚复制的一段文字');
   readClipboard.mockResolvedValue(copy);
-  const sendClipboardSnapshot = jest
-    .spyOn(runtime, 'sendClipboardSnapshot')
-    .mockResolvedValue('sent');
+  const sendClipboardSnapshot = jest.spyOn(runtime, 'sendClipboardSnapshot').mockResolvedValue('sent');
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -110,14 +104,10 @@ test('offers new clipboard text, sends the confirmed snapshot and reports succes
 test('saves a foreground clipboard snapshot locally when no access group exists', async () => {
   const copy = clip('仅保存在本机');
   readClipboard.mockResolvedValue(copy);
-  const capture = jest
-    .spyOn(runtime, 'captureLocalClipboardSnapshot')
-    .mockResolvedValue(true);
+  const capture = jest.spyOn(runtime, 'captureLocalClipboardSnapshot').mockResolvedValue(true);
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot({phase: 'unpaired', paired: false})} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot({ phase: 'unpaired', paired: false })} />);
     await flush();
   });
   expect(capture).toHaveBeenCalledWith(copy);
@@ -161,9 +151,7 @@ test('stays quiet when the clipboard is already in recent history or is sensitiv
     text: '密码不能读',
   });
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   const rendered = JSON.stringify(renderer!.toJSON());
@@ -182,7 +170,7 @@ test('does not offer clipboard sharing on the first home screen after pairing', 
       <Layout
         snapshot={snapshot({
           phase: 'connecting',
-          pairingOutcome: {id: 1, tone: 'success', message: '配对成功。正在开始同步。'},
+          pairingOutcome: { id: 1, tone: 'success', message: '配对成功。正在开始同步。' },
         })}
       />,
     );
@@ -216,14 +204,10 @@ test('does not offer clipboard sharing on the first home screen after pairing', 
 });
 
 test('checks again when the paired app returns to the foreground', async () => {
-  readClipboard
-    .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce(clip('后台复制的新内容'));
+  readClipboard.mockResolvedValueOnce(null).mockResolvedValueOnce(clip('后台复制的新内容'));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -251,9 +235,7 @@ test('closes the offer if the content reaches history while it is open', async (
   readClipboard.mockResolvedValue(clip('稍后从另一条路径同步'));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -285,14 +267,10 @@ test('closes the offer if the content reaches history while it is open', async (
 
 test('keeps the dialog open with an error when syncing fails and allows dismissal', async () => {
   readClipboard.mockResolvedValue(clip('暂时发不出去'));
-  jest
-    .spyOn(runtime, 'sendClipboardSnapshot')
-    .mockRejectedValue(new Error('未连接服务器，且没有可用的局域网设备。'));
+  jest.spyOn(runtime, 'sendClipboardSnapshot').mockRejectedValue(new Error('未连接服务器，且没有可用的局域网设备。'));
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -323,9 +301,7 @@ test('a dismissed clipboard is remembered across re-entry and app restart', asyn
   const sendClipboardSnapshot = jest.spyOn(runtime, 'sendClipboardSnapshot');
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -351,9 +327,7 @@ test('a dismissed clipboard is remembered across re-entry and app restart', asyn
     renderer?.unmount();
   });
   await act(async () => {
-    renderer = ReactTestRenderer.create(
-      <Layout snapshot={snapshot()} />,
-    );
+    renderer = ReactTestRenderer.create(<Layout snapshot={snapshot()} />);
     await flush();
   });
   expect(JSON.stringify(renderer!.toJSON())).not.toContain('同步当前剪贴板？');

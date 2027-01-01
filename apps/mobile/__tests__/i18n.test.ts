@@ -1,11 +1,4 @@
-import {
-  DEFAULT_LOCALE,
-  getActiveLocale,
-  i18n,
-  setActiveLocale,
-  t,
-  translate,
-} from '@/i18n';
+import { DEFAULT_LOCALE, getActiveLocale, i18n, setActiveLocale, t, translate } from '@/i18n';
 
 afterEach(() => setActiveLocale(DEFAULT_LOCALE));
 
@@ -22,19 +15,23 @@ test('resolves namespaced keys with dotted flat keys', () => {
 });
 
 test('uses i18next plural rules for English and Chinese', () => {
-  expect(translate('en-US', 'pages-settings:server-settings.minutes', {0: 1, count: 1})).toBe('1 minute');
-  expect(translate('en-US', 'pages-settings:server-settings.minutes', {0: 2, count: 2})).toBe('2 minutes');
-  expect(translate('zh-CN', 'pages-settings:server-settings.minutes', {0: 1, count: 1})).toBe('1 分钟');
-  expect(translate('zh-CN', 'pages-settings:server-settings.minutes', {0: 2, count: 2})).toBe('2 分钟');
+  expect(translate('en-US', 'pages-settings:server-settings.minutes', { 0: 1, count: 1 })).toBe('1 minute');
+  expect(translate('en-US', 'pages-settings:server-settings.minutes', { 0: 2, count: 2 })).toBe('2 minutes');
+  expect(translate('zh-CN', 'pages-settings:server-settings.minutes', { 0: 1, count: 1 })).toBe('1 分钟');
+  expect(translate('zh-CN', 'pages-settings:server-settings.minutes', { 0: 2, count: 2 })).toBe('2 分钟');
 });
 
 test('interpolates positional and named parameters', () => {
   expect(translate('en-US', 'pages-settings:server-settings.minutes', [5])).toBe('5 minutes');
   expect(
-    translate('en-US', 'pages-settings:appearance-settings.current-appearance-current-language-these-preferences-arent-sync', {
-      theme: 'Blue',
-      locale: 'English',
-    }),
+    translate(
+      'en-US',
+      'pages-settings:appearance-settings.current-appearance-current-language-these-preferences-arent-sync',
+      {
+        theme: 'Blue',
+        locale: 'English',
+      },
+    ),
   ).toContain('Blue');
 });
 

@@ -1,27 +1,14 @@
-import {useAppPreferences} from '@/preferences';
-import React, {useEffect, useState} from 'react';
-import {
-  ActivityIndicator,
-  Keyboard,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
-import {parsePairingURI, type PairingPeerInfo} from '@necto/core-ts';
-import {
-  Button,
-  Alert,
-  Card,
-  SasDialog,
-  StatusBadge,
-  Input,
-} from '@/components';
-import {C} from '@/constants/theme';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {nectoNative} from '@/services/native';
-import type {LanDeviceInfo, RuntimeSnapshot} from '@/services/runtime';
-import {errorText, hexOf, shortId} from '@/utils';
-import {ui} from '@/styles/common.styles';
+import { useAppPreferences } from '@/preferences';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Keyboard, ScrollView, Text, View } from 'react-native';
+import { parsePairingURI, type PairingPeerInfo } from '@necto/core-ts';
+import { Button, Alert, Card, SasDialog, StatusBadge, Input } from '@/components';
+import { C } from '@/constants/theme';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { nectoNative } from '@/services/native';
+import type { LanDeviceInfo, RuntimeSnapshot } from '@/services/runtime';
+import { errorText, hexOf, shortId } from '@/utils';
+import { ui } from '@/styles/common.styles';
 import styles from './styles';
 import { t } from '@/i18n';
 import { useTranslation } from 'react-i18next';
@@ -42,10 +29,7 @@ function pairingErrorText(caught: unknown): string {
   if (message.includes('invitation expired')) {
     return t('pages-onboarding:index.this-pairing-code-has-expired-generate-a-new-one-on-the-device-t');
   }
-  if (
-    message.includes('invitation already used') ||
-    message.includes('invitation canceled')
-  ) {
+  if (message.includes('invitation already used') || message.includes('invitation canceled')) {
     return t('pages-onboarding:index.this-pairing-code-has-already-been-used-or-cancelled-generate-a');
   }
   if (message.includes('timed out waiting for PairAccept')) {
@@ -64,7 +48,7 @@ function pairingErrorText(caught: unknown): string {
  * the local group only after accepting the request; no separate "create LAN
  * network" step is needed.
  */
-export function LanPairingCard({onPaired}: {onPaired: () => void}) {
+export function LanPairingCard({ onPaired }: { onPaired: () => void }) {
   const { t } = useTranslation();
   const [lanDevices, setLanDevices] = useState<LanDeviceInfo[] | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
@@ -74,7 +58,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
   const lanSupported = typeof nectoNative?.discoverLanDevices === 'function';
 
   const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-    new Promise<boolean>(resolve => {
+    new Promise<boolean>((resolve) => {
       setSasRequest({
         sas,
         inviterName: peer?.name,
@@ -97,7 +81,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
       setLanDevices(await runtime.scanLanDevices(1800));
     } catch (caught) {
       setLanError(errorText(caught));
-      setLanDevices(current => current ?? []);
+      setLanDevices((current) => current ?? []);
     } finally {
       setLanScanning(false);
     }
@@ -128,14 +112,15 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
       <Text style={ui.eyebrow}>{t('pages-onboarding:index.lan-lan-pairing')}</Text>
       <Text style={ui.sectionTitle}>{t('pages-onboarding:index.scan-for-nearby-devices-to-pair-over-lan')}</Text>
       <Text style={ui.body}>
-        {t('pages-onboarding:index.lan-pairing-is-only-established-by-scanning-here-devices-with-ne')}</Text>
+        {t('pages-onboarding:index.lan-pairing-is-only-established-by-scanning-here-devices-with-ne')}
+      </Text>
       {lanSupported ? (
         <>
           <View style={ui.rowBetween}>
             <Text style={styles.lanCount}>
               {lanDevices === null
                 ? t('pages-onboarding:index.looking-for-lan-devices')
-                : t('pages-onboarding:index.devices-found', {count: lanDevices.length, 0: lanDevices.length})}
+                : t('pages-onboarding:index.devices-found', { count: lanDevices.length, 0: lanDevices.length })}
             </Text>
             <Button
               size="small"
@@ -147,9 +132,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
               onPress={() => void scanLan()}
             />
           </View>
-          {lanError ? (
-            <Alert message={lanError} />
-          ) : null}
+          {lanError ? <Alert message={lanError} /> : null}
           {lanDevices === null ? (
             <Text style={styles.lanEmpty}>
               {lanScanning
@@ -158,9 +141,10 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
             </Text>
           ) : lanDevices.length === 0 ? (
             <Text style={styles.lanEmpty}>
-              {t('pages-onboarding:index.no-lan-devices-found-make-sure-necto-is-open-on-the-other-device')}</Text>
+              {t('pages-onboarding:index.no-lan-devices-found-make-sure-necto-is-open-on-the-other-device')}
+            </Text>
           ) : (
-            lanDevices.map(lan => (
+            lanDevices.map((lan) => (
               <View key={lan.deviceId} style={styles.lanRow}>
                 <View style={styles.lanMain}>
                   <Text style={styles.lanName} numberOfLines={1}>
@@ -170,9 +154,7 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
                 <Button
                   size="small"
                   color="primary"
-                  accessibilityLabel={t('pages-onboarding:index.pair-with-lan-device', {0: shortId(
-                    lan.deviceId,
-                  )})}
+                  accessibilityLabel={t('pages-onboarding:index.pair-with-lan-device', { 0: shortId(lan.deviceId) })}
                   label={pairingLanId === lan.deviceId ? t('common:pairing') : t('common:pair')}
                   loading={pairingLanId === lan.deviceId}
                   loadingText={t('common:pairing')}
@@ -185,7 +167,8 @@ export function LanPairingCard({onPaired}: {onPaired: () => void}) {
         </>
       ) : (
         <Text style={styles.lanEmpty}>
-          {t('pages-onboarding:index.this-version-doesnt-support-lan-device-discovery-so-lan-pairing')}</Text>
+          {t('pages-onboarding:index.this-version-doesnt-support-lan-device-discovery-so-lan-pairing')}
+        </Text>
       )}
       <SasDialog
         mode="join"
@@ -216,7 +199,7 @@ export function PairingCard({
   const [sasRequest, setSasRequest] = useState<SasRequest | null>(null);
 
   const confirmSAS = (sas: string, peer: PairingPeerInfo) =>
-    new Promise<boolean>(resolve => {
+    new Promise<boolean>((resolve) => {
       setSasRequest({
         sas,
         inviterName: peer?.name,
@@ -283,7 +266,7 @@ export function PairingCard({
       if (waitForKeyboard) {
         // Let the IME finish hiding before the SAS dialog opens; otherwise its
         // back/cancel handling can dismiss the dialog and abort the pairing.
-        await new Promise<void>(resolve => {
+        await new Promise<void>((resolve) => {
           const subscription = Keyboard.addListener('keyboardDidHide', () => {
             clearTimeout(timer);
             subscription.remove();
@@ -311,7 +294,8 @@ export function PairingCard({
       <Text style={ui.eyebrow}>{t('pages-onboarding:index.server-server')}</Text>
       <Text style={ui.sectionTitle}>{t('common:server-remote-access')}</Text>
       <Text style={ui.body}>
-        {t('pages-onboarding:index.joining-a-server-device-network-requires-a-pairing-code-generate')}</Text>
+        {t('pages-onboarding:index.joining-a-server-device-network-requires-a-pairing-code-generate')}
+      </Text>
       <Input
         accessibilityLabel={t('pages-onboarding:index.pairing-code')}
         style={styles.mono}
@@ -323,9 +307,7 @@ export function PairingCard({
         autoCorrect={false}
         multiline
       />
-      {error ? (
-        <Alert message={error} />
-      ) : null}
+      {error ? <Alert message={error} /> : null}
       <View style={styles.row}>
         {showScan ? (
           <Button
@@ -357,7 +339,8 @@ export function PairingCard({
         />
       </View>
       <Text style={ui.footnote}>
-        {t('pages-onboarding:index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se')}</Text>
+        {t('pages-onboarding:index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se')}
+      </Text>
 
       <SasDialog
         mode="join"
@@ -369,25 +352,15 @@ export function PairingCard({
       />
     </>
   );
-  return embedded ? (
-    <View style={styles.embeddedCard}>{content}</View>
-  ) : (
-    <Card>{content}</Card>
-  );
+  return embedded ? <View style={styles.embeddedCard}>{content}</View> : <Card>{content}</Card>;
 }
 
-export default function OnboardingPage({
-  snapshot,
-}: {
-  snapshot: RuntimeSnapshot;
-}) {
+export default function OnboardingPage({ snapshot }: { snapshot: RuntimeSnapshot }) {
   const { t } = useTranslation();
   useAppPreferences();
   const [acknowledgedSas, setAcknowledgedSas] = useState<string | null>(null);
   return (
-    <ScrollView
-      contentContainerStyle={styles.scroll}
-      keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <View>
           <Text style={styles.brand}>
@@ -425,11 +398,7 @@ export default function OnboardingPage({
       <Text style={styles.version}>{t('pages-onboarding:index.necto-mobile-local-first-end-to-end-encrypted')}</Text>
       <SasDialog
         mode="invite"
-        sas={
-          snapshot.pairingSas && snapshot.pairingSas !== acknowledgedSas
-            ? snapshot.pairingSas
-            : null
-        }
+        sas={snapshot.pairingSas && snapshot.pairingSas !== acknowledgedSas ? snapshot.pairingSas : null}
         candidateId={snapshot.pairingCandidateId}
         candidateName={snapshot.pairingCandidateName}
         onConfirm={() => {

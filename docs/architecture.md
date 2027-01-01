@@ -53,16 +53,16 @@ Windows/macOS 桌面端                         Android
 
 ## 3. 领域模型
 
-| 概念 | 含义 |
-| --- | --- |
-| Device | 长期 Ed25519 身份 + 独立 X25519 密钥；`device_id` 从 Ed25519 公钥派生 |
-| Group | 共享组或本地组；有 group_id、成员、epoch 密钥与传输策略 |
-| Content | 按 `content_id` 寻址的内容（文本/HTML/RTF/PNG/文件等） |
-| Item | 用户的一次复制/发送。主键 `(origin_device, origin_id)`，内容不可变 |
-| Copy | 某个 item 在一个组中的加密信封/传输；每组有独立 msg_id/seq（或 transfer_id） |
-| ItemState | 置顶、删除、预留已读等 item 级状态，按组出现集合广播 |
-| Delivery | 发送端逐收件人的应用级结果；文件另有逐目标 file_targets |
-| GroupKey | 组密钥的 epoch 版本；共享组可轮换，本地组固定 epoch 1 |
+| 概念      | 含义                                                                         |
+| --------- | ---------------------------------------------------------------------------- |
+| Device    | 长期 Ed25519 身份 + 独立 X25519 密钥；`device_id` 从 Ed25519 公钥派生        |
+| Group     | 共享组或本地组；有 group_id、成员、epoch 密钥与传输策略                      |
+| Content   | 按 `content_id` 寻址的内容（文本/HTML/RTF/PNG/文件等）                       |
+| Item      | 用户的一次复制/发送。主键 `(origin_device, origin_id)`，内容不可变           |
+| Copy      | 某个 item 在一个组中的加密信封/传输；每组有独立 msg_id/seq（或 transfer_id） |
+| ItemState | 置顶、删除、预留已读等 item 级状态，按组出现集合广播                         |
+| Delivery  | 发送端逐收件人的应用级结果；文件另有逐目标 file_targets                      |
+| GroupKey  | 组密钥的 epoch 版本；共享组可轮换，本地组固定 epoch 1                        |
 
 ### 3.1 Item / copy / group 不变量
 

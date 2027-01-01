@@ -1,12 +1,7 @@
-import React, {type ReactNode} from 'react';
-import {
-  Pressable,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import {C} from '@/constants/theme';
-import {Icon} from '../icons';
+import React, { type ReactNode } from 'react';
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
+import { Icon } from '../icons';
 import styles from './styles';
 
 /**
@@ -35,21 +30,15 @@ export function Checkbox({
       testID={testID}
       accessibilityRole="checkbox"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{checked, disabled}}
+      accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={() => {
         if (!disabled) onChange(!checked);
       }}
-      style={({pressed}) => [
-        styles.row,
-        disabled && styles.disabled,
-        style,
-        pressed && !disabled && styles.pressed,
-      ]}>
+      style={({ pressed }) => [styles.row, disabled && styles.disabled, style, pressed && !disabled && styles.pressed]}
+    >
       <View style={[styles.box, checked && styles.boxChecked]}>
-        {checked ? (
-          <Icon name="check" size={14} color={C.card} strokeWidth={2.4} />
-        ) : null}
+        {checked ? <Icon name="check" size={14} color={C.card} strokeWidth={2.4} /> : null}
       </View>
       {children}
     </Pressable>

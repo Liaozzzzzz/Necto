@@ -1,8 +1,7 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  flex: {flex: 1},
+  flex: { flex: 1 },
   deviceTitle: {
     fontSize: 23,
     lineHeight: 29,
@@ -21,9 +20,9 @@ const styles = createThemedStyleSheet(() => ({
     gap: 7,
     marginTop: 12,
   },
-  localStatusDot: {width: 7, height: 7, borderRadius: 4},
-  localStatusTitle: {fontSize: 12, fontWeight: '700', color: C.ink},
-  localStatusHint: {flexShrink: 1, fontSize: 12, color: C.muted},
+  localStatusDot: { width: 7, height: 7, borderRadius: 4 },
+  localStatusTitle: { fontSize: 12, fontWeight: '700', color: C.ink },
+  localStatusHint: { flexShrink: 1, fontSize: 12, color: C.muted },
   deviceGlyph: {
     width: 44,
     height: 44,
@@ -32,7 +31,7 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  identityPlatform: {fontSize: 12, fontWeight: '700', color: C.ink},
+  identityPlatform: { fontSize: 12, fontWeight: '700', color: C.ink },
   identityFooter: {
     marginTop: 12,
     paddingTop: 10,
@@ -52,7 +51,7 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     marginTop: 2,
   },
-  fullButton: {marginTop: 14},
+  fullButton: { marginTop: 14 },
   // Fixed-height stage shared by the generating / QR / expired states so the
   // dialog keeps one stable height instead of collapsing around the QR.
   qrStage: {
@@ -65,8 +64,8 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     textAlign: 'center',
   },
-  peerPanel: {padding: 0, overflow: 'hidden'},
-  peerIntro: {paddingHorizontal: 16, paddingBottom: 4},
+  peerPanel: { padding: 0, overflow: 'hidden' },
+  peerIntro: { paddingHorizontal: 16, paddingBottom: 4 },
   peerHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -74,12 +73,12 @@ const styles = createThemedStyleSheet(() => ({
     padding: 16,
     paddingBottom: 7,
   },
-  peerCount: {fontSize: 12, color: C.faint},
+  peerCount: { fontSize: 12, color: C.faint },
   hideOfflineRow: {
     paddingHorizontal: 16,
     paddingBottom: 10,
   },
-  hideOfflineText: {fontSize: 12, color: C.muted},
+  hideOfflineText: { fontSize: 12, color: C.muted },
   peerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -87,7 +86,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 16,
     paddingVertical: 11,
   },
-  peerBorder: {borderBottomWidth: 1, borderBottomColor: C.divider},
+  peerBorder: { borderBottomWidth: 1, borderBottomColor: C.divider },
   peerGlyph: {
     width: 38,
     height: 38,
@@ -96,12 +95,12 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  peerBody: {flex: 1},
-  peerName: {fontSize: 12.5, fontWeight: '700', color: C.ink},
-  peerMeta: {fontSize: 12, lineHeight: 18, color: C.faint, marginTop: 2},
-  peerLan: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2},
-  peerLanFound: {color: C.accent, fontWeight: '600'},
-  peerDot: {width: 6, height: 6, borderRadius: 3},
+  peerBody: { flex: 1 },
+  peerName: { fontSize: 12.5, fontWeight: '700', color: C.ink },
+  peerMeta: { fontSize: 12, lineHeight: 18, color: C.faint, marginTop: 2 },
+  peerLan: { fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 2 },
+  peerLanFound: { color: C.accent, fontWeight: '600' },
+  peerDot: { width: 6, height: 6, borderRadius: 3 },
   manageButton: {
     borderRadius: 16,
     borderWidth: 1,
@@ -109,36 +108,36 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 9,
     paddingVertical: 5,
   },
-  manageButtonText: {fontSize: 12, fontWeight: '700', color: C.muted},
-  peerEmpty: {paddingHorizontal: 16, paddingBottom: 18, paddingTop: 6},
-  peerEmptyTitle: {fontSize: 13, fontWeight: '600', color: C.ink},
-  peerEmptyText: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 3},
-  lanHead: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  serverHead: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  manageButtonText: { fontSize: 12, fontWeight: '700', color: C.muted },
+  peerEmpty: { paddingHorizontal: 16, paddingBottom: 18, paddingTop: 6 },
+  peerEmptyTitle: { fontSize: 13, fontWeight: '600', color: C.ink },
+  peerEmptyText: { fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 3 },
+  lanHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  serverHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   serverStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
     marginTop: 4,
   },
-  serverStatusDot: {width: 7, height: 7, borderRadius: 4},
-  serverStatusTitle: {fontSize: 12, fontWeight: '700', color: C.ink},
-  serverStatusHint: {flexShrink: 1, fontSize: 12, color: C.muted},
-  lanEmpty: {paddingVertical: 8},
+  serverStatusDot: { width: 7, height: 7, borderRadius: 4 },
+  serverStatusTitle: { fontSize: 12, fontWeight: '700', color: C.ink },
+  serverStatusHint: { flexShrink: 1, fontSize: 12, color: C.muted },
+  lanEmpty: { paddingVertical: 8 },
   lanEmptyTitle: {
     fontSize: 12.5,
     fontWeight: '700',
     color: C.ink,
     marginTop: 4,
   },
-  lanEmptyText: {fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 4},
+  lanEmptyText: { fontSize: 12, lineHeight: 18, color: C.muted, marginTop: 4 },
   lanRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
   },
-  lanRowBorder: {borderBottomWidth: 1, borderBottomColor: C.divider},
+  lanRowBorder: { borderBottomWidth: 1, borderBottomColor: C.divider },
   lanGlyph: {
     width: 38,
     height: 38,
@@ -161,8 +160,8 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 9,
     paddingVertical: 5,
   },
-  inviteInlineText: {fontSize: 12, fontWeight: '700', color: C.accent},
-  inviteBox: {marginTop: 12, alignItems: 'center'},
+  inviteInlineText: { fontSize: 12, fontWeight: '700', color: C.accent },
+  inviteBox: { marginTop: 12, alignItems: 'center' },
   inviteQr: {
     width: 224,
     height: 224,
@@ -183,8 +182,8 @@ const styles = createThemedStyleSheet(() => ({
     justifyContent: 'space-between',
     marginTop: 6,
   },
-  inviteMeta: {fontSize: 12, fontWeight: '600', color: C.muted},
-  inviteHint: {marginTop: 10, fontSize: 12, color: C.muted},
+  inviteMeta: { fontSize: 12, fontWeight: '600', color: C.muted },
+  inviteHint: { marginTop: 10, fontSize: 12, color: C.muted },
   pendingRow: {
     alignSelf: 'stretch',
     flexDirection: 'row',
@@ -192,7 +191,7 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
     marginTop: 10,
   },
-  pendingText: {flex: 1, fontSize: 12, lineHeight: 18, color: C.muted},
+  pendingText: { flex: 1, fontSize: 12, lineHeight: 18, color: C.muted },
   reviewLink: {
     fontSize: 12,
     lineHeight: 18,

@@ -16,7 +16,7 @@
  *   z-index --n-z-index-*
  *
  * Layers (mirrors Ant Design's Seed → Map → Alias chain):
- *   1. Theme seeds     `:root[data-theme="…"]` — raw palette per theme.
+ *   1. Theme seeds     `:root[data-theme=…]` — raw palette per theme.
  *                     `:root` defaults to pine (晨光 First Light).
  *   2. Semantic aliases — stable names components consume. They reference the
  *      theme seeds with var(), so one attribute switches every surface.
@@ -40,7 +40,7 @@
 
 /* pine — 晨光 First Light (default) — cream paper, terracotta accent */
 :root,
-:root[data-theme="pine"] {
+:root[data-theme='pine'] {
   color-scheme: light;
   --n-paper: #f7f4ee;
   --n-paper-raised: #ffffff;
@@ -79,7 +79,7 @@
 }
 
 /* blue — 晴空 Clear sky — cool paper, slate-blue accent */
-:root[data-theme="blue"] {
+:root[data-theme='blue'] {
   color-scheme: light;
   --n-paper: #f2f6fb;
   --n-paper-raised: #ffffff;
@@ -118,7 +118,7 @@
 }
 
 /* teal — 薄荷 Mint — green-tinged paper, deep teal accent */
-:root[data-theme="teal"] {
+:root[data-theme='teal'] {
   color-scheme: light;
   --n-paper: #f2f7f3;
   --n-paper-raised: #ffffff;
@@ -157,7 +157,7 @@
 }
 
 /* violet — 紫藤 Wisteria — lilac paper, violet accent */
-:root[data-theme="violet"] {
+:root[data-theme='violet'] {
   color-scheme: light;
   --n-paper: #f6f3fb;
   --n-paper-raised: #ffffff;
@@ -196,7 +196,7 @@
 }
 
 /* cocoa — 可可 Cocoa — latte paper, caramel accent */
-:root[data-theme="cocoa"] {
+:root[data-theme='cocoa'] {
   color-scheme: light;
   --n-paper: #f8f2e9;
   --n-paper-raised: #ffffff;
@@ -235,7 +235,7 @@
 }
 
 /* yuzu — 柚子 Yuzu — citrus cream, olive-gold accent */
-:root[data-theme="yuzu"] {
+:root[data-theme='yuzu'] {
   color-scheme: light;
   --n-paper: #f8f5e8;
   --n-paper-raised: #ffffff;
@@ -343,11 +343,11 @@
  *    (--n-font-sans / --n-font-display / --n-font-mono).
  * ------------------------------------------------------------------------- */
 :root {
-  --n-font-sans: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
-    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
-  --n-font-display: "PingFang SC", "Source Han Serif SC", "Noto Serif SC",
-    "Microsoft YaHei", "Segoe UI", "Noto Sans SC", sans-serif;
-  --n-font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
+  --n-font-sans:
+    'PingFang SC', 'Source Han Serif SC', 'Noto Serif SC', 'Microsoft YaHei', 'Segoe UI', 'Noto Sans SC', sans-serif;
+  --n-font-display:
+    'PingFang SC', 'Source Han Serif SC', 'Noto Serif SC', 'Microsoft YaHei', 'Segoe UI', 'Noto Sans SC', sans-serif;
+  --n-font-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, Consolas, monospace;
 
   --n-font-size-caption: 12px;
   --n-line-height-caption: 18px;
@@ -445,7 +445,8 @@
   /* Elevation is derived from the theme's ink seed, so it follows every theme. */
   --n-shadow-xs: 0 1px 2px color-mix(in srgb, var(--n-ink) 4%, transparent);
   --n-shadow-sm: 0 2px 8px color-mix(in srgb, var(--n-ink) 7%, transparent);
-  --n-shadow-md: 0 1px 2px color-mix(in srgb, var(--n-ink) 4%, transparent),
+  --n-shadow-md:
+    0 1px 2px color-mix(in srgb, var(--n-ink) 4%, transparent),
     0 12px 32px color-mix(in srgb, var(--n-ink) 5%, transparent);
   --n-shadow-lg: 0 24px 60px color-mix(in srgb, var(--n-ink) 22%, transparent);
   --n-shadow-focus: 0 0 0 2px var(--n-focus-ring);

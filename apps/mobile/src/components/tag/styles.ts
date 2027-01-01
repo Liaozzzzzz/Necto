@@ -1,4 +1,4 @@
-import {createThemedStyleSheet} from '@/constants/theme';
+import { createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   tag: {
@@ -24,15 +24,15 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     includeFontPadding: false,
   },
-  smallText: {fontSize: 12, lineHeight: 18},
-  mediumText: {fontSize: 12, lineHeight: 18},
+  smallText: { fontSize: 12, lineHeight: 18 },
+  mediumText: { fontSize: 12, lineHeight: 18 },
   large: {
     minHeight: 27,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  largeText: {fontSize: 12.5, lineHeight: 18},
+  largeText: { fontSize: 12.5, lineHeight: 18 },
 }));
 
 export default styles;

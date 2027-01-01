@@ -1,8 +1,8 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
-import {typeScale} from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
+import { typeScale } from '@/constants/design';
 
 const styles = createThemedStyleSheet(() => ({
-  pageHeading: {marginBottom: 16},
+  pageHeading: { marginBottom: 16 },
   pageHeadingCollapsed: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -21,8 +21,8 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'center',
     gap: 8,
   },
-  pageEyebrow: {marginBottom: 0},
-  pageHeadingAction: {alignSelf: 'flex-start'},
+  pageEyebrow: { marginBottom: 0 },
+  pageHeadingAction: { alignSelf: 'flex-start' },
   pageTitle: {
     ...typeScale.page,
     fontWeight: '800',
@@ -36,7 +36,7 @@ const styles = createThemedStyleSheet(() => ({
     color: C.ink,
     letterSpacing: -0.5,
   },
-  pageDescription: {...typeScale.body, color: C.muted, marginTop: 6},
+  pageDescription: { ...typeScale.body, color: C.muted, marginTop: 6 },
 }));
 
 export default styles;

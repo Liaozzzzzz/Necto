@@ -1,6 +1,5 @@
-
-import "@/i18n";
-import { useTranslation } from "react-i18next";
+import '@/i18n';
+import { useTranslation } from 'react-i18next';
 interface BrandProps {
   size?: number;
   /** Hide the wordmark so the rail can collapse to icons only. */
@@ -21,7 +20,7 @@ export function Logo({ size = 36, compact = false }: BrandProps) {
         width={size}
         height={size}
         role="img"
-        aria-label={t("components:brand.necto-knot")}
+        aria-label={t('components:brand.necto-knot')}
       >
         <rect width="64" height="64" rx="18" fill="var(--n-vermilion)" />
         <ellipse cx="24" cy="32" rx="11" ry="11" fill="none" stroke="#ffffff" strokeWidth="4.5" />
@@ -32,7 +31,7 @@ export function Logo({ size = 36, compact = false }: BrandProps) {
         <span className="flex flex-col leading-none">
           <span className="font-display text-heading font-semibold tracking-[-0.035em]">Necto</span>
           <span className="mt-1.5 text-caption font-semibold tracking-[0.36em] text-faint">
-            {t("components:brand.knot")}
+            {t('components:brand.knot')}
           </span>
         </span>
       )}

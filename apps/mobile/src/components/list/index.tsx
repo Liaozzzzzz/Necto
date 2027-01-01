@@ -1,14 +1,7 @@
-import React, {type PropsWithChildren, type ReactNode} from 'react';
-import {
-  Pressable,
-  Text,
-  View,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native';
-import {C} from '@/constants/theme';
-import {Icon} from '../icons';
+import React, { type PropsWithChildren, type ReactNode } from 'react';
+import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
+import { Icon } from '../icons';
 import styles from './styles';
 
 export interface ListProps {
@@ -21,7 +14,7 @@ export interface ListProps {
  * Ant-Design-style surface for grouped rows. It only owns the shared card
  * shell; each row keeps its own content and interaction through ListItem.
  */
-function ListRoot({children, style, testID}: PropsWithChildren<ListProps>) {
+function ListRoot({ children, style, testID }: PropsWithChildren<ListProps>) {
   return (
     <View testID={testID} style={[styles.list, style]}>
       {children}
@@ -47,7 +40,7 @@ export interface ListItemProps {
   testID?: string;
   accessibilityLabel?: string;
   accessibilityHint?: string;
-  accessibilityValue?: {text?: string};
+  accessibilityValue?: { text?: string };
 }
 
 function isTextContent(value: ReactNode): value is string | number {
@@ -80,14 +73,10 @@ export function ListItem({
 }: ListItemProps) {
   const content = (
     <>
-      {prefix !== null && prefix !== undefined ? (
-        <View style={styles.prefix}>{prefix}</View>
-      ) : null}
+      {prefix !== null && prefix !== undefined ? <View style={styles.prefix}>{prefix}</View> : null}
       <View style={styles.body}>
         {isTextContent(title) ? (
-          <Text
-            numberOfLines={titleNumberOfLines}
-            style={[styles.title, titleStyle]}>
+          <Text numberOfLines={titleNumberOfLines} style={[styles.title, titleStyle]}>
             {title}
           </Text>
         ) : (
@@ -95,9 +84,7 @@ export function ListItem({
         )}
         {description !== null && description !== undefined ? (
           isTextContent(description) ? (
-            <Text
-              numberOfLines={descriptionNumberOfLines}
-              style={[styles.description, descriptionStyle]}>
+            <Text numberOfLines={descriptionNumberOfLines} style={[styles.description, descriptionStyle]}>
               {description}
             </Text>
           ) : (
@@ -105,9 +92,7 @@ export function ListItem({
           )
         ) : null}
       </View>
-      {extra !== null && extra !== undefined ? (
-        <View style={styles.extra}>{extra}</View>
-      ) : null}
+      {extra !== null && extra !== undefined ? <View style={styles.extra}>{extra}</View> : null}
       {suffix !== null && suffix !== undefined ? (
         <View style={styles.suffix}>{suffix}</View>
       ) : arrow ? (
@@ -118,12 +103,7 @@ export function ListItem({
     </>
   );
 
-  const baseStyle = [
-    styles.item,
-    divider && styles.itemDivider,
-    disabled && styles.itemDisabled,
-    style,
-  ];
+  const baseStyle = [styles.item, divider && styles.itemDivider, disabled && styles.itemDisabled, style];
 
   if (onPress) {
     return (
@@ -133,13 +113,11 @@ export function ListItem({
         accessibilityLabel={accessibilityLabel}
         accessibilityHint={accessibilityHint}
         accessibilityValue={accessibilityValue}
-        accessibilityState={{disabled}}
+        accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={disabled ? undefined : onPress}
-        style={({pressed}) => [
-          baseStyle,
-          pressed && !disabled && styles.itemPressed,
-        ]}>
+        style={({ pressed }) => [baseStyle, pressed && !disabled && styles.itemPressed]}
+      >
         {content}
       </Pressable>
     );
@@ -153,6 +131,6 @@ export function ListItem({
 }
 
 /** Also expose the Ant-like compound form: <List.Item title="…" />. */
-export const List = Object.assign(ListRoot, {Item: ListItem});
+export const List = Object.assign(ListRoot, { Item: ListItem });
 
 export default List;

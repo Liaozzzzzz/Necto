@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   inviter: {
@@ -40,6 +39,6 @@ const styles = createThemedStyleSheet(() => ({
     color: C.muted,
     textAlign: 'center',
   },
-  action: {flex: 1},
+  action: { flex: 1 },
 }));
 export default styles;

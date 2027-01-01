@@ -1,10 +1,10 @@
 import React from 'react';
-import {Text} from 'react-native';
-import {ListItem} from '@/components';
+import { Text } from 'react-native';
+import { ListItem } from '@/components';
 import styles from './styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 /**
  * A settings row that owns the whole edit affordance: the title, description
@@ -29,7 +29,7 @@ export function EditableSettingRow({
   /** Drop the horizontal list padding when the row sits in a Card. */
   flush?: boolean;
 }) {
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   return (
     <ListItem
       testID={testID}
@@ -39,10 +39,8 @@ export function EditableSettingRow({
       arrow
       onPress={onPress}
       accessibilityLabel={title}
-      accessibilityHint={t(
-        'pages-settings:components.editable-setting-row.tap-to-edit',
-      )}
-      accessibilityValue={{text: value}}
+      accessibilityHint={t('pages-settings:components.editable-setting-row.tap-to-edit')}
+      accessibilityValue={{ text: value }}
       extra={
         <Text numberOfLines={2} style={styles.value}>
           {value}

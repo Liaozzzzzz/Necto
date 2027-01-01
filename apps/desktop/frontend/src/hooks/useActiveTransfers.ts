@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { desktop } from "@/lib/bridge";
-import { fileIsInFlight } from "@/lib/content";
-import type { FileHistoryItem } from "@/lib/types";
+import { useEffect, useRef, useState } from 'react';
+import { desktop } from '@/lib/bridge';
+import { fileIsInFlight } from '@/lib/content';
+import type { FileHistoryItem } from '@/lib/types';
 
 /** The in-flight file transfers shown by the global bottom-right progress dock. */
 export function useActiveTransfers(enabled: boolean): FileHistoryItem[] {
@@ -18,10 +18,10 @@ export function useActiveTransfers(enabled: boolean): FileHistoryItem[] {
       const current = ++sequence.current;
       try {
         const result = await desktop.getFileHistory({
-          query: "",
-          direction: "all",
-          status: "all",
-          time_range: "all",
+          query: '',
+          direction: 'all',
+          status: 'all',
+          time_range: 'all',
           limit: 200,
           offset: 0,
         });

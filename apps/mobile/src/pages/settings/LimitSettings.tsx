@@ -1,39 +1,23 @@
-import React, {useState} from 'react';
-import {Text, View} from 'react-native';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {Button, List, useToast} from '@/components';
-import {errorText, formatBytes} from '@/utils';
-import {ui} from '@/styles/common.styles';
-import {SettingsSectionShell} from '@/pages/settings/components/settings-section-shell';
-import {EditableSettingRow} from '@/pages/settings/components/editable-setting-row';
-import {
-  QuantityEditDialog,
-  type QuantityEditField,
-} from '@/pages/settings/components/quantity-edit-dialog';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { Button, List, useToast } from '@/components';
+import { errorText, formatBytes } from '@/utils';
+import { ui } from '@/styles/common.styles';
+import { SettingsSectionShell } from '@/pages/settings/components/settings-section-shell';
+import { EditableSettingRow } from '@/pages/settings/components/editable-setting-row';
+import { QuantityEditDialog, type QuantityEditField } from '@/pages/settings/components/quantity-edit-dialog';
 import styles from './LimitSettings.styles';
 
 import '@/i18n';
-import {useTranslation} from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
-type LimitEditor =
-  | 'retention'
-  | 'files'
-  | 'outgoing'
-  | 'maxbytes'
-  | 'retries'
-  | 'clips'
-  | 'storage';
+type LimitEditor = 'retention' | 'files' | 'outgoing' | 'maxbytes' | 'retries' | 'clips' | 'storage';
 
-export function LimitsSection({
-  snapshot,
-  onBack,
-}: {
-  snapshot: RuntimeSnapshot;
-  onBack: () => void;
-}) {
-  const {t} = useTranslation();
-  const {showToast} = useToast();
+export function LimitsSection({ snapshot, onBack }: { snapshot: RuntimeSnapshot; onBack: () => void }) {
+  const { t } = useTranslation();
+  const { showToast } = useToast();
   const [editing, setEditing] = useState<LimitEditor | null>(null);
   const [busy, setBusy] = useState(false);
   const [cleaning, setCleaning] = useState(false);
@@ -54,8 +38,7 @@ export function LimitsSection({
   const retentionDays = snapshot.retentionDays ?? 30;
   const retentionItems = snapshot.retentionItems ?? 5000;
 
-  const unit = (key: string, count: number) =>
-    t(`pages-settings:limit-settings.${key}`, {count});
+  const unit = (key: string, count: number) => t(`pages-settings:limit-settings.${key}`, { count });
 
   const retentionFields: QuantityEditField[] = [
     {
@@ -65,9 +48,7 @@ export function LimitsSection({
       min: 0,
       max: 3650,
       unit: t('pages-settings:limit-settings.unit-days'),
-      error: t(
-        'pages-settings:limit-settings.retention-days-must-be-between-0-and-3650-0-means-unlimited',
-      ),
+      error: t('pages-settings:limit-settings.retention-days-must-be-between-0-and-3650-0-means-unlimited'),
     },
     {
       key: 'items',
@@ -76,9 +57,7 @@ export function LimitsSection({
       min: 0,
       max: 50000,
       unit: t('pages-settings:limit-settings.unit-items'),
-      error: t(
-        'pages-settings:limit-settings.retention-items-must-be-between-0-and-50000-0-means-unlimited',
-      ),
+      error: t('pages-settings:limit-settings.retention-items-must-be-between-0-and-50000-0-means-unlimited'),
     },
   ];
 
@@ -90,9 +69,7 @@ export function LimitsSection({
       min: 0,
       max: 32,
       unit: t('pages-settings:limit-settings.unit-files'),
-      error: t(
-        'pages-settings:limit-settings.simultaneous-file-limit-must-be-between-0-and-32-0-means-no-limi',
-      ),
+      error: t('pages-settings:limit-settings.simultaneous-file-limit-must-be-between-0-and-32-0-means-no-limi'),
     },
   ];
 
@@ -104,9 +81,7 @@ export function LimitsSection({
       min: 0,
       max: 20,
       unit: t('pages-settings:limit-settings.unit-retries'),
-      error: t(
-        'pages-settings:limit-settings.file-retry-count-must-be-between-0-and-20',
-      ),
+      error: t('pages-settings:limit-settings.file-retry-count-must-be-between-0-and-20'),
     },
   ];
 
@@ -137,16 +112,12 @@ export function LimitsSection({
   const clipAgeFields: QuantityEditField[] = [
     {
       key: 'minutes',
-      label: t(
-        'pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes',
-      ),
+      label: t('pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes'),
       value: clipAge,
       min: 0,
       max: 10080,
       unit: t('pages-settings:limit-settings.unit-minutes'),
-      error: t(
-        'pages-settings:limit-settings.clipboard-auto-apply-time-must-be-between-0-and-10080-minutes-0',
-      ),
+      error: t('pages-settings:limit-settings.clipboard-auto-apply-time-must-be-between-0-and-10080-minutes-0'),
     },
   ];
 
@@ -181,9 +152,7 @@ export function LimitsSection({
     try {
       await runtime.setRetentionPolicy(values.days, values.items);
       setEditing(null);
-      showToast(
-        t('pages-settings:limit-settings.clipboard-retention-policy-saved'),
-      );
+      showToast(t('pages-settings:limit-settings.clipboard-retention-policy-saved'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -197,9 +166,7 @@ export function LimitsSection({
     try {
       await runtime.setMaxConcurrentIncomingFiles(value);
       setEditing(null);
-      showToast(
-        t('pages-settings:limit-settings.simultaneous-file-limit-saved'),
-      );
+      showToast(t('pages-settings:limit-settings.simultaneous-file-limit-saved'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -281,9 +248,7 @@ export function LimitsSection({
     try {
       await runtime.setAutoApplyMaxAgeMinutes(value);
       setEditing(null);
-      showToast(
-        t('pages-settings:limit-settings.clipboard-auto-apply-duration-saved'),
-      );
+      showToast(t('pages-settings:limit-settings.clipboard-auto-apply-duration-saved'));
     } catch (caught) {
       showToast(errorText(caught), 'danger');
     } finally {
@@ -326,11 +291,10 @@ export function LimitsSection({
         description={t(
           'pages-settings:limit-settings.control-how-many-files-can-be-received-at-once-and-the-time-rang',
         )}
-        onBack={onBack}>
+        onBack={onBack}
+      >
         <View style={styles.group}>
-          <Text style={styles.groupLabel}>
-            {t('common:clipboard-clipboard')}
-          </Text>
+          <Text style={styles.groupLabel}>{t('common:clipboard-clipboard')}</Text>
           <List>
             <EditableSettingRow
               testID="settings-edit-retention"
@@ -343,9 +307,7 @@ export function LimitsSection({
             />
           </List>
           <Text style={ui.footnote}>
-            {t(
-              'pages-settings:limit-settings.pinned-entries-and-file-records-are-not-governed-by-this-limit-set-0',
-            )}
+            {t('pages-settings:limit-settings.pinned-entries-and-file-records-are-not-governed-by-this-limit-set-0')}
           </Text>
         </View>
 
@@ -354,9 +316,7 @@ export function LimitsSection({
           <List>
             <EditableSettingRow
               testID="settings-edit-file-limit"
-              title={t(
-                'pages-settings:limit-settings.simultaneous-file-limit',
-              )}
+              title={t('pages-settings:limit-settings.simultaneous-file-limit')}
               description={t(
                 'pages-settings:limit-settings.the-maximum-number-of-files-received-at-once-extra-files-wait-in',
               )}
@@ -398,9 +358,7 @@ export function LimitsSection({
             />
             <EditableSettingRow
               testID="settings-edit-retry-count"
-              title={t(
-                'pages-settings:limit-settings.outgoing-file-retry-count',
-              )}
+              title={t('pages-settings:limit-settings.outgoing-file-retry-count')}
               description={t(
                 'pages-settings:limit-settings.after-a-file-share-fails-it-retries-automatically-with-growing-intervals',
               )}
@@ -419,33 +377,21 @@ export function LimitsSection({
         </View>
 
         <View style={styles.group}>
-          <Text style={styles.groupLabel}>
-            {t('pages-settings:limit-settings.storage-management')}
-          </Text>
-          <Text style={ui.footnote}>
-            {t('pages-settings:limit-settings.storage-management-description')}
-          </Text>
+          <Text style={styles.groupLabel}>{t('pages-settings:limit-settings.storage-management')}</Text>
+          <Text style={ui.footnote}>{t('pages-settings:limit-settings.storage-management-description')}</Text>
           <View style={styles.spoolStats}>
             <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>
-                {t('pages-settings:limit-settings.spool-usage')}
-              </Text>
+              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-usage')}</Text>
               <Text style={styles.spoolStatValue}>
                 {formatBytes(spoolUsedBytes)} / {formatBytes(spoolMaxMiB * 1024 * 1024)}
               </Text>
             </View>
             <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>
-                {t('pages-settings:limit-settings.spool-reclaimable')}
-              </Text>
-              <Text style={styles.spoolStatValue}>
-                {formatBytes(spoolReclaimableBytes)}
-              </Text>
+              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-reclaimable')}</Text>
+              <Text style={styles.spoolStatValue}>{formatBytes(spoolReclaimableBytes)}</Text>
             </View>
             <View style={styles.spoolStat}>
-              <Text style={styles.spoolStatLabel}>
-                {t('pages-settings:limit-settings.spool-last-cleanup')}
-              </Text>
+              <Text style={styles.spoolStatLabel}>{t('pages-settings:limit-settings.spool-last-cleanup')}</Text>
               <Text style={styles.spoolStatValue}>
                 {spoolLastCleanupMs > 0
                   ? new Date(spoolLastCleanupMs).toLocaleString()
@@ -454,9 +400,7 @@ export function LimitsSection({
             </View>
           </View>
           {spoolOverLimit ? (
-            <Text style={styles.spoolOverLimit}>
-              {t('pages-settings:limit-settings.spool-over-limit')}
-            </Text>
+            <Text style={styles.spoolOverLimit}>{t('pages-settings:limit-settings.spool-over-limit')}</Text>
           ) : null}
           <Button
             testID="settings-cleanup-spool"
@@ -469,15 +413,11 @@ export function LimitsSection({
         </View>
 
         <View style={styles.group}>
-          <Text style={styles.groupLabel}>
-            {t('common:clipboard-clipboard')}
-          </Text>
+          <Text style={styles.groupLabel}>{t('common:clipboard-clipboard')}</Text>
           <List>
             <EditableSettingRow
               testID="settings-edit-clip-age"
-              title={t(
-                'pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes',
-              )}
+              title={t('pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes')}
               description={t(
                 'pages-settings:limit-settings.during-reconnect-catch-up-remote-clipboard-content-older-than-th',
               )}
@@ -496,16 +436,12 @@ export function LimitsSection({
           description={t(
             'pages-settings:limit-settings.unpinned-clipboard-entries-older-than-the-day-limit-or-beyond-the-item-li',
           )}
-          note={t(
-            'pages-settings:limit-settings.pinned-entries-and-file-records-are-not-governed-by-this-limit-set-0',
-          )}
+          note={t('pages-settings:limit-settings.pinned-entries-and-file-records-are-not-governed-by-this-limit-set-0')}
           fields={retentionFields}
-          confirmAccessibilityLabel={t(
-            'pages-settings:limit-settings.save-clipboard-retention-policy',
-          )}
+          confirmAccessibilityLabel={t('pages-settings:limit-settings.save-clipboard-retention-policy')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveRetention(values)}
+          onConfirm={(values) => void saveRetention(values)}
         />
       ) : null}
 
@@ -518,12 +454,10 @@ export function LimitsSection({
             'pages-settings:limit-settings.the-maximum-number-of-files-received-at-once-extra-files-wait-in',
           )}
           fields={fileLimitFields}
-          confirmAccessibilityLabel={t(
-            'pages-settings:limit-settings.save-max-concurrent-incoming-files',
-          )}
+          confirmAccessibilityLabel={t('pages-settings:limit-settings.save-max-concurrent-incoming-files')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveFileLimit(values.files)}
+          onConfirm={(values) => void saveFileLimit(values.files)}
         />
       ) : null}
 
@@ -536,12 +470,10 @@ export function LimitsSection({
             'pages-settings:limit-settings.after-a-file-share-fails-it-retries-automatically-with-growing-intervals',
           )}
           fields={retryFields}
-          confirmAccessibilityLabel={t(
-            'pages-settings:limit-settings.save-outgoing-file-retry-count',
-          )}
+          confirmAccessibilityLabel={t('pages-settings:limit-settings.save-outgoing-file-retry-count')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveRetryCount(values.retries)}
+          onConfirm={(values) => void saveRetryCount(values.retries)}
         />
       ) : null}
 
@@ -555,7 +487,7 @@ export function LimitsSection({
           confirmAccessibilityLabel={t('pages-settings:limit-settings.save-outgoing-file-limit')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveOutgoingLimit(values.outgoing)}
+          onConfirm={(values) => void saveOutgoingLimit(values.outgoing)}
         />
       ) : null}
 
@@ -569,7 +501,7 @@ export function LimitsSection({
           confirmAccessibilityLabel={t('pages-settings:limit-settings.save-max-file-size')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveMaxFileBytes(values.maxMiB)}
+          onConfirm={(values) => void saveMaxFileBytes(values.maxMiB)}
         />
       ) : null}
 
@@ -577,19 +509,15 @@ export function LimitsSection({
         <QuantityEditDialog
           visible
           testID="settings-clip-age-dialog"
-          title={t(
-            'pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes',
-          )}
+          title={t('pages-settings:limit-settings.auto-apply-window-for-reconnect-catch-up-minutes')}
           description={t(
             'pages-settings:limit-settings.during-reconnect-catch-up-remote-clipboard-content-older-than-th',
           )}
           fields={clipAgeFields}
-          confirmAccessibilityLabel={t(
-            'pages-settings:limit-settings.save-reconnect-catch-up-auto-apply-minutes',
-          )}
+          confirmAccessibilityLabel={t('pages-settings:limit-settings.save-reconnect-catch-up-auto-apply-minutes')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveClipAge(values.minutes)}
+          onConfirm={(values) => void saveClipAge(values.minutes)}
         />
       ) : null}
 
@@ -603,7 +531,7 @@ export function LimitsSection({
           confirmAccessibilityLabel={t('pages-settings:limit-settings.save-spool-policy')}
           busy={busy}
           onCancel={closeEditor}
-          onConfirm={values => void saveSpoolPolicy(values)}
+          onConfirm={(values) => void saveSpoolPolicy(values)}
         />
       ) : null}
     </>

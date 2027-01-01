@@ -1,5 +1,5 @@
-import {layout, radius} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { layout, radius } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   card: {
@@ -12,7 +12,7 @@ const styles = createThemedStyleSheet(() => ({
     shadowColor: C.shadow,
     shadowOpacity: 0.06,
     shadowRadius: 18,
-    shadowOffset: {width: 0, height: 8},
+    shadowOffset: { width: 0, height: 8 },
     elevation: 2,
   },
 }));

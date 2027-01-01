@@ -23,19 +23,19 @@
 
 `Button` 对齐 Ant Design Mobile 的属性模型，同时保留本项目需要的异步按压保护。
 
-| 属性 | 取值 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `color` | `default` / `primary` / `success` / `warning` / `danger` | `default` | 语义色 |
-| `fill` | `solid` / `outline` / `none` | `solid` | 实心、描边、无底色 |
-| `size` | `mini` / `small` / `middle` / `large` | `middle` | 四档尺寸 |
-| `shape` | `default` / `rounded` / `rectangular` | `default` | 常规圆角、胶囊和直角 |
-| `block` | `boolean` | `false` | 占满一行 |
-| `loading` | `boolean` / `'auto'` | `false` | 显示加载态；Promise 按压期间自动等待 |
-| `loadingText` | `string` | - | 加载时替换按钮文字 |
-| `loadingIcon` | `ReactNode` | 内置转圈 | 自定义加载图标 |
-| `icon` / `iconPosition` | `ReactNode` / `left` / `right` | - / `left` | 图标位置 |
-| `iconOnly` | `boolean` | `false` | 只显示图标，用 `label` 或 `accessibilityLabel` 提供可访问名称 |
-| `debounceMs` | `number` | `0` | 同一次操作的重复点击保护 |
+| 属性                    | 取值                                                     | 默认值     | 说明                                                          |
+| ----------------------- | -------------------------------------------------------- | ---------- | ------------------------------------------------------------- |
+| `color`                 | `default` / `primary` / `success` / `warning` / `danger` | `default`  | 语义色                                                        |
+| `fill`                  | `solid` / `outline` / `none`                             | `solid`    | 实心、描边、无底色                                            |
+| `size`                  | `mini` / `small` / `middle` / `large`                    | `middle`   | 四档尺寸                                                      |
+| `shape`                 | `default` / `rounded` / `rectangular`                    | `default`  | 常规圆角、胶囊和直角                                          |
+| `block`                 | `boolean`                                                | `false`    | 占满一行                                                      |
+| `loading`               | `boolean` / `'auto'`                                     | `false`    | 显示加载态；Promise 按压期间自动等待                          |
+| `loadingText`           | `string`                                                 | -          | 加载时替换按钮文字                                            |
+| `loadingIcon`           | `ReactNode`                                              | 内置转圈   | 自定义加载图标                                                |
+| `icon` / `iconPosition` | `ReactNode` / `left` / `right`                           | - / `left` | 图标位置                                                      |
+| `iconOnly`              | `boolean`                                                | `false`    | 只显示图标，用 `label` 或 `accessibilityLabel` 提供可访问名称 |
+| `debounceMs`            | `number`                                                 | `0`        | 同一次操作的重复点击保护                                      |
 
 ```tsx
 <Button label="发送" color="primary" block loadingText="正在发送…" />
@@ -56,13 +56,7 @@
 不再自行拼装 `Button` 或使用 `leading` 插槽：
 
 ```tsx
-<PageHeader
-  eyebrow="CONTENT · 内容详情"
-  title="内容详情"
-  showBack
-  onBack={goBack}
-  backLabel="返回内容"
-/>
+<PageHeader eyebrow="CONTENT · 内容详情" title="内容详情" showBack onBack={goBack} backLabel="返回内容" />
 ```
 
 内置按钮使用 `size="mini"`（28px）的圆形描边按钮、15px `chevron-left` 和
@@ -100,21 +94,21 @@
 
 ## 其余通用组件
 
-| 场景 | 复用组件 | 说明 |
-| --- | --- | --- |
-| 分组卡片 | `Card` | 已有圆角、边框、内边距和卡片间距 |
-| 设置项、状态项、最近记录 | `List` / `ListItem` | 统一行高、说明文字、分隔线、按压反馈和可访问角色 |
-| 开关 | `Switch` | 统一为带状态轨道和可访问 `switch` 角色 |
-| 勾选行 | `Checkbox` | 支持整行可点击、自定义内容与禁用态 |
-| 状态或分类标记 | `Tag` | 使用 `tone` / `size` / `variant`，不新建局部徽章样式 |
-| 方向 / 状态 | `DirectionTag` / `StatusBadge` | 内容列表把方向放进第二行元信息，不再使用方向胶囊；详情和任务行仍共用 `DirectionTag` 与状态词汇，不直接拼标签样式 |
-| 图标 | `Icon` | 所有图标由 [icons](../../apps/mobile/src/components/icons/index.tsx) 统一定义，使用 `name` / `size` / `color` / `active` |
-| 页头与滚动容器 | `PageHeader` / `PageScroll` | 统一标题层级、吸顶折叠和底部固定操作区 |
-| 侧滑操作 | `SwipeActionRow` | 原生左滑、上图标下文字；一次只展开一行，控制操作区宽度 |
-| 空态 / 错误 / Toast | `Empty` / `Alert` / `ToastProvider` | 不自行复制空态、错误条和 Toast 样式 |
-| 专用弹窗 | `ClipboardSyncDialog` / `SasDialog` / `PairRequestDialog` / `ConfirmDialog` | 基于 `Dialog` 封装业务内容与操作按钮，不重复遮罩逻辑 |
-| 传输进度 | `TransferProgressStrip` / `ShareProgressBanner` / `IncomingFileProgressBanner` | 发送/接收进度与取消；操作按目标状态裁剪 |
-| 输入控件 | `Input` / `InputNumber` / `Select` / `Checkbox` / `Switch` | 统一焦点样式、可访问角色与控件高度 |
+| 场景                     | 复用组件                                                                       | 说明                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| 分组卡片                 | `Card`                                                                         | 已有圆角、边框、内边距和卡片间距                                                                                         |
+| 设置项、状态项、最近记录 | `List` / `ListItem`                                                            | 统一行高、说明文字、分隔线、按压反馈和可访问角色                                                                         |
+| 开关                     | `Switch`                                                                       | 统一为带状态轨道和可访问 `switch` 角色                                                                                   |
+| 勾选行                   | `Checkbox`                                                                     | 支持整行可点击、自定义内容与禁用态                                                                                       |
+| 状态或分类标记           | `Tag`                                                                          | 使用 `tone` / `size` / `variant`，不新建局部徽章样式                                                                     |
+| 方向 / 状态              | `DirectionTag` / `StatusBadge`                                                 | 内容列表把方向放进第二行元信息，不再使用方向胶囊；详情和任务行仍共用 `DirectionTag` 与状态词汇，不直接拼标签样式         |
+| 图标                     | `Icon`                                                                         | 所有图标由 [icons](../../apps/mobile/src/components/icons/index.tsx) 统一定义，使用 `name` / `size` / `color` / `active` |
+| 页头与滚动容器           | `PageHeader` / `PageScroll`                                                    | 统一标题层级、吸顶折叠和底部固定操作区                                                                                   |
+| 侧滑操作                 | `SwipeActionRow`                                                               | 原生左滑、上图标下文字；一次只展开一行，控制操作区宽度                                                                   |
+| 空态 / 错误 / Toast      | `Empty` / `Alert` / `ToastProvider`                                            | 不自行复制空态、错误条和 Toast 样式                                                                                      |
+| 专用弹窗                 | `ClipboardSyncDialog` / `SasDialog` / `PairRequestDialog` / `ConfirmDialog`    | 基于 `Dialog` 封装业务内容与操作按钮，不重复遮罩逻辑                                                                     |
+| 传输进度                 | `TransferProgressStrip` / `ShareProgressBanner` / `IncomingFileProgressBanner` | 发送/接收进度与取消；操作按目标状态裁剪                                                                                  |
+| 输入控件                 | `Input` / `InputNumber` / `Select` / `Checkbox` / `Switch`                     | 统一焦点样式、可访问角色与控件高度                                                                                       |
 
 ## 使用约定
 
@@ -135,14 +129,14 @@
 
 组件名描述 UI 原语，不用 App 前缀或实现词汇：
 
-| 旧名 | 新名 | 参考 |
-| --- | --- | --- |
-| `Panel` | **`Card`** | Ant `Card` |
-| `TextField` | **`Input`** | Ant `Input` |
-| `NumberInput` | **`InputNumber`** | Ant `InputNumber` |
-| `ErrorBanner` | **`Alert`** | Ant `Alert` |
-| `EmptyState` | **`Empty`** | Ant `Empty` |
-| `PageHeading` | **`PageHeader`** | Ant `PageHeader` |
+| 旧名                               | 新名                             | 参考                      |
+| ---------------------------------- | -------------------------------- | ------------------------- |
+| `Panel`                            | **`Card`**                       | Ant `Card`                |
+| `TextField`                        | **`Input`**                      | Ant `Input`               |
+| `NumberInput`                      | **`InputNumber`**                | Ant `InputNumber`         |
+| `ErrorBanner`                      | **`Alert`**                      | Ant `Alert`               |
+| `EmptyState`                       | **`Empty`**                      | Ant `Empty`               |
+| `PageHeading`                      | **`PageHeader`**                 | Ant `PageHeader`          |
 | `AppToastProvider` / `useAppToast` | **`ToastProvider` / `useToast`** | Ant Design Mobile `Toast` |
 
 导入仍然统一走 `@/components`（例如 `import { Card, Input, Empty, Alert } from '@/components'`）。

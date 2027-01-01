@@ -1,15 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 import {
-  BindingMethod, HandshakeClient, HandshakeServer, UnknownPeerError, decodeHandshakeMessage,
-  encodeHandshakeMessage, type Auth,
-} from "../src";
-import { generateIdentity, type RandomBytes } from "../src/identity";
+  BindingMethod,
+  HandshakeClient,
+  HandshakeServer,
+  UnknownPeerError,
+  decodeHandshakeMessage,
+  encodeHandshakeMessage,
+  type Auth,
+} from '../src';
+import { generateIdentity, type RandomBytes } from '../src/identity';
 
 function counterRandom(start = 1): RandomBytes {
   let next = start;
   return (n) => {
     const out = new Uint8Array(n);
-    for (let i = 0; i < n; i++) out[i] = (next++ & 0xff);
+    for (let i = 0; i < n; i++) out[i] = next++ & 0xff;
     return out;
   };
 }
@@ -20,20 +25,28 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-describe("HandshakeServer", () => {
-  it("completes a trusted QUIC handshake with HandshakeClient", () => {
+describe('HandshakeServer', () => {
+  it('completes a trusted QUIC handshake with HandshakeClient', () => {
     const clientId = generateIdentity(counterRandom(1));
     const serverId = generateIdentity(counterRandom(80));
     const bindingData = counterRandom(200)(32);
     const server = new HandshakeServer({
-      identity: serverId, binding: BindingMethod.QUIC, bindingData,
-      capabilities: 0x1b, groupId: new Uint8Array(16).fill(0x11), keyEpoch: 3,
-      peerLookup: (id) => bytesEqual(id, clientId.deviceId) ? clientId.ed25519Public : undefined,
-      random: counterRandom(10), nowMs: () => 1_766_000_000_000,
+      identity: serverId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 0x1b,
+      groupId: new Uint8Array(16).fill(0x11),
+      keyEpoch: 3,
+      peerLookup: (id) => (bytesEqual(id, clientId.deviceId) ? clientId.ed25519Public : undefined),
+      random: counterRandom(10),
+      nowMs: () => 1_766_000_000_000,
     });
     const client = new HandshakeClient({
-      identity: clientId, binding: BindingMethod.QUIC, bindingData, capabilities: 0x1b,
-      peerLookup: (id) => bytesEqual(id, serverId.deviceId) ? serverId.ed25519Public : undefined,
+      identity: clientId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 0x1b,
+      peerLookup: (id) => (bytesEqual(id, serverId.deviceId) ? serverId.ed25519Public : undefined),
       random: counterRandom(40),
     });
     const ackWire = server.handleHello(client.helloPayload());
@@ -57,18 +70,29 @@ describe("HandshakeServer", () => {
     expect(bytesEqual(clientResult.sessionId, serverResult.sessionId)).toBe(true);
   });
 
-  it("accepts a first-time peer only when pairing is allowed and Hello carries id_pub", () => {
+  it('accepts a first-time peer only when pairing is allowed and Hello carries id_pub', () => {
     const clientId = generateIdentity(counterRandom(1));
     const serverId = generateIdentity(counterRandom(90));
     const bindingData = counterRandom(170)(32);
     const server = new HandshakeServer({
-      identity: serverId, binding: BindingMethod.QUIC, bindingData,
-      capabilities: 1, groupId: new Uint8Array(16).fill(0x12), keyEpoch: 1,
-      peerLookup: () => undefined, allowPairing: true, random: counterRandom(70),
+      identity: serverId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 1,
+      groupId: new Uint8Array(16).fill(0x12),
+      keyEpoch: 1,
+      peerLookup: () => undefined,
+      allowPairing: true,
+      random: counterRandom(70),
     });
     const client = new HandshakeClient({
-      identity: clientId, binding: BindingMethod.QUIC, bindingData, capabilities: 1,
-      peerLookup: () => undefined, allowUnpaired: true, random: counterRandom(20),
+      identity: clientId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 1,
+      peerLookup: () => undefined,
+      allowUnpaired: true,
+      random: counterRandom(20),
     });
     const ackWire = server.handleHello(client.helloPayload());
     const authWire = client.handleHelloAck(ackWire);
@@ -81,23 +105,37 @@ describe("HandshakeServer", () => {
     expect(bytesEqual(clientResult.c2s, serverResult.c2s)).toBe(true);
   });
 
-  it("rejects an unknown peer without pairing and a tampered Auth signature", () => {
+  it('rejects an unknown peer without pairing and a tampered Auth signature', () => {
     const clientId = generateIdentity(counterRandom(1));
     const serverId = generateIdentity(counterRandom(90));
     const bindingData = counterRandom(170)(32);
     const server = new HandshakeServer({
-      identity: serverId, binding: BindingMethod.QUIC, bindingData, capabilities: 1,
-      keyEpoch: 1, peerLookup: () => undefined, random: counterRandom(70),
+      identity: serverId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 1,
+      keyEpoch: 1,
+      peerLookup: () => undefined,
+      random: counterRandom(70),
     });
     const client = new HandshakeClient({
-      identity: clientId, binding: BindingMethod.QUIC, bindingData, capabilities: 1,
-      peerLookup: () => serverId.ed25519Public, random: counterRandom(20),
+      identity: clientId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 1,
+      peerLookup: () => serverId.ed25519Public,
+      random: counterRandom(20),
     });
     expect(() => server.handleHello(client.helloPayload())).toThrow(UnknownPeerError);
 
     const trusted = new HandshakeServer({
-      identity: serverId, binding: BindingMethod.QUIC, bindingData, capabilities: 1,
-      keyEpoch: 1, peerLookup: () => clientId.ed25519Public, random: counterRandom(70),
+      identity: serverId,
+      binding: BindingMethod.QUIC,
+      bindingData,
+      capabilities: 1,
+      keyEpoch: 1,
+      peerLookup: () => clientId.ed25519Public,
+      random: counterRandom(70),
     });
     const ack = trusted.handleHello(client.helloPayload());
     const authWire = client.handleHelloAck(ack);

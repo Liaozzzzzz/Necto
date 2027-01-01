@@ -1,10 +1,7 @@
-const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const DECODE = new Int16Array(128).fill(-1);
 for (let i = 0; i < ALPHABET.length; i++) DECODE[ALPHABET.charCodeAt(i)] = i;
-const ENCODE_CODES = Uint16Array.from(
-  ALPHABET,
-  character => character.charCodeAt(0),
-);
+const ENCODE_CODES = Uint16Array.from(ALPHABET, (character) => character.charCodeAt(0));
 // Avoid hundreds of millions of tiny string appends on Hermes. Building a
 // fixed-size code-unit block and joining a few thousand blocks is dramatically
 // faster than `out +=` for every base64 quartet.
@@ -12,7 +9,7 @@ const ENCODE_BLOCK_BYTES = 3 * 2048;
 
 /** Encode bytes as standard base64 (with padding). Pure JS for Hermes. */
 export function encodeBase64(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
+  if (bytes.length === 0) return '';
   const pieces: string[] = [];
   for (let start = 0; start < bytes.length; start += ENCODE_BLOCK_BYTES) {
     const end = Math.min(bytes.length, start + ENCODE_BLOCK_BYTES);
@@ -47,19 +44,19 @@ export function encodeBase64(bytes: Uint8Array): string {
     }
     pieces.push(String.fromCharCode.apply(null, units as unknown as number[]));
   }
-  return pieces.join("");
+  return pieces.join('');
 }
 
 /** Decode standard base64 (padding optional, whitespace ignored). */
 export function decodeBase64(text: string): Uint8Array {
-  const clean = text.replace(/\s+/g, "").replace(/=+$/, "");
-  if (clean.length % 4 === 1) throw new Error("base64: invalid length");
+  const clean = text.replace(/\s+/g, '').replace(/=+$/, '');
+  if (clean.length % 4 === 1) throw new Error('base64: invalid length');
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
   let pos = 0;
   const valueAt = (index: number): number => {
     const code = clean.charCodeAt(index);
     const value = code < 128 ? DECODE[code] : -1;
-    if (value < 0) throw new Error("base64: invalid character");
+    if (value < 0) throw new Error('base64: invalid character');
     return value;
   };
   let i = 0;

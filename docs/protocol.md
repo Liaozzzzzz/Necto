@@ -14,18 +14,18 @@
 
 标识：
 
-| 标识 | 长度 | 定义 |
-| --- | --- | --- |
-| `device_id` | 16 字节 | `BLAKE3("necto/1/device" ‖ ed25519_pub)[0:16]` |
-| 设备视觉指纹 | 8 字节 | `BLAKE3(ed25519_pub)[0:8]`，仅展示/发现提示 |
-| `group_id` | 16 字节 | 随机生成；本地组与共享组都适用 |
-| `origin_id` / `transfer_id` | 16 字节 | 随机生成 |
-| `msg_id` | 16 字节 | UUIDv7，每个信封/组内 copy 独立 |
-| `content_id` | 32 字节 | `BLAKE3("necto/1/content" ‖ kind ‖ 0x00 ‖ payload)`；剪贴板内容原样参与哈希，不 trim/不归一化行尾 |
-| `cid` | 32 字节 | `BLAKE3("necto/1/cid" ‖ LE32(plain_len) ‖ encoded_chunk)` |
-| `chunk_id` | 32 字节 | `BLAKE3(ciphertext)`，CAS 地址 |
-| `blob_id` | 32 字节 | `BLAKE3(plaintext)`，完整文件明文哈希 |
-| `manifest_id` | 32 字节 | `BLAKE3(canonical_manifest_cbor)` |
+| 标识                        | 长度    | 定义                                                                                              |
+| --------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `device_id`                 | 16 字节 | `BLAKE3("necto/1/device" ‖ ed25519_pub)[0:16]`                                                    |
+| 设备视觉指纹                | 8 字节  | `BLAKE3(ed25519_pub)[0:8]`，仅展示/发现提示                                                       |
+| `group_id`                  | 16 字节 | 随机生成；本地组与共享组都适用                                                                    |
+| `origin_id` / `transfer_id` | 16 字节 | 随机生成                                                                                          |
+| `msg_id`                    | 16 字节 | UUIDv7，每个信封/组内 copy 独立                                                                   |
+| `content_id`                | 32 字节 | `BLAKE3("necto/1/content" ‖ kind ‖ 0x00 ‖ payload)`；剪贴板内容原样参与哈希，不 trim/不归一化行尾 |
+| `cid`                       | 32 字节 | `BLAKE3("necto/1/cid" ‖ LE32(plain_len) ‖ encoded_chunk)`                                         |
+| `chunk_id`                  | 32 字节 | `BLAKE3(ciphertext)`，CAS 地址                                                                    |
+| `blob_id`                   | 32 字节 | `BLAKE3(plaintext)`，完整文件明文哈希                                                             |
+| `manifest_id`               | 32 字节 | `BLAKE3(canonical_manifest_cbor)`                                                                 |
 
 注意：`FileOffer.content_id` 当前放的是整个文件明文的 BlobID，不是剪贴板的 `ContentID`；不要混用两套内容标识。
 
@@ -86,21 +86,21 @@ AEAD 的 AAD 是完整 13 字节帧头（含最终密文长度）再加一个方
 
 完整 CBOR 字段：
 
-| 字段 | 含义 |
-| --- | --- |
-| 1 | 版本 = 1 |
-| 2 | `group_id` |
-| 3 | `epoch` |
-| 4 | `sender`（设备 ID） |
-| 5 | `msg_id` |
-| 6 | `sent_at_ms` |
-| 7 | `ttl_ms` |
-| 8 | `recipients`（设备 ID 数组；空数组表示组内所有其他 active 成员） |
-| 9 | `body_type`（`protocol.MessageType`） |
-| 10 | nonce（24 字节） |
-| 11 | body（密文 + 16 字节 tag） |
-| 12 | 可选 `thread_id`，16 字节，仅队列分组提示 |
-| 13 | 可选 `backlog`，布尔 |
+| 字段 | 含义                                                             |
+| ---- | ---------------------------------------------------------------- |
+| 1    | 版本 = 1                                                         |
+| 2    | `group_id`                                                       |
+| 3    | `epoch`                                                          |
+| 4    | `sender`（设备 ID）                                              |
+| 5    | `msg_id`                                                         |
+| 6    | `sent_at_ms`                                                     |
+| 7    | `ttl_ms`                                                         |
+| 8    | `recipients`（设备 ID 数组；空数组表示组内所有其他 active 成员） |
+| 9    | `body_type`（`protocol.MessageType`）                            |
+| 10   | nonce（24 字节）                                                 |
+| 11   | body（密文 + 16 字节 tag）                                       |
+| 12   | 可选 `thread_id`，16 字节，仅队列分组提示                        |
+| 13   | 可选 `backlog`，布尔                                             |
 
 - `AAD_bytes = canonical_cbor({1..9})`。
 - `body` 解密后是 `{1:sig, 2:msg}`；`msg` 是 body 类型的规范 CBOR。
@@ -113,35 +113,35 @@ AEAD 的 AAD 是完整 13 字节帧头（含最终密文长度）再加一个方
 
 `core/protocol` 的 `MessageType` 完整集合如下。`Known()` 决定协议是否接受；已退休类型保留常量用于诊断。
 
-| 编号 | 名称 | 当前用途 / 备注 |
-| --- | --- | --- |
-| 0001–0004 | Hello / HelloAck / Auth / AuthOk | 仅 `MessageType` 常量保留；握手实际用独立的 `HandshakeMsg.kind=1..4` 和 `TypeHandshake` 帧 |
-| 0005–0008 | PairHello / PairAccept / PairConfirm / PairReject | 共享组与局域网配对 |
-| 0009 | Bye | 控制面关闭 |
-| 000A / 000B | PairRequest / PairOffer | 局域网发现后请求公开一次性邀请；不替代 SAS 配对 |
-| 0010 | ClipPut | 剪贴板内容信封 |
-| 0011 | ClipAck | 接收端逐项应用结果，回给发起设备 |
-| 0012 / 0013 | ClipFetch / ClipFetchResult | 未实现业务调用方 |
-| 0014 | ChunkFetch | 拉取文件块（控制消息） |
-| 001A / 001B | EnvelopeAck / EnvelopeReject | 服务器队列接收/拒绝 |
-| 0020 / 0021 | FileOffer / FileAccept | 文件投递 |
-| 0022 | FileChunk | 保留名；实际块走 `BLOB_CHUNK`/`ChunkFrame` |
-| 0023 / 0024 | FileDone / FileCancel | 文件完成 / 取消 |
-| 0030 | DevList | 成员/在线列表 |
-| 0031 / 0032 | Ping / Pong | 直连/控制面保活 |
-| 0033 | Presence | 未实现业务调用方 |
-| 0034 | DeliveredAck | 队列收件人已取件，不表示已应用 |
-| 0040 | Error | 控制面错误 |
-| 0050 | KeyGrant | 常量保留；实际 KeyGrant 是 `SEALED kind=3`，不是 Control |
-| 0051 / 0052 | KeyRotate / Revoke | 轮换/撤销；本地组退出也使用经组密钥加密的 Revoke 信封 |
-| 0053 | KeyAck | 收到并安装 KeyGrant 后的确认 |
-| 0054 / 0055 | MemberAdmit / MemberProfile | 服务器成员准入 / 成员自报资料 |
-| 0060 / 0061 | ClipPin / ClipDelete | 多组协议退休，`Known()` 拒绝 |
-| 0062 | ItemState | item 级 pin/unpin/delete（read 预留） |
-| 0070 / 0071 | ManifestExch / SyncConflict | 未实现业务调用方 |
-| 0080 / 0081 | NotifyPut / NotifyReply | 通知镜像 |
-| 0090 | FolderDelete | 文件夹删除墓碑 |
-| 00A0 | PeerPolicy | 每设备内容权限掩码 |
+| 编号        | 名称                                              | 当前用途 / 备注                                                                            |
+| ----------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 0001–0004   | Hello / HelloAck / Auth / AuthOk                  | 仅 `MessageType` 常量保留；握手实际用独立的 `HandshakeMsg.kind=1..4` 和 `TypeHandshake` 帧 |
+| 0005–0008   | PairHello / PairAccept / PairConfirm / PairReject | 共享组与局域网配对                                                                         |
+| 0009        | Bye                                               | 控制面关闭                                                                                 |
+| 000A / 000B | PairRequest / PairOffer                           | 局域网发现后请求公开一次性邀请；不替代 SAS 配对                                            |
+| 0010        | ClipPut                                           | 剪贴板内容信封                                                                             |
+| 0011        | ClipAck                                           | 接收端逐项应用结果，回给发起设备                                                           |
+| 0012 / 0013 | ClipFetch / ClipFetchResult                       | 未实现业务调用方                                                                           |
+| 0014        | ChunkFetch                                        | 拉取文件块（控制消息）                                                                     |
+| 001A / 001B | EnvelopeAck / EnvelopeReject                      | 服务器队列接收/拒绝                                                                        |
+| 0020 / 0021 | FileOffer / FileAccept                            | 文件投递                                                                                   |
+| 0022        | FileChunk                                         | 保留名；实际块走 `BLOB_CHUNK`/`ChunkFrame`                                                 |
+| 0023 / 0024 | FileDone / FileCancel                             | 文件完成 / 取消                                                                            |
+| 0030        | DevList                                           | 成员/在线列表                                                                              |
+| 0031 / 0032 | Ping / Pong                                       | 直连/控制面保活                                                                            |
+| 0033        | Presence                                          | 未实现业务调用方                                                                           |
+| 0034        | DeliveredAck                                      | 队列收件人已取件，不表示已应用                                                             |
+| 0040        | Error                                             | 控制面错误                                                                                 |
+| 0050        | KeyGrant                                          | 常量保留；实际 KeyGrant 是 `SEALED kind=3`，不是 Control                                   |
+| 0051 / 0052 | KeyRotate / Revoke                                | 轮换/撤销；本地组退出也使用经组密钥加密的 Revoke 信封                                      |
+| 0053        | KeyAck                                            | 收到并安装 KeyGrant 后的确认                                                               |
+| 0054 / 0055 | MemberAdmit / MemberProfile                       | 服务器成员准入 / 成员自报资料                                                              |
+| 0060 / 0061 | ClipPin / ClipDelete                              | 多组协议退休，`Known()` 拒绝                                                               |
+| 0062        | ItemState                                         | item 级 pin/unpin/delete（read 预留）                                                      |
+| 0070 / 0071 | ManifestExch / SyncConflict                       | 未实现业务调用方                                                                           |
+| 0080 / 0081 | NotifyPut / NotifyReply                           | 通知镜像                                                                                   |
+| 0090        | FolderDelete                                      | 文件夹删除墓碑                                                                             |
+| 00A0        | PeerPolicy                                        | 每设备内容权限掩码                                                                         |
 
 信封体内承载的业务包括 `ClipPut/ClipAck`、`FileOffer/FileAccept/FileDone/FileCancel`、`ItemState`、`NotifyPut/NotifyReply`、`FolderDelete`、`PeerPolicy` 等；`Pair*`、`DevList`、`KeyRotate`、`KeyAck`、`MemberAdmit/MemberProfile`、`EnvelopeAck/Reject`、`ChunkFetch`、`Ping/Pong`、`DeliveredAck` 等作为控制消息交换。`Revoke` 在共享组撤销时是控制消息，在本地组退出时是旧组密钥加密的信封（§10）。具体处理以各服务的 dispatch 为准，本文不把未接线的消息当作可用能力。
 

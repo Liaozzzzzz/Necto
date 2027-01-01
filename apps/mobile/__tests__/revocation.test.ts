@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {RemoteHandshakeError} from '@necto/core-ts';
-import {MobileRuntime} from '@/services/runtime';
+import { RemoteHandshakeError } from '@necto/core-ts';
+import { MobileRuntime } from '@/services/runtime';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -16,12 +16,16 @@ test('a revoked handshake returns the runtime to the unpaired state with a notic
     openTransport: () => Promise<never>;
     connect: () => Promise<void>;
   };
-  internals.identity = {deviceId: new Uint8Array(16)};
-  internals.binding = {url: 'ws://nas:8080/ws/v1'};
-  internals.state = {nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: []};
+  internals.identity = { deviceId: new Uint8Array(16) };
+  internals.binding = { url: 'ws://nas:8080/ws/v1' };
+  internals.state = { nextSeq: 1, keys: [], seenMessageIds: [], seenEventIds: [], peers: [] };
   const localEntry = {
-    id: 'local-1', direction: 'local', kind: 'text', clipKind: 'text',
-    text: '本机历史', atMs: Date.now(),
+    id: 'local-1',
+    direction: 'local',
+    kind: 'text',
+    clipKind: 'text',
+    text: '本机历史',
+    atMs: Date.now(),
   };
   internals.history = [localEntry];
   internals.openTransport = async () => {

@@ -1,12 +1,12 @@
-import { t } from "@/i18n";
-import { useId, type ReactNode } from "react";
-import type { ToastTone } from "@/lib/types";
-import { cn } from "@/lib/cn";
-import { Icon, type IconName } from "@/components/icon";
-import { Modal } from "@/components/modal";
-import { Button } from "@/components/button";
+import { t } from '@/i18n';
+import { useId, type ReactNode } from 'react';
+import type { ToastTone } from '@/lib/types';
+import { cn } from '@/lib/cn';
+import { Icon, type IconName } from '@/components/icon';
+import { Modal } from '@/components/modal';
+import { Button } from '@/components/button';
 
-import { useTranslation } from "react-i18next";
+import { useTranslation } from 'react-i18next';
 
 interface AlertModalProps {
   open: boolean;
@@ -25,22 +25,22 @@ interface AlertModalProps {
 
 const toneStyles: Record<ToastTone, { label: string; icon: IconName; badge: string; eyebrow: string }> = {
   info: {
-    label: "components:message-dialog.notice-notice",
-    icon: "shield",
-    badge: "bg-pine-100 text-pine-700",
-    eyebrow: "text-muted",
+    label: 'components:message-dialog.notice-notice',
+    icon: 'shield',
+    badge: 'bg-pine-100 text-pine-700',
+    eyebrow: 'text-muted',
   },
   success: {
-    label: "components:message-dialog.done-done",
-    icon: "check",
-    badge: "bg-moss-soft text-moss",
-    eyebrow: "text-moss",
+    label: 'components:message-dialog.done-done',
+    icon: 'check',
+    badge: 'bg-moss-soft text-moss',
+    eyebrow: 'text-moss',
   },
   danger: {
-    label: "components:message-dialog.notice-attention",
-    icon: "alert",
-    badge: "bg-danger-soft text-danger",
-    eyebrow: "text-danger",
+    label: 'components:message-dialog.notice-attention',
+    icon: 'alert',
+    badge: 'bg-danger-soft text-danger',
+    eyebrow: 'text-danger',
   },
 };
 
@@ -48,9 +48,9 @@ export function AlertModal({
   open,
   title,
   description,
-  tone = "info",
-  confirmLabel = t("components:message-dialog.confirm"),
-  cancelLabel = t("common:cancel"),
+  tone = 'info',
+  confirmLabel = t('components:message-dialog.confirm'),
+  cancelLabel = t('common:cancel'),
   onCancel,
   busy = false,
   dismissible = true,
@@ -61,7 +61,7 @@ export function AlertModal({
   const titleId = useId();
   const descriptionId = useId();
   const styles = toneStyles[tone];
-  const hasDescription = description !== undefined && description !== null && description !== "";
+  const hasDescription = description !== undefined && description !== null && description !== '';
 
   return (
     <Modal
@@ -72,11 +72,11 @@ export function AlertModal({
       onDismiss={onCancel ?? onConfirm}
     >
       <div className="flex items-start gap-3.5">
-        <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl", styles.badge)}>
+        <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', styles.badge)}>
           <Icon name={styles.icon} size={19} />
         </span>
         <div className="min-w-0">
-          <p className={cn("mb-2 text-caption font-semibold uppercase tracking-[0.16em]", styles.eyebrow)}>
+          <p className={cn('mb-2 text-caption font-semibold uppercase tracking-[0.16em]', styles.eyebrow)}>
             {t(styles.label)}
           </p>
           <h2 id={titleId} className="font-display text-heading font-semibold tracking-[-0.025em] text-ink">
@@ -97,7 +97,7 @@ export function AlertModal({
           </Button>
         )}
         <Button variant="primary" loading={busy} onClick={onConfirm}>
-          {busy ? t("common:processing") : confirmLabel}
+          {busy ? t('common:processing') : confirmLabel}
         </Button>
       </div>
     </Modal>

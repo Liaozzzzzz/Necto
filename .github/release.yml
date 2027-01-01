@@ -21,4 +21,4 @@ changelog:
         - dependencies
     - title: 其他变更
       labels:
-        - "*"
+        - '*'

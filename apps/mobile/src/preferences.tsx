@@ -8,8 +8,8 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import {setActiveTheme, type ThemeName} from '@/constants/theme';
-import {setActiveLocale, type Locale} from '@/i18n';
+import { setActiveTheme, type ThemeName } from '@/constants/theme';
+import { setActiveLocale, type Locale } from '@/i18n';
 import {
   DEFAULT_PREFERENCES,
   loadAppPreferences,
@@ -32,16 +32,10 @@ const fallbackContext: PreferencesContextValue = {
   setLocale: () => undefined,
 };
 
-const AppPreferencesContext =
-  createContext<PreferencesContextValue>(fallbackContext);
+const AppPreferencesContext = createContext<PreferencesContextValue>(fallbackContext);
 
-export function AppPreferencesProvider({
-  children,
-  initial,
-}: PropsWithChildren<{initial?: AppPreferences}>) {
-  const [preferences, setPreferences] = useState<AppPreferences>(
-    () => initial ?? DEFAULT_PREFERENCES,
-  );
+export function AppPreferencesProvider({ children, initial }: PropsWithChildren<{ initial?: AppPreferences }>) {
+  const [preferences, setPreferences] = useState<AppPreferences>(() => initial ?? DEFAULT_PREFERENCES);
   const [hydrated, setHydrated] = useState(Boolean(initial));
 
   useEffect(() => {
@@ -50,7 +44,7 @@ export function AppPreferencesProvider({
     }
     let cancelled = false;
     void loadAppPreferences()
-      .then(stored => {
+      .then((stored) => {
         if (cancelled) {
           return;
         }
@@ -84,26 +78,18 @@ export function AppPreferencesProvider({
   }, [preferences, hydrated]);
 
   const setTheme = useCallback((theme: ThemeName) => {
-    setPreferences(current =>
-      current.theme === theme ? current : {...current, theme},
-    );
+    setPreferences((current) => (current.theme === theme ? current : { ...current, theme }));
   }, []);
   const setLocale = useCallback((locale: Locale) => {
-    setPreferences(current =>
-      current.locale === locale ? current : {...current, locale},
-    );
+    setPreferences((current) => (current.locale === locale ? current : { ...current, locale }));
   }, []);
 
   const value = useMemo(
-    () => ({preferences, hydrated, setTheme, setLocale}),
+    () => ({ preferences, hydrated, setTheme, setLocale }),
     [preferences, hydrated, setTheme, setLocale],
   );
 
-  return (
-    <AppPreferencesContext.Provider value={value}>
-      {children}
-    </AppPreferencesContext.Provider>
-  );
+  return <AppPreferencesContext.Provider value={value}>{children}</AppPreferencesContext.Provider>;
 }
 
 export function useAppPreferences(): PreferencesContextValue {

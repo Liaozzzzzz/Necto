@@ -1,6 +1,6 @@
-import {Platform, Share} from 'react-native';
-import {nectoNative} from '@/services/native';
-import {t} from '@/i18n';
+import { Platform, Share } from 'react-native';
+import { nectoNative } from '@/services/native';
+import { t } from '@/i18n';
 
 /**
  * Opens the platform share sheet for a file saved in local history. Android
@@ -10,9 +10,7 @@ import {t} from '@/i18n';
 export async function shareLocalFile(path: string): Promise<void> {
   const target = path.trim();
   if (!target) {
-    throw new Error(
-      t('pages-history:components.content-row.index.file-not-available-for-sharing'),
-    );
+    throw new Error(t('pages-history:components.content-row.index.file-not-available-for-sharing'));
   }
 
   if (nectoNative?.shareFile) {
@@ -28,7 +26,5 @@ export async function shareLocalFile(path: string): Promise<void> {
     return;
   }
 
-  throw new Error(
-    t('common:this-feature-isnt-available-yet-update-necto'),
-  );
+  throw new Error(t('common:this-feature-isnt-available-yet-update-necto'));
 }

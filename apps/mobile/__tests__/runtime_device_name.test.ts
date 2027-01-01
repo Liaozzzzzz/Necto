@@ -14,8 +14,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   getDeviceModel: jest.Mock;
@@ -37,10 +37,7 @@ test('generates a new device name from the model instead of the OS name', async 
 });
 
 test('migrates legacy Android-prefixed generated names and persists the result', async () => {
-  await AsyncStorage.setItem(
-    SETTINGS_KEY,
-    JSON.stringify({deviceName: 'Android · vivo V2509A', paused: false}),
-  );
+  await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ deviceName: 'Android · vivo V2509A', paused: false }));
   const runtime = new MobileRuntime();
   await runtime.init();
 
@@ -50,10 +47,7 @@ test('migrates legacy Android-prefixed generated names and persists the result',
 });
 
 test('does not overwrite a custom device name', async () => {
-  await AsyncStorage.setItem(
-    SETTINGS_KEY,
-    JSON.stringify({deviceName: '我的手机', paused: false}),
-  );
+  await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ deviceName: '我的手机', paused: false }));
   const runtime = new MobileRuntime();
   await runtime.init();
 

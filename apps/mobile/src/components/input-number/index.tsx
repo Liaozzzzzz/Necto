@@ -1,13 +1,7 @@
-import React, {useEffect, useState} from 'react';
-import {
-  Pressable,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import {C} from '@/constants/theme';
-import {Icon} from '../icons';
+import React, { useEffect, useState } from 'react';
+import { Pressable, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
+import { Icon } from '../icons';
 import styles from './styles';
 
 import '@/i18n';
@@ -60,10 +54,7 @@ export function InputNumber({
   }, [value]);
 
   function inRange(candidate: number) {
-    return (
-      (min === undefined || candidate >= min) &&
-      (max === undefined || candidate <= max)
-    );
+    return (min === undefined || candidate >= min) && (max === undefined || candidate <= max);
   }
 
   function apply(next: number) {
@@ -115,24 +106,18 @@ export function InputNumber({
         invalid && styles.fieldInvalid,
         disabled && styles.disabled,
         style,
-      ]}>
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('components:input-number.index.decrease', {0: label})}
-        accessibilityState={{disabled: disabled || atMin}}
+        accessibilityLabel={t('components:input-number.index.decrease', { 0: label })}
+        accessibilityState={{ disabled: disabled || atMin }}
         disabled={disabled || atMin}
         onPress={() => stepBy(-1)}
         hitSlop={4}
-        style={({pressed}) => [
-          styles.step,
-          pressed && !disabled && !atMin && styles.stepPressed,
-        ]}>
-        <Icon
-          name="minus"
-          size={16}
-          color={C.muted}
-          style={atMin && styles.stepIconDisabled}
-        />
+        style={({ pressed }) => [styles.step, pressed && !disabled && !atMin && styles.stepPressed]}
+      >
+        <Icon name="minus" size={16} color={C.muted} style={atMin && styles.stepIconDisabled} />
       </Pressable>
       <TextInput
         accessibilityLabel={label}
@@ -151,21 +136,14 @@ export function InputNumber({
       />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t('components:input-number.index.increase', {0: label})}
-        accessibilityState={{disabled: disabled || atMax}}
+        accessibilityLabel={t('components:input-number.index.increase', { 0: label })}
+        accessibilityState={{ disabled: disabled || atMax }}
         disabled={disabled || atMax}
         onPress={() => stepBy(1)}
         hitSlop={4}
-        style={({pressed}) => [
-          styles.step,
-          pressed && !disabled && !atMax && styles.stepPressed,
-        ]}>
-        <Icon
-          name="plus"
-          size={16}
-          color={C.muted}
-          style={atMax && styles.stepIconDisabled}
-        />
+        style={({ pressed }) => [styles.step, pressed && !disabled && !atMax && styles.stepPressed]}
+      >
+        <Icon name="plus" size={16} color={C.muted} style={atMax && styles.stepIconDisabled} />
       </Pressable>
     </View>
   );

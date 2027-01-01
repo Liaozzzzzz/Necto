@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { desktop, errorText } from "@/lib/bridge";
-import { shortDeviceId } from "@/lib/format";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { desktop, errorText } from '@/lib/bridge';
+import { shortDeviceId } from '@/lib/format';
 import type {
   DesktopDevice,
   DesktopInvitation,
@@ -8,20 +8,20 @@ import type {
   DesktopPairingPending,
   DesktopStatus,
   ToastTone,
-} from "@/lib/types";
-import { PageHeader } from "@/components/page-header";
-import { Icon } from "@/components/icon";
-import { cn } from "@/lib/cn";
-import { CONTENT_MASK_ALL } from "@/lib/content";
-import { deviceHasServerAccess } from "@/lib/deviceAccess";
-import { LocalDeviceCard } from "@/pages/devices/components/local-device-card";
-import { PairDialogs } from "@/pages/devices/components/pair-dialogs";
-import { PeerList } from "@/pages/devices/components/peer-list";
-import { ServerPanel } from "@/pages/devices/components/server-panel";
-import { pairingSasKey, type PendingSecurityAction } from "@/pages/devices/utils/deviceMeta";
+} from '@/lib/types';
+import { PageHeader } from '@/components/page-header';
+import { Icon } from '@/components/icon';
+import { cn } from '@/lib/cn';
+import { CONTENT_MASK_ALL } from '@/lib/content';
+import { deviceHasServerAccess } from '@/lib/deviceAccess';
+import { LocalDeviceCard } from '@/pages/devices/components/local-device-card';
+import { PairDialogs } from '@/pages/devices/components/pair-dialogs';
+import { PeerList } from '@/pages/devices/components/peer-list';
+import { ServerPanel } from '@/pages/devices/components/server-panel';
+import { pairingSasKey, type PendingSecurityAction } from '@/pages/devices/utils/deviceMeta';
 
-import "@/i18n";
-import { useTranslation } from "react-i18next";
+import '@/i18n';
+import { useTranslation } from 'react-i18next';
 
 interface DevicesPageProps {
   status: DesktopStatus;
@@ -29,22 +29,18 @@ interface DevicesPageProps {
   onToast: (message: string, tone?: ToastTone) => void;
 }
 
-export function DevicesPage({
-  status,
-  onRefreshStatus,
-  onToast,
-}: DevicesPageProps) {
+export function DevicesPage({ status, onRefreshStatus, onToast }: DevicesPageProps) {
   const { t } = useTranslation();
   const [devices, setDevices] = useState<DesktopDevice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uri, setUri] = useState("");
+  const [uri, setUri] = useState('');
   const [joining, setJoining] = useState(false);
   const [joinSas, setJoinSas] = useState<string | null>(null);
   const [joinInviterName, setJoinInviterName] = useState<string | null>(null);
   const [joinViaInvitation, setJoinViaInvitation] = useState(false);
   const [joinConfirmBusy, setJoinConfirmBusy] = useState(false);
   const [invite, setInvite] = useState<DesktopInvitation | null>(null);
-  const [inviteScope, setInviteScope] = useState<"server" | "local" | null>(null);
+  const [inviteScope, setInviteScope] = useState<'server' | 'local' | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [localInviteBusy, setLocalInviteBusy] = useState(false);
   const [localQrOpen, setLocalQrOpen] = useState(false);
@@ -58,7 +54,7 @@ export function DevicesPage({
   const [securityBusy, setSecurityBusy] = useState(false);
   const [hideOffline, setHideOffline] = useState(() => {
     try {
-      return window.localStorage.getItem("necto.hideOffline") === "1";
+      return window.localStorage.getItem('necto.hideOffline') === '1';
     } catch {
       return false;
     }
@@ -66,15 +62,15 @@ export function DevicesPage({
   const [lanProbing, setLanProbing] = useState<string | null>(null);
   const [lanScanning, setLanScanning] = useState(false);
   const [permissionDeviceID, setPermissionDeviceID] = useState<string | null>(null);
-  const [permissionBusyKey, setPermissionBusyKey] = useState("");
-  const [activeTab, setActiveTab] = useState<"devices" | "network">("devices");
+  const [permissionBusyKey, setPermissionBusyKey] = useState('');
+  const [activeTab, setActiveTab] = useState<'devices' | 'network'>('devices');
   const baselineCount = useRef(0);
   const pendingSeen = useRef(false);
   const emptyPendingPolls = useRef(0);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem("necto.hideOffline", hideOffline ? "1" : "0");
+      window.localStorage.setItem('necto.hideOffline', hideOffline ? '1' : '0');
     } catch {
       // A private WebView may refuse localStorage; the view filter still works
       // for this run, it just will not be remembered.
@@ -86,7 +82,7 @@ export function DevicesPage({
       const next = await desktop.getDevices();
       setDevices(next);
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setLoading(false);
     }
@@ -122,11 +118,15 @@ export function DevicesPage({
       await desktop.answerPairRequest(request.device_id, accept);
       setPairRequests((current) => current.filter((item) => item.device_id !== request.device_id));
       onToast(
-        accept ? t("pages-devices-page:allowed-the-pairing-request-from", {0: request.name || shortDeviceId(request.device_id)}) : t("pages-devices-page:pairing-request-declined"),
-        accept ? "success" : "info",
+        accept
+          ? t('pages-devices-page:allowed-the-pairing-request-from', {
+              0: request.name || shortDeviceId(request.device_id),
+            })
+          : t('pages-devices-page:pairing-request-declined'),
+        accept ? 'success' : 'info',
       );
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setPairRequestBusy(false);
     }
@@ -142,23 +142,26 @@ export function DevicesPage({
     });
   }, []);
 
-  const probeLan = useCallback(async (device: DesktopDevice) => {
-    if (!device.lan_address) return;
-    setLanProbing(device.device_id);
-    try {
-      const reachable = await desktop.probeLanPeer(device.device_id);
-      onToast(
-        reachable
-          ? t("pages-devices-page:lan-direct-connection-succeeded", {0: device.name || t("common:unnamed-device")})
-          : t("pages-devices-page:lan-direct-check-failed", {0: device.name || t("common:unnamed-device")}),
-        reachable ? "success" : "danger",
-      );
-    } catch (caught) {
-      onToast(t("pages-devices-page:lan-direct-connection-failed", {0: errorText(caught)}), "danger");
-    } finally {
-      setLanProbing(null);
-    }
-  }, [onToast]);
+  const probeLan = useCallback(
+    async (device: DesktopDevice) => {
+      if (!device.lan_address) return;
+      setLanProbing(device.device_id);
+      try {
+        const reachable = await desktop.probeLanPeer(device.device_id);
+        onToast(
+          reachable
+            ? t('pages-devices-page:lan-direct-connection-succeeded', { 0: device.name || t('common:unnamed-device') })
+            : t('pages-devices-page:lan-direct-check-failed', { 0: device.name || t('common:unnamed-device') }),
+          reachable ? 'success' : 'danger',
+        );
+      } catch (caught) {
+        onToast(t('pages-devices-page:lan-direct-connection-failed', { 0: errorText(caught) }), 'danger');
+      } finally {
+        setLanProbing(null);
+      }
+    },
+    [onToast, t],
+  );
 
   async function rescanLan() {
     if (lanScanning) return;
@@ -168,7 +171,7 @@ export function DevicesPage({
       await loadDevices();
       await onRefreshStatus();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setLanScanning(false);
     }
@@ -195,10 +198,7 @@ export function DevicesPage({
             setPending(await desktop.pendingPairings());
             return;
           }
-          const [nextDevices, nextPending] = await Promise.all([
-            desktop.getDevices(),
-            desktop.pendingPairings(),
-          ]);
+          const [nextDevices, nextPending] = await Promise.all([desktop.getDevices(), desktop.pendingPairings()]);
           setDevices(nextDevices);
           if (nextDevices.length > baselineCount.current) {
             pendingSeen.current = false;
@@ -207,7 +207,10 @@ export function DevicesPage({
             setInviteScope(null);
             setLocalQrOpen(false);
             setPending([]);
-            onToast(t("pages-devices-page:the-new-device-has-joined-and-is-now-paired-you-can-send-it-clip"), "success");
+            onToast(
+              t('pages-devices-page:the-new-device-has-joined-and-is-now-paired-you-can-send-it-clip'),
+              'success',
+            );
             await onRefreshStatus();
           } else if (pendingSeen.current && nextPending.length === 0) {
             emptyPendingPolls.current += 1;
@@ -221,7 +224,10 @@ export function DevicesPage({
               setInviteScope(null);
               setLocalQrOpen(false);
               setPending([]);
-              onToast(t("pages-devices-page:the-new-device-declined-to-join-so-this-pairing-code-is-no-longe"), "danger");
+              onToast(
+                t('pages-devices-page:the-new-device-declined-to-join-so-this-pairing-code-is-no-longe'),
+                'danger',
+              );
             } else {
               setPending(nextPending);
             }
@@ -239,7 +245,7 @@ export function DevicesPage({
       window.clearInterval(ticker);
       window.clearInterval(poller);
     };
-  }, [invite, onRefreshStatus, onToast]);
+  }, [invite, onRefreshStatus, onToast, t]);
 
   useEffect(() => {
     setAcknowledgedSas((current) => {
@@ -262,12 +268,12 @@ export function DevicesPage({
     setJoinViaInvitation(false);
     try {
       await desktop.joinHub(candidate);
-      setUri("");
-      onToast(t("pages-devices-page:joined-the-server-device-network-starting-sync"), "success");
+      setUri('');
+      onToast(t('pages-devices-page:joined-the-server-device-network-starting-sync'), 'success');
       await onRefreshStatus();
       await loadDevices();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setJoining(false);
       setJoinSas(null);
@@ -276,16 +282,16 @@ export function DevicesPage({
     }
   }
 
-  async function handlePairLAN(lan: DesktopStatus["lan_devices"][number]) {
+  async function handlePairLAN(lan: DesktopStatus['lan_devices'][number]) {
     if (pairingLAN) return;
     setPairingLAN(lan.device_id);
     setJoinViaInvitation(true);
     try {
       await desktop.pairLanDiscovered(lan.device_id);
       await onRefreshStatus();
-      onToast(t("pages-devices-page:lan-pairing-started-verify-the-6-digit-code-in-the-prompt"), "success");
+      onToast(t('pages-devices-page:lan-pairing-started-verify-the-6-digit-code-in-the-prompt'), 'success');
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setPairingLAN(null);
       setJoinViaInvitation(false);
@@ -299,7 +305,7 @@ export function DevicesPage({
     try {
       await desktop.answerPairingConfirmation(accept);
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setJoinConfirmBusy(false);
     }
@@ -310,9 +316,9 @@ export function DevicesPage({
     setInviteBusy(true);
     try {
       const next = await desktop.createPairingInvitation();
-      adoptInvitation(next, "server");
+      adoptInvitation(next, 'server');
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       setInviteBusy(false);
     }
@@ -323,9 +329,9 @@ export function DevicesPage({
     setLocalInviteBusy(true);
     try {
       const next = await desktop.createLocalPairingInvitation();
-      adoptInvitation(next, "local");
+      adoptInvitation(next, 'local');
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
       setLocalQrOpen(false);
     } finally {
       setLocalInviteBusy(false);
@@ -335,11 +341,11 @@ export function DevicesPage({
   async function openLocalQr() {
     setLocalQrOpen(true);
     setNow(Date.now());
-    if (invite && inviteScope === "local" && invite.expires_at_ms > Date.now()) return;
+    if (invite && inviteScope === 'local' && invite.expires_at_ms > Date.now()) return;
     await handleLocalInvite();
   }
 
-  function adoptInvitation(next: DesktopInvitation, scope: "server" | "local") {
+  function adoptInvitation(next: DesktopInvitation, scope: 'server' | 'local') {
     baselineCount.current = devices.length;
     pendingSeen.current = false;
     emptyPendingPolls.current = 0;
@@ -354,18 +360,21 @@ export function DevicesPage({
     if (!invite) return;
     try {
       await navigator.clipboard.writeText(invite.uri);
-      onToast(t("pages-devices-page:pairing-code-copied-open-nectos-pairing-screen-on-the-other-devi"), "success");
+      onToast(t('pages-devices-page:pairing-code-copied-open-nectos-pairing-screen-on-the-other-devi'), 'success');
     } catch {
-      onToast(t("pages-devices-page:couldnt-access-the-clipboard-try-again-or-generate-a-new-pairing"), "info");
+      onToast(t('pages-devices-page:couldnt-access-the-clipboard-try-again-or-generate-a-new-pairing'), 'info');
     }
   }
 
   async function unpairLocal(device: DesktopDevice) {
     try {
       await desktop.unpairLocalDevice(device.device_id);
-      onToast(t("pages-devices-page:ended-lan-pairing-with", {0: device.name || t("common:unnamed-device")}), "success");
+      onToast(
+        t('pages-devices-page:ended-lan-pairing-with', { 0: device.name || t('common:unnamed-device') }),
+        'success',
+      );
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
       await loadDevices();
       await onRefreshStatus();
@@ -376,26 +385,35 @@ export function DevicesPage({
     if (!securityAction || securityBusy) return;
     setSecurityBusy(true);
     try {
-      if (securityAction.kind === "rotate") {
+      if (securityAction.kind === 'rotate') {
         const epoch = await desktop.rotateKey();
-        onToast(t("pages-devices-page:the-security-key-was-updated-to-version-and-sent-to-all-devices", {0: epoch}), "success");
-      } else if (securityAction.kind === "leaveShared") {
+        onToast(
+          t('pages-devices-page:the-security-key-was-updated-to-version-and-sent-to-all-devices', { 0: epoch }),
+          'success',
+        );
+      } else if (securityAction.kind === 'leaveShared') {
         const epoch = await desktop.leaveSharedGroup();
-        onToast(t("pages-devices-page:left-the-server-device-network-security-key-updated-to-version", {0: epoch}), "success");
+        onToast(
+          t('pages-devices-page:left-the-server-device-network-security-key-updated-to-version', { 0: epoch }),
+          'success',
+        );
       } else {
-        const name = securityAction.device.name || t("common:unnamed-device");
-        const legacyMock = securityAction.device.via_server === undefined &&
-          securityAction.device.via_lan === undefined;
+        const name = securityAction.device.name || t('common:unnamed-device');
+        const legacyMock =
+          securityAction.device.via_server === undefined && securityAction.device.via_lan === undefined;
         const epoch = legacyMock
           ? await desktop.revokeDevice(securityAction.device.device_id)
           : await desktop.removeServerAccess(securityAction.device.device_id);
-        onToast(legacyMock
-          ? t("pages-devices-page:removed-security-key-updated-to-version", {0: name, 1: epoch})
-          : t("pages-devices-page:removed-server-access-for-security-key-updated-to-version", {0: name, 1: epoch}), "success");
+        onToast(
+          legacyMock
+            ? t('pages-devices-page:removed-security-key-updated-to-version', { 0: name, 1: epoch })
+            : t('pages-devices-page:removed-server-access-for-security-key-updated-to-version', { 0: name, 1: epoch }),
+          'success',
+        );
       }
       setSecurityAction(null);
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
       setSecurityAction(null);
     } finally {
       setSecurityBusy(false);
@@ -404,41 +422,41 @@ export function DevicesPage({
     }
   }
 
-  async function togglePermission(device: DesktopDevice, type: number, direction: "send" | "recv") {
+  async function togglePermission(device: DesktopDevice, type: number, direction: 'send' | 'recv') {
     const key = `${device.device_id}:${type}:${direction}`;
     if (permissionBusyKey) return;
     const bit = 1 << type;
     const sendMask = device.send_mask ?? CONTENT_MASK_ALL;
     const recvMask = device.receive_mask ?? CONTENT_MASK_ALL;
-    const nextSend = direction === "send" ? sendMask ^ bit : sendMask;
-    const nextRecv = direction === "recv" ? recvMask ^ bit : recvMask;
+    const nextSend = direction === 'send' ? sendMask ^ bit : sendMask;
+    const nextRecv = direction === 'recv' ? recvMask ^ bit : recvMask;
     setPermissionBusyKey(key);
     try {
       await desktop.setPeerPermissions(device.device_id, nextSend, nextRecv);
       await loadDevices();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
-      setPermissionBusyKey("");
+      setPermissionBusyKey('');
     }
   }
 
-  async function toggleDirection(device: DesktopDevice, direction: "send" | "recv") {
+  async function toggleDirection(device: DesktopDevice, direction: 'send' | 'recv') {
     const key = `${device.device_id}:direction:${direction}`;
     if (permissionBusyKey) return;
     const sendMask = device.send_mask ?? CONTENT_MASK_ALL;
     const recvMask = device.receive_mask ?? CONTENT_MASK_ALL;
-    const nextSend = direction === "send" ? (sendMask === 0 ? CONTENT_MASK_ALL : 0) : sendMask;
-    const nextRecv = direction === "recv" ? (recvMask === 0 ? CONTENT_MASK_ALL : 0) : recvMask;
+    const nextSend = direction === 'send' ? (sendMask === 0 ? CONTENT_MASK_ALL : 0) : sendMask;
+    const nextRecv = direction === 'recv' ? (recvMask === 0 ? CONTENT_MASK_ALL : 0) : recvMask;
     setPermissionBusyKey(key);
     try {
       // A master toggle is an all-or-nothing category change.
       await desktop.setPeerPermissions(device.device_id, nextSend, nextRecv);
       await loadDevices();
     } catch (caught) {
-      onToast(errorText(caught), "danger");
+      onToast(errorText(caught), 'danger');
     } finally {
-      setPermissionBusyKey("");
+      setPermissionBusyKey('');
     }
   }
 
@@ -448,28 +466,27 @@ export function DevicesPage({
   const local = devices.find((device) => device.local);
   const serverPeerCount = devices.filter((device) => !device.local && deviceHasServerAccess(device)).length;
   const localOnly = Boolean(status.local_only);
-  const serverOnline = status.server_access_state !== undefined
-    ? status.server_access_state === "online"
-    : status.online;
+  const serverOnline =
+    status.server_access_state !== undefined ? status.server_access_state === 'online' : status.online;
   const hasSharedGroup = status.server_access_state
-    ? ["online", "offline", "connecting", "paused"].includes(status.server_access_state)
+    ? ['online', 'offline', 'connecting', 'paused'].includes(status.server_access_state)
     : status.paired && !localOnly;
   const serverStateLabel = serverOnline
-    ? t("common:connected")
-    : status.server_access_state === "paused"
-      ? t("common:paused")
-      : status.server_access_state === "offline"
-      ? t("pages-devices-page:temporarily-unavailable")
-      : status.server_access_state === "revoked"
-        ? t("pages-devices-page:removed")
-        : hasSharedGroup
-          ? t("pages-devices-page:connecting")
-          : t("common:not-connected");
+    ? t('common:connected')
+    : status.server_access_state === 'paused'
+      ? t('common:paused')
+      : status.server_access_state === 'offline'
+        ? t('pages-devices-page:temporarily-unavailable')
+        : status.server_access_state === 'revoked'
+          ? t('pages-devices-page:removed')
+          : hasSharedGroup
+            ? t('pages-devices-page:connecting')
+            : t('common:not-connected');
   const lanDevices = status.lan_devices ?? [];
   const activeSas = pending.find((item) => !acknowledgedSas.includes(pairingSasKey(item))) ?? null;
   const remoteDevices = devices.filter((device) => !device.local);
   const permissionDevice = permissionDeviceID
-    ? devices.find((device) => device.device_id === permissionDeviceID) ?? null
+    ? (devices.find((device) => device.device_id === permissionDeviceID) ?? null)
     : null;
 
   function acknowledgeSas() {
@@ -486,9 +503,9 @@ export function DevicesPage({
   }
 
   function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     event.preventDefault();
-    const next = activeTab === "devices" ? "network" : "devices";
+    const next = activeTab === 'devices' ? 'network' : 'devices';
     setActiveTab(next);
     requestAnimationFrame(() => {
       document.getElementById(`devices-tab-${next}`)?.focus();
@@ -497,17 +514,15 @@ export function DevicesPage({
 
   const tabClass = (active: boolean) =>
     cn(
-      "inline-flex h-9 items-center gap-2 rounded-full px-4 text-body font-medium transition-colors",
+      'inline-flex h-9 items-center gap-2 rounded-full px-4 text-body font-medium transition-colors',
       active
-        ? "bg-vermilion-soft text-vermilion-dark shadow-[inset_0_0_0_1px_var(--n-vermilion)]"
-        : "text-muted hover:bg-paper hover:text-ink",
+        ? 'bg-vermilion-soft text-vermilion-dark shadow-[inset_0_0_0_1px_var(--n-vermilion)]'
+        : 'text-muted hover:bg-paper hover:text-ink',
     );
 
   return (
     <div className="animate-fade-up">
-      <PageHeader
-        title={t("common:devices-connections")}
-      />
+      <PageHeader title={t('common:devices-connections')} />
 
       <LocalDeviceCard
         status={status}
@@ -520,22 +535,22 @@ export function DevicesPage({
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label={t("pages-devices-page:tabs.switch-sections")}
+          aria-label={t('pages-devices-page:tabs.switch-sections')}
           className="inline-flex items-center gap-1 rounded-full border border-line bg-paper-raised p-1 shadow-card"
         >
           <button
             type="button"
             role="tab"
             id="devices-tab-devices"
-            aria-selected={activeTab === "devices"}
+            aria-selected={activeTab === 'devices'}
             aria-controls="devices-panel-devices"
-            tabIndex={activeTab === "devices" ? 0 : -1}
-            onClick={() => setActiveTab("devices")}
+            tabIndex={activeTab === 'devices' ? 0 : -1}
+            onClick={() => setActiveTab('devices')}
             onKeyDown={onTabKeyDown}
-            className={tabClass(activeTab === "devices")}
+            className={tabClass(activeTab === 'devices')}
           >
             <Icon name="devices" size={14} />
-            {t("pages-devices-page:tabs.devices")}
+            {t('pages-devices-page:tabs.devices')}
             <span className="rounded-full bg-paper-raised/80 px-1.5 py-0.5 text-caption font-semibold tabular-nums">
               {remoteDevices.length}
             </span>
@@ -544,19 +559,16 @@ export function DevicesPage({
             type="button"
             role="tab"
             id="devices-tab-network"
-            aria-selected={activeTab === "network"}
+            aria-selected={activeTab === 'network'}
             aria-controls="devices-panel-network"
-            tabIndex={activeTab === "network" ? 0 : -1}
-            onClick={() => setActiveTab("network")}
+            tabIndex={activeTab === 'network' ? 0 : -1}
+            onClick={() => setActiveTab('network')}
             onKeyDown={onTabKeyDown}
-            className={tabClass(activeTab === "network")}
+            className={tabClass(activeTab === 'network')}
           >
-            <span
-              aria-hidden="true"
-              className={cn("size-1.5 rounded-full", serverOnline ? "bg-moss" : "bg-faint")}
-            />
+            <span aria-hidden="true" className={cn('size-1.5 rounded-full', serverOnline ? 'bg-moss' : 'bg-faint')} />
             <Icon name="globe" size={14} />
-            {t("pages-devices-page:tabs.network")}
+            {t('pages-devices-page:tabs.network')}
           </button>
         </div>
       </div>
@@ -565,64 +577,64 @@ export function DevicesPage({
         role="tabpanel"
         id="devices-panel-devices"
         aria-labelledby="devices-tab-devices"
-        hidden={activeTab !== "devices"}
+        hidden={activeTab !== 'devices'}
       >
-      <PeerList
-        devices={devices}
-        loading={loading}
-        lanDevices={lanDevices}
-        hideOffline={hideOffline}
-        onHideOfflineChange={setHideOffline}
-        lanProbing={lanProbing}
-        onProbeLan={(device) => void probeLan(device)}
-        lanScanning={lanScanning}
-        onRescanLan={() => void rescanLan()}
-        onEditPermissions={(target) =>
-          setPermissionDeviceID((current) => (current === target.device_id ? null : target.device_id))
-        }
-        onAskRevoke={(target) => setSecurityAction({ kind: "revoke", device: target })}
-        onUnpairLocal={(target) => void unpairLocal(target)}
-        pairingLAN={pairingLAN}
-        onPairLan={(lan) => void handlePairLAN(lan)}
-        permissionDevice={permissionDevice}
-        permissionBusyKey={permissionBusyKey}
-        onTogglePermission={(device, type, direction) => void togglePermission(device, type, direction)}
-        onToggleDirection={(device, direction) => void toggleDirection(device, direction)}
-        onClosePermissions={() => setPermissionDeviceID(null)}
-      />
+        <PeerList
+          devices={devices}
+          loading={loading}
+          lanDevices={lanDevices}
+          hideOffline={hideOffline}
+          onHideOfflineChange={setHideOffline}
+          lanProbing={lanProbing}
+          onProbeLan={(device) => void probeLan(device)}
+          lanScanning={lanScanning}
+          onRescanLan={() => void rescanLan()}
+          onEditPermissions={(target) =>
+            setPermissionDeviceID((current) => (current === target.device_id ? null : target.device_id))
+          }
+          onAskRevoke={(target) => setSecurityAction({ kind: 'revoke', device: target })}
+          onUnpairLocal={(target) => void unpairLocal(target)}
+          pairingLAN={pairingLAN}
+          onPairLan={(lan) => void handlePairLAN(lan)}
+          permissionDevice={permissionDevice}
+          permissionBusyKey={permissionBusyKey}
+          onTogglePermission={(device, type, direction) => void togglePermission(device, type, direction)}
+          onToggleDirection={(device, direction) => void toggleDirection(device, direction)}
+          onClosePermissions={() => setPermissionDeviceID(null)}
+        />
       </div>
       <div
         role="tabpanel"
         id="devices-panel-network"
         aria-labelledby="devices-tab-network"
-        hidden={activeTab !== "network"}
+        hidden={activeTab !== 'network'}
       >
         <div className="mt-5 max-w-[760px]">
-        <ServerPanel
-          status={status}
-          serverOnline={serverOnline}
-          hasSharedGroup={hasSharedGroup}
-          serverStateLabel={serverStateLabel}
-          serverPeerCount={serverPeerCount}
-          uri={uri}
-          onUriChange={setUri}
-          joining={joining}
-          onJoin={() => void handleJoin()}
-          invite={invite}
-          inviteScope={inviteScope}
-          inviteBusy={inviteBusy}
-          onInvite={() => void handleInvite()}
-          onCopyInvite={() => void copyInvite()}
-          remaining={remaining}
-          remainingMinutes={remainingMinutes}
-          remainingSeconds={remainingSeconds}
-          pending={pending}
-          activeSas={activeSas}
-          onReviewSas={reviewSas}
-          securityBusy={securityBusy}
-          onRotate={() => setSecurityAction({ kind: "rotate" })}
-          onLeaveShared={() => setSecurityAction({ kind: "leaveShared" })}
-        />
+          <ServerPanel
+            status={status}
+            serverOnline={serverOnline}
+            hasSharedGroup={hasSharedGroup}
+            serverStateLabel={serverStateLabel}
+            serverPeerCount={serverPeerCount}
+            uri={uri}
+            onUriChange={setUri}
+            joining={joining}
+            onJoin={() => void handleJoin()}
+            invite={invite}
+            inviteScope={inviteScope}
+            inviteBusy={inviteBusy}
+            onInvite={() => void handleInvite()}
+            onCopyInvite={() => void copyInvite()}
+            remaining={remaining}
+            remainingMinutes={remainingMinutes}
+            remainingSeconds={remainingSeconds}
+            pending={pending}
+            activeSas={activeSas}
+            onReviewSas={reviewSas}
+            securityBusy={securityBusy}
+            onRotate={() => setSecurityAction({ kind: 'rotate' })}
+            onLeaveShared={() => setSecurityAction({ kind: 'leaveShared' })}
+          />
         </div>
       </div>
 

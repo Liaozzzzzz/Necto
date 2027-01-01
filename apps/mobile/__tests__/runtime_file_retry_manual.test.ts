@@ -1,5 +1,5 @@
-import {MemoryTransferLedger, encodeBase64} from '@necto/core-ts';
-import {MobileRuntime} from '@/services/runtime';
+import { MemoryTransferLedger, encodeBase64 } from '@necto/core-ts';
+import { MobileRuntime } from '@/services/runtime';
 
 const ORIGIN_HEX = '01'.repeat(16);
 const PEER_HEX = '02'.repeat(16);
@@ -9,11 +9,19 @@ const peerId = encodeBase64(new Uint8Array(16).fill(2));
 async function seed() {
   const runtime = new MobileRuntime();
   const ledger = new MemoryTransferLedger();
-  (runtime as unknown as {transferLedger: MemoryTransferLedger}).transferLedger = ledger;
+  (runtime as unknown as { transferLedger: MemoryTransferLedger }).transferLedger = ledger;
   const now = Date.now();
   await ledger.saveTransfer({
-    transferId, direction: 'out', state: 'active', name: 'retry.bin', size: 10,
-    offer: '', createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+    transferId,
+    direction: 'out',
+    state: 'active',
+    name: 'retry.bin',
+    size: 10,
+    offer: '',
+    createdAtMs: now,
+    updatedAtMs: now,
+    bytesDone: 0,
+    acceptedAtMs: 0,
     originId: encodeBase64(new Uint8Array(16).fill(1)),
     originDevice: encodeBase64(new Uint8Array(16).fill(3)),
     groupId: encodeBase64(new Uint8Array(16).fill(4)),
@@ -21,13 +29,17 @@ async function seed() {
   await ledger.addTargets(transferId, [peerId], now);
   const target = (await ledger.listTargets(transferId))[0];
   await ledger.setTargetRoute({
-    ...target, route: 'hub', routeEpoch: 1, nextTryMs: 0, updatedAtMs: now,
+    ...target,
+    route: 'hub',
+    routeEpoch: 1,
+    nextTryMs: 0,
+    updatedAtMs: now,
   });
-  return {runtime, ledger, now};
+  return { runtime, ledger, now };
 }
 
 test('hub offline waits on the fixed reconnect tick without spending retry budget', async () => {
-  const {runtime, ledger, now} = await seed();
+  const { runtime, ledger, now } = await seed();
   const internal = runtime as unknown as {
     phase: string;
     session: unknown;
@@ -48,7 +60,7 @@ test('hub offline waits on the fixed reconnect tick without spending retry budge
 });
 
 test('manual retry resets a failed target into a fresh pending attempt due now', async () => {
-  const {runtime, ledger, now} = await seed();
+  const { runtime, ledger, now } = await seed();
   await ledger.setTargetState(transferId, peerId, 'sending', '', now);
   await ledger.recordRetry(transferId, peerId, 0, now, 'offline', now);
   let [target] = await ledger.listTargets(transferId);
@@ -63,7 +75,7 @@ test('manual retry resets a failed target into a fresh pending attempt due now',
   internal.session = null;
   await internal.refreshFileTransfers();
   expect(await runtime.retryFileTarget(ORIGIN_HEX, PEER_HEX)).toBe(true);
-  ;[target] = await ledger.listTargets(transferId);
+  [target] = await ledger.listTargets(transferId);
   expect(target.state).toBe('pending');
   expect(target.retryCount).toBe(0);
   expect(target.reason).toBe('');
@@ -80,7 +92,7 @@ test('manual retry resets a failed target into a fresh pending attempt due now',
 });
 
 test('direct reconnect resumes fresh LAN work without bypassing backoff', async () => {
-  const {runtime, ledger, now} = await seed();
+  const { runtime, ledger, now } = await seed();
   const row = await ledger.getTransfer(transferId);
   await ledger.saveTransfer({
     ...row!,
@@ -89,14 +101,16 @@ test('direct reconnect resumes fresh LAN work without bypassing backoff', async 
   });
   let [target] = await ledger.listTargets(transferId);
   await ledger.setTargetRoute({
-    ...target, route: 'lan', routeEpoch: 2, nextTryMs: 0, updatedAtMs: now,
+    ...target,
+    route: 'lan',
+    routeEpoch: 2,
+    nextTryMs: 0,
+    updatedAtMs: now,
   });
   const internal = runtime as unknown as {
-    resumeLedgerOutgoingTransfers(
-      session: null, dueOnly?: boolean, freshLANOnly?: boolean,
-    ): Promise<void>;
+    resumeLedgerOutgoingTransfers(session: null, dueOnly?: boolean, freshLANOnly?: boolean): Promise<void>;
     loadStoredFileKey(transferId: string): Promise<Uint8Array | null>;
-    fileState: {pendingFiles: Map<string, unknown>};
+    fileState: { pendingFiles: Map<string, unknown> };
   };
   const loadKey = jest.spyOn(internal, 'loadStoredFileKey').mockResolvedValue(null);
   const transferHex = Buffer.from(transferId, 'base64').toString('hex');
@@ -109,13 +123,21 @@ test('direct reconnect resumes fresh LAN work without bypassing backoff', async 
   // Hub targets and normal retry backoff stay under their own schedulers.
   [target] = await ledger.listTargets(transferId);
   await ledger.setTargetRoute({
-    ...target, route: 'hub', routeEpoch: 3, nextTryMs: 0, updatedAtMs: now,
+    ...target,
+    route: 'hub',
+    routeEpoch: 3,
+    nextTryMs: 0,
+    updatedAtMs: now,
   });
   await internal.resumeLedgerOutgoingTransfers(null, false, true);
   expect(loadKey).toHaveBeenCalledTimes(1);
   [target] = await ledger.listTargets(transferId);
   await ledger.setTargetRoute({
-    ...target, route: 'lan', routeEpoch: 4, nextTryMs: now + 60_000, updatedAtMs: now,
+    ...target,
+    route: 'lan',
+    routeEpoch: 4,
+    nextTryMs: now + 60_000,
+    updatedAtMs: now,
   });
   await internal.resumeLedgerOutgoingTransfers(null, false, true);
   expect(loadKey).toHaveBeenCalledTimes(1);
@@ -123,7 +145,11 @@ test('direct reconnect resumes fresh LAN work without bypassing backoff', async 
   // The same row can still be fresh, but a live in-memory attempt owns it.
   [target] = await ledger.listTargets(transferId);
   await ledger.setTargetRoute({
-    ...target, route: 'lan', routeEpoch: 5, nextTryMs: 0, updatedAtMs: now,
+    ...target,
+    route: 'lan',
+    routeEpoch: 5,
+    nextTryMs: 0,
+    updatedAtMs: now,
   });
   internal.fileState.pendingFiles.set(transferHex, {});
   await internal.resumeLedgerOutgoingTransfers(null, false, true);

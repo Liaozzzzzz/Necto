@@ -1,19 +1,12 @@
-import {
-  encodeBase64,
-  generateIdentity,
-  type DeviceIdentity,
-  type DeviceSessionState,
-} from '@necto/core-ts';
-import {MobileRuntime, friendlyConnectionError} from '@/services/runtime';
-import type {StoredBinding} from '@/services/serialization';
+import { encodeBase64, generateIdentity, type DeviceIdentity, type DeviceSessionState } from '@necto/core-ts';
+import { MobileRuntime, friendlyConnectionError } from '@/services/runtime';
+import type { StoredBinding } from '@/services/serialization';
 
 test('mobile connection errors do not expose WebSocket or dial details', () => {
   const messages = [
     friendlyConnectionError(new Error('websocket transport error')),
     friendlyConnectionError(
-      new Error(
-        'wss: dial ws://192.168.31.65:8080/ws/v1: dial tcp 192.168.31.65:8080: connect: connection refused',
-      ),
+      new Error('wss: dial ws://192.168.31.65:8080/ws/v1: dial tcp 192.168.31.65:8080: connect: connection refused'),
     ),
     friendlyConnectionError(new Error('websocket closed (1006)')),
   ];
@@ -24,9 +17,7 @@ test('mobile connection errors do not expose WebSocket or dial details', () => {
 });
 
 test('mobile connection timeouts suggest checking the server and network', () => {
-  const message = friendlyConnectionError(
-    new Error('quic: timeout waiting for HelloAck'),
-  );
+  const message = friendlyConnectionError(new Error('quic: timeout waiting for HelloAck'));
   expect(message).toContain('连接服务器超时');
   expect(message).toContain('检查当前网络');
   expect(message).not.toContain('HelloAck');
@@ -52,14 +43,12 @@ test('the mobile reconnect loop publishes a friendly error instead of the WSS me
   };
   internal.state = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(2) }],
     seenMessageIds: [],
     seenEventIds: [],
     peers: [],
   };
-  jest
-    .spyOn(internal, 'openTransport')
-    .mockRejectedValue(new Error('websocket transport error'));
+  jest.spyOn(internal, 'openTransport').mockRejectedValue(new Error('websocket transport error'));
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
   await internal.connect();

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {generateIdentity} from '@necto/core-ts';
+import { generateIdentity } from '@necto/core-ts';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -11,7 +11,7 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {MobileRuntime} from '@/services/runtime';
+import { MobileRuntime } from '@/services/runtime';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -49,10 +49,16 @@ test('the pending local group becomes durable only when the peer confirms', asyn
   await runtime.createLocalGroup();
   expect(internal.groups[0].pending).toBe(true);
   expect(runtime.getSnapshot().paired).toBe(false);
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
   expect(internal.groups[0].pending).toBe(false);
   expect(internal.groups[0].state.peers).toHaveLength(1);
   expect(runtime.getSnapshot().paired).toBe(true);

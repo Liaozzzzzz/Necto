@@ -43,16 +43,16 @@ cp deploy/necto.example.toml necto.toml
 
 根目录 `make` 默认构建五类产物（Windows 桌面、macOS 桌面、Android、Linux NAS 包、Docker 镜像）：
 
-| 命令 | 构建内容 |
-| --- | --- |
-| `make` / `make ENV=prod` | 全部目标，客户端默认 prod |
-| `make ENV=dev` | 桌面端与 Android 的 dev 身份；服务器仍是同一份环境无关产物 |
-| `make windows` | Windows 桌面 zip（Windows/Linux 宿主可交叉构建） |
-| `make macos` | macOS 桌面 zip（仅 macOS 宿主） |
-| `make android` | Android universal release APK |
-| `make nas` | Linux/amd64 + arm64 服务器包，**同时**构建 Docker 镜像 |
-| `make docker` | 仅 Docker 镜像 tar |
-| `make android-debug` | 无线调试 APK（默认 dev 身份，Metro 地址写入 APK） |
+| 命令                     | 构建内容                                                   |
+| ------------------------ | ---------------------------------------------------------- |
+| `make` / `make ENV=prod` | 全部目标，客户端默认 prod                                  |
+| `make ENV=dev`           | 桌面端与 Android 的 dev 身份；服务器仍是同一份环境无关产物 |
+| `make windows`           | Windows 桌面 zip（Windows/Linux 宿主可交叉构建）           |
+| `make macos`             | macOS 桌面 zip（仅 macOS 宿主）                            |
+| `make android`           | Android universal release APK                              |
+| `make nas`               | Linux/amd64 + arm64 服务器包，**同时**构建 Docker 镜像     |
+| `make docker`            | 仅 Docker 镜像 tar                                         |
+| `make android-debug`     | 无线调试 APK（默认 dev 身份，Metro 地址写入 APK）          |
 
 常用变量与脚本选项：
 
@@ -91,14 +91,14 @@ pnpm build:mobile:debug:prod
 
 桌面端与 Android 用 dev/prod 形成两套可并存的安装身份；服务器与环境无关。
 
-| 项目 | prod | dev |
-| --- | --- | --- |
-| Android applicationId / 名称 | `com.necto.mobile` / `Necto` | `com.necto.mobile.dev` / `Necto Dev` |
-| Android 产物任务 | `prodDebug` / `prodRelease` | `devDebug` / `devRelease` |
-| macOS bundle id / 名称 | `com.necto.app` / `Necto` | `com.necto.app.dev` / `Necto Dev` |
-| Windows 程序 / 名称 | `necto-desktop.exe` / `Necto` | `necto-desktop-dev.exe` / `Necto Dev` |
-| 桌面默认配置/数据目录名 | `necto` | `necto-dev` |
-| 默认 mDNS 服务名 | `_necto._udp` | `_necto-dev._udp` |
+| 项目                         | prod                          | dev                                   |
+| ---------------------------- | ----------------------------- | ------------------------------------- |
+| Android applicationId / 名称 | `com.necto.mobile` / `Necto`  | `com.necto.mobile.dev` / `Necto Dev`  |
+| Android 产物任务             | `prodDebug` / `prodRelease`   | `devDebug` / `devRelease`             |
+| macOS bundle id / 名称       | `com.necto.app` / `Necto`     | `com.necto.app.dev` / `Necto Dev`     |
+| Windows 程序 / 名称          | `necto-desktop.exe` / `Necto` | `necto-desktop-dev.exe` / `Necto Dev` |
+| 桌面默认配置/数据目录名      | `necto`                       | `necto-dev`                           |
+| 默认 mDNS 服务名             | `_necto._udp`                 | `_necto-dev._udp`                     |
 
 - 桌面端：`--env dev` 在构建时写入 Wails 二进制的安装身份（`-X .../core/install.Variant=dev`）；默认配置与数据根、单实例锁、自启动项都按身份/数据根区分。`necto.toml` 仍可覆盖数据目录、端口和 mDNS 服务名。
 - Android：dev/prod 是 Gradle product flavor，包名、应用名、默认 mDNS 名和原生存储状态都随 applicationId 隔离。release 未配置 `apps/mobile/android/keystore.properties` 时会回退到仓库内 debug keystore；配置独立 keystore 后 `devRelease`/`prodRelease` 使用该 key。debug/release 在同一环境内共用包名，但签名不同时不能互相覆盖安装。

@@ -57,7 +57,7 @@ export interface DesktopDayCount {
   count: number;
 }
 
-export type ServerAccessState = "none" | "disabled" | "connecting" | "online" | "offline" | "paused" | "revoked";
+export type ServerAccessState = 'none' | 'disabled' | 'connecting' | 'online' | 'offline' | 'paused' | 'revoked';
 
 export interface DesktopLanDevice {
   device_id: string;
@@ -101,17 +101,17 @@ export interface HistoryDetail extends HistoryEvent {
 }
 
 export type DeliveryOutcome =
-  | "pending"
-  | "sending"
-  | "delivered"
-  | "rejected"
-  | "declined"
-  | "cancelled"
-  | "failed"
-  | "skipped"
-  | "expired"
-  | "partial_expired"
-  | "partial_delivered";
+  | 'pending'
+  | 'sending'
+  | 'delivered'
+  | 'rejected'
+  | 'declined'
+  | 'cancelled'
+  | 'failed'
+  | 'skipped'
+  | 'expired'
+  | 'partial_expired'
+  | 'partial_delivered';
 
 export interface DesktopDeliveryCopy {
   state: DeliveryOutcome;
@@ -131,10 +131,10 @@ export interface DesktopDelivery extends DesktopDeliveryPeer {
   last_error?: string;
   expires_at_ms?: number;
   /** Current best route for this recipient, not a claim about a past ack. */
-  route_transport?: "lan" | "server";
-  route_state?: "connected" | "discovered" | "unavailable" | "unknown" | string;
+  route_transport?: 'lan' | 'server';
+  route_state?: 'connected' | 'discovered' | 'unavailable' | 'unknown' | string;
   /** Route that most recently produced a valid ClipAck in this session. */
-  last_route_transport?: "lan" | "server";
+  last_route_transport?: 'lan' | 'server';
 }
 
 export interface HistoryQuery {
@@ -149,9 +149,9 @@ export interface HistoryQuery {
   exclude_sensitive?: boolean;
 }
 
-export type FileDirection = "all" | "in" | "out";
-export type FileStatus = "all" | "active" | "done" | "failed" | "rejected" | "cancelled";
-export type FileTimeRange = "all" | "today" | "7d" | "30d";
+export type FileDirection = 'all' | 'in' | 'out';
+export type FileStatus = 'all' | 'active' | 'done' | 'failed' | 'rejected' | 'cancelled';
+export type FileTimeRange = 'all' | 'today' | '7d' | '30d';
 
 export interface FileHistoryQuery {
   query: string;
@@ -165,9 +165,9 @@ export interface FileHistoryQuery {
 export interface FileHistoryItem {
   transfer_id: string;
   transfer_ids?: string[];
-  direction: "in" | "out";
+  direction: 'in' | 'out';
   /** Incoming only: the App's receiveState vocabulary; empty while in flight. */
-  receive_state?: "received" | "declined" | "cancelled" | "failed";
+  receive_state?: 'received' | 'declined' | 'cancelled' | 'failed';
   origin_id?: string;
   origin_device?: string;
   group_id?: string;
@@ -242,7 +242,7 @@ export interface DesktopSettings {
   max_concurrent_incoming: number;
   max_concurrent_outgoing: number;
   max_file_bytes: number;
-  upload_policy: "eager" | "lazy";
+  upload_policy: 'eager' | 'lazy';
   auto_accept: boolean;
   catch_up_enabled?: boolean;
   file_retry_count?: number;
@@ -264,7 +264,7 @@ export interface SettingsUpdate {
   max_concurrent_incoming: number;
   max_concurrent_outgoing?: number;
   max_file_bytes?: number;
-  upload_policy?: "eager" | "lazy";
+  upload_policy?: 'eager' | 'lazy';
   auto_accept?: boolean;
   catch_up_enabled?: boolean;
   file_retry_count?: number;
@@ -315,14 +315,14 @@ export interface DesktopDevice {
 
 export interface DesktopDeviceAccess {
   group_id: string;
-  kind: "local" | "server";
-  state: "active" | "pending_confirmation" | string;
+  kind: 'local' | 'server';
+  state: 'active' | 'pending_confirmation' | string;
 }
 
 export interface DesktopDeviceRoute {
   group_id: string;
-  transport: "lan" | "server";
-  state: "connected" | "discovered" | "unavailable" | "unknown" | string;
+  transport: 'lan' | 'server';
+  state: 'connected' | 'discovered' | 'unavailable' | 'unknown' | string;
   source?: string;
   last_ok_ms?: number;
 }
@@ -387,13 +387,13 @@ export interface DesktopTransferResult {
   transfer_id: string;
 }
 
-export type PageKey = "overview" | "content" | "folders" | "devices" | "settings";
+export type PageKey = 'overview' | 'content' | 'folders' | 'devices' | 'settings';
 
 export interface DesktopFolder {
   folder_id: string;
   name: string;
   path: string;
-  mode: "sync" | "backup" | string;
+  mode: 'sync' | 'backup' | string;
   role: string;
   file_count: number;
   sync_bytes: number;
@@ -412,7 +412,7 @@ export interface DesktopFileVersion {
   restored_at_ms: number;
 }
 
-export type ToastTone = "success" | "info" | "danger";
+export type ToastTone = 'success' | 'info' | 'danger';
 
 export interface DesktopNotification {
   id: string;

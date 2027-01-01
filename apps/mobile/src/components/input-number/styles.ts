@@ -1,6 +1,6 @@
-import {radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
-import {focusRing} from '@/styles/effects';
+import { radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
+import { focusRing } from '@/styles/effects';
 
 const styles = createThemedStyleSheet(() => ({
   field: {
@@ -15,11 +15,11 @@ const styles = createThemedStyleSheet(() => ({
   fieldFocused: {
     ...focusRing(),
   },
-  fieldInvalid: {borderColor: C.danger},
-  disabled: {opacity: 0.45},
-  step: {width: 38, alignItems: 'center', justifyContent: 'center'},
-  stepPressed: {backgroundColor: C.paperQuiet},
-  stepIconDisabled: {opacity: 0.3},
+  fieldInvalid: { borderColor: C.danger },
+  disabled: { opacity: 0.45 },
+  step: { width: 38, alignItems: 'center', justifyContent: 'center' },
+  stepPressed: { backgroundColor: C.paperQuiet },
+  stepIconDisabled: { opacity: 0.3 },
   input: {
     flex: 1,
     minWidth: 42,

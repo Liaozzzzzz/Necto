@@ -1,6 +1,6 @@
-import { asBytes, asMap, decodeCbor, encodeCbor, getBytes, getUint, type CborMap, type CborValue } from "./cbor";
-import { FRAME_MAX_PAYLOAD, type Frame } from "./frame";
-import { NONCE_SIZE, TAG_SIZE } from "./crypto";
+import { asBytes, asMap, decodeCbor, encodeCbor, getBytes, getUint, type CborMap, type CborValue } from './cbor';
+import { FRAME_MAX_PAYLOAD, type Frame } from './frame';
+import { NONCE_SIZE, TAG_SIZE } from './crypto';
 
 export enum SealedKind {
   Envelope = 1,
@@ -17,9 +17,9 @@ export interface SealedMessage {
 
 export function encodeSealedMessage(message: SealedMessage): Uint8Array {
   if (!Number.isInteger(message.kind) || message.kind < 1 || message.kind > 255) {
-    throw new Error("frame: invalid sealed message kind");
+    throw new Error('frame: invalid sealed message kind');
   }
-  if (message.payload.length > MAX_MESSAGE_PAYLOAD) throw new Error("frame: message payload is too large");
+  if (message.payload.length > MAX_MESSAGE_PAYLOAD) throw new Error('frame: message payload is too large');
   const body: CborMap = new Map<number, CborValue>([
     [1, message.kind],
     [2, message.payload],
@@ -31,8 +31,8 @@ export function decodeSealedMessage(data: Uint8Array): SealedMessage {
   const body = asMap(decodeCbor(data));
   const kind = getUint(body, 1);
   const payload = getBytes(body, 2);
-  if (kind < 1 || kind > 255) throw new Error("frame: invalid sealed message kind");
-  if (payload.length > MAX_MESSAGE_PAYLOAD) throw new Error("frame: message payload is too large");
+  if (kind < 1 || kind > 255) throw new Error('frame: invalid sealed message kind');
+  if (payload.length > MAX_MESSAGE_PAYLOAD) throw new Error('frame: message payload is too large');
   return { kind, payload };
 }
 
@@ -43,9 +43,9 @@ export interface Control {
 
 export function encodeControl(control: Control): Uint8Array {
   if (!Number.isInteger(control.type) || control.type <= 0 || control.type > 0xffff) {
-    throw new Error("frame: invalid control type");
+    throw new Error('frame: invalid control type');
   }
-  if (!(control.msg instanceof Map)) throw new Error("frame: control msg must be a CBOR map");
+  if (!(control.msg instanceof Map)) throw new Error('frame: control msg must be a CBOR map');
   const body: CborMap = new Map<number, CborValue>([
     [1, control.type],
     [2, control.msg],
@@ -56,9 +56,9 @@ export function encodeControl(control: Control): Uint8Array {
 export function decodeControl(data: Uint8Array): Control {
   const body = asMap(decodeCbor(data));
   const type = getUint(body, 1);
-  if (type <= 0 || type > 0xffff) throw new Error("frame: invalid control type");
+  if (type <= 0 || type > 0xffff) throw new Error('frame: invalid control type');
   const raw = body.get(2);
-  if (!(raw instanceof Map)) throw new Error("frame: control msg is not a map");
+  if (!(raw instanceof Map)) throw new Error('frame: control msg is not a map');
   return { type, msg: raw as CborMap };
 }
 

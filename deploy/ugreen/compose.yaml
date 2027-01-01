@@ -8,8 +8,8 @@ services:
     container_name: necto-nectod
     restart: unless-stopped
     ports:
-      - "8080:8080/tcp"      # admin web + /ws/v1 pairing/fallback
-      - "4433:4433/udp"      # QUIC sync (preferred transport)
+      - '8080:8080/tcp' # admin web + /ws/v1 pairing/fallback
+      - '4433:4433/udp' # QUIC sync (preferred transport)
     volumes:
       - necto-data:/var/lib/necto
 

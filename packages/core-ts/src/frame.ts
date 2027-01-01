@@ -1,8 +1,8 @@
-import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
-import { randomBytes } from "@noble/ciphers/utils.js";
-import { NONCE_SIZE, TAG_SIZE } from "./crypto";
+import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { randomBytes } from '@noble/ciphers/utils.js';
+import { NONCE_SIZE, TAG_SIZE } from './crypto';
 
-export const FRAME_MAGIC = "NCTO";
+export const FRAME_MAGIC = 'NCTO';
 export const FRAME_VERSION = 1;
 export const FRAME_HEADER_SIZE = 13;
 export const FRAME_MAX_PAYLOAD = 1 << 20;
@@ -37,14 +37,14 @@ export function isKnownFrameType(type: number): boolean {
 }
 
 function validateFlags(flags: number): void {
-  if (!Number.isInteger(flags) || flags < 0 || flags > 0xffff) throw new Error("frame: invalid flags");
-  if ((flags & ~ALLOWED_FLAGS) !== 0) throw new Error("frame: reserved flags set");
+  if (!Number.isInteger(flags) || flags < 0 || flags > 0xffff) throw new Error('frame: invalid flags');
+  if ((flags & ~ALLOWED_FLAGS) !== 0) throw new Error('frame: reserved flags set');
 }
 
 export function encodeFrame(frame: Frame): Uint8Array {
   validateFlags(frame.flags);
-  if (!Number.isInteger(frame.type) || frame.type < 0 || frame.type > 0xffff) throw new Error("frame: invalid type");
-  if (frame.payload.length > FRAME_MAX_PAYLOAD) throw new Error("frame: payload exceeds 1 MiB");
+  if (!Number.isInteger(frame.type) || frame.type < 0 || frame.type > 0xffff) throw new Error('frame: invalid type');
+  if (frame.payload.length > FRAME_MAX_PAYLOAD) throw new Error('frame: payload exceeds 1 MiB');
   const out = new Uint8Array(FRAME_HEADER_SIZE + frame.payload.length);
   out.set(new TextEncoder().encode(FRAME_MAGIC), 0);
   out[4] = FRAME_VERSION;
@@ -57,16 +57,16 @@ export function encodeFrame(frame: Frame): Uint8Array {
 }
 
 export function decodeFrame(data: Uint8Array): Frame {
-  if (data.length < FRAME_HEADER_SIZE) throw new Error("frame: truncated");
-  if (new TextDecoder().decode(data.slice(0, 4)) !== FRAME_MAGIC) throw new Error("frame: bad magic");
-  if (data[4] !== FRAME_VERSION) throw new Error("frame: unsupported version");
+  if (data.length < FRAME_HEADER_SIZE) throw new Error('frame: truncated');
+  if (new TextDecoder().decode(data.slice(0, 4)) !== FRAME_MAGIC) throw new Error('frame: bad magic');
+  if (data[4] !== FRAME_VERSION) throw new Error('frame: unsupported version');
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const type = view.getUint16(5, false);
   const flags = view.getUint16(7, false);
   const payloadLen = view.getUint32(9, false);
   validateFlags(flags);
-  if (payloadLen > FRAME_MAX_PAYLOAD) throw new Error("frame: payload exceeds 1 MiB");
-  if (data.length !== FRAME_HEADER_SIZE + payloadLen) throw new Error("frame: payload length mismatch");
+  if (payloadLen > FRAME_MAX_PAYLOAD) throw new Error('frame: payload exceeds 1 MiB');
+  if (data.length !== FRAME_HEADER_SIZE + payloadLen) throw new Error('frame: payload length mismatch');
   return { type, flags, payload: data.slice(FRAME_HEADER_SIZE) };
 }
 
@@ -80,10 +80,10 @@ export function sealPayload(
   nonce: Uint8Array = randomBytes(NONCE_SIZE),
 ): { frame: Frame; nonce: Uint8Array; payload: Uint8Array } {
   validateFlags(flags);
-  if (direction !== DIRECTION_C2S && direction !== DIRECTION_S2C) throw new Error("frame: invalid direction tag");
-  if (nonce.length !== NONCE_SIZE) throw new Error("frame: nonce must be 24 bytes");
+  if (direction !== DIRECTION_C2S && direction !== DIRECTION_S2C) throw new Error('frame: invalid direction tag');
+  if (nonce.length !== NONCE_SIZE) throw new Error('frame: nonce must be 24 bytes');
   const payloadLen = NONCE_SIZE + plaintext.length + TAG_SIZE;
-  if (payloadLen > FRAME_MAX_PAYLOAD) throw new Error("frame: sealed payload exceeds 1 MiB");
+  if (payloadLen > FRAME_MAX_PAYLOAD) throw new Error('frame: sealed payload exceeds 1 MiB');
   const header = new Uint8Array(FRAME_HEADER_SIZE);
   header.set(new TextEncoder().encode(FRAME_MAGIC), 0);
   header[4] = FRAME_VERSION;
@@ -102,9 +102,9 @@ export function sealPayload(
 }
 
 export function openPayload(key: Uint8Array, frame: Frame, direction: number): Uint8Array {
-  if (direction !== DIRECTION_C2S && direction !== DIRECTION_S2C) throw new Error("frame: invalid direction tag");
-  if (frame.payload.length < NONCE_SIZE + TAG_SIZE) throw new Error("frame: invalid sealed payload");
-  if (frame.payload.length > FRAME_MAX_PAYLOAD) throw new Error("frame: payload exceeds 1 MiB");
+  if (direction !== DIRECTION_C2S && direction !== DIRECTION_S2C) throw new Error('frame: invalid direction tag');
+  if (frame.payload.length < NONCE_SIZE + TAG_SIZE) throw new Error('frame: invalid sealed payload');
+  if (frame.payload.length > FRAME_MAX_PAYLOAD) throw new Error('frame: payload exceeds 1 MiB');
   const header = new Uint8Array(FRAME_HEADER_SIZE);
   header.set(new TextEncoder().encode(FRAME_MAGIC), 0);
   header[4] = FRAME_VERSION;

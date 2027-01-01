@@ -18,12 +18,13 @@ test('renders correctly and cleans up its polling timer', async () => {
     expect(
       new Set(
         renderer?.root
-          .findAll(node =>
-            typeof node.props.testID === 'string' &&
-            node.props.testID.startsWith('tab-') &&
-            node.props['aria-selected'] !== undefined,
+          .findAll(
+            (node) =>
+              typeof node.props.testID === 'string' &&
+              node.props.testID.startsWith('tab-') &&
+              node.props['aria-selected'] !== undefined,
           )
-          .map(node => node.props.testID),
+          .map((node) => node.props.testID),
       ).size,
     ).toBe(4);
     await ReactTestRenderer.act(async () => {

@@ -10,13 +10,13 @@ import {
   type MouseEvent,
   type ReactElement,
   type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+} from 'react';
+import { createPortal } from 'react-dom';
 
-type TooltipPlacement = "top" | "bottom" | "left" | "right";
+type TooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
 
 interface TriggerProps {
-  "aria-describedby"?: string;
+  'aria-describedby'?: string;
   onMouseEnter?: (event: MouseEvent<HTMLElement>) => void;
   onMouseLeave?: (event: MouseEvent<HTMLElement>) => void;
   onFocus?: (event: FocusEvent<HTMLElement>) => void;
@@ -49,7 +49,7 @@ interface AnchorRect {
 export function Tooltip({
   content,
   children,
-  placement = "top",
+  placement = 'top',
   mouseEnterDelay = 100,
   mouseLeaveDelay = 100,
   disabled = false,
@@ -83,15 +83,15 @@ export function Tooltip({
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
     return () => {
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
     };
   }, [open]);
 
-  if (disabled || content === null || content === undefined || content === "") {
+  if (disabled || content === null || content === undefined || content === '') {
     return children;
   }
   if (!isValidElement(children)) return children;
@@ -100,7 +100,7 @@ export function Tooltip({
   const original = trigger.props;
   const describedBy = `${id}-trigger`;
   const triggerProps: TriggerProps = {
-    "aria-describedby": open ? describedBy : original["aria-describedby"],
+    'aria-describedby': open ? describedBy : original['aria-describedby'],
     onMouseEnter: (event) => {
       original.onMouseEnter?.(event);
       const el = event.currentTarget as HTMLElement;
@@ -123,36 +123,36 @@ export function Tooltip({
     },
     onKeyDown: (event) => {
       original.onKeyDown?.(event);
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === 'Escape') setOpen(false);
     },
   };
 
   let left = 0;
   let top = 0;
-  let transform = "translate(-50%, -100%)";
+  let transform = 'translate(-50%, -100%)';
   if (rect) {
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     switch (placement) {
-      case "bottom":
+      case 'bottom':
         left = cx;
         top = rect.top + rect.height + 8;
-        transform = "translate(-50%, 0)";
+        transform = 'translate(-50%, 0)';
         break;
-      case "left":
+      case 'left':
         left = rect.left - 8;
         top = cy;
-        transform = "translate(-100%, -50%)";
+        transform = 'translate(-100%, -50%)';
         break;
-      case "right":
+      case 'right':
         left = rect.left + rect.width + 8;
         top = cy;
-        transform = "translate(0, -50%)";
+        transform = 'translate(0, -50%)';
         break;
       default:
         left = cx;
         top = rect.top - 8;
-        transform = "translate(-50%, -100%)";
+        transform = 'translate(-50%, -100%)';
     }
   }
 

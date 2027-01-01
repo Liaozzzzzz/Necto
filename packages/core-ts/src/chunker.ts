@@ -1,4 +1,4 @@
-import { blake3Parts } from "./ids";
+import { blake3Parts } from './ids';
 
 export const CHUNK_MIN_SIZE = 64 << 10;
 export const CHUNK_AVG_SIZE = 256 << 10;
@@ -10,15 +10,14 @@ let gearTable: Uint32Array | null = null;
 
 function table(): Uint32Array {
   if (gearTable) return gearTable;
-  const prefix = new TextEncoder().encode("necto/1/chunker/gear");
+  const prefix = new TextEncoder().encode('necto/1/chunker/gear');
   const gear = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
     const digest = blake3Parts(prefix, new Uint8Array([i]));
     // The cut mask only inspects the low 20 bits. Modulo-2^32 arithmetic
     // produces identical low bits to the 64-bit Go implementation while
     // avoiding a BigInt operation for every input byte (which stalls Hermes).
-    gear[i] =
-      (digest[0] | (digest[1] << 8) | (digest[2] << 16) | (digest[3] << 24)) >>> 0;
+    gear[i] = (digest[0] | (digest[1] << 8) | (digest[2] << 16) | (digest[3] << 24)) >>> 0;
   }
   gearTable = gear;
   return gear;
@@ -69,7 +68,7 @@ export class StreamingFastCdc {
   private finished = false;
 
   push(data: Uint8Array): Uint8Array[] {
-    if (this.finished) throw new Error("chunker: push after finish");
+    if (this.finished) throw new Error('chunker: push after finish');
     if (data.length > 0) {
       this.parts.push(data);
       this.buffered += data.length;

@@ -6,7 +6,7 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import type {StoredBinding} from '@/services/serialization';
+import type { StoredBinding } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -20,8 +20,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   takePendingShare: jest.Mock;
@@ -36,7 +36,7 @@ function runtimeWithOnlineSession(session: Partial<DeviceSession>): MobileRuntim
   const identity: DeviceIdentity = generateIdentity();
   const state: DeviceSessionState = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(2) }],
     seenMessageIds: [],
     seenEventIds: [],
     peers: [],
@@ -58,7 +58,7 @@ function runtimeWithOnlineSession(session: Partial<DeviceSession>): MobileRuntim
   internal.binding = binding;
   internal.state = state;
   internal.phase = 'online';
-  internal.session = {devices: () => [], ...session} as DeviceSession;
+  internal.session = { devices: () => [], ...session } as DeviceSession;
   return runtime;
 }
 
@@ -70,14 +70,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   native.deleteSharedFile.mockResolvedValue(undefined);
   native.requeuePendingShare.mockResolvedValue(undefined);
-  native.readSharedFileChunk.mockImplementation(
-    async (_id: string, _offset: number, length: number) =>
-      encodeBase64(new Uint8Array(length)),
+  native.readSharedFileChunk.mockImplementation(async (_id: string, _offset: number, length: number) =>
+    encodeBase64(new Uint8Array(length)),
   );
 });
 
 test('a queued video is read in bounded chunks and streamed through the hub session', async () => {
-  const data = Uint8Array.from({length: 300_000}, (_, i) => (i * 17) & 0xff);
+  const data = Uint8Array.from({ length: 300_000 }, (_, i) => (i * 17) & 0xff);
   const item = {
     id: 'video-1',
     kind: 'file' as const,
@@ -85,12 +84,9 @@ test('a queued video is read in bounded chunks and streamed through the hub sess
     mime: 'video/mp4',
     size: data.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
-  native.readSharedFileChunk.mockImplementation(
-    async (_id: string, offset: number, length: number) =>
-      encodeBase64(data.slice(offset, offset + length)),
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
+  native.readSharedFileChunk.mockImplementation(async (_id: string, offset: number, length: number) =>
+    encodeBase64(data.slice(offset, offset + length)),
   );
   let streamedSize = 0;
   let streamedMime: string | undefined;
@@ -117,25 +113,42 @@ test('a queued video is read in bounded chunks and streamed through the hub sess
       let chunks = 0;
       await options.onFilePlanned?.({
         offer: {
-          transferId, name: 'clip.mp4', size, mime: options.mime ?? 'video/mp4',
-          manifestDigest: new Uint8Array(32), chunkCount: 1,
-          compress: 0, mode: 0, keepSeed: false, ttlMs: 0, originId,
-          contentId: options.contentId, fileKey,
+          transferId,
+          name: 'clip.mp4',
+          size,
+          mime: options.mime ?? 'video/mp4',
+          manifestDigest: new Uint8Array(32),
+          chunkCount: 1,
+          compress: 0,
+          mode: 0,
+          keepSeed: false,
+          ttlMs: 0,
+          originId,
+          contentId: options.contentId,
+          fileKey,
         },
-        chunks: [{
-          offset: 0, len: size, chunkId: new Uint8Array(32).fill(8),
-          plainLen: size, cid: new Uint8Array(32).fill(7),
-        }],
-        transferId, groupId: new Uint8Array(16).fill(1),
-        targets: [peerDeviceId()], route: 'hub', uploadPolicy: 'eager',
+        chunks: [
+          {
+            offset: 0,
+            len: size,
+            chunkId: new Uint8Array(32).fill(8),
+            plainLen: size,
+            cid: new Uint8Array(32).fill(7),
+          },
+        ],
+        transferId,
+        groupId: new Uint8Array(16).fill(1),
+        targets: [peerDeviceId()],
+        route: 'hub',
+        uploadPolicy: 'eager',
       });
       for await (const chunk of source) {
         streamedSize += chunk.length;
         chunks += 1;
         options.onBytesProgress?.(streamedSize, size);
-        await new Promise(resolve => setTimeout(resolve, 600));
+        await new Promise((resolve) => setTimeout(resolve, 600));
       }
-      await options.onFileFinished?.({transferId, ok: true});
+      await options.onFileFinished?.({ transferId, ok: true });
       return {
         msgId: new Uint8Array(16).fill(0x42),
         transferId,
@@ -148,19 +161,15 @@ test('a queued video is read in bounded chunks and streamed through the hub sess
       };
     },
   );
-  const runtime = runtimeWithOnlineSession({sendFileStream});
+  const runtime = runtimeWithOnlineSession({ sendFileStream });
 
   const drain = runtime.drainPendingShares();
-  await waitFor(
-    () => (runtime.getSnapshot().fileTransfers?.[0]?.bytesDone ?? 0) > 0,
-  );
+  await waitFor(() => (runtime.getSnapshot().fileTransfers?.[0]?.bytesDone ?? 0) > 0);
   expect(runtime.getSnapshot().fileTransfers?.[0]).toMatchObject({
     name: 'clip.mp4',
     size: data.length,
   });
-  await waitFor(
-    () => runtime.getSnapshot().fileTransfers?.[0]?.bytesDone === data.length,
-  );
+  await waitFor(() => runtime.getSnapshot().fileTransfers?.[0]?.bytesDone === data.length);
   await drain;
 
   expect(native.readSharedFile).not.toHaveBeenCalled();
@@ -172,7 +181,7 @@ test('a queued video is read in bounded chunks and streamed through the hub sess
   expect(streamedContentId).toEqual(blobId(data));
   expect(native.deleteSharedFile).toHaveBeenCalledWith('video-1');
   expect(runtime.getSnapshot().error).toBeNull();
-  expect(runtime.getSnapshot().fileTransfers?.[0]).toMatchObject({deliveryState: 'delivered'});
+  expect(runtime.getSnapshot().fileTransfers?.[0]).toMatchObject({ deliveryState: 'delivered' });
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'out',
     kind: 'file',
@@ -185,7 +194,7 @@ async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void
   const start = Date.now();
   while (!condition()) {
     if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for condition');
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -200,9 +209,8 @@ test('a failed video share shows a transient toast instead of a permanent error 
       size: data.length,
     })
     .mockResolvedValueOnce(null);
-  native.readSharedFileChunk.mockImplementation(
-    async (_id: string, offset: number, length: number) =>
-      encodeBase64(data.slice(offset, offset + length)),
+  native.readSharedFileChunk.mockImplementation(async (_id: string, offset: number, length: number) =>
+    encodeBase64(data.slice(offset, offset + length)),
   );
   const runtime = runtimeWithOnlineSession({
     sendFileStream: jest.fn(async () => {
@@ -234,9 +242,7 @@ test('an active video share can be cancelled from the progress card', async () =
     mime: 'video/mp4',
     size: 3_000_000,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   const sendFileStream = jest.fn(
     async (
       _source: AsyncIterable<Uint8Array>,
@@ -252,29 +258,43 @@ test('an active video share can be cancelled from the progress card', async () =
       const transferId = new Uint8Array(16).fill(0x44);
       await options.onFilePlanned?.({
         offer: {
-          transferId, name: 'cancel-me.mp4', size: item.size, mime: item.mime,
-          manifestDigest: new Uint8Array(32), chunkCount: 1,
-          compress: 0, mode: 0, keepSeed: false, ttlMs: 0,
+          transferId,
+          name: 'cancel-me.mp4',
+          size: item.size,
+          mime: item.mime,
+          manifestDigest: new Uint8Array(32),
+          chunkCount: 1,
+          compress: 0,
+          mode: 0,
+          keepSeed: false,
+          ttlMs: 0,
           originId: options.originId ?? new Uint8Array(16).fill(6),
-          contentId: options.contentId, fileKey: new Uint8Array(32).fill(9),
+          contentId: options.contentId,
+          fileKey: new Uint8Array(32).fill(9),
         },
-        chunks: [{
-          offset: 0, len: item.size, chunkId: new Uint8Array(32).fill(8),
-          plainLen: item.size, cid: new Uint8Array(32).fill(7),
-        }],
-        transferId, groupId: new Uint8Array(16).fill(1),
-        targets: [peerDeviceId()], route: 'hub', uploadPolicy: 'eager',
+        chunks: [
+          {
+            offset: 0,
+            len: item.size,
+            chunkId: new Uint8Array(32).fill(8),
+            plainLen: item.size,
+            cid: new Uint8Array(32).fill(7),
+          },
+        ],
+        transferId,
+        groupId: new Uint8Array(16).fill(1),
+        targets: [peerDeviceId()],
+        route: 'hub',
+        uploadPolicy: 'eager',
       });
       return await new Promise<never>((_resolve, reject) => {
-        options.signal?.addEventListener(
-          'abort',
-          () => reject(new Error('device: file transfer cancelled')),
-          {once: true},
-        );
+        options.signal?.addEventListener('abort', () => reject(new Error('device: file transfer cancelled')), {
+          once: true,
+        });
       });
     },
   );
-  const runtime = runtimeWithOnlineSession({sendFileStream});
+  const runtime = runtimeWithOnlineSession({ sendFileStream });
 
   const drain = runtime.drainPendingShares();
   await waitFor(() => (runtime.getSnapshot().fileTransfers?.length ?? 0) > 0);

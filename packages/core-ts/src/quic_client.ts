@@ -1,18 +1,23 @@
 import {
-  FRAME_HEADER_SIZE, FRAME_MAX_PAYLOAD, FrameType, decodeFrame, encodeFrame, isKnownFrameType,
+  FRAME_HEADER_SIZE,
+  FRAME_MAX_PAYLOAD,
+  FrameType,
+  decodeFrame,
+  encodeFrame,
+  isKnownFrameType,
   type Frame,
-} from "./frame";
-import { HandshakeClient, type HandshakeClientConfig, type HandshakeResult } from "./handshake_messages";
-import { HandshakeServer } from "./handshake_server";
-import type { DeviceIdentity, RandomBytes } from "./identity";
-import { BindingMethod } from "./handshake";
-import { Session, checkPairingPolicy } from "./session";
-import { MessageTypes, SealedKind, encodeControl, type Control, type SealedMessage } from "./message";
+} from './frame';
+import { HandshakeClient, type HandshakeClientConfig, type HandshakeResult } from './handshake_messages';
+import { HandshakeServer } from './handshake_server';
+import type { DeviceIdentity, RandomBytes } from './identity';
+import { BindingMethod } from './handshake';
+import { Session, checkPairingPolicy } from './session';
+import { MessageTypes, SealedKind, encodeControl, type Control, type SealedMessage } from './message';
 
 /** ALPN token shared with the desktop/hub QUIC binding. */
-export const QUIC_ALPN = "necto/1";
+export const QUIC_ALPN = 'necto/1';
 /** TLS exporter label from docs/protocol.md §2 / §4. */
-export const QUIC_EXPORTER_LABEL = "necto/1/bind";
+export const QUIC_EXPORTER_LABEL = 'necto/1/bind';
 export const DEFAULT_QUIC_HANDSHAKE_TIMEOUT_MS = 5000;
 // One native bridge read can carry multiple small frames or one maximum
 // payload frame. 64 KB reads made a 350 KB chunk cost six RPC round trips;
@@ -22,7 +27,7 @@ export const QUIC_FRAME_READ_SIZE = 1024 * 1024;
 export class QuicError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "QuicError";
+    this.name = 'QuicError';
   }
 }
 
@@ -31,9 +36,9 @@ export class QuicError extends Error {
  * probe or a direct session and should not be surfaced as a connection error.
  */
 export class PeerClosedError extends QuicError {
-  constructor(message = "quic: peer closed the session") {
+  constructor(message = 'quic: peer closed the session') {
     super(message);
-    this.name = "PeerClosedError";
+    this.name = 'PeerClosedError';
   }
 }
 
@@ -62,14 +67,13 @@ export interface NativeIncomingChunkProgress {
 
 /** Outcome of opening one outer BLOB_CHUNK frame with a combined native call. */
 export type NativeBlobChunkOutcome =
-  | {handled: true; progress: NativeIncomingChunkProgress}
-  | {handled: false; plaintext: Uint8Array};
+  { handled: true; progress: NativeIncomingChunkProgress } | { handled: false; plaintext: Uint8Array };
 
 /** One processed incoming frame from the persistent native frame reader. */
 export type NativeFrameReadResult =
-  | {kind: "frame"; type: number; flags: number; payload: Uint8Array}
-  | {kind: "blob"; chunkFrame: Uint8Array}
-  | {kind: "progress"; progress: NativeIncomingChunkProgress};
+  | { kind: 'frame'; type: number; flags: number; payload: Uint8Array }
+  | { kind: 'blob'; chunkFrame: Uint8Array }
+  | { kind: 'progress'; progress: NativeIncomingChunkProgress };
 
 export function isPeerClosedError(value: unknown): value is PeerClosedError {
   return value instanceof PeerClosedError;
@@ -97,7 +101,10 @@ export interface QuicBridgePort {
    * The session state machine and FileOffer still live in TypeScript.
    */
   uploadPreparedFile?(
-    fileHandle: number, stream: number, sendKey: Uint8Array, direction: number,
+    fileHandle: number,
+    stream: number,
+    sendKey: Uint8Array,
+    direction: number,
   ): Promise<{ chunkCount: number; uploadedBytes: number }>;
   cancelPreparedFileUpload?(fileHandle: number): Promise<void>;
   /**
@@ -133,9 +140,7 @@ export interface QuicBridgePort {
     contentId: Uint8Array,
     transferId: Uint8Array,
   ): Promise<NativeIncomingFileOpenResult>;
-  consumeIncomingFileChunk?(
-    chunkFrame: Uint8Array,
-  ): Promise<NativeIncomingChunkProgress | null>;
+  consumeIncomingFileChunk?(chunkFrame: Uint8Array): Promise<NativeIncomingChunkProgress | null>;
   closeIncomingFile?(handle: number): Promise<void>;
   /**
    * Optional Android fast path combining outer-frame decrypt and (when a
@@ -150,11 +155,7 @@ export interface QuicBridgePort {
     payload: Uint8Array,
   ): Promise<NativeBlobChunkOutcome>;
   initNativeFrameReader?(stream: number, initialBytes: Uint8Array): Promise<void>;
-  readNativeFrame?(
-    stream: number,
-    key: Uint8Array,
-    direction: number,
-  ): Promise<NativeFrameReadResult>;
+  readNativeFrame?(stream: number, key: Uint8Array, direction: number): Promise<NativeFrameReadResult>;
   closeNativeFrameReader?(stream: number): Promise<void>;
   /** Native persistent transfer ledger/spool bridge, when available. */
   transferRequest?(method: string, payload: string): Promise<unknown>;
@@ -162,7 +163,7 @@ export interface QuicBridgePort {
   openTransferStore?(): Promise<unknown>;
 }
 
-export interface QuicClientConfig extends Omit<HandshakeClientConfig, "binding" | "bindingData"> {
+export interface QuicClientConfig extends Omit<HandshakeClientConfig, 'binding' | 'bindingData'> {
   handshakeTimeoutMs?: number;
   /** How long the native dial may wait for the QUIC/TLS handshake. */
   dialTimeoutMs?: number;
@@ -171,14 +172,14 @@ export interface QuicClientConfig extends Omit<HandshakeClientConfig, "binding" 
 /** Strip the optional quic:// scheme and validate host:port. */
 export function parseQuicEndpoint(endpoint: string): string {
   const value = endpoint.trim();
-  if (value === "") throw new QuicError("quic: empty endpoint");
-  if (value.includes("://")) {
-    if (!value.startsWith("quic://")) throw new QuicError(`quic: unsupported endpoint scheme: ${value}`);
-    const address = value.slice("quic://".length);
-    if (address === "" || address.includes("/")) throw new QuicError(`quic: invalid endpoint ${value}`);
+  if (value === '') throw new QuicError('quic: empty endpoint');
+  if (value.includes('://')) {
+    if (!value.startsWith('quic://')) throw new QuicError(`quic: unsupported endpoint scheme: ${value}`);
+    const address = value.slice('quic://'.length);
+    if (address === '' || address.includes('/')) throw new QuicError(`quic: invalid endpoint ${value}`);
     return address;
   }
-  if (!value.includes(":") || value.includes("/")) throw new QuicError(`quic: endpoint needs host:port: ${value}`);
+  if (!value.includes(':') || value.includes('/')) throw new QuicError(`quic: endpoint needs host:port: ${value}`);
   return value;
 }
 
@@ -187,8 +188,14 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, what: string): P
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new QuicError(`quic: timeout waiting for ${what}`)), ms);
     promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); },
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
     );
   });
 }
@@ -213,12 +220,13 @@ export class QuicFrameReader {
   // A large read can carry a complete frame plus leftover bytes of the next
   // one. Reusing this fixed buffer avoids reallocating and copying the growing
   // prefix on every native bridge read.
-  private readonly buffer = new Uint8Array(
-    2 * (4 + FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD),
-  );
+  private readonly buffer = new Uint8Array(2 * (4 + FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD));
   private length = 0;
 
-  constructor(private readonly bridge: QuicBridgePort, private readonly stream: number) {}
+  constructor(
+    private readonly bridge: QuicBridgePort,
+    private readonly stream: number,
+  ) {}
 
   async nextFrame(): Promise<Frame> {
     for (;;) {
@@ -236,15 +244,12 @@ export class QuicFrameReader {
           return decodeFrame(frameBytes);
         }
       }
-      const request = Math.min(
-        QUIC_FRAME_READ_SIZE,
-        this.buffer.length - this.length,
-      );
-      if (request <= 0) throw new QuicError("quic: frame buffer overflow");
+      const request = Math.min(QUIC_FRAME_READ_SIZE, this.buffer.length - this.length);
+      if (request <= 0) throw new QuicError('quic: frame buffer overflow');
       const chunk = await this.bridge.read(this.stream, request);
-      if (chunk.length === 0) throw new PeerClosedError("quic: stream closed by peer");
+      if (chunk.length === 0) throw new PeerClosedError('quic: stream closed by peer');
       if (this.length + chunk.length > this.buffer.length) {
-        throw new QuicError("quic: frame buffer overflow");
+        throw new QuicError('quic: frame buffer overflow');
       }
       this.buffer.set(chunk, this.length);
       this.length += chunk.length;
@@ -272,9 +277,7 @@ export class QuicClient {
   private shutdownRequested = false;
   private nativeFrames = false;
   private chunkHandler?: (payload: Uint8Array) => void | Promise<void>;
-  private nativeChunkHandler?: (
-    progress: NativeIncomingChunkProgress,
-  ) => void | Promise<void>;
+  private nativeChunkHandler?: (progress: NativeIncomingChunkProgress) => void | Promise<void>;
 
   private constructor(
     private readonly bridge: QuicBridgePort,
@@ -315,7 +318,7 @@ export class QuicClient {
       conn = await bridge.dial(address, QUIC_ALPN, config.dialTimeoutMs ?? timeoutMs);
       stream = await bridge.openStream(conn);
       const exporter = await bridge.exportKeyingMaterial(conn, QUIC_EXPORTER_LABEL, 32);
-      if (exporter.length !== 32) throw new QuicError("quic: exporter must be 32 bytes");
+      if (exporter.length !== 32) throw new QuicError('quic: exporter must be 32 bytes');
 
       const hsConfig: HandshakeClientConfig = {
         identity: config.identity,
@@ -331,21 +334,19 @@ export class QuicClient {
       const hs = new HandshakeClient(hsConfig);
       const reader = new QuicFrameReader(bridge, stream);
       await writeFrame(bridge, stream, { type: FrameType.Handshake, flags: 0, payload: hs.helloPayload() });
-      const ackFrame = await withTimeout(reader.nextFrame(), timeoutMs, "HelloAck");
+      const ackFrame = await withTimeout(reader.nextFrame(), timeoutMs, 'HelloAck');
       if (ackFrame.type !== FrameType.Handshake) {
         throw new QuicError(`quic: expected HANDSHAKE(HelloAck), got frame ${ackFrame.type}`);
       }
       const auth = hs.handleHelloAck(ackFrame.payload);
       await writeFrame(bridge, stream, { type: FrameType.Handshake, flags: 0, payload: auth });
-      const okFrame = await withTimeout(reader.nextFrame(), timeoutMs, "AuthOk");
+      const okFrame = await withTimeout(reader.nextFrame(), timeoutMs, 'AuthOk');
       if (okFrame.type !== FrameType.Handshake) {
         throw new QuicError(`quic: expected HANDSHAKE(AuthOk), got frame ${okFrame.type}`);
       }
       const result = hs.handleAuthOk(okFrame.payload);
       const session = Session.client(result.c2s, result.s2c);
-      const client = new QuicClient(
-        bridge, conn, stream, result, session, config.identity.deviceId.slice(), reader,
-      );
+      const client = new QuicClient(bridge, conn, stream, result, session, config.identity.deviceId.slice(), reader);
       await client.enableNativeFrameReader();
       return client;
     } catch (err) {
@@ -357,26 +358,39 @@ export class QuicClient {
 
   /** @internal Build a server-side connection from an accepted QUIC stream. */
   static fromAccepted(
-    bridge: QuicBridgePort, conn: number, stream: number, result: HandshakeResult,
-    session: Session, selfDeviceId: Uint8Array, reader: QuicFrameReader,
+    bridge: QuicBridgePort,
+    conn: number,
+    stream: number,
+    result: HandshakeResult,
+    session: Session,
+    selfDeviceId: Uint8Array,
+    reader: QuicFrameReader,
   ): QuicClient {
     return new QuicClient(bridge, conn, stream, result, session, selfDeviceId, reader);
   }
 
-  get needsPairing(): boolean { return this.result.needsPairing; }
+  get needsPairing(): boolean {
+    return this.result.needsPairing;
+  }
 
   private enqueue(frame: Frame): void {
-    if (!this.accepting) throw new QuicError("quic: connection is closed");
+    if (!this.accepting) throw new QuicError('quic: connection is closed');
     const record = recordFrame(frame);
-    this.writeQueue = this.writeQueue.then(async () => {
-      await this.bridge.write(this.stream, record);
-    }).catch((err) => {
-      this.writeFailure = err instanceof Error ? err : new QuicError(String(err));
-      this.accepting = false;
-      this.shutdownRequested = true;
-      try { this.session.close(); } catch { /* best effort */ }
-      void this.releaseHandles();
-    });
+    this.writeQueue = this.writeQueue
+      .then(async () => {
+        await this.bridge.write(this.stream, record);
+      })
+      .catch((err) => {
+        this.writeFailure = err instanceof Error ? err : new QuicError(String(err));
+        this.accepting = false;
+        this.shutdownRequested = true;
+        try {
+          this.session.close();
+        } catch {
+          /* best effort */
+        }
+        void this.releaseHandles();
+      });
   }
 
   private async releaseHandles(): Promise<void> {
@@ -401,9 +415,13 @@ export class QuicClient {
   }
 
   sendDeliveredAck(msgIds: Uint8Array[]): void {
-    this.sendControl(MessageTypes.DeliveredAck, new Map<number, any>([
-      [1, this.selfDeviceId], [2, msgIds],
-    ]));
+    this.sendControl(
+      MessageTypes.DeliveredAck,
+      new Map<number, any>([
+        [1, this.selfDeviceId],
+        [2, msgIds],
+      ]),
+    );
   }
 
   sendChunkFrame(payload: Uint8Array): Promise<void> {
@@ -423,39 +441,41 @@ export class QuicClient {
     options: { signal?: AbortSignal } = {},
   ): Promise<{ chunkCount: number; uploadedBytes: number } | null> {
     const upload = this.bridge.uploadPreparedFile;
-    if (typeof upload !== "function") return null;
-    if (!this.accepting) throw new QuicError("quic: connection is closed");
-    if (options.signal?.aborted) throw new QuicError("quic: prepared file upload cancelled");
+    if (typeof upload !== 'function') return null;
+    if (!this.accepting) throw new QuicError('quic: connection is closed');
+    if (options.signal?.aborted) throw new QuicError('quic: prepared file upload cancelled');
     await this.writeQueue;
     if (this.writeFailure) throw this.writeFailure;
-    if (options.signal?.aborted) throw new QuicError("quic: prepared file upload cancelled");
+    if (options.signal?.aborted) throw new QuicError('quic: prepared file upload cancelled');
     const context = this.session.sendContextForNative();
     let aborted = false;
     const onAbort = (): void => {
       aborted = true;
       void this.bridge.cancelPreparedFileUpload?.(fileHandle).catch(() => undefined);
     };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
+    options.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const result = await upload.call(
-        this.bridge, fileHandle, this.stream, context.key, context.direction,
-      );
+      const result = await upload.call(this.bridge, fileHandle, this.stream, context.key, context.direction);
       if (aborted || options.signal?.aborted) {
-        throw new QuicError("quic: prepared file upload cancelled");
+        throw new QuicError('quic: prepared file upload cancelled');
       }
-      if (!Number.isSafeInteger(result.chunkCount) || result.chunkCount < 0 ||
-          !Number.isSafeInteger(result.uploadedBytes) || result.uploadedBytes < 0) {
-        throw new QuicError("quic: native prepared file returned invalid counts");
+      if (
+        !Number.isSafeInteger(result.chunkCount) ||
+        result.chunkCount < 0 ||
+        !Number.isSafeInteger(result.uploadedBytes) ||
+        result.uploadedBytes < 0
+      ) {
+        throw new QuicError('quic: native prepared file returned invalid counts');
       }
       return result;
     } finally {
-      options.signal?.removeEventListener("abort", onAbort);
+      options.signal?.removeEventListener('abort', onAbort);
       context.key.fill(0);
     }
   }
 
   sendTransportPing(payload: Uint8Array): void {
-    if (payload.length !== 8) throw new QuicError("quic: PING payload must be 8 bytes");
+    if (payload.length !== 8) throw new QuicError('quic: PING payload must be 8 bytes');
     this.enqueue({ type: FrameType.Ping, flags: 0, payload: payload.slice() });
   }
 
@@ -463,9 +483,7 @@ export class QuicClient {
     this.chunkHandler = handler;
   }
 
-  setNativeChunkHandler(
-    handler: ((progress: NativeIncomingChunkProgress) => void | Promise<void>) | undefined,
-  ): void {
+  setNativeChunkHandler(handler: ((progress: NativeIncomingChunkProgress) => void | Promise<void>) | undefined): void {
     this.nativeChunkHandler = handler;
   }
 
@@ -476,26 +494,24 @@ export class QuicClient {
     const context = this.session.receiveContextForNative();
     let result;
     try {
-      result = await this.bridge.readNativeFrame(
-        this.stream, context.key, context.direction,
-      );
+      result = await this.bridge.readNativeFrame(this.stream, context.key, context.direction);
     } finally {
       context.key.fill(0);
     }
-    if (result.kind === "progress") {
+    if (result.kind === 'progress') {
       if (!this.nativeChunkHandler) {
-        throw new QuicError("quic: native BLOB_CHUNK requires a native chunk handler");
+        throw new QuicError('quic: native BLOB_CHUNK requires a native chunk handler');
       }
       await this.nativeChunkHandler(result.progress);
       return undefined;
     }
-    if (result.kind === "blob") {
-      if (!this.chunkHandler) throw new QuicError("quic: BLOB_CHUNK requires a chunk handler");
+    if (result.kind === 'blob') {
+      if (!this.chunkHandler) throw new QuicError('quic: BLOB_CHUNK requires a chunk handler');
       await this.chunkHandler(result.chunkFrame);
       return undefined;
     }
     return {
-      type: result.type as Frame["type"],
+      type: result.type as Frame['type'],
       flags: result.flags,
       payload: result.payload,
     };
@@ -509,7 +525,7 @@ export class QuicClient {
       if (!isKnownFrameType(frame.type)) continue;
       switch (frame.type) {
         case FrameType.Ping:
-          if (frame.payload.length !== 8) throw new QuicError("quic: PING payload must be 8 bytes");
+          if (frame.payload.length !== 8) throw new QuicError('quic: PING payload must be 8 bytes');
           this.enqueue({ type: FrameType.Pong, flags: 0, payload: frame.payload.slice() });
           continue;
         case FrameType.Pong:
@@ -527,19 +543,23 @@ export class QuicClient {
             let outcome;
             try {
               outcome = await this.bridge.receiveBlobChunkFrame(
-                context.key, context.direction, frame.type, frame.flags, frame.payload,
+                context.key,
+                context.direction,
+                frame.type,
+                frame.flags,
+                frame.payload,
               );
             } finally {
               context.key.fill(0);
             }
             if (outcome.handled) {
               if (!this.nativeChunkHandler) {
-                throw new QuicError("quic: native BLOB_CHUNK requires a native chunk handler");
+                throw new QuicError('quic: native BLOB_CHUNK requires a native chunk handler');
               }
               await this.nativeChunkHandler(outcome.progress);
               continue;
             }
-            if (!this.chunkHandler) throw new QuicError("quic: BLOB_CHUNK requires a chunk handler");
+            if (!this.chunkHandler) throw new QuicError('quic: BLOB_CHUNK requires a chunk handler');
             await this.chunkHandler(outcome.plaintext);
             continue;
           }
@@ -548,7 +568,11 @@ export class QuicClient {
             const context = this.session.receiveContextForNative();
             try {
               plaintext = await this.bridge.openBlobPayload(
-                context.key, context.direction, frame.type, frame.flags, frame.payload,
+                context.key,
+                context.direction,
+                frame.type,
+                frame.flags,
+                frame.payload,
               );
             } finally {
               context.key.fill(0);
@@ -556,12 +580,12 @@ export class QuicClient {
           } else {
             plaintext = this.session.openPayload(frame);
           }
-          if (!this.chunkHandler) throw new QuicError("quic: BLOB_CHUNK requires a chunk handler");
+          if (!this.chunkHandler) throw new QuicError('quic: BLOB_CHUNK requires a chunk handler');
           await this.chunkHandler(plaintext);
           continue;
         }
         case FrameType.Handshake:
-          throw new QuicError("quic: unexpected HANDSHAKE after ready");
+          throw new QuicError('quic: unexpected HANDSHAKE after ready');
         default:
           throw new QuicError(`quic: unexpected frame type ${frame.type}`);
       }
@@ -579,8 +603,12 @@ export class QuicClient {
     this.accepting = false;
     try {
       await this.writeQueue;
-    } catch { /* writeFailure already records the real error */ }
-    try { this.session.close(); } finally {
+    } catch {
+      /* writeFailure already records the real error */
+    }
+    try {
+      this.session.close();
+    } finally {
       await this.releaseHandles();
     }
   }
@@ -589,10 +617,16 @@ export class QuicClient {
     if (this.shutdownRequested) return;
     this.shutdownRequested = true;
     this.accepting = false;
-    void this.writeQueue.then(async () => {
-      try { this.session.close(); } catch { /* best effort */ }
-      await this.releaseHandles();
-    }).catch(() => undefined);
+    void this.writeQueue
+      .then(async () => {
+        try {
+          this.session.close();
+        } catch {
+          /* best effort */
+        }
+        await this.releaseHandles();
+      })
+      .catch(() => undefined);
   }
 
   /**
@@ -604,11 +638,14 @@ export class QuicClient {
   abort(): void {
     this.shutdownRequested = true;
     this.accepting = false;
-    try { this.session.close(); } catch { /* best effort */ }
+    try {
+      this.session.close();
+    } catch {
+      /* best effort */
+    }
     void this.releaseHandles();
   }
 }
-
 
 export interface QuicServerConfig {
   identity: DeviceIdentity;
@@ -645,30 +682,36 @@ export class QuicServer {
   }
 
   async accept(timeoutMs?: number): Promise<QuicClient> {
-    if (this.closed) throw new QuicError("quic: server is closed");
+    if (this.closed) throw new QuicError('quic: server is closed');
     const handshakeTimeout = timeoutMs ?? this.config.handshakeTimeoutMs ?? DEFAULT_QUIC_HANDSHAKE_TIMEOUT_MS;
     const acceptTimeout = this.config.acceptTimeoutMs ?? 0;
     let conn = 0;
     let stream = 0;
     try {
       conn = await this.bridge.accept(this.listener, acceptTimeout);
-      stream = await withTimeout(this.bridge.acceptStream(conn, handshakeTimeout), handshakeTimeout, "inbound stream");
+      stream = await withTimeout(this.bridge.acceptStream(conn, handshakeTimeout), handshakeTimeout, 'inbound stream');
       const exporter = await this.bridge.exportKeyingMaterial(conn, QUIC_EXPORTER_LABEL, 32);
-      if (exporter.length !== 32) throw new QuicError("quic: exporter must be 32 bytes");
+      if (exporter.length !== 32) throw new QuicError('quic: exporter must be 32 bytes');
       const hs = new HandshakeServer({
-        identity: this.config.identity, binding: BindingMethod.QUIC, bindingData: exporter,
-        capabilities: this.config.capabilities, groupId: this.config.groupId,
-        keyEpoch: this.config.keyEpoch, peerLookup: this.config.peerLookup,
-        allowPairing: this.config.allowPairing, random: this.config.random, nowMs: this.config.nowMs,
+        identity: this.config.identity,
+        binding: BindingMethod.QUIC,
+        bindingData: exporter,
+        capabilities: this.config.capabilities,
+        groupId: this.config.groupId,
+        keyEpoch: this.config.keyEpoch,
+        peerLookup: this.config.peerLookup,
+        allowPairing: this.config.allowPairing,
+        random: this.config.random,
+        nowMs: this.config.nowMs,
       });
       const reader = new QuicFrameReader(this.bridge, stream);
-      const helloFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, "Hello");
+      const helloFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, 'Hello');
       if (helloFrame.type !== FrameType.Handshake) {
         throw new QuicError(`quic: expected HANDSHAKE(Hello), got frame ${helloFrame.type}`);
       }
       const ack = hs.handleHello(helloFrame.payload);
       await writeFrame(this.bridge, stream, { type: FrameType.Handshake, flags: 0, payload: ack });
-      const authFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, "Auth");
+      const authFrame = await withTimeout(reader.nextFrame(), handshakeTimeout, 'Auth');
       if (authFrame.type !== FrameType.Handshake) {
         throw new QuicError(`quic: expected HANDSHAKE(Auth), got frame ${authFrame.type}`);
       }
@@ -676,7 +719,13 @@ export class QuicServer {
       await writeFrame(this.bridge, stream, { type: FrameType.Handshake, flags: 0, payload: authOk });
       const session = Session.server(result.c2s, result.s2c);
       const client = QuicClient.fromAccepted(
-        this.bridge, conn, stream, result, session, this.config.identity.deviceId.slice(), reader,
+        this.bridge,
+        conn,
+        stream,
+        result,
+        session,
+        this.config.identity.deviceId.slice(),
+        reader,
       );
       await client.enableNativeFrameReader();
       return client;

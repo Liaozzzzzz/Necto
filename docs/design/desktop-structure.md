@@ -68,28 +68,27 @@ apps/desktop/frontend/src/
    - 页面私有组件只依赖全局 `components`、`hooks`、`lib`，不跨页面引用。
    - 数据/类型从 `lib/types.ts` 取；不把 bridge 调用写进全局基础组件。
 
-
 ## 命名映射（参考 Ant Design / 移动端）
 
 组件按“它是什么 UI 原语”命名，不用实现细节或临时称呼：
 
-| 旧名 | 新名 | 对齐参考 |
-| --- | --- | --- |
-| ModalShell | **Modal** | Ant `Modal` |
-| ConfirmDialog | **ConfirmModal** | Ant `Modal.confirm` |
-| MessageDialog | **AlertModal** | Ant `Alert` / `Modal` |
-| Toast | **Message** | Ant `message` |
-| NotificationCard | **Notification** | Ant `notification` |
-| NumberInput | **InputNumber** | Ant `InputNumber` |
-| SettingRow | **FormRow** | 表单行（对应 `Form.Item` 语义） |
-| DirectionChip | **DirectionTag** | Ant `Tag` / 移动端 `direction-tag` |
-| ClampedTitle | **EllipsisText** | Ant `Typography.Text ellipsis` |
-| TransferProgressDock | **ProgressDock** | 通用进度浮层 |
-| TopBar | **AppHeader** | Ant `Layout.Header` 的应用级命名 |
-| Brand | **Logo** | 通用 Logo 名称 |
-| ContentDetailPanel | **DetailPanel** | 去掉页面上下文里重复的 Content |
-| ClipContentPreview | **ClipPreview** | 同上 |
-| TaskManagerDialog | **TaskManagerModal** | 弹窗统一叫 Modal |
+| 旧名                 | 新名                 | 对齐参考                           |
+| -------------------- | -------------------- | ---------------------------------- |
+| ModalShell           | **Modal**            | Ant `Modal`                        |
+| ConfirmDialog        | **ConfirmModal**     | Ant `Modal.confirm`                |
+| MessageDialog        | **AlertModal**       | Ant `Alert` / `Modal`              |
+| Toast                | **Message**          | Ant `message`                      |
+| NotificationCard     | **Notification**     | Ant `notification`                 |
+| NumberInput          | **InputNumber**      | Ant `InputNumber`                  |
+| SettingRow           | **FormRow**          | 表单行（对应 `Form.Item` 语义）    |
+| DirectionChip        | **DirectionTag**     | Ant `Tag` / 移动端 `direction-tag` |
+| ClampedTitle         | **EllipsisText**     | Ant `Typography.Text ellipsis`     |
+| TransferProgressDock | **ProgressDock**     | 通用进度浮层                       |
+| TopBar               | **AppHeader**        | Ant `Layout.Header` 的应用级命名   |
+| Brand                | **Logo**             | 通用 Logo 名称                     |
+| ContentDetailPanel   | **DetailPanel**      | 去掉页面上下文里重复的 Content     |
+| ClipContentPreview   | **ClipPreview**      | 同上                               |
+| TaskManagerDialog    | **TaskManagerModal** | 弹窗统一叫 Modal                   |
 
 `ToastTone`、`ContentDirection` 等领域类型仍保留；“外壳/实现词”（Shell、Chip、Clamped）不出现在组件名里。
 

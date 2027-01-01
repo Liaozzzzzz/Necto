@@ -1,18 +1,12 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {AppState} from 'react-native';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {nectoNative, type ClipboardRead} from '@/services/native';
-import {
-  clipboardSyncCandidate,
-  type ClipboardSyncCandidate,
-} from '@/services/clipboard-prompt';
-import {detectClipboardSensitivity} from '@/services/clipboard-choice';
-import {
-  loadDismissedClipboardSignatures,
-  rememberDismissedClipboard,
-} from '@/services/clipboard-dismissals';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {errorText} from '@/utils';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { nectoNative, type ClipboardRead } from '@/services/native';
+import { clipboardSyncCandidate, type ClipboardSyncCandidate } from '@/services/clipboard-prompt';
+import { detectClipboardSensitivity } from '@/services/clipboard-choice';
+import { loadDismissedClipboardSignatures, rememberDismissedClipboard } from '@/services/clipboard-dismissals';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { errorText } from '@/utils';
 
 export interface ClipboardPrompt {
   candidate: ClipboardSyncCandidate | null;
@@ -30,11 +24,9 @@ export interface ClipboardPrompt {
 export function useClipboardPrompt(
   snapshot: RuntimeSnapshot,
   onSynced?: () => void,
-  options?: {skipInitial?: boolean},
+  options?: { skipInitial?: boolean },
 ): ClipboardPrompt {
-  const [candidate, setCandidate] = useState<ClipboardSyncCandidate | null>(
-    null,
-  );
+  const [candidate, setCandidate] = useState<ClipboardSyncCandidate | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const snapshotRef = useRef(snapshot);
@@ -49,20 +41,14 @@ export function useClipboardPrompt(
   // QR scanner can also emit a stray "active" event without a background
   // transition; keep suppressing until the user has really left the app and
   // come back.
-  const skipInitialRef = useRef(
-    options?.skipInitial ?? snapshot.pairingOutcome?.tone === 'success',
-  );
+  const skipInitialRef = useRef(options?.skipInitial ?? snapshot.pairingOutcome?.tone === 'success');
   const suppressActiveRef = useRef(skipInitialRef.current);
   const sawBackgroundRef = useRef(false);
 
   const checkClipboard = useCallback(async () => {
     const seq = ++checkSeq.current;
     const current = snapshotRef.current;
-    if (
-      current.phase === 'paused' ||
-      current.phase === 'loading' ||
-      syncingRef.current
-    ) {
+    if (current.phase === 'paused' || current.phase === 'loading' || syncingRef.current) {
       return;
     }
     const native = nectoNative;
@@ -98,14 +84,12 @@ export function useClipboardPrompt(
       return;
     }
     setError(null);
-    setCandidate(
-      clipboardSyncCandidate(clip, snapshotRef.current.history, dismissed),
-    );
+    setCandidate(clipboardSyncCandidate(clip, snapshotRef.current.history, dismissed));
   }, []);
 
   useEffect(() => {
     if (!skipInitialRef.current) void checkClipboard();
-    const subscription = AppState.addEventListener('change', state => {
+    const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         // A camera activity closing can deliver "active" without a matching
         // background event while this hook was mounted. Do not offer the
@@ -167,13 +151,11 @@ export function useClipboardPrompt(
       const dismissed = dismissedRef.current ?? new Set<string>();
       dismissed.add(candidate.signature);
       dismissedRef.current = dismissed;
-      void rememberDismissedClipboard(candidate.signature).catch(
-        () => undefined,
-      );
+      void rememberDismissedClipboard(candidate.signature).catch(() => undefined);
     }
     setCandidate(null);
     setError(null);
   };
 
-  return {candidate, syncing, error, sync, dismiss};
+  return { candidate, syncing, error, sync, dismiss };
 }

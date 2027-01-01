@@ -33,28 +33,28 @@ Necto 是一款本地优先的跨设备剪贴板与文件总线：每台设备�
 
 客户端按「任务闭环」划分模块；桌面端有五个侧栏入口，移动端有四个底部 tab，两端都把剪贴板与文件合并为「内容」（详见[信息架构规范](docs/design/information-architecture.md)）：
 
-| 模块 | 桌面端侧栏 | 移动端 tab | 内容 |
-| --- | :---: | :---: | --- |
-| 总览 | ✓ | ✓ | 监听状态、今日与近 7 日统计、最近记录 |
-| 内容 | ✓ | ✓ | 剪贴板内容与文件记录的统一列表；桌面提供发送区、右侧详情栏与任务弹窗，移动经分享/标题区发送、左滑操作并进入整页详情与任务页 |
-| 文件夹同步 | ✓ | — | 增量同步、版本历史与回收站 |
-| 设备与连接 | ✓ | ✓ | 本机、局域网配对与服务器远程接入 |
-| 设置 | ✓ | ✓ | 监听、保留、启动、保存位置、连接偏好等纯偏好 |
-桌面端采用 **First Light（晨光）** 改版：晨光奶白纸面、白色轻盈侧栏、彩色柔和 bento 卡片与陶土橙主色，内置晨光 / 晴空 / 薄荷 / 紫藤 / 可可 / 柚子六套浅色主题；按 `⌘K` / `Ctrl+K` 可随时打开命令面板，搜索页面、执行发送、暂停同步或切换主题。
+| 模块                                                                                                                                                                                                                                           | 桌面端侧栏 | 移动端 tab | 内容                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------: | :--------: | --------------------------------------------------------------------------------------------------------------------------- |
+| 总览                                                                                                                                                                                                                                           |     ✓      |     ✓      | 监听状态、今日与近 7 日统计、最近记录                                                                                       |
+| 内容                                                                                                                                                                                                                                           |     ✓      |     ✓      | 剪贴板内容与文件记录的统一列表；桌面提供发送区、右侧详情栏与任务弹窗，移动经分享/标题区发送、左滑操作并进入整页详情与任务页 |
+| 文件夹同步                                                                                                                                                                                                                                     |     ✓      |     —      | 增量同步、版本历史与回收站                                                                                                  |
+| 设备与连接                                                                                                                                                                                                                                     |     ✓      |     ✓      | 本机、局域网配对与服务器远程接入                                                                                            |
+| 设置                                                                                                                                                                                                                                           |     ✓      |     ✓      | 监听、保留、启动、保存位置、连接偏好等纯偏好                                                                                |
+| 桌面端采用 **First Light（晨光）** 改版：晨光奶白纸面、白色轻盈侧栏、彩色柔和 bento 卡片与陶土橙主色，内置晨光 / 晴空 / 薄荷 / 紫藤 / 可可 / 柚子六套浅色主题；按 `⌘K` / `Ctrl+K` 可随时打开命令面板，搜索页面、执行发送、暂停同步或切换主题。 |
 
-| **桌面端 · 总览** | **桌面端 · 内容** |
-| --- | --- |
-| [![桌面端总览](assets/screenshots/desktop/overview.webp)](assets/screenshots/desktop/overview.webp) | [![桌面端内容](assets/screenshots/desktop/content.webp)](assets/screenshots/desktop/content.webp) |
-| **桌面端 · 设备与连接** | **桌面端 · 设置** |
+| **桌面端 · 总览**                                                                                       | **桌面端 · 内容**                                                                                   |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [![桌面端总览](assets/screenshots/desktop/overview.webp)](assets/screenshots/desktop/overview.webp)     | [![桌面端内容](assets/screenshots/desktop/content.webp)](assets/screenshots/desktop/content.webp)   |
+| **桌面端 · 设备与连接**                                                                                 | **桌面端 · 设置**                                                                                   |
 | [![桌面端设备与连接](assets/screenshots/desktop/devices.webp)](assets/screenshots/desktop/devices.webp) | [![桌面端设置](assets/screenshots/desktop/settings.webp)](assets/screenshots/desktop/settings.webp) |
 
 移动端同步采用 First Light：奶白纸面、白色 24px 圆角卡片、柔和彩底 tile、胶囊按钮与陶土橙主色；总览重排为「白色状态卡 + 奶油黄今日 tile + 三张彩色统计卡 + 图表」。
 
-| **移动端 · 总览** | **移动端 · 内容** |
-| --- | --- |
-| [![移动端总览](assets/screenshots/mobile/overview.png)](assets/screenshots/mobile/overview.png) | [![移动端内容](assets/screenshots/mobile/content.png)](assets/screenshots/mobile/content.png) |
-| **移动端 · 设备** | **移动端 · 外观与语言** |
-| [![移动端设备](assets/screenshots/mobile/devices.png)](assets/screenshots/mobile/devices.png) | [![移动端外观与语言](assets/screenshots/mobile/appearance.png)](assets/screenshots/mobile/appearance.png) |
+| **移动端 · 总览**                                                                               | **移动端 · 内容**                                                                                         |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [![移动端总览](assets/screenshots/mobile/overview.png)](assets/screenshots/mobile/overview.png) | [![移动端内容](assets/screenshots/mobile/content.png)](assets/screenshots/mobile/content.png)             |
+| **移动端 · 设备**                                                                               | **移动端 · 外观与语言**                                                                                   |
+| [![移动端设备](assets/screenshots/mobile/devices.png)](assets/screenshots/mobile/devices.png)   | [![移动端外观与语言](assets/screenshots/mobile/appearance.png)](assets/screenshots/mobile/appearance.png) |
 
 | **管理台 · 总览** | **管理台 · 队列** |
 | [![管理台总览](assets/screenshots/admin-overview.png)](assets/screenshots/admin-overview.png) | [![管理台队列](assets/screenshots/admin-queue.png)](assets/screenshots/admin-queue.png) |
@@ -152,15 +152,15 @@ role = "source"           # 备份源；目标端用 role = "target"
 
 ### 支持的平台
 
-| 能力 | Windows | macOS | Android | 服务器（Linux / Docker） |
-|---|---|---|---|---|
-| 桌面应用 | ✅ 托盘 | ✅ 菜单栏 | — | — |
-| 剪贴板同步 | ✅ 自动 | ✅ 自动 | 手动触发 + 进入 App 时弹窗提示；接收自动写回 | — |
-| 文件投递 | ✅ | ✅ | ✅ | 中继 / CAS |
-| 文件夹同步 | ✅ | ✅ | — | 需运行 `necto folder` |
-| 通知同步 | 接收并回复 | 接收并回复 | 来源（需通知使用权） | — |
-| 发送内容入口 | ✅ | ✅ | ✅ | — |
-| 管理台 | — | — | — | ✅ |
+| 能力         | Windows    | macOS      | Android                                      | 服务器（Linux / Docker） |
+| ------------ | ---------- | ---------- | -------------------------------------------- | ------------------------ |
+| 桌面应用     | ✅ 托盘    | ✅ 菜单栏  | —                                            | —                        |
+| 剪贴板同步   | ✅ 自动    | ✅ 自动    | 手动触发 + 进入 App 时弹窗提示；接收自动写回 | —                        |
+| 文件投递     | ✅         | ✅         | ✅                                           | 中继 / CAS               |
+| 文件夹同步   | ✅         | ✅         | —                                            | 需运行 `necto folder`    |
+| 通知同步     | 接收并回复 | 接收并回复 | 来源（需通知使用权）                         | —                        |
+| 发送内容入口 | ✅         | ✅         | ✅                                           | —                        |
+| 管理台       | —          | —          | —                                            | ✅                       |
 
 iOS 目前只保留可编译的 React Native 壳，不提供业务功能。
 
@@ -233,32 +233,32 @@ necto --config /etc/necto/necto.toml pair bootstrap \
 
 完整键表与注释见 [`deploy/necto.example.toml`](deploy/necto.example.toml)。主要分组：
 
-| 分组 | 用途 |
-|---|---|
-| `[storage]` | 数据目录、配额、GC 宽限 |
-| `[network]` | QUIC 监听端口、mDNS 开关 |
-| `[web]` | 管理台与 `/ws/v1` 的监听地址、内嵌或外部 SPA、跨源白名单 |
-| `[clipboard]` | 监听开关、检查间隔、采集上限、被屏蔽应用、重连补同步自动应用时长 |
-| `[retention]` | 历史、文件与密钥版本的保留时间 |
-| `[queue]` | 离线队列保留时间/每设备条数上限、投递窗口 |
-| `[file]` | `upload_policy`（eager / lazy）、自动接收、下载目录、同时接收文件数 |
-| `[security]` | 是否要求配对、自动轮换间隔 |
-| `[[folders]]` | 文件夹同步 / 备份目录 |
+| 分组          | 用途                                                                |
+| ------------- | ------------------------------------------------------------------- |
+| `[storage]`   | 数据目录、配额、GC 宽限                                             |
+| `[network]`   | QUIC 监听端口、mDNS 开关                                            |
+| `[web]`       | 管理台与 `/ws/v1` 的监听地址、内嵌或外部 SPA、跨源白名单            |
+| `[clipboard]` | 监听开关、检查间隔、采集上限、被屏蔽应用、重连补同步自动应用时长    |
+| `[retention]` | 历史、文件与密钥版本的保留时间                                      |
+| `[queue]`     | 离线队列保留时间/每设备条数上限、投递窗口                           |
+| `[file]`      | `upload_policy`（eager / lazy）、自动接收、下载目录、同时接收文件数 |
+| `[security]`  | 是否要求配对、自动轮换间隔                                          |
+| `[[folders]]` | 文件夹同步 / 备份目录                                               |
 
 部分配置键当前仅保留、展示或只在单一链路生效：例如剪贴板内联阈值运行时固定为 256 KiB，`storage.quota_bytes` 未强制限制写入，`storage.gc_grace_hours` 未使用，队列重试退避也尚未统一接管所有重试路径。实际生效范围与清理边界见 [docs/runtime.md](docs/runtime.md) 与 [docs/storage.md](docs/storage.md)。
 
 ## 命令行
 
-| 命令 | 作用 |
-|---|---|
-| `necto admin add\|passwd\|disable\|enable\|list` | 管理服务器管理台账号 |
-| `necto pair bootstrap [--sas]` | 在空设备网络中生成首台设备的配对码 |
-| `necto pair invite [--sas]` | 在已配对设备上生成配对码 |
-| `necto pair join <necto://pair?...>` | 用配对码加入设备网络 |
+| 命令                                                      | 作用                                                      |
+| --------------------------------------------------------- | --------------------------------------------------------- |
+| `necto admin add\|passwd\|disable\|enable\|list`          | 管理服务器管理台账号                                      |
+| `necto pair bootstrap [--sas]`                            | 在空设备网络中生成首台设备的配对码                        |
+| `necto pair invite [--sas]`                               | 在已配对设备上生成配对码                                  |
+| `necto pair join <necto://pair?...>`                      | 用配对码加入设备网络                                      |
 | `necto send <file> [--timeout] [--wait] [--wait-timeout]` | 向设备网络投递文件；`--wait` 等待并打印最终状态和字节进度 |
-| `necto folder [--once]` | 运行配置中的文件夹同步 / 备份 |
-| `necto key rotate` | 轮换设备网络密钥 |
-| `necto revoke <device_id> [--yes]` | 移除设备并轮换密钥 |
+| `necto folder [--once]`                                   | 运行配置中的文件夹同步 / 备份                             |
+| `necto key rotate`                                        | 轮换设备网络密钥                                          |
+| `necto revoke <device_id> [--yes]`                        | 移除设备并轮换密钥                                        |
 
 尚未实现的设备命令见[待办事项](#待办事项)。
 
@@ -266,20 +266,20 @@ necto --config /etc/necto/necto.toml pair bootstrap \
 
 ### 项目结构
 
-| 路径 | 内容 |
-|---|---|
-| `core/` | Go 共享核心：协议、加密、握手、分块、存储、同步、服务 |
-| `cmd/nectod/` | 服务器守护进程：SQLite 服务器库、队列、CAS、QUIC/WSS、内嵌管理台 |
-| `cmd/necto/` | 运维 CLI：账号、配对、投递、文件夹同步、密钥管理 |
-| `cmd/quicbridge/` | Android 的 QUIC 原生桥（Go `c-shared` + JNI/C ABI）：连接与文件分块加密上传原语 |
-| `apps/desktop/` | Windows / macOS 桌面端（Go + Wails 2）及 `frontend/` React + TS + Vite 界面 |
-| `apps/mobile/` | Android 应用（React Native + Kotlin 原生模块，iOS 空壳） |
-| `apps/admin/` | 管理台 SPA（Vite + React，构建产物嵌入 `nectod`） |
-| `packages/core-ts/` | TypeScript 实现的 `necto/1` 协议核心，供移动端与管理台发送使用 |
-| `packages/web-shared/` | 管理台与桌面端共享的 TS 类型和设计 token |
-| `tests/` | 端到端测试与 Go / TypeScript 共用的 golden vectors |
-| `deploy/` | 配置样例、systemd 单元、Dockerfile、Compose 与 UGOS 示例 |
-| `scripts/` | 多端发行构建脚本 |
+| 路径                   | 内容                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `core/`                | Go 共享核心：协议、加密、握手、分块、存储、同步、服务                           |
+| `cmd/nectod/`          | 服务器守护进程：SQLite 服务器库、队列、CAS、QUIC/WSS、内嵌管理台                |
+| `cmd/necto/`           | 运维 CLI：账号、配对、投递、文件夹同步、密钥管理                                |
+| `cmd/quicbridge/`      | Android 的 QUIC 原生桥（Go `c-shared` + JNI/C ABI）：连接与文件分块加密上传原语 |
+| `apps/desktop/`        | Windows / macOS 桌面端（Go + Wails 2）及 `frontend/` React + TS + Vite 界面     |
+| `apps/mobile/`         | Android 应用（React Native + Kotlin 原生模块，iOS 空壳）                        |
+| `apps/admin/`          | 管理台 SPA（Vite + React，构建产物嵌入 `nectod`）                               |
+| `packages/core-ts/`    | TypeScript 实现的 `necto/1` 协议核心，供移动端与管理台发送使用                  |
+| `packages/web-shared/` | 管理台与桌面端共享的 TS 类型和设计 token                                        |
+| `tests/`               | 端到端测试与 Go / TypeScript 共用的 golden vectors                              |
+| `deploy/`              | 配置样例、systemd 单元、Dockerfile、Compose 与 UGOS 示例                        |
+| `scripts/`             | 多端发行构建脚本                                                                |
 
 ### 开发调试
 
@@ -329,14 +329,14 @@ pnpm build:admin     # 管理台 SPA 静态产物（nas 包内嵌的那份）
 
 Android 和桌面端都按 dev / prod 构建成两套安装身份，系统层面可以同时安装。服务器端不区分环境，由部署时的配置决定端口和数据目录。
 
-| 项目 | prod | dev |
-| --- | --- | --- |
-| Android applicationId / 名称 | `com.necto.mobile` / `Necto` | `com.necto.mobile.dev` / `Necto Dev` |
-| Android 构建任务 | `prodDebug` / `prodRelease` | `devDebug` / `devRelease` |
-| 桌面端 macOS bundle id | `com.necto.app` | `com.necto.app.dev` |
-| 桌面端 Windows 程序 | `necto-desktop.exe` / `Necto` | `necto-desktop-dev.exe` / `Necto Dev` |
-| 桌面端默认配置 / 数据目录 | `necto` | `necto-dev` |
-| 默认 mDNS 服务 | `_necto._udp` | `_necto-dev._udp` |
+| 项目                         | prod                          | dev                                   |
+| ---------------------------- | ----------------------------- | ------------------------------------- |
+| Android applicationId / 名称 | `com.necto.mobile` / `Necto`  | `com.necto.mobile.dev` / `Necto Dev`  |
+| Android 构建任务             | `prodDebug` / `prodRelease`   | `devDebug` / `devRelease`             |
+| 桌面端 macOS bundle id       | `com.necto.app`               | `com.necto.app.dev`                   |
+| 桌面端 Windows 程序          | `necto-desktop.exe` / `Necto` | `necto-desktop-dev.exe` / `Necto Dev` |
+| 桌面端默认配置 / 数据目录    | `necto`                       | `necto-dev`                           |
+| 默认 mDNS 服务               | `_necto._udp`                 | `_necto-dev._udp`                     |
 
 - **Android**：`dev` 与 `prod` 是 Gradle product flavor，包名不同，因此可以同时安装；AsyncStorage、SQLite、Keystore 和通知等系统状态都随 applicationId 隔离。debug 与 release 在同一环境内共用包名；是否共用数据取决于签名——release 配置了独立 keystore 时签名的包与 debug 包不能互相覆盖安装，数据也不会被对方读取。
 - **桌面端**：`--env dev` 生成 `Necto Dev` 安装身份（macOS 为 `Necto Dev.app` + `com.necto.app.dev`，Windows 为 `necto-desktop-dev.exe`），默认配置与数据目录为 `necto-dev`；prod 对应 `Necto` / `necto`。两个安装可以同时存在，单实例锁按 `storage.root` 区分，因此可以同时运行；开机自启项也按安装身份分开。默认配置在 Windows 为 `%LOCALAPPDATA%\necto[-dev]\necto.toml`，macOS 为 `~/Library/Application Support/necto[-dev]/necto.toml`，Linux 为 `$XDG_DATA_HOME/necto[-dev]/necto.toml`。`storage.root` 仍可在 `necto.toml` 中覆盖，`--config` / `NECTO_CONFIG` 可指定另一份配置，不同数据目录之间不会读写彼此的数据。
@@ -369,6 +369,21 @@ pnpm test:admin
 ```
 
 `tests/vectors/` 中的 golden vectors 是 Go 核心与 `core-ts` 共用的字节级契约：两边都必须能解码并逐字节重编码（规范 CBOR、握手、信封、ClipPut、ClipAck、KeyGrant、配对、通知等）。改动协议或编码时，请同步更新向量与两边实现。
+
+### 代码质量
+
+仓库已接入 Prettier、ESLint（web 与 React Native 使用各自生态的推荐规则）、TypeScript 严格检查、commitlint、husky 与 lint-staged。`pnpm install` 会自动安装 Git hooks；提交前由 lint-staged 修复暂存文件，提交信息由 commitlint 按 Conventional Commits 校验。
+
+```sh
+pnpm lint                 # web（admin + 桌面前端）与移动端 ESLint，0 warning
+pnpm lint:web             # 只检查 web
+pnpm lint:mobile          # 只检查 React Native
+pnpm format               # Prettier 写入
+pnpm format:check         # Prettier 校验
+pnpm typecheck            # core-ts + admin + desktop + mobile
+```
+
+工具配置：`.prettierrc.cjs`、`configs/eslint.web.mjs`、`apps/mobile/.eslintrc.js`、`.commitlintrc.cjs`、`.husky/`、`lint-staged.config.mjs`。目录结构（组件、页面、页面私有组件、hooks、tests）与 AI 写码硬约束见 [docs/engineering/code-quality.md](docs/engineering/code-quality.md) 与根目录 [AGENTS.md](AGENTS.md)；admin 的页面入口已统一为 `pages/<page>/index.tsx`。
 
 ### 发布
 

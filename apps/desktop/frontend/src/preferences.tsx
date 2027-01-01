@@ -7,14 +7,14 @@ import {
   useMemo,
   useState,
   type PropsWithChildren,
-} from "react";
-import { DEFAULT_LOCALE, isLocale, setActiveLocale, type Locale } from "@/i18n";
+} from 'react';
+import { DEFAULT_LOCALE, isLocale, setActiveLocale, type Locale } from '@/i18n';
 
 /**
  * Desktop appearance + language preferences. These are device-local UI
  * choices, so they live in localStorage instead of the synced Go settings.
  */
-export type ThemeName = "pine" | "blue" | "teal" | "violet" | "cocoa" | "yuzu";
+export type ThemeName = 'pine' | 'blue' | 'teal' | 'violet' | 'cocoa' | 'yuzu';
 
 /**
  * Stored ids stay stable for existing localStorage; labels describe the six
@@ -34,70 +34,70 @@ export interface ThemeOption {
 
 export const THEMES: ReadonlyArray<ThemeOption> = [
   {
-    id: "pine",
-    label: "preferences:pine",
-    description: "preferences:warm-paper-tones-and-a-pine-accent-nectos-classic-look",
+    id: 'pine',
+    label: 'preferences:pine',
+    description: 'preferences:warm-paper-tones-and-a-pine-accent-nectos-classic-look',
     preview: {
-      paper: "#f7f4ee",
-      accent: "#b84a2c",
-      tints: ["#f9e8df", "#fff2d2", "#e0f4e8"],
+      paper: '#f7f4ee',
+      accent: '#b84a2c',
+      tints: ['#f9e8df', '#fff2d2', '#e0f4e8'],
     },
-    chrome: "#f7f4ee",
+    chrome: '#f7f4ee',
   },
   {
-    id: "blue",
-    label: "preferences:blue",
-    description: "preferences:calm-mist-blue-paper-and-a-navy-sidebar-made-for-long-work-sessi",
+    id: 'blue',
+    label: 'preferences:blue',
+    description: 'preferences:calm-mist-blue-paper-and-a-navy-sidebar-made-for-long-work-sessi',
     preview: {
-      paper: "#f2f6fb",
-      accent: "#3b72a4",
-      tints: ["#e4edf7", "#fdf1d6", "#e0f2ea"],
+      paper: '#f2f6fb',
+      accent: '#3b72a4',
+      tints: ['#e4edf7', '#fdf1d6', '#e0f2ea'],
     },
-    chrome: "#f2f6fb",
+    chrome: '#f2f6fb',
   },
   {
-    id: "teal",
-    label: "preferences:teal",
-    description: "preferences:crisp-teal-paper-and-a-deep-teal-accent-keep-information-clear-a",
+    id: 'teal',
+    label: 'preferences:teal',
+    description: 'preferences:crisp-teal-paper-and-a-deep-teal-accent-keep-information-clear-a',
     preview: {
-      paper: "#f2f7f3",
-      accent: "#0e8a80",
-      tints: ["#dff3ef", "#fbf0d4", "#e0f1e6"],
+      paper: '#f2f7f3',
+      accent: '#0e8a80',
+      tints: ['#dff3ef', '#fbf0d4', '#e0f1e6'],
     },
-    chrome: "#f2f7f3",
+    chrome: '#f2f7f3',
   },
   {
-    id: "violet",
-    label: "preferences:violet",
-    description: "preferences:violet-description",
+    id: 'violet',
+    label: 'preferences:violet',
+    description: 'preferences:violet-description',
     preview: {
-      paper: "#f6f3fb",
-      accent: "#6d55c0",
-      tints: ["#eee9fb", "#fff2d2", "#e0f4e8"],
+      paper: '#f6f3fb',
+      accent: '#6d55c0',
+      tints: ['#eee9fb', '#fff2d2', '#e0f4e8'],
     },
-    chrome: "#f6f3fb",
+    chrome: '#f6f3fb',
   },
   {
-    id: "cocoa",
-    label: "preferences:cocoa",
-    description: "preferences:cocoa-description",
+    id: 'cocoa',
+    label: 'preferences:cocoa',
+    description: 'preferences:cocoa-description',
     preview: {
-      paper: "#f8f2e9",
-      accent: "#855537",
-      tints: ["#f3e6dc", "#fbf0d4", "#e0f1e6"],
+      paper: '#f8f2e9',
+      accent: '#855537',
+      tints: ['#f3e6dc', '#fbf0d4', '#e0f1e6'],
     },
-    chrome: "#f8f2e9",
+    chrome: '#f8f2e9',
   },
   {
-    id: "yuzu",
-    label: "preferences:yuzu",
-    description: "preferences:yuzu-description",
+    id: 'yuzu',
+    label: 'preferences:yuzu',
+    description: 'preferences:yuzu-description',
     preview: {
-      paper: "#f8f5e8",
-      accent: "#71651b",
-      tints: ["#f1edd3", "#f6e9c9", "#e0f1e6"],
+      paper: '#f8f5e8',
+      accent: '#71651b',
+      tints: ['#f1edd3', '#f6e9c9', '#e0f1e6'],
     },
-    chrome: "#f8f5e8",
+    chrome: '#f8f5e8',
   },
 ];
 
@@ -107,20 +107,20 @@ export interface AppPreferences {
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
-  theme: "pine",
+  theme: 'pine',
   locale: DEFAULT_LOCALE,
 };
 
-const STORAGE_KEY = "necto.appearance";
+const STORAGE_KEY = 'necto.appearance';
 
 function isTheme(value: unknown): value is ThemeName {
   return (
-    value === "pine" ||
-    value === "blue" ||
-    value === "teal" ||
-    value === "violet" ||
-    value === "cocoa" ||
-    value === "yuzu"
+    value === 'pine' ||
+    value === 'blue' ||
+    value === 'teal' ||
+    value === 'violet' ||
+    value === 'cocoa' ||
+    value === 'yuzu'
   );
 }
 
@@ -141,13 +141,13 @@ export function loadPreferences(): AppPreferences {
 
 /** Apply theme + language to the document root and browser chrome. */
 export function applyPreferences(preferences: AppPreferences): void {
-  if (typeof document === "undefined") return;
+  if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.dataset.theme = preferences.theme;
   root.lang = preferences.locale;
   const theme = THEMES.find((item) => item.id === preferences.theme) ?? THEMES[0];
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme.chrome);
+  if (meta) meta.setAttribute('content', theme.chrome);
 }
 
 interface PreferencesContextValue {
@@ -164,13 +164,8 @@ const fallbackContext: PreferencesContextValue = {
 
 const PreferencesContext = createContext<PreferencesContextValue>(fallbackContext);
 
-export function AppPreferencesProvider({
-  children,
-  initial,
-}: PropsWithChildren<{ initial?: AppPreferences }>) {
-  const [preferences, setPreferences] = useState<AppPreferences>(
-    () => initial ?? loadPreferences(),
-  );
+export function AppPreferencesProvider({ children, initial }: PropsWithChildren<{ initial?: AppPreferences }>) {
+  const [preferences, setPreferences] = useState<AppPreferences>(() => initial ?? loadPreferences());
 
   // Sync i18next after commit; calling changeLanguage during render emits
   // `languageChanged`, and the react-i18next subscribers would setState while
@@ -196,10 +191,7 @@ export function AppPreferencesProvider({
     setPreferences((current) => (current.locale === locale ? current : { ...current, locale }));
   }, []);
 
-  const value = useMemo(
-    () => ({ preferences, setTheme, setLocale }),
-    [preferences, setTheme, setLocale],
-  );
+  const value = useMemo(() => ({ preferences, setTheme, setLocale }), [preferences, setTheme, setLocale]);
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }

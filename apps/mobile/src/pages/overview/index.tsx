@@ -1,30 +1,27 @@
-import {useAppPreferences} from '@/preferences';
-import React, {useState} from 'react';
-import {Text, View} from 'react-native';
-import type {HistoryEntry} from '@/services/serialization';
-import type {RuntimeSnapshot} from '@/services/runtime';
-import {mobileRuntime as runtime} from '@/services/app-runtime';
-import {historySourceText, errorText, formatBytes, formatWhen} from '@/utils';
-import {
-  Button,
-  DirectionTag,
-  Empty,
-  Alert,
-  Icon,
-  ListItem,
-  PageScroll,
-  Card,
-  PageHeader,
-  Tag,
-} from '@/components';
-import {C} from '@/constants/theme';
-import {ui} from '@/styles/common.styles';
-import type {ConnectedTab} from '@/constants/tabs';
+import { useAppPreferences } from '@/preferences';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import type { HistoryEntry } from '@/services/serialization';
+import type { RuntimeSnapshot } from '@/services/runtime';
+import { mobileRuntime as runtime } from '@/services/app-runtime';
+import { historySourceText, errorText, formatBytes, formatWhen } from '@/utils';
+import { Button, DirectionTag, Empty, Alert, Icon, ListItem, PageScroll, Card, PageHeader, Tag } from '@/components';
+import { C } from '@/constants/theme';
+import { ui } from '@/styles/common.styles';
+import type { ConnectedTab } from '@/constants/tabs';
 import styles from './styles';
 import { t } from '@/i18n';
 import { useTranslation } from 'react-i18next';
 
-const WEEKDAY_INITIALS = ['pages-overview:index.sun', 'pages-overview:index.mon', 'pages-overview:index.tue', 'pages-overview:index.wed', 'pages-overview:index.thu', 'pages-overview:index.fri', 'pages-overview:index.sat'];
+const WEEKDAY_INITIALS = [
+  'pages-overview:index.sun',
+  'pages-overview:index.mon',
+  'pages-overview:index.tue',
+  'pages-overview:index.wed',
+  'pages-overview:index.thu',
+  'pages-overview:index.fri',
+  'pages-overview:index.sat',
+];
 
 function startOfDay(date = new Date()): Date {
   const start = new Date(date);
@@ -34,7 +31,7 @@ function startOfDay(date = new Date()): Date {
 
 function buildSevenDays(history: HistoryEntry[]) {
   const today = startOfDay();
-  return Array.from({length: 7}, (_, index) => {
+  return Array.from({ length: 7 }, (_, index) => {
     const start = new Date(today);
     start.setDate(today.getDate() - (6 - index));
     const end = new Date(start);
@@ -45,22 +42,21 @@ function buildSevenDays(history: HistoryEntry[]) {
       dayStart,
       isToday: index === 6,
       label: index === 6 ? t('pages-overview:index.today') : t(WEEKDAY_INITIALS[start.getDay()]),
-      count: history.filter(
-        entry => entry.atMs >= dayStart && entry.atMs < dayEnd,
-      ).length,
+      count: history.filter((entry) => entry.atMs >= dayStart && entry.atMs < dayEnd).length,
     };
   });
 }
 
-function heroCopy(snapshot: RuntimeSnapshot): {title: string; note: string} {
+function heroCopy(snapshot: RuntimeSnapshot): { title: string; note: string } {
   if (snapshot.phase === 'paused') {
     return {
       title: t('pages-overview:index.sync-is-paused-on-this-device'),
-      note: (snapshot.pausedUntilMs ?? 0) > 0
-        ? t('pages-overview:index.sync-resumes-automatically-at', {
-            0: new Date(snapshot.pausedUntilMs ?? 0).toLocaleString(),
-          })
-        : t('pages-overview:index.saved-history-wont-be-affected-you-can-resume-here-when-needed'),
+      note:
+        (snapshot.pausedUntilMs ?? 0) > 0
+          ? t('pages-overview:index.sync-resumes-automatically-at', {
+              0: new Date(snapshot.pausedUntilMs ?? 0).toLocaleString(),
+            })
+          : t('pages-overview:index.saved-history-wont-be-affected-you-can-resume-here-when-needed'),
     };
   }
   return {
@@ -80,14 +76,9 @@ function DataCell({
   hint: string;
   tone: 'indigo' | 'butter' | 'sky';
 }) {
-  const background =
-    tone === 'indigo'
-      ? C.accentSoft
-      : tone === 'butter'
-      ? C.goldSoft
-      : C.infoSoft;
+  const background = tone === 'indigo' ? C.accentSoft : tone === 'butter' ? C.goldSoft : C.infoSoft;
   return (
-    <View style={[styles.dataTile, {backgroundColor: background}]}>
+    <View style={[styles.dataTile, { backgroundColor: background }]}>
       <Text style={styles.dataLabel}>{label}</Text>
       <Text style={styles.dataValue}>{value}</Text>
       <Text style={styles.dataHint}>{hint}</Text>
@@ -123,16 +114,12 @@ function RuntimeRow({
               style={[
                 styles.runtimeDot,
                 {
-                  backgroundColor:
-                    tone === 'ok'
-                      ? C.accent
-                      : tone === 'warn'
-                      ? C.gold
-                      : C.faint,
+                  backgroundColor: tone === 'ok' ? C.accent : tone === 'warn' ? C.gold : C.faint,
                 },
               ]}
             />
-          }>
+          }
+        >
           {value}
         </Tag>
       }
@@ -164,9 +151,7 @@ function RecentRow({
     .join(' · ');
   return (
     <ListItem
-      prefix={
-        <DirectionTag outgoing={outgoing} local={entry.direction === 'local'} />
-      }
+      prefix={<DirectionTag outgoing={outgoing} local={entry.direction === 'local'} />}
       title={
         entry.kind === 'file' ? (
           <View style={styles.recentFileTitle}>
@@ -202,20 +187,14 @@ export function OverviewPage({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const todayStart = startOfDay();
-  const todayEntries = snapshot.history.filter(
-    entry => entry.atMs >= todayStart.getTime(),
-  );
-  const todayTextCount = todayEntries.filter(
-    entry => entry.kind === 'text',
-  ).length;
+  const todayEntries = snapshot.history.filter((entry) => entry.atMs >= todayStart.getTime());
+  const todayTextCount = todayEntries.filter((entry) => entry.kind === 'text').length;
   const todayFileCount = todayEntries.length - todayTextCount;
-  const pinnedCount = snapshot.history.filter(entry => entry.pinned).length;
-  const sensitiveCount = snapshot.history.filter(
-    entry => entry.sensitive,
-  ).length;
+  const pinnedCount = snapshot.history.filter((entry) => entry.pinned).length;
+  const sensitiveCount = snapshot.history.filter((entry) => entry.sensitive).length;
   const sevenDays = buildSevenDays(snapshot.history);
   const weeklyTotal = sevenDays.reduce((total, day) => total + day.count, 0);
-  const chartMax = Math.max(1, ...sevenDays.map(day => day.count));
+  const chartMax = Math.max(1, ...sevenDays.map((day) => day.count));
   const copy = heroCopy(snapshot);
   const paused = snapshot.phase === 'paused';
   const latest = snapshot.history[0];
@@ -238,26 +217,22 @@ export function OverviewPage({
     snapshot.notificationListenerEnabled === true
       ? 'ok'
       : snapshot.notificationListenerEnabled === false
-      ? 'warn'
-      : 'muted';
+        ? 'warn'
+        : 'muted';
   const notificationValue =
     snapshot.notificationListenerEnabled === null
       ? t('pages-overview:index.not-checked')
       : snapshot.notificationListenerEnabled
-      ? t('common:on')
-      : t('common:off');
+        ? t('common:on')
+        : t('common:off');
   const batteryTone: RuntimeTone =
-    snapshot.batteryIgnored === true
-      ? 'ok'
-      : snapshot.batteryIgnored === false
-      ? 'warn'
-      : 'muted';
+    snapshot.batteryIgnored === true ? 'ok' : snapshot.batteryIgnored === false ? 'warn' : 'muted';
   const batteryValue =
     snapshot.batteryIgnored === null
       ? t('pages-overview:index.not-checked')
       : snapshot.batteryIgnored
-      ? t('common:no-limit')
-      : t('common:may-sleep');
+        ? t('common:no-limit')
+        : t('common:may-sleep');
 
   const recent = snapshot.history.slice(0, 4);
 
@@ -269,19 +244,15 @@ export function OverviewPage({
           title={t('common:overview')}
           description={t('pages-overview:index.local-runtime-status-capture-cadence-and-recent-records')}
         />
-      }>
+      }
+    >
       <View style={styles.hero}>
         <View pointerEvents="none" style={styles.heroOrbLarge} />
         <View pointerEvents="none" style={styles.heroOrbSmall} />
         <View style={styles.heroTop}>
           <Text style={styles.heroEyebrow}>{t('pages-overview:index.local-runtime-local-runtime')}</Text>
           <View style={styles.heroStatus}>
-            <View
-              style={[
-                styles.heroStatusDot,
-                {backgroundColor: paused ? C.gold : C.accent},
-              ]}
-            />
+            <View style={[styles.heroStatusDot, { backgroundColor: paused ? C.gold : C.accent }]} />
             <Text style={styles.heroStatusText}>
               {paused ? t('common:paused') : t('pages-overview:index.recording')}
             </Text>
@@ -306,7 +277,7 @@ export function OverviewPage({
               <Text style={styles.heroFootUnit}> {t('pages-overview:index.unit-entries')}</Text>
             </Text>
             <Text style={styles.heroFootHint}>
-              {t('common:text-2')}{" "}{todayTextCount} {t('pages-overview:index.files')}{" "}{todayFileCount}
+              {t('common:text-2')} {todayTextCount} {t('pages-overview:index.files')} {todayFileCount}
             </Text>
           </View>
           <View style={styles.heroFootCell}>
@@ -315,15 +286,15 @@ export function OverviewPage({
               {latest ? formatWhen(latest.atMs) : t('pages-overview:index.waiting-for-the-first-capture')}
             </Text>
             <Text style={styles.heroFootHint}>
-              {latest ? t('pages-overview:index.saved-on-this-device') : t('pages-overview:index.try-copying-some-text')}
+              {latest
+                ? t('pages-overview:index.saved-on-this-device')
+                : t('pages-overview:index.try-copying-some-text')}
             </Text>
           </View>
         </View>
       </View>
 
-      {actionError ? (
-        <Alert message={actionError} style={styles.errorBeforeStats} />
-      ) : null}
+      {actionError ? <Alert message={actionError} style={styles.errorBeforeStats} /> : null}
 
       <View style={styles.dataGrid}>
         <DataCell
@@ -359,48 +330,34 @@ export function OverviewPage({
         </View>
         <View
           style={styles.chart}
-          accessibilityLabel={t('pages-overview:index.entries-captured-in-the-last-7-days', {count: weeklyTotal, 0: weeklyTotal})}>
-          {sevenDays.map(day => {
-            const barHeight =
-              day.count > 0
-                ? Math.max(4, Math.round((day.count / chartMax) * 54))
-                : 0;
+          accessibilityLabel={t('pages-overview:index.entries-captured-in-the-last-7-days', {
+            count: weeklyTotal,
+            0: weeklyTotal,
+          })}
+        >
+          {sevenDays.map((day) => {
+            const barHeight = day.count > 0 ? Math.max(4, Math.round((day.count / chartMax) * 54)) : 0;
             return (
               <View key={day.dayStart} style={styles.chartColumn}>
-                <Text
-                  style={[
-                    styles.chartCount,
-                    day.count === 0 && styles.chartCountEmpty,
-                  ]}>
+                <Text style={[styles.chartCount, day.count === 0 && styles.chartCountEmpty]}>
                   {day.count > 0 ? day.count : '·'}
                 </Text>
                 <View style={styles.chartTrack}>
                   {barHeight > 0 ? (
-                    <View
-                      style={[
-                        styles.chartBar,
-                        {height: barHeight},
-                        day.isToday && styles.chartBarToday,
-                      ]}
-                    />
+                    <View style={[styles.chartBar, { height: barHeight }, day.isToday && styles.chartBarToday]} />
                   ) : (
                     <View style={styles.chartEmpty} />
                   )}
                 </View>
-                <Text
-                  style={[
-                    styles.chartLabel,
-                    day.isToday && styles.chartLabelToday,
-                  ]}>
-                  {day.label}
-                </Text>
+                <Text style={[styles.chartLabel, day.isToday && styles.chartLabelToday]}>{day.label}</Text>
               </View>
             );
           })}
         </View>
         {weeklyTotal === 0 ? (
           <Text style={styles.chartEmptyHint}>
-            {t('pages-overview:index.once-you-receive-or-send-content-daily-capture-counts-will-appea')}</Text>
+            {t('pages-overview:index.once-you-receive-or-send-content-daily-capture-counts-will-appea')}
+          </Text>
         ) : null}
       </Card>
 

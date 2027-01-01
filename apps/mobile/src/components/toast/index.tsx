@@ -8,9 +8,9 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import {Pressable, Text, View} from 'react-native';
-import {C} from '@/constants/theme';
-import {Icon} from '../icons';
+import { Pressable, Text, View } from 'react-native';
+import { C } from '@/constants/theme';
+import { Icon } from '../icons';
 import styles from './styles';
 
 import '@/i18n';
@@ -42,7 +42,7 @@ const NOOP_TOAST: ToastContextValue = {
  * App-wide transient feedback. Wrap a screen once, then any descendant can
  * call useToast() instead of rendering its own inline notice/error block.
  */
-export function ToastProvider({children}: PropsWithChildren) {
+export function ToastProvider({ children }: PropsWithChildren) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const nextId = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,10 +63,10 @@ export function ToastProvider({children}: PropsWithChildren) {
     (message: string, tone: ToastTone = 'success') => {
       clearTimer();
       const id = ++nextId.current;
-      setToast({id, tone, message});
+      setToast({ id, tone, message });
       timer.current = setTimeout(() => {
         timer.current = null;
-        setToast(current => (current?.id === id ? null : current));
+        setToast((current) => (current?.id === id ? null : current));
       }, TOAST_DURATION_MS);
     },
     [clearTimer],
@@ -74,10 +74,7 @@ export function ToastProvider({children}: PropsWithChildren) {
 
   useEffect(() => clearTimer, [clearTimer]);
 
-  const value = useMemo(
-    () => ({toast, showToast, dismissToast}),
-    [toast, showToast, dismissToast],
-  );
+  const value = useMemo(() => ({ toast, showToast, dismissToast }), [toast, showToast, dismissToast]);
 
   return (
     <ToastContext.Provider value={value}>
@@ -95,13 +92,7 @@ export function useToast(): ToastContextValue {
   return useContext(ToastContext) ?? NOOP_TOAST;
 }
 
-function AppToast({
-  toast,
-  onDismiss,
-}: {
-  toast: ToastMessage;
-  onDismiss: () => void;
-}) {
+function AppToast({ toast, onDismiss }: { toast: ToastMessage; onDismiss: () => void }) {
   const { t } = useTranslation();
   const success = toast.tone === 'success';
   const info = toast.tone === 'info';
@@ -109,10 +100,8 @@ function AppToast({
     <View
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[
-        styles.toast,
-        success ? styles.toastSuccess : info ? styles.toastInfo : styles.toastDanger,
-      ]}>
+      style={[styles.toast, success ? styles.toastSuccess : info ? styles.toastInfo : styles.toastDanger]}
+    >
       <View style={styles.toastMark}>
         <Icon
           name={success ? 'check' : info ? 'info' : 'alert'}
@@ -125,7 +114,8 @@ function AppToast({
         style={[
           styles.toastMessage,
           success ? styles.toastMessageSuccess : info ? styles.toastMessageInfo : styles.toastMessageDanger,
-        ]}>
+        ]}
+      >
         {toast.message}
       </Text>
       <Pressable
@@ -133,13 +123,9 @@ function AppToast({
         accessibilityLabel={t('components:toast.index.dismiss')}
         onPress={onDismiss}
         hitSlop={8}
-        style={styles.toastClose}>
-        <Icon
-          name="close"
-          size={16}
-          color={success ? C.card : info ? C.gold : C.danger}
-          strokeWidth={2}
-        />
+        style={styles.toastClose}
+      >
+        <Icon name="close" size={16} color={success ? C.card : info ? C.gold : C.danger} strokeWidth={2} />
       </Pressable>
     </View>
   );

@@ -32,7 +32,7 @@ import {
 
 const SCRIPT = 'build-android-release';
 const version = readVersion();
-const {env, argv} = extractEnvironment(process.argv.slice(2), SCRIPT, 'prod');
+const { env, argv } = extractEnvironment(process.argv.slice(2), SCRIPT, 'prod');
 const flavor = env === 'dev' ? 'Dev' : 'Prod';
 
 for (const [tool, hint] of [

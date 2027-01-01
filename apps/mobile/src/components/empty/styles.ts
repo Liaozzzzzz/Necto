@@ -1,5 +1,5 @@
-import {typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   emptyState: {
@@ -28,7 +28,7 @@ const styles = createThemedStyleSheet(() => ({
     textAlign: 'center',
     marginTop: 5,
   },
-  emptyAction: {marginTop: 14},
+  emptyAction: { marginTop: 14 },
 }));
 
 export default styles;

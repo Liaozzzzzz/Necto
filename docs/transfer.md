@@ -78,16 +78,16 @@ ChunkFrame / ChunkFetch ---------->
 
 ## 6. 平台/实现差异
 
-| 方面 | Go 桌面 / CLI | Android |
-| --- | --- | --- |
-| 文件发送入口 | UI 拖放/选择文件、`necto send` | 分享菜单/系统分享；历史分享 |
-| 上传策略 | 共享组可配置 eager/lazy；仅 hub 路由生效 | 同一设置项 `upload_policy` 可配 eager/lazy；仅 hub 路由生效 |
-| 路由 | 共享组 LAN 优先，可恢复失败用同一 transfer 回退 hub；本地组严格 LAN；eager/lazy 只对已选 hub 的 target 生效；relay 不算 LAN | 同一 target 状态机：LAN 优先，可恢复失败经 reducer 回退同 transfer 的 hub；上线/重连/2s ticker 按 `next_try_ms` 恢复先选路由的 target。剩余差异：经服务器 relay 的直连会话仍记 route=lan；hub 上传无缺失并集 |
-| 接收 | Go 传输层分块、校验、临时文件、下载目录 | Go 桥/原生分块、原生暂存、MediaStore 下载目录 |
-| 手动重试 | `RetryFileTarget`（文件详情）只对 failed 目标：清零计数与 route、令其立刻到期，由正常路由器重跑 LAN-first/hub | 同一数据模型：`resetTargetManual` 重置为 pending、清空 route、`next_try_ms=now`，内容详情 failed 收件人行提供“重试发送”；恢复走 `resumeLedgerOutgoingTransfers` |
-| 大文件 | `file.max_file_bytes` 只限入站接收，出站不限 | 同 `maxFileBytes` 默认 128 MiB，同样只限入站 |
-| 超时 | LAN dial 2s（总）、等 FileAccept 5s、开始流块后无进度 15s、等 FileDone 15s | 同值：地址选择共用一个 2s 总预算、直连 FileAccept 5s、单块写入/FileDone 无进度 15s、原生直传断流 15s |
-| 文件记录 | 与剪贴板统一内容页展示；终态记录约 30 天清理 | 内容页统一列出；本地设置/运行时清理 |
+| 方面         | Go 桌面 / CLI                                                                                                               | Android                                                                                                                                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 文件发送入口 | UI 拖放/选择文件、`necto send`                                                                                              | 分享菜单/系统分享；历史分享                                                                                                                                                                                  |
+| 上传策略     | 共享组可配置 eager/lazy；仅 hub 路由生效                                                                                    | 同一设置项 `upload_policy` 可配 eager/lazy；仅 hub 路由生效                                                                                                                                                  |
+| 路由         | 共享组 LAN 优先，可恢复失败用同一 transfer 回退 hub；本地组严格 LAN；eager/lazy 只对已选 hub 的 target 生效；relay 不算 LAN | 同一 target 状态机：LAN 优先，可恢复失败经 reducer 回退同 transfer 的 hub；上线/重连/2s ticker 按 `next_try_ms` 恢复先选路由的 target。剩余差异：经服务器 relay 的直连会话仍记 route=lan；hub 上传无缺失并集 |
+| 接收         | Go 传输层分块、校验、临时文件、下载目录                                                                                     | Go 桥/原生分块、原生暂存、MediaStore 下载目录                                                                                                                                                                |
+| 手动重试     | `RetryFileTarget`（文件详情）只对 failed 目标：清零计数与 route、令其立刻到期，由正常路由器重跑 LAN-first/hub               | 同一数据模型：`resetTargetManual` 重置为 pending、清空 route、`next_try_ms=now`，内容详情 failed 收件人行提供“重试发送”；恢复走 `resumeLedgerOutgoingTransfers`                                              |
+| 大文件       | `file.max_file_bytes` 只限入站接收，出站不限                                                                                | 同 `maxFileBytes` 默认 128 MiB，同样只限入站                                                                                                                                                                 |
+| 超时         | LAN dial 2s（总）、等 FileAccept 5s、开始流块后无进度 15s、等 FileDone 15s                                                  | 同值：地址选择共用一个 2s 总预算、直连 FileAccept 5s、单块写入/FileDone 无进度 15s、原生直传断流 15s                                                                                                         |
+| 文件记录     | 与剪贴板统一内容页展示；终态记录约 30 天清理                                                                                | 内容页统一列出；本地设置/运行时清理                                                                                                                                                                          |
 
 共享组文件实际依赖服务器可用的队列与 CAS；不要把“剪贴板可以 LAN 直连”推断成“任何组的文件在服务器离线时都能自动 LAN 投递”。本地组是明确的例外：它的文件只走局域网。
 

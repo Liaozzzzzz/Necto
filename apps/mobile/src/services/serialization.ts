@@ -83,11 +83,7 @@ export type DeliveryOutcome =
   | 'partial_delivered';
 
 /** The single receiving-side terminal vocabulary shared by clips and files. */
-export type TransferReceiveState =
-  | 'received'
-  | 'declined'
-  | 'cancelled'
-  | 'failed';
+export type TransferReceiveState = 'received' | 'declined' | 'cancelled' | 'failed';
 
 export const TERMINAL_DELIVERY_STATES: ReadonlySet<DeliveryOutcome> = new Set([
   'delivered',
@@ -101,9 +97,7 @@ export const TERMINAL_DELIVERY_STATES: ReadonlySet<DeliveryOutcome> = new Set([
   'partial_delivered',
 ]);
 
-export function isTerminalDeliveryState(
-  state: DeliveryOutcome | undefined,
-): boolean {
+export function isTerminalDeliveryState(state: DeliveryOutcome | undefined): boolean {
   return state !== undefined && TERMINAL_DELIVERY_STATES.has(state);
 }
 
@@ -167,7 +161,7 @@ export function serializeIdentity(identity: DeviceIdentity): string {
 }
 
 export function deserializeIdentity(text: string): DeviceIdentity {
-  const raw = JSON.parse(text) as {ed25519Seed?: unknown; x25519Private?: unknown};
+  const raw = JSON.parse(text) as { ed25519Seed?: unknown; x25519Private?: unknown };
   if (typeof raw.ed25519Seed !== 'string' || typeof raw.x25519Private !== 'string') {
     throw new Error('identity record is missing secrets');
   }
@@ -208,9 +202,7 @@ export function storedToHub(binding: StoredBinding): HubBindingInfo {
 }
 
 /** Persist the hub identity returned by pairing in the same base64 form storedToHub decodes. */
-export function bindingFromJoinResult(
-  result: PairingJoinResult, quicUrl?: string,
-): StoredBinding {
+export function bindingFromJoinResult(result: PairingJoinResult, quicUrl?: string): StoredBinding {
   return {
     url: result.hub.url,
     quicUrl,
@@ -226,9 +218,7 @@ function serializePeer(peer: DevicePeerRecord) {
     name: peer.name,
     online: peer.online,
     platform: peer.platform,
-    capabilities: typeof peer.capabilities === 'bigint'
-      ? `big:${peer.capabilities.toString()}`
-      : peer.capabilities,
+    capabilities: typeof peer.capabilities === 'bigint' ? `big:${peer.capabilities.toString()}` : peer.capabilities,
     idPub: peer.idPub ? encodeBase64(peer.idPub) : undefined,
     xPub: peer.xPub ? encodeBase64(peer.xPub) : undefined,
   };
@@ -237,7 +227,11 @@ function serializePeer(peer: DevicePeerRecord) {
 function parseCapabilities(value: unknown): number | bigint {
   if (typeof value === 'number' || typeof value === 'bigint') return value;
   if (typeof value === 'string' && value.startsWith('big:')) {
-    try { return BigInt(value.slice(4)); } catch { return 0; }
+    try {
+      return BigInt(value.slice(4));
+    } catch {
+      return 0;
+    }
   }
   return 0;
 }
@@ -246,9 +240,10 @@ function parseCapabilities(value: unknown): number | bigint {
 export function serializeSyncState(state: DeviceSessionState): string {
   const out = {
     nextSeq: state.nextSeq,
-    keys: state.keys.map(entry => ({
-      epoch: entry.epoch, key: encodeBase64(entry.key),
-      ...(entry.receivedAtMs !== undefined ? {receivedAtMs: entry.receivedAtMs} : {}),
+    keys: state.keys.map((entry) => ({
+      epoch: entry.epoch,
+      key: encodeBase64(entry.key),
+      ...(entry.receivedAtMs !== undefined ? { receivedAtMs: entry.receivedAtMs } : {}),
     })),
     seenMessageIds: state.seenMessageIds,
     seenEventIds: state.seenEventIds,
@@ -267,21 +262,29 @@ function parseOutbox(raw: unknown): PendingOutboxEntry[] | undefined {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const entry = item as Record<string, unknown>;
-    if (typeof entry.msgId !== 'string' || typeof entry.payload !== 'string' ||
-        typeof entry.createdAtMs !== 'number' || typeof entry.attempts !== 'number' ||
-        typeof entry.kind !== 'string') continue;
-    const contentType = typeof entry.contentType === 'number' && Number.isInteger(entry.contentType)
-      ? entry.contentType : undefined;
+    if (
+      typeof entry.msgId !== 'string' ||
+      typeof entry.payload !== 'string' ||
+      typeof entry.createdAtMs !== 'number' ||
+      typeof entry.attempts !== 'number' ||
+      typeof entry.kind !== 'string'
+    )
+      continue;
+    const contentType =
+      typeof entry.contentType === 'number' && Number.isInteger(entry.contentType) ? entry.contentType : undefined;
     const recipients = Array.isArray(entry.recipients)
       ? entry.recipients.filter((id): id is string => typeof id === 'string')
       : undefined;
     const eventId = typeof entry.eventId === 'string' ? entry.eventId : undefined;
     out.push({
-      msgId: entry.msgId, payload: entry.payload, createdAtMs: entry.createdAtMs,
-      attempts: entry.attempts, kind: entry.kind as PendingOutboxEntry['kind'],
-      ...(contentType === undefined ? {} : {contentType}),
-      ...(recipients === undefined ? {} : {recipients}),
-      ...(eventId === undefined ? {} : {eventId}),
+      msgId: entry.msgId,
+      payload: entry.payload,
+      createdAtMs: entry.createdAtMs,
+      attempts: entry.attempts,
+      kind: entry.kind as PendingOutboxEntry['kind'],
+      ...(contentType === undefined ? {} : { contentType }),
+      ...(recipients === undefined ? {} : { recipients }),
+      ...(eventId === undefined ? {} : { eventId }),
     });
   }
   return out.length > 0 ? out : undefined;
@@ -319,18 +322,22 @@ export function deserializeSyncState(text: string | null): DeviceSessionState | 
       keys: raw.keys
         .filter((k: any) => k && typeof k.epoch === 'number' && typeof k.key === 'string')
         .map((k: any) => ({
-          epoch: k.epoch, key: decodeBase64(k.key),
-          ...(typeof k.receivedAtMs === 'number' ? {receivedAtMs: k.receivedAtMs} : {}),
+          epoch: k.epoch,
+          key: decodeBase64(k.key),
+          ...(typeof k.receivedAtMs === 'number' ? { receivedAtMs: k.receivedAtMs } : {}),
         })),
       seenMessageIds: Array.isArray(raw.seenMessageIds) ? raw.seenMessageIds.filter(String) : [],
       seenEventIds: Array.isArray(raw.seenEventIds) ? raw.seenEventIds.filter(String) : [],
       peers,
       originSeqs: parseOriginSeqs(raw.originSeqs),
       outbox: parseOutbox(raw.outbox),
-      ...(Array.isArray(raw.revokedPeerIds) ? {
-        revokedPeerIds: raw.revokedPeerIds.filter(
-          (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)),
-      } : {}),
+      ...(Array.isArray(raw.revokedPeerIds)
+        ? {
+            revokedPeerIds: raw.revokedPeerIds.filter(
+              (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id),
+            ),
+          }
+        : {}),
     };
   } catch {
     return null;
@@ -342,12 +349,16 @@ export function parseHistory(text: string | null): HistoryEntry[] {
   try {
     const raw = JSON.parse(text);
     if (!Array.isArray(raw)) return [];
-    return raw.filter((entry: any) =>
-      entry && typeof entry.id === 'string' &&
-      (entry.direction === 'in' || entry.direction === 'out' || entry.direction === 'local') &&
-      (entry.kind === 'text' || entry.kind === 'file') &&
-      typeof entry.atMs === 'number',
-    ).slice(0, 50000);
+    return raw
+      .filter(
+        (entry: any) =>
+          entry &&
+          typeof entry.id === 'string' &&
+          (entry.direction === 'in' || entry.direction === 'out' || entry.direction === 'local') &&
+          (entry.kind === 'text' || entry.kind === 'file') &&
+          typeof entry.atMs === 'number',
+      )
+      .slice(0, 50000);
   } catch {
     return [];
   }
@@ -361,11 +372,13 @@ export interface StoredMobileGroup {
 }
 
 export function serializeStoredGroups(groups: StoredMobileGroup[]): string {
-  return JSON.stringify(groups.map(group => ({
-    kind: group.kind,
-    binding: group.binding,
-    state: serializeSyncState(group.state),
-  })));
+  return JSON.stringify(
+    groups.map((group) => ({
+      kind: group.kind,
+      binding: group.binding,
+      state: serializeSyncState(group.state),
+    })),
+  );
 }
 
 export function parseStoredGroups(text: string | null): StoredMobileGroup[] | null {
@@ -376,22 +389,27 @@ export function parseStoredGroups(text: string | null): StoredMobileGroup[] | nu
     const groups: StoredMobileGroup[] = [];
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue;
-      const record = item as {kind?: unknown; binding?: unknown; state?: unknown};
-      const binding = parseBinding(typeof record.binding === 'string'
-        ? record.binding : JSON.stringify(record.binding ?? null));
+      const record = item as { kind?: unknown; binding?: unknown; state?: unknown };
+      const binding = parseBinding(
+        typeof record.binding === 'string' ? record.binding : JSON.stringify(record.binding ?? null),
+      );
       if (!binding) continue;
-      const state = deserializeSyncState(typeof record.state === 'string'
-        ? record.state : JSON.stringify(record.state ?? null));
+      const state = deserializeSyncState(
+        typeof record.state === 'string' ? record.state : JSON.stringify(record.state ?? null),
+      );
       if (!state) continue;
       // The persisted kind is the source of truth. Only records written
       // before kinds were stored fall back to the local-group sentinel URL.
       const kind: 'shared' | 'local' =
         record.kind === 'shared' || record.kind === 'local'
           ? record.kind
-          : binding.url === 'ws://local-group.invalid:9/ws/v1' ? 'local' : 'shared';
+          : binding.url === 'ws://local-group.invalid:9/ws/v1'
+            ? 'local'
+            : 'shared';
       groups.push({
         kind,
-        binding, state,
+        binding,
+        state,
       });
     }
     return groups.length > 0 ? groups : null;

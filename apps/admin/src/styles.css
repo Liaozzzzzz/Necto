@@ -1,5 +1,5 @@
-@import "tailwindcss";
-@import "@necto/web-shared/tokens.css";
+@import 'tailwindcss';
+@import '@necto/web-shared/tokens.css';
 
 @theme {
   --font-sans: var(--n-font-sans);
@@ -80,7 +80,7 @@
     background-image:
       radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--n-color-primary) 5%, transparent) 0, transparent 30%),
       radial-gradient(circle at 92% 94%, color-mix(in srgb, var(--n-pine-800) 6%, transparent) 0, transparent 34%);
-    content: "";
+    content: '';
     pointer-events: none;
   }
 
@@ -127,12 +127,26 @@
 
   progress::-webkit-progress-value {
     border-radius: 999px;
-    background: var(--progress-fill, linear-gradient(90deg, var(--n-color-primary), color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))));
+    background: var(
+      --progress-fill,
+      linear-gradient(
+        90deg,
+        var(--n-color-primary),
+        color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))
+      )
+    );
   }
 
   progress::-moz-progress-bar {
     border-radius: 999px;
-    background: var(--progress-fill, linear-gradient(90deg, var(--n-color-primary), color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))));
+    background: var(
+      --progress-fill,
+      linear-gradient(
+        90deg,
+        var(--n-color-primary),
+        color-mix(in srgb, var(--n-color-primary) 65%, var(--n-paper-raised))
+      )
+    );
   }
 }
 
@@ -154,7 +168,8 @@
 }
 
 @keyframes pulse-dot {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--n-color-success) 35%, transparent);
   }
   50% {

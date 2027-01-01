@@ -1,4 +1,4 @@
-import { asMap, decodeCbor, encodeCbor, getBytes, type CborMap } from "./cbor";
+import { asMap, decodeCbor, encodeCbor, getBytes, type CborMap } from './cbor';
 
 /**
  * Signed body of a local-pair dissolution notice (design appendix A.11).
@@ -13,8 +13,8 @@ export interface GroupLeave {
 }
 
 function validateGroupLeave(value: GroupLeave): void {
-  if (value.groupId.length !== 16) throw new Error("group_leave: group_id must be 16 bytes");
-  if (value.targetDevice.length !== 16) throw new Error("group_leave: target_device must be 16 bytes");
+  if (value.groupId.length !== 16) throw new Error('group_leave: group_id must be 16 bytes');
+  if (value.targetDevice.length !== 16) throw new Error('group_leave: target_device must be 16 bytes');
 }
 
 export function encodeGroupLeave(value: GroupLeave): Uint8Array {

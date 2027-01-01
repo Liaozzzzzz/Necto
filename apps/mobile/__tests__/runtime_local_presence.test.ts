@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {generateIdentity} from '@necto/core-ts';
-import {toHex} from '@/services/serialization';
+import { generateIdentity } from '@necto/core-ts';
+import { toHex } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -12,7 +12,7 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {MobileRuntime} from '@/services/runtime';
+import { MobileRuntime } from '@/services/runtime';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -28,14 +28,20 @@ test('a local-group peer is probed over an authenticated LAN connection', async 
   internal.startDirectServer = async () => undefined;
 
   await runtime.createLocalGroup();
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
   // handleLanPaired schedules the first probe; this test invokes it explicitly.
   internal.clearLocalPresenceTimer();
 
-  const connectPeer = jest.fn(async () => ({session: {}, origin: 'lan'}));
+  const connectPeer = jest.fn(async () => ({ session: {}, origin: 'lan' }));
   internal.connectPeer = connectPeer;
   await internal.probeLocalGroupPresence();
 
@@ -52,23 +58,31 @@ test('a live LAN session is reused without sending an application heartbeat', as
   internal.startDirectServer = async () => undefined;
 
   await runtime.createLocalGroup();
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
   internal.clearLocalPresenceTimer();
 
   const peerId = toHex(peer.deviceId);
   const session = {
     isRunning: true,
-    hub: {deviceId: peer.deviceId},
-    ping: jest.fn(async () => { throw new Error('ping timeout'); }),
+    hub: { deviceId: peer.deviceId },
+    ping: jest.fn(async () => {
+      throw new Error('ping timeout');
+    }),
     stop: jest.fn(async () => undefined),
   };
   internal.directSessions.add(session);
   internal.directSessionOrigins.set(session, 'lan');
   internal.directOnlineIds.add(peerId);
-  const connectPeer = jest.fn(async () => ({session: {}, origin: 'lan'}));
+  const connectPeer = jest.fn(async () => ({ session: {}, origin: 'lan' }));
   internal.connectPeer = connectPeer;
 
   await internal.probeLocalGroupPresence();
@@ -89,14 +103,22 @@ test('failed local reconnects back off before trying the peer again', async () =
   internal.startDirectServer = async () => undefined;
 
   await runtime.createLocalGroup();
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
   internal.clearLocalPresenceTimer();
 
   const peerId = toHex(peer.deviceId);
-  const connectPeer = jest.fn(async () => { throw new Error('peer offline'); });
+  const connectPeer = jest.fn(async () => {
+    throw new Error('peer offline');
+  });
   internal.connectPeer = connectPeer;
 
   await internal.probeLocalGroupPresence();
@@ -127,24 +149,32 @@ test('an in-flight file upload leaves its reused LAN session untouched', async (
   internal.startDirectServer = async () => undefined;
 
   await runtime.createLocalGroup();
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
   internal.clearLocalPresenceTimer();
 
   const peerId = toHex(peer.deviceId);
   const session = {
     isRunning: true,
     isSendingFile: true,
-    hub: {deviceId: peer.deviceId},
-    ping: jest.fn(async () => { throw new Error('ping timeout'); }),
+    hub: { deviceId: peer.deviceId },
+    ping: jest.fn(async () => {
+      throw new Error('ping timeout');
+    }),
     stop: jest.fn(async () => undefined),
   };
   internal.directSessions.add(session);
   internal.directSessionOrigins.set(session, 'lan');
   internal.directOnlineIds.add(peerId);
-  const connectPeer = jest.fn(async () => ({session: {}, origin: 'lan'}));
+  const connectPeer = jest.fn(async () => ({ session: {}, origin: 'lan' }));
   internal.connectPeer = connectPeer;
 
   await internal.probeLocalGroupPresence();
@@ -169,7 +199,7 @@ test('activating a local group updates an already-open direct session', async ()
   const groupId = internal.groupHex(localGroup);
   const existing = {
     isRunning: true,
-    hub: {deviceId: peer.deviceId},
+    hub: { deviceId: peer.deviceId },
     ping: jest.fn(async () => undefined),
     stop: jest.fn(async () => undefined),
     mergePeers: jest.fn(),
@@ -178,10 +208,16 @@ test('activating a local group updates an already-open direct session', async ()
   };
   internal.directSessions.add(existing);
 
-  await internal.handleLanPaired({
-    peerDeviceId: peer.deviceId.slice(), peerName: 'PC', peerPlatform: 1,
-    peerEd25519Public: peer.ed25519Public, peerX25519Public: peer.x25519Public,
-  }, 3);
+  await internal.handleLanPaired(
+    {
+      peerDeviceId: peer.deviceId.slice(),
+      peerName: 'PC',
+      peerPlatform: 1,
+      peerEd25519Public: peer.ed25519Public,
+      peerX25519Public: peer.x25519Public,
+    },
+    3,
+  );
 
   expect(existing.mergePeers).toHaveBeenCalled();
   expect(existing.mergeGroupKeySet).toHaveBeenCalled();

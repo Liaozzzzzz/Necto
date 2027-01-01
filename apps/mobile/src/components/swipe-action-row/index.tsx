@@ -1,21 +1,10 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  View,
-} from 'react-native';
-import {Swipeable} from 'react-native-gesture-handler';
-import {C} from '@/constants/theme';
-import styles, {SWIPE_ACTION_WIDTH} from './styles';
+import React, { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Swipeable } from 'react-native-gesture-handler';
+import { C } from '@/constants/theme';
+import styles, { SWIPE_ACTION_WIDTH } from './styles';
 
-export {SWIPE_ACTION_WIDTH};
+export { SWIPE_ACTION_WIDTH };
 
 export type SwipeActionTone = 'primary' | 'secondary' | 'gold' | 'danger';
 
@@ -37,25 +26,19 @@ function toneColors(tone: SwipeActionTone): {
 } {
   switch (tone) {
     case 'primary':
-      return {color: C.white, backgroundColor: C.accent};
+      return { color: C.white, backgroundColor: C.accent };
     case 'danger':
-      return {color: C.danger, backgroundColor: C.dangerSoft};
+      return { color: C.danger, backgroundColor: C.dangerSoft };
     case 'gold':
-      return {color: C.gold, backgroundColor: C.goldSoft};
+      return { color: C.gold, backgroundColor: C.goldSoft };
     default:
       // Secondary actions stay neutral so the solid primary action and the
       // soft-red destructive action remain visually distinct from them.
-      return {color: C.ink, backgroundColor: C.paperQuiet};
+      return { color: C.ink, backgroundColor: C.paperQuiet };
   }
 }
 
-function SwipeActionButton({
-  action,
-  width,
-}: {
-  action: SwipeAction;
-  width: number;
-}) {
+function SwipeActionButton({ action, width }: { action: SwipeAction; width: number }) {
   const colors = toneColors(action.tone ?? 'secondary');
 
   return (
@@ -63,23 +46,18 @@ function SwipeActionButton({
       testID={action.testID}
       accessibilityRole="button"
       accessibilityLabel={action.accessibilityLabel ?? action.label}
-      accessibilityState={{disabled: action.disabled === true}}
+      accessibilityState={{ disabled: action.disabled === true }}
       disabled={action.disabled}
       onPress={action.onPress}
-      style={({pressed}) => [
+      style={({ pressed }) => [
         styles.swipeAction,
-        {width, backgroundColor: colors.backgroundColor},
+        { width, backgroundColor: colors.backgroundColor },
         action.disabled && styles.disabled,
         pressed && styles.actionPressed,
-      ]}>
-      {action.busy ? (
-        <ActivityIndicator size="small" color={colors.color} />
-      ) : (
-        action.icon(colors.color)
-      )}
-      <Text
-        numberOfLines={1}
-        style={[styles.swipeActionText, {color: colors.color}]}>
+      ]}
+    >
+      {action.busy ? <ActivityIndicator size="small" color={colors.color} /> : action.icon(colors.color)}
+      <Text numberOfLines={1} style={[styles.swipeActionText, { color: colors.color }]}>
         {action.label}
       </Text>
     </Pressable>
@@ -137,15 +115,12 @@ export function SwipeActionRow({
     () => (
       <View
         testID={actionsTestID}
-        style={[styles.actionTray, {width: trayWidth}]}
+        style={[styles.actionTray, { width: trayWidth }]}
         accessibilityElementsHidden={!open}
-        importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}>
-        {actions.map(action => (
-          <SwipeActionButton
-            key={action.key}
-            action={action}
-            width={actionWidth}
-          />
+        importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+      >
+        {actions.map((action) => (
+          <SwipeActionButton key={action.key} action={action} width={actionWidth} />
         ))}
       </View>
     ),
@@ -161,7 +136,8 @@ export function SwipeActionRow({
       // native spring finishes so the snapping animation stays on the UI thread.
       onSwipeableOpen={handleSwipeOpen}
       onSwipeableClose={handleSwipeClose}
-      renderRightActions={() => actionTray}>
+      renderRightActions={() => actionTray}
+    >
       {children}
     </Swipeable>
   );

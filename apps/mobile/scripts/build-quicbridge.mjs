@@ -41,27 +41,27 @@ function fail(message) {
 // layer defers its own Ctrl+C handling until the child tree exits, which is
 // why wrapper exes (wails CLI) are always spawned directly when possible.
 function cmdQuote(arg) {
-	const s = String(arg);
-	if (/["^&|<>()%!]/.test(s)) fail(`参数包含 cmd.exe 特殊字符，无法安全执行: ${s}`);
-	return /\s/.test(s) ? `"${s}"` : s;
+  const s = String(arg);
+  if (/["^&|<>()%!]/.test(s)) fail(`参数包含 cmd.exe 特殊字符，无法安全执行: ${s}`);
+  return /\s/.test(s) ? `"${s}"` : s;
 }
 
 export function run(cmd, args, opts = {}) {
-	const spawn = IS_WIN
-		? (path.isAbsolute(cmd) && /\.exe$/i.test(cmd) && fs.existsSync(cmd)
-			? spawnSync(cmd, args, opts)
-			: spawnSync([cmd, ...args].map(cmdQuote).join(' '), { shell: true, windowsHide: true, ...opts }))
-		: spawnSync(cmd, args, opts);
-	if (spawn.error) fail(`cannot execute ${cmd}: ${spawn.error.message}`);
-	return spawn;
+  const spawn = IS_WIN
+    ? path.isAbsolute(cmd) && /\.exe$/i.test(cmd) && fs.existsSync(cmd)
+      ? spawnSync(cmd, args, opts)
+      : spawnSync([cmd, ...args].map(cmdQuote).join(' '), { shell: true, windowsHide: true, ...opts })
+    : spawnSync(cmd, args, opts);
+  if (spawn.error) fail(`cannot execute ${cmd}: ${spawn.error.message}`);
+  return spawn;
 }
 
 // Absolute-path resolution for PATH-visible commands; returns '' when absent.
 export function resolveCommand(cmd) {
-	if (path.isAbsolute(cmd)) return fs.existsSync(cmd) ? cmd : '';
-	const probe = spawnSync(IS_WIN ? 'where' : 'which', [cmd], { encoding: 'utf8' });
-	if (probe.status !== 0) return '';
-	return probe.stdout.split(/\r?\n/)[0]?.trim() ?? '';
+  if (path.isAbsolute(cmd)) return fs.existsSync(cmd) ? cmd : '';
+  const probe = spawnSync(IS_WIN ? 'where' : 'which', [cmd], { encoding: 'utf8' });
+  if (probe.status !== 0) return '';
+  return probe.stdout.split(/\r?\n/)[0]?.trim() ?? '';
 }
 
 export function requireRun(cmd, args, opts = {}) {
@@ -84,7 +84,10 @@ export function findAndroidSdk(rootDir = DEFAULT_ROOT) {
   const localProps = path.join(rootDir, 'apps/mobile/android/local.properties');
   let fromLocal = '';
   if (fs.existsSync(localProps)) {
-    const lines = fs.readFileSync(localProps, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('sdk.dir='));
+    const lines = fs
+      .readFileSync(localProps, 'utf8')
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('sdk.dir='));
     fromLocal = lines.at(-1)?.slice('sdk.dir='.length).trim() ?? '';
   }
   const home = os.homedir();
@@ -111,7 +114,8 @@ export function findNdk(sdk) {
     const preferred = path.join(sdk, 'ndk', PREFERRED_NDK);
     if (fs.existsSync(preferred)) return preferred;
     const versions = fs.existsSync(path.join(sdk, 'ndk'))
-      ? fs.readdirSync(path.join(sdk, 'ndk'), { withFileTypes: true })
+      ? fs
+          .readdirSync(path.join(sdk, 'ndk'), { withFileTypes: true })
           .filter((d) => d.isDirectory())
           .map((d) => d.name)
           .sort((a, b) => compareVersions(a, b))

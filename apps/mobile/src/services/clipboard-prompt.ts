@@ -1,12 +1,7 @@
-import {
-  ClipKind,
-  blake3Parts,
-  encodeBase64,
-  parsePairingURI,
-} from '@necto/core-ts';
-import type {ClipboardRead} from '@/services/native';
-import {chooseClipboardContent} from '@/services/clipboard-choice';
-import {toHex, type HistoryEntry} from '@/services/serialization';
+import { ClipKind, blake3Parts, encodeBase64, parsePairingURI } from '@necto/core-ts';
+import type { ClipboardRead } from '@/services/native';
+import { chooseClipboardContent } from '@/services/clipboard-choice';
+import { toHex, type HistoryEntry } from '@/services/serialization';
 import { t } from '@/i18n';
 
 export interface ClipboardSyncCandidate {
@@ -66,19 +61,14 @@ export function clipboardSyncCandidate(
   let exists: boolean;
   if (choice.kind === ClipKind.Text) {
     exists = history.some(
-      entry =>
-        entry.kind === 'text' &&
-        (entry.clipKind === undefined || entry.clipKind === 'text') &&
-        entry.text === text,
+      (entry) =>
+        entry.kind === 'text' && (entry.clipKind === undefined || entry.clipKind === 'text') && entry.text === text,
     );
   } else {
     const kind = historyKind(choice.kind);
     const payloadBase64 = encodeBase64(choice.payload);
     exists = history.some(
-      entry =>
-        entry.kind === 'text' &&
-        entry.clipKind === kind &&
-        entry.payloadBase64 === payloadBase64,
+      (entry) => entry.kind === 'text' && entry.clipKind === kind && entry.payloadBase64 === payloadBase64,
     );
   }
   if (exists) return null;

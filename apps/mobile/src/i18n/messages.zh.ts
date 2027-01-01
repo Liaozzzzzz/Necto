@@ -49,12 +49,10 @@ export const zhResources: Record<string, Record<string, string>> = {
     generating: '正在生成…',
     'html-clipboard': 'HTML 剪贴板',
     images: '图片',
-    'it-will-be-removed-from-this-devices-clipboard-history-and-cant':
-      '删除后将从本机剪贴板记录中移除，且无法恢复。',
+    'it-will-be-removed-from-this-devices-clipboard-history-and-cant': '删除后将从本机剪贴板记录中移除，且无法恢复。',
     link: '链接',
     'may-sleep': '可能休眠',
-    'new-device-is-pairing-check-the-6-digit-verification-code':
-      '新设备「{0}」正在配对，请核对 6 位验证码。',
+    'new-device-is-pairing-check-the-6-digit-verification-code': '新设备「{0}」正在配对，请核对 6 位验证码。',
     'no-limit': '无限制',
     'notification-sync': '通知同步',
     off: '未开启',
@@ -67,8 +65,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'pause-sync': '暂停同步',
     paused: '已暂停',
     pausing: '正在暂停…',
-    'phone-notifications-sync-encrypted-to-other-devices':
-      '手机通知会加密同步到其他设备',
+    'phone-notifications-sync-encrypted-to-other-devices': '手机通知会加密同步到其他设备',
     pin: '置顶',
     'pin-this-record': '置顶这条记录',
     pine: '晨光',
@@ -95,15 +92,11 @@ export const zhResources: Record<string, Record<string, string>> = {
     'system-sleep-may-delay-incoming-messages': '系统休眠可能延后接收消息',
     text: '文本',
     'text-2': '文字',
-    'the-scanned-content-is-not-a-valid-necto-pairing-code':
-      '扫描到的内容不是有效的 Necto 配对码。',
-    'sensitive-content-saved-locally':
-      '这条内容被识别为敏感，只保存在本机历史，尚未发送。可在历史中确认发送。',
-    'the-system-marked-this-clipboard-content-as-sensitive-so-it-was':
-      '系统将这条剪贴板内容标记为敏感，已跳过。',
+    'the-scanned-content-is-not-a-valid-necto-pairing-code': '扫描到的内容不是有效的 Necto 配对码。',
+    'sensitive-content-saved-locally': '这条内容被识别为敏感，只保存在本机历史，尚未发送。可在历史中确认发送。',
+    'the-system-marked-this-clipboard-content-as-sensitive-so-it-was': '系统将这条剪贴板内容标记为敏感，已跳过。',
     'this-device': '本机',
-    'this-feature-isnt-available-yet-update-necto':
-      '此功能暂不可用，请更新 Necto。',
+    'this-feature-isnt-available-yet-update-necto': '此功能暂不可用，请更新 Necto。',
     'this-phone': '这台手机',
     'this-phone-was-removed-from-the-device-network-and-its-server-co':
       '这台手机已从设备网络中移除，与服务器的连接已断开。请联系管理员重新获取配对码后再连接。',
@@ -130,17 +123,14 @@ export const zhResources: Record<string, Record<string, string>> = {
     'input-number.index.increase': '增加{0}',
     'pair-request-dialog.index.allow-pairing': '允许配对',
     'pair-request-dialog.index.allow-this-device-to-pair': '允许这台设备配对',
-    'pair-request-dialog.index.allow-this-device-to-pair-2':
-      '允许这台设备配对？',
+    'pair-request-dialog.index.allow-this-device-to-pair-2': '允许这台设备配对？',
     'pair-request-dialog.index.decline': '拒绝',
     'pair-request-dialog.index.decline-pairing-request': '拒绝配对请求',
     'pair-request-dialog.index.its-requesting-to-join-your-device-network-over-lan-allow-it-onl':
       '它请求从局域网加入你的设备网络。只有你认识这台设备时才允许；请先核对下面的设备 ID。 允许后它还会显示一组验证码，需要再次核对。',
     'pair-request-dialog.index.pairing-lan-pairing': 'PAIRING · 局域网配对',
-    'sas-dialog.index.check-the-new-devices-verification-code':
-      '请核对新设备的验证码',
-    'sas-dialog.index.check-the-verification-code-on-the-other-device':
-      '核对另一台设备上的验证码',
+    'sas-dialog.index.check-the-new-devices-verification-code': '请核对新设备的验证码',
+    'sas-dialog.index.check-the-verification-code-on-the-other-device': '核对另一台设备上的验证码',
     'sas-dialog.index.confirm': '确认',
     'sas-dialog.index.invitation-from': '来自 {0} 的邀请',
     'sas-dialog.index.join-the-device-network': '加入「{0}」的设备网络',
@@ -167,13 +157,10 @@ export const zhResources: Record<string, Record<string, string>> = {
     'share-progress-banner.index.preparing-files-you-can-use-other-pages-while-sending':
       '{0} · 正在准备文件，发送时可继续使用其他页面',
     'share-progress-banner.index.sending': '正在发送 {0}',
-    'share-progress-banner.index.sent-waiting-for-confirmation':
-      '已发送 {0}，等待对方确认',
+    'share-progress-banner.index.sent-waiting-for-confirmation': '已发送 {0}，等待对方确认',
     'share-progress-banner.index.sharing-sending-share': 'SHARING · 分享发送中',
-    'share-progress-banner.index.sharing-waiting-for-confirmation':
-      'SHARING · 等待对方确认',
-    'share-progress-banner.index.you-can-use-other-pages-while-sending':
-      '{0} / {1} · 发送时可继续使用其他页面',
+    'share-progress-banner.index.sharing-waiting-for-confirmation': 'SHARING · 等待对方确认',
+    'share-progress-banner.index.you-can-use-other-pages-while-sending': '{0} / {1} · 发送时可继续使用其他页面',
     'share-progress-banner.index.waiting': '待发送',
     'share-progress-banner.index.sending-now': '发送中',
     'share-progress-banner.index.sending-now-percent': '发送中 {0}%',
@@ -185,10 +172,8 @@ export const zhResources: Record<string, Record<string, string>> = {
     'share-progress-banner.index.send-failed': '发送失败',
     'share-progress-banner.index.delivered-count': '已送达 {0}/{1}',
     'share-progress-banner.index.lan-sending': 'LAN · 局域网发送中',
-    'share-progress-banner.index.server-upload-eyebrow':
-      'UPLOADING TO SERVER · 上传到服务器',
-    'share-progress-banner.index.server-upload-waiting':
-      'UPLOADED TO SERVER · 已上传，等待设备接收',
+    'share-progress-banner.index.server-upload-eyebrow': 'UPLOADING TO SERVER · 上传到服务器',
+    'share-progress-banner.index.server-upload-waiting': 'UPLOADED TO SERVER · 已上传，等待设备接收',
     'share-progress-banner.index.server-upload-target': '本机 → 服务器',
     'share-progress-banner.index.server-upload-waiting-state': '等待设备接收',
     'incoming-file-progress-banner.index.receiving': 'RECEIVING · 接收中',
@@ -206,57 +191,41 @@ export const zhResources: Record<string, Record<string, string>> = {
     'theme.blue': '晴空',
     'theme.calm-mist-blue-paper-with-a-navy-sidebar-suited-to-long-work-ses':
       '清冷晴空纸面与雾蓝强调色，适合长时间专注。',
-    'theme.crisp-teal-paper-with-a-deep-teal-primary-clear-information-with':
-      '薄荷纸面与深青强调色，清爽安静。',
+    'theme.crisp-teal-paper-with-a-deep-teal-primary-clear-information-with': '薄荷纸面与深青强调色，清爽安静。',
     'theme.teal': '薄荷',
     'theme.warm-paper-texture-with-pine-accents-nectos-classic-look':
       '晨光奶白纸面、白色卡片与陶土橙点缀，柔和彩块让信息轻盈而有层次。',
     'theme.violet': '紫藤',
     'theme.cocoa': '可可',
     'theme.yuzu': '柚子',
-    'theme.lilac-paper-with-a-soft-violet-accent-calm-and-soft':
-      '淡紫纸面与紫藤强调色，柔和安静。',
-    'theme.latte-paper-with-a-warm-caramel-accent-cozy-and-readable':
-      '奶咖纸面与焦糖强调色，温润耐看。',
-    'theme.citrus-cream-paper-with-an-olive-gold-accent-fresh-and-distinct':
-      '柚子奶白纸面与橄榄金强调色，清爽有个性。',
+    'theme.lilac-paper-with-a-soft-violet-accent-calm-and-soft': '淡紫纸面与紫藤强调色，柔和安静。',
+    'theme.latte-paper-with-a-warm-caramel-accent-cozy-and-readable': '奶咖纸面与焦糖强调色，温润耐看。',
+    'theme.citrus-cream-paper-with-an-olive-gold-accent-fresh-and-distinct': '柚子奶白纸面与橄榄金强调色，清爽有个性。',
   },
   hooks: {
-    'use-clipboard-history-actions.cleared-unpinned-records':
-      '已清空 {0} 条未置顶内容记录。',
-    'use-clipboard-history-actions.cleared-unpinned-records_one':
-      '已清空 {0} 条未置顶内容记录。',
-    'use-clipboard-history-actions.cleared-unpinned-records_other':
-      '已清空 {0} 条未置顶内容记录。',
-    'use-clipboard-history-actions.clipboard-record-deleted':
-      '已删除这条剪贴板记录。',
-    'use-clipboard-history-actions.copied-the-files-save-path':
-      '已复制文件的保存路径。',
-    'use-clipboard-history-actions.copied-to-the-system-clipboard':
-      '已复制到系统剪贴板。',
-    'use-clipboard-history-actions.sent-this-sensitive-record-once':
-      '已确认发送这条敏感记录一次。',
-    'use-clipboard-history-actions.sent-this-record-again':
-      '已重新发送这条内容。',
+    'use-clipboard-history-actions.cleared-unpinned-records': '已清空 {0} 条未置顶内容记录。',
+    'use-clipboard-history-actions.cleared-unpinned-records_one': '已清空 {0} 条未置顶内容记录。',
+    'use-clipboard-history-actions.cleared-unpinned-records_other': '已清空 {0} 条未置顶内容记录。',
+    'use-clipboard-history-actions.clipboard-record-deleted': '已删除这条剪贴板记录。',
+    'use-clipboard-history-actions.copied-the-files-save-path': '已复制文件的保存路径。',
+    'use-clipboard-history-actions.copied-to-the-system-clipboard': '已复制到系统剪贴板。',
+    'use-clipboard-history-actions.sent-this-sensitive-record-once': '已确认发送这条敏感记录一次。',
+    'use-clipboard-history-actions.sent-this-record-again': '已重新发送这条内容。',
     'use-clipboard-history-actions.file-record-deleted-the-file-saved-on-this-device-wont-be-delete':
       '已删除文件记录；本机保存的文件不会被删除。',
     'use-clipboard-history-actions.file-record-pinned': '已置顶文件记录。',
-    'use-clipboard-history-actions.file-record-unpinned':
-      '已取消置顶文件记录。',
+    'use-clipboard-history-actions.file-record-unpinned': '已取消置顶文件记录。',
     'use-clipboard-history-actions.pinned': '已置顶。',
     'use-clipboard-history-actions.unpinned': '已取消置顶。',
   },
   'pages-devices': {
     'device-detail.allow-it-to-send': '允许它发来',
-    'device-detail.allow-receiving-sync-data-from-this-device':
-      '允许接收来自该设备的同步数据',
-    'device-detail.allow-sending-clipboard-content-and-files-to-this-device':
-      '允许向这台设备发送剪贴板和文件',
+    'device-detail.allow-receiving-sync-data-from-this-device': '允许接收来自该设备的同步数据',
+    'device-detail.allow-sending-clipboard-content-and-files-to-this-device': '允许向这台设备发送剪贴板和文件',
     'device-detail.allow-sending-to-this-device': '允许发送到该设备',
     'device-detail.allow-sending-to-this-device-2': '允许向该设备发送',
     'device-detail.allow-this-device-to-send': '允许该设备发来',
-    'device-detail.at-least-one-connection-is-available':
-      '当前至少有一条可用连接。',
+    'device-detail.at-least-one-connection-is-available': '当前至少有一条可用连接。',
     'device-detail.available-on-lan': '局域网可连接',
     'device-detail.back-to-device-list': '返回设备列表',
     'device-detail.confirm-removal': '确认移除',
@@ -281,14 +250,11 @@ export const zhResources: Record<string, Record<string, string>> = {
     'device-detail.platform': '平台',
     'device-detail.receive-and-save-the-clipboard-and-files-sent-from-this-device':
       '接收并保存这台设备发来的剪贴板和文件',
-    'device-detail.receive-sync-data-from-this-device':
-      '接收来自该设备的同步数据',
+    'device-detail.receive-sync-data-from-this-device': '接收来自该设备的同步数据',
     'device-detail.received-clipboard': '收到剪贴板',
     'device-detail.received-files': '收到文件',
-    'device-detail.receiving-data-from-this-device-is-allowed':
-      '已允许接收来自这台设备的数据。',
-    'device-detail.receiving-data-from-this-device-is-off':
-      '已关闭接收来自这台设备的数据。',
+    'device-detail.receiving-data-from-this-device-is-allowed': '已允许接收来自这台设备的数据。',
+    'device-detail.receiving-data-from-this-device-is-off': '已关闭接收来自这台设备的数据。',
     'device-detail.records-from-this-device': '来自这台设备的记录',
     'device-detail.remove-lan-pairing': '解除局域网配对',
     'device-detail.remove-lan-pairing-with': '解除与 {0} 的局域网配对？',
@@ -309,19 +275,15 @@ export const zhResources: Record<string, Record<string, string>> = {
     'device-detail.that-device-will-no-longer-be-able-to-access-this-devices-conten':
       '该设备将无法再通过服务器访问本机内容，服务器设备网络密钥会更新。同一设备的局域网配对不受影响，仍需单独解除。已经收到的内容不会被远程擦除。此操作无法撤销。',
     'device-detail.the-other-device-hasnt-allowed-receiving': '对方未允许接收',
-    'device-detail.this-device-is-no-longer-in-the-device-list':
-      '这台设备已经不在设备列表中。',
+    'device-detail.this-device-is-no-longer-in-the-device-list': '这台设备已经不在设备列表中。',
     'device-detail.this-device-was-found-on-the-current-wi-fi-and-can-connect-direc':
       '已在当前 Wi-Fi 发现这台设备，可通过局域网直连。',
     'device-detail.this-only-removes-the-lan-pairing-between-this-phone-and-the-dev':
       '只会解除这台手机与该设备之间的局域网配对；服务器设备网络及其他配对不受影响。已经收到的内容不会被远程擦除。此操作无法撤销。',
     'device-detail.total-file-size': '文件总大小',
-    'device-detail.view-this-devices-status-info-and-sync-statistics':
-      '查看这台设备的状态、信息和同步统计。',
-    'index.cant-show-this-devices-qr-code-update-necto-and-try-again':
-      '无法显示本机二维码，请更新 Necto 后重试。',
-    'index.connected-to-server-reconnects-automatically-when-the-network-re':
-      '已接入服务器，网络恢复后自动重连',
+    'device-detail.view-this-devices-status-info-and-sync-statistics': '查看这台设备的状态、信息和同步统计。',
+    'index.cant-show-this-devices-qr-code-update-necto-and-try-again': '无法显示本机二维码，请更新 Necto 后重试。',
+    'index.connected-to-server-reconnects-automatically-when-the-network-re': '已接入服务器，网络恢复后自动重连',
     'index.connected-via-server': '已通过服务器接入',
     'index.connecting-to-server': '正在连接服务器',
     'index.connection-source': '连接来源：{0}',
@@ -342,13 +304,11 @@ export const zhResources: Record<string, Record<string, string>> = {
       '如果另一台设备也打开了 Necto，它应该会出现在这里。',
     'index.lan': '局域网',
     'index.lan-pairing': '局域网配对',
-    'index.lan-pairing-started-check-the-6-digit-verification-code':
-      '已通过局域网发起配对，请核对 6 位验证码。',
+    'index.lan-pairing-started-check-the-6-digit-verification-code': '已通过局域网发起配对，请核对 6 位验证码。',
     'index.last-scan': '最近扫描：',
     'index.make-sure-the-other-device-has-necto-open-and-is-connected-to-th':
       '请确认另一台设备已打开 Necto，并与手机连接到同一个 Wi-Fi（路由器未开启 AP 隔离）。',
-    'index.manage-this-device-lan-devices-and-server-connections':
-      '管理本机、局域网设备与服务器连接。',
+    'index.manage-this-device-lan-devices-and-server-connections': '管理本机、局域网设备与服务器连接。',
     'index.nearby-devices': '附近设备',
     'index.nearby-nearby-devices': 'NEARBY · 附近设备',
     'index.no-device-list-received-yet': '还没有收到设备列表。',
@@ -368,12 +328,10 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.peers-device-list': 'PEERS · 设备列表',
     'index.reading-this-devices-info': '正在读取本机信息',
     'index.regenerate-this-devices-qr-code': '重新生成本机二维码',
-    'index.remote-access-is-on-you-can-manage-server-devices':
-      '远程接入已开启，可管理服务器设备',
+    'index.remote-access-is-on-you-can-manage-server-devices': '远程接入已开启，可管理服务器设备',
     'index.removed': '已被移除',
     'index.scanning-current-wi-fi': '正在扫描当前 Wi-Fi…',
-    'index.server-access-was-removed-pair-again-to-reconnect':
-      '服务器访问已被移除，可重新配对接入',
+    'index.server-access-was-removed-pair-again-to-reconnect': '服务器访问已被移除，可重新配对接入',
     'index.server-connection': '服务器连接',
     'index.server-connection-2': '服务器连接：{0}，{1}',
     'index.server-server-connection': 'SERVER · 服务器连接',
@@ -383,12 +341,9 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.showing-devices_one': '显示 {0} / {1} 台',
     'index.showing-devices_other': '显示 {0} / {1} 台',
     'index.starting-local-service': '正在打开本机服务',
-    'index.sync-paused-reconnects-automatically-after-resuming':
-      '同步已暂停，恢复后自动重连',
-    'index.sync-remotely-and-invite-other-devices-after-connecting':
-      '接入后可远程同步并邀请其他设备',
-    'index.tap-the-button-below-to-generate-this-devices-qr-code':
-      '点击下方按钮生成本机二维码。',
+    'index.sync-paused-reconnects-automatically-after-resuming': '同步已暂停，恢复后自动重连',
+    'index.sync-remotely-and-invite-other-devices-after-connecting': '接入后可远程同步并邀请其他设备',
+    'index.tap-the-button-below-to-generate-this-devices-qr-code': '点击下方按钮生成本机二维码。',
     'index.temporarily-offline': '暂时离线',
     'index.this-device': '本机状态：{0}，{1}',
     'index.this-device-is-ready-no-internet-needed': '本机已就绪，无需联网',
@@ -396,45 +351,36 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.this-device-this-device': 'THIS DEVICE · 当前设备',
     'index.this-devices-pairing-qr-code': '本机配对二维码',
     'index.this-devices-qr-code': '本机二维码',
-    'index.this-devices-qr-code-has-expired-generate-a-new-one':
-      '本机二维码已失效。请重新生成。',
+    'index.this-devices-qr-code-has-expired-generate-a-new-one': '本机二维码已失效。请重新生成。',
     'index.this-lists-nearby-devices-with-necto-open-on-the-same-wi-fi-tap':
       '这里列出同一 Wi-Fi 内已打开 Necto 的附近设备。点击“配对”由对方允许并核对 6 位验证码；右上角的“扫码”也可以扫描另一台设备生成的“本机二维码”。',
-    'index.this-version-doesnt-support-scanning-qr-codes-update-necto':
-      '当前版本不支持扫码，请更新 Necto。',
+    'index.this-version-doesnt-support-scanning-qr-codes-update-necto': '当前版本不支持扫码，请更新 Necto。',
     'index.unit-devices': '台',
-    'index.use-the-server-pairing-code-in-server-connection-on-this-page':
-      '服务器配对码请到本页“服务器连接”中使用。',
+    'index.use-the-server-pairing-code-in-server-connection-on-this-page': '服务器配对码请到本页“服务器连接”中使用。',
     'index.view-device-details': '查看设备详情 {0}',
     'index.waiting-for-a-lan-scan': '等待扫描局域网。',
     'index.waiting-for-another-device-to-scan': '等待另一台设备扫码…',
   },
   'pages-history': {
-    'components.content-detail.index.checksum-mismatch-reason':
-      '文件完整性校验失败。',
-    'components.content-detail.index.storage-full-reason':
-      '接收方存储空间不足。',
+    'components.content-detail.index.checksum-mismatch-reason': '文件完整性校验失败。',
+    'components.content-detail.index.storage-full-reason': '接收方存储空间不足。',
     'components.content-detail.index.timeout-reason': '文件传输超时。',
     'components.content-detail.index.reason': '原因',
     'components.content-detail.index.share-file': '分享文件',
     'components.content-detail.index.sharing-file': '正在分享…',
     'components.content-detail.index.send-again': '再次发送',
-    'components.content-detail.index.send-this-record-again':
-      '再次发送这条记录',
+    'components.content-detail.index.send-this-record-again': '再次发送这条记录',
     'components.content-detail.index.declining': '正在拒收…',
-    'components.content-detail.index.could-not-decline-the-incoming-file':
-      '无法拒收这个文件，请稍后再试。',
+    'components.content-detail.index.could-not-decline-the-incoming-file': '无法拒收这个文件，请稍后再试。',
     'components.content-detail.index.chunks': '{0}/{1} 个分块',
     'components.content-detail.index.file-actions-note':
       '「分享文件」会打开系统分享面板；「复制路径」只会复制保存位置，不会移动或删除文件。',
     'components.content-detail.index.captured': '收录时间',
     'components.content-detail.index.cancelled': '已取消',
     'components.content-detail.index.sending': '发送中',
-    'components.content-detail.index.clipboard-clipboard-details':
-      'CONTENT · 内容详情',
+    'components.content-detail.index.clipboard-clipboard-details': 'CONTENT · 内容详情',
     'components.content-detail.index.clipboard-details': '内容详情',
-    'components.content-detail.index.copies-on-some-devices-have-expired':
-      '部分设备副本已过期。',
+    'components.content-detail.index.copies-on-some-devices-have-expired': '部分设备副本已过期。',
     'components.content-detail.index.copy-only-writes-to-the-system-clipboard-it-does-not-paste-into':
       '「复制」只会写入系统剪贴板，不会自动粘贴到其他应用，也不会发送到其他设备。',
     'components.content-detail.index.copy-file-path-only-writes-to-the-saved-location':
@@ -456,16 +402,11 @@ export const zhResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.receive-state': '接收状态',
     'components.content-detail.index.received': '已接收',
     'components.content-detail.index.receiving': '接收中',
-    'components.content-detail.index.recipient-declined-reason':
-      '接收方已拒收该文件。',
-    'components.content-detail.index.you-declined-reason':
-      '你已拒收该文件。',
-    'components.content-detail.index.recipient-cancelled-reason':
-      '接收方已取消接收该文件。',
-    'components.content-detail.index.sender-cancelled-reason':
-      '发送方已取消发送。',
-    'components.content-detail.index.retry-limit-reason':
-      '已达到最大重试次数。',
+    'components.content-detail.index.recipient-declined-reason': '接收方已拒收该文件。',
+    'components.content-detail.index.you-declined-reason': '你已拒收该文件。',
+    'components.content-detail.index.recipient-cancelled-reason': '接收方已取消接收该文件。',
+    'components.content-detail.index.sender-cancelled-reason': '发送方已取消发送。',
+    'components.content-detail.index.retry-limit-reason': '已达到最大重试次数。',
     'components.content-detail.index.it-may-have-been-deleted-or-cleared-go-back-to-clipboard-history':
       '它可能已被删除或清理，请返回内容列表查看其他内容。',
     'components.content-detail.index.partially-expired': '部分过期',
@@ -474,39 +415,31 @@ export const zhResources: Record<string, Record<string, string>> = {
     'components.content-detail.index.sensitive-content-saved-in-this-devices-history-but-not-written':
       '敏感内容：已保存在本机历史中，但不会自动写入剪贴板或发送；可点「确认发送一次」，或点「复制」手动放回。',
     'components.content-detail.index.confirm-send': '确认发送一次',
-    'components.content-detail.index.confirm-sending-this-sensitive-record-once':
-      '确认发送这条敏感记录一次',
+    'components.content-detail.index.confirm-sending-this-sensitive-record-once': '确认发送这条敏感记录一次',
     'components.content-detail.index.skipped': '已跳过',
     'components.content-detail.index.source': '来源',
     'components.content-detail.index.the-receiver-has-turned-off-receiving-for-this-content-type':
       '接收方关闭了这类内容的接收。',
-    'components.content-detail.index.the-receiver-has-turned-off-reconnect-catch-up':
-      '接收方关闭了重连补齐。',
-    'components.content-detail.index.the-recipient-was-removed-from-the-device-network':
-      '收件人已移出设备网络。',
-    'components.content-detail.index.you-cancelled-sending-this-file-to-this-device':
-      '你取消了向这台设备发送。',
+    'components.content-detail.index.the-receiver-has-turned-off-reconnect-catch-up': '接收方关闭了重连补齐。',
+    'components.content-detail.index.the-recipient-was-removed-from-the-device-network': '收件人已移出设备网络。',
+    'components.content-detail.index.you-cancelled-sending-this-file-to-this-device': '你取消了向这台设备发送。',
     'components.content-detail.index.this-device-has-turned-off-sending-for-this-content-type':
       '本机关闭了这类内容的发送。',
-    'components.content-detail.index.this-record-is-no-longer-in-clipboard-history':
-      '这条记录已经不在本机内容记录中。',
+    'components.content-detail.index.this-record-is-no-longer-in-clipboard-history': '这条记录已经不在本机内容记录中。',
     'components.content-detail.index.view-the-full-content-and-put-it-back-on-the-system-clipboard':
       '查看完整内容，并将它放回系统剪贴板。',
     'components.content-detail.index.view-the-files-save-path-and-available-actions':
       '查看文件信息、传送进度、保存位置与可用操作。',
     'components.content-row.index.copy-path': '复制路径',
-    'components.content-row.index.copy-this-files-save-path':
-      '复制这个文件的保存路径',
+    'components.content-row.index.copy-this-files-save-path': '复制这个文件的保存路径',
     'components.content-row.index.delete-record': '删除记录 {0}',
     'components.content-row.index.saved-to': '已保存到',
     'components.content-row.index.sensitive': '敏感',
     'components.content-row.index.show-actions': '显示操作',
-    'components.content-row.index.file-not-available-for-sharing':
-      '文件已不在本机保存位置，无法分享。',
+    'components.content-row.index.file-not-available-for-sharing': '文件已不在本机保存位置，无法分享。',
     'components.content-row.index.view-details': '查看详情',
     'components.content-row.index.view-clipboard-details': '查看剪贴板详情',
-    'content-list.description':
-      '发送、同步和查看本机保存的剪贴板内容与文件记录。',
+    'content-list.description': '发送、同步和查看本机保存的剪贴板内容与文件记录。',
     'content-list.task-manager': '任务管理',
     'content-list.task-manager-description': '进行中 {0} · 待重试 {1}',
     'content-list.task-manager-empty': '暂无进行中或待重试任务',
@@ -516,11 +449,9 @@ export const zhResources: Record<string, Record<string, string>> = {
     'content-list.clear-search': '清除搜索',
     'content-list.reset-filters': '清除搜索与筛选',
     'content-list.no-content-yet': '还没有内容记录。',
-    'content-list.no-content-yet-description':
-      '发送文字或同步剪贴板；发送或收到的图片、文件等内容会出现在这里。',
+    'content-list.no-content-yet-description': '发送文字或同步剪贴板；发送或收到的图片、文件等内容会出现在这里。',
     'content-list.no-content-matches': '当前条件下没有内容。',
-    'content-list.no-content-matches-description':
-      '换一个内容类别或搜索关键词试试。',
+    'content-list.no-content-matches-description': '换一个内容类别或搜索关键词试试。',
     'content-list.footnote':
       '剪贴板内容会自动同步；文件通过系统分享菜单发送。收到的文件保存在本机，清理记录不会删除已保存的文件。',
     'history-list.all': '全部',
@@ -543,15 +474,13 @@ export const zhResources: Record<string, Record<string, string>> = {
     'history-list.filtered-to-items': '筛选出 {0} 条',
     'history-list.filtered-to-items_one': '筛选出 {0} 条',
     'history-list.filtered-to-items_other': '筛选出 {0} 条',
-    'history-list.no-clipboard-content-matches-the-current-filters':
-      '当前条件下没有剪贴板内容。',
+    'history-list.no-clipboard-content-matches-the-current-filters': '当前条件下没有剪贴板内容。',
     'history-list.no-clipboard-history-yet': '还没有剪贴板记录。',
     'history-list.no-file-history-yet': '还没有文件记录。',
     'history-list.no-files-match-the-current-filters': '当前条件下没有文件。',
     'history-list.received-files-are-saved-on-this-device-clearing-records-wont-de':
       '收到的文件会保存在本机；清理记录不会删除已保存的文件。',
-    'history-list.search-clipboard-content-or-device-names':
-      '搜索剪贴板内容或设备名称…',
+    'history-list.search-clipboard-content-or-device-names': '搜索剪贴板内容或设备名称…',
     'history-list.search-clipboard-history': '搜索剪贴板记录',
     'history-list.search-file-history': '搜索文件记录',
     'history-list.search-file-names-or-device-names': '搜索文件名或设备名称…',
@@ -566,16 +495,13 @@ export const zhResources: Record<string, Record<string, string>> = {
     'history-list.this-device-stores-entries_one': '本机保存 {0} 条',
     'history-list.this-device-stores-entries_other': '本机保存 {0} 条',
     'history-list.this-device-stores-file-records': '本机保存 {0} 个文件记录',
-    'history-list.this-device-stores-file-records_one':
-      '本机保存 {0} 个文件记录',
-    'history-list.this-device-stores-file-records_other':
-      '本机保存 {0} 个文件记录',
+    'history-list.this-device-stores-file-records_one': '本机保存 {0} 个文件记录',
+    'history-list.this-device-stores-file-records_other': '本机保存 {0} 个文件记录',
     'history-list.this-will-clear-unpinned-content-history-saved-on-this-phone-inc':
       '将清空这台手机保存的未置顶内容记录，包括文字、图片和文件记录；置顶条目和本机已保存的文件不受影响。此操作无法撤销。',
     'history-list.this-will-remove-this-file-record-files-already-saved-on-this-de':
       '将移除这条文件记录；本机已保存的文件不会被删除，且记录无法恢复。',
-    'history-list.try-a-different-content-type-or-search-term':
-      '换一个内容类别或搜索关键词试试。',
+    'history-list.try-a-different-content-type-or-search-term': '换一个内容类别或搜索关键词试试。',
     'history-list.try-a-different-search-term': '换一个搜索关键词试试。',
   },
   'pages-onboarding': {
@@ -592,25 +518,21 @@ export const zhResources: Record<string, Record<string, string>> = {
       '局域网配对只通过这里扫描建立：同一 Wi-Fi 内已打开 Necto 的设备会列在这里。 点击配对并核对 6 位验证码后，即可建立局域网连接，不需要配对码。',
     'index.loading-local-data': '正在加载本机数据…',
     'index.looking-for-lan-devices': '正在查找局域网设备…',
-    'index.looking-for-necto-devices-on-your-lan':
-      '正在查找局域网内的 Necto 设备…',
-    'index.necto-mobile-local-first-end-to-end-encrypted':
-      'Necto 手机版 · 本地优先，端到端加密',
+    'index.looking-for-necto-devices-on-your-lan': '正在查找局域网内的 Necto 设备…',
+    'index.necto-mobile-local-first-end-to-end-encrypted': 'Necto 手机版 · 本地优先，端到端加密',
     'index.no-lan-devices-found-make-sure-necto-is-open-on-the-other-device':
       '没有发现局域网设备。请确认另一台设备已打开 Necto，并与手机连接同一个 Wi-Fi。',
     'index.pair-with-lan-device': '与局域网设备 {0} 配对',
     'index.pairing-cancelled-this-pairing-code-is-no-longer-valid-generate':
       '已取消配对。这个配对码已经失效，请在发码设备上重新生成后再试。',
     'index.pairing-code': '配对码',
-    'index.pairing-failed-check-the-pairing-code-and-network-then-try-again':
-      '配对失败，请检查配对码和网络后重试。',
+    'index.pairing-failed-check-the-pairing-code-and-network-then-try-again': '配对失败，请检查配对码和网络后重试。',
     'index.pairing-was-declined-generate-a-new-pairing-code-on-the-device-s':
       '配对被拒绝，请在发码设备上重新生成配对码后再试。',
     'index.paste-from-clipboard': '从剪贴板粘贴',
     'index.paste-pairing-code': '粘贴配对码',
     'index.scan-for-lan-devices-again': '重新扫描局域网设备',
-    'index.scan-for-nearby-devices-to-pair-over-lan':
-      '扫描附近设备，进行局域网配对',
+    'index.scan-for-nearby-devices-to-pair-over-lan': '扫描附近设备，进行局域网配对',
     'index.scanning-code': '正在扫码…',
     'index.server-server': 'SERVER · 服务器',
     'index.shared-text-images-or-files-are-added-to-the-send-queue-necto-se':
@@ -632,8 +554,7 @@ export const zhResources: Record<string, Record<string, string>> = {
   'pages-overview': {
     'index.background-keep-alive': '后台保活',
     'index.captured-today': '今日收录',
-    'index.checked-when-you-return-to-the-app-you-can-also-send-from-the-sh':
-      '回到 App 时检查，也可从分享菜单发送',
+    'index.checked-when-you-return-to-the-app-you-can-also-send-from-the-sh': '回到 App 时检查，也可从分享菜单发送',
     'index.clipboard-reading': '剪贴板读取',
     'index.content-is-saved-on-this-device-first-connection-status-is-on-th':
       '内容会先保存在本机；连接状态可在“设备”页查看。',
@@ -647,8 +568,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.last-7-days': '近 7 天',
     'index.last-captured': '上次收录',
     'index.local-runtime-local-runtime': 'LOCAL RUNTIME · 本机运行',
-    'index.local-runtime-status-capture-cadence-and-recent-records':
-      '本机运行状态、收录节奏与最近记录。',
+    'index.local-runtime-status-capture-cadence-and-recent-records': '本机运行状态、收录节奏与最近记录。',
     'index.manually-triggered': '手动触发',
     'index.mon': '一',
     'index.no-records-yet': '还没有记录。',
@@ -656,8 +576,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.on-this-device': '本机运行',
     'index.once-you-receive-or-send-content-daily-capture-counts-will-appea':
       '收到或发送内容后，这里会出现每天的收录量。',
-    'index.once-you-receive-or-send-content-recent-records-will-appear-here':
-      '收到或发送内容后，这里会显示最近记录。',
+    'index.once-you-receive-or-send-content-recent-records-will-appear-here': '收到或发送内容后，这里会显示最近记录。',
     'index.overview-overview': 'OVERVIEW · 运行总览',
     'index.recent-recent': 'RECENT · 最近',
     'index.recent-records': '最近记录',
@@ -666,8 +585,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.rhythm-capture-rhythm': 'RHYTHM · 收录节奏',
     'index.runtime-runtime-info': 'RUNTIME · 运行信息',
     'index.sat': '六',
-    'index.saved-history-wont-be-affected-you-can-resume-here-when-needed':
-      '已保存的历史不受影响。需要时可在此恢复。',
+    'index.saved-history-wont-be-affected-you-can-resume-here-when-needed': '已保存的历史不受影响。需要时可在此恢复。',
     'index.sync-resumes-automatically-at': '将在 {0} 自动恢复同步。',
     'index.saved-on-this-device': '已保存在本机',
     'index.sensitive-flag': '敏感标记',
@@ -685,8 +603,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.wed': '三',
   },
   'pages-send': {
-    'index.current-clipboard-content-filled-in-you-can-keep-editing':
-      '已填入当前剪贴板内容，可以继续编辑。',
+    'index.current-clipboard-content-filled-in-you-can-keep-editing': '已填入当前剪贴板内容，可以继续编辑。',
     'index.enter-text-to-send': '输入要发送的文字…',
     'index.files-are-sent-over-the-encrypted-file-channel-and-added-to-file':
       '文件会通过加密文件通道发送，并写入文件记录。',
@@ -694,8 +611,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'index.lan-sending': '局域网发送',
     'index.no-devices-can-receive-content-yet-connect-one-from-the-devices':
       '还没有可接收内容的设备，请先到“设备”页接入',
-    'index.saved-to-this-devices-history-and-queued-to-send':
-      '已保存到本机历史并加入发送队列。',
+    'index.saved-to-this-devices-history-and-queued-to-send': '已保存到本机历史并加入发送队列。',
     'index.send-files-from-the-share-menu': '从分享菜单发送文件',
     'index.send-send-content': 'SEND · 发送内容',
     'index.send-text': '发送文字',
@@ -721,7 +637,8 @@ export const zhResources: Record<string, Record<string, string>> = {
   'pages-settings': {
     'sync-settings.device-list-devices': '设备列表',
     'sync-settings.device-list-display': '设备列表显示',
-    'sync-settings.device-list-display-description': '开启后设备页只列出当前在线的设备；离线设备的记录与内容仍保留在本机。',
+    'sync-settings.device-list-display-description':
+      '开启后设备页只列出当前在线的设备；离线设备的记录与内容仍保留在本机。',
     'about-settings.about-about': 'ABOUT · 关于',
     'about-settings.is-encrypted-in-transit-only-between-this-device-and-paired-devi':
       '上的数据只在本机与已配对设备之间加密传输。',
@@ -730,8 +647,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'about-settings.necto-mobile': 'Necto 手机版',
     'about-settings.settings-about': 'SETTINGS · 关于',
     'about-settings.tie-your-devices-into-a-knot': '把设备系成一个结。',
-    'about-settings.tie-your-devices-into-a-knot-data-on':
-      '把设备系成一个结。设备',
+    'about-settings.tie-your-devices-into-a-knot-data-on': '把设备系成一个结。设备',
     'appearance-settings.after-switching-interface-text-prompts-and-time-format-all-chang':
       '切换后界面文字、提示与时间格式会一起变化。',
     'appearance-settings.choose-a-color-scheme-buttons-cards-status-colors-and-charts-swi':
@@ -773,11 +689,9 @@ export const zhResources: Record<string, Record<string, string>> = {
       '设备名称会显示在其他设备的列表中。设备密钥由系统安全存储加密，只保存在这台手机上。',
     'device-settings.the-name-is-shown-to-paired-devices-and-does-not-change-this-devic':
       '名称只作为已配对设备中的显示名，不参与身份或安全判定。最多 120 个字符。',
-    'device-settings.view-device-name-model-and-device-id':
-      '查看设备名称、型号和设备 ID。',
+    'device-settings.view-device-name-model-and-device-id': '查看设备名称、型号和设备 ID。',
     'index.back-to-devices': '返回设备',
-    'limit-settings.auto-apply-window-for-reconnect-catch-up-minutes':
-      '补同步自动应用最近分钟数',
+    'limit-settings.auto-apply-window-for-reconnect-catch-up-minutes': '补同步自动应用最近分钟数',
     'limit-settings.clipboard-retention': '剪贴板保留策略',
     'limit-settings.clipboard-retention-policy-saved': '已保存剪贴板保留策略。',
     'limit-settings.keep-days': '最多保留天数',
@@ -791,8 +705,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'limit-settings.save-clipboard-retention-policy': '保存剪贴板保留策略',
     'limit-settings.unpinned-clipboard-entries-older-than-the-day-limit-or-beyond-the-item-li':
       '超出天数或条目上限的未置顶剪贴板记录会在新增内容时自动清理。',
-    'limit-settings.clipboard-auto-apply-duration-saved':
-      '已保存剪贴板自动应用时长。',
+    'limit-settings.clipboard-auto-apply-duration-saved': '已保存剪贴板自动应用时长。',
     'limit-settings.clipboard-auto-apply-time-must-be-between-0-and-10080-minutes-0':
       '剪贴板自动应用时长需要在 0 到 10080 分钟之间（0 表示不限制）。',
     'limit-settings.control-how-many-files-can-be-received-at-once-and-the-time-rang':
@@ -802,13 +715,13 @@ export const zhResources: Record<string, Record<string, string>> = {
     'limit-settings.outgoing-file-retry-count': '文件发送重试次数',
     'limit-settings.after-a-file-share-fails-it-retries-automatically-with-growing-intervals':
       '文件发送失败后会自动重试；每次重试的等待时间逐次增加。默认 5 次。',
-    'limit-settings.file-retry-count-must-be-between-0-and-20':
-      '重试次数需要在 0 到 20 之间。',
+    'limit-settings.file-retry-count-must-be-between-0-and-20': '重试次数需要在 0 到 20 之间。',
     'limit-settings.file-retry-count-saved': '已保存文件发送重试次数。',
     'limit-settings.spool-storage': '本地文件暂存',
     'limit-settings.spool-storage-description': '本机用于断点续传的临时加密块；仍有活动传输引用时不会清理。',
     'limit-settings.storage-management': '存储管理',
-    'limit-settings.storage-management-description': '本机临时加密块 spool，只保存在此设备，不跨设备同步；清理不会影响已接收或已发送的文件。',
+    'limit-settings.storage-management-description':
+      '本机临时加密块 spool，只保存在此设备，不跨设备同步；清理不会影响已接收或已发送的文件。',
     'limit-settings.spool-usage': '已用 / 上限',
     'limit-settings.spool-reclaimable': '可回收空间',
     'limit-settings.spool-last-cleanup': '最近一次清理',
@@ -822,22 +735,19 @@ export const zhResources: Record<string, Record<string, string>> = {
     'limit-settings.spool-ttl-error': '暂存保留时间必须在 1 到 720 小时之间。',
     'limit-settings.spool-policy-saved': '已保存本地文件暂存策略。',
     'limit-settings.save-spool-policy': '保存本地文件暂存策略',
-    'limit-settings.save-outgoing-file-retry-count':
-      '保存文件发送重试次数',
+    'limit-settings.save-outgoing-file-retry-count': '保存文件发送重试次数',
     'limit-settings.save': '保存',
-    'limit-settings.save-max-concurrent-incoming-files':
-      '保存同时接收的文件数量',
-    'limit-settings.save-reconnect-catch-up-auto-apply-minutes':
-      '保存补同步自动应用分钟数',
+    'limit-settings.save-max-concurrent-incoming-files': '保存同时接收的文件数量',
+    'limit-settings.save-reconnect-catch-up-auto-apply-minutes': '保存补同步自动应用分钟数',
     'limit-settings.saving': '保存中…',
     'limit-settings.settings-files-clipboard': 'SETTINGS · 文件与剪贴板',
     'limit-settings.simultaneous-file-limit': '同时接收的文件数量',
     'limit-settings.simultaneous-file-limit-must-be-between-0-and-32-0-means-no-limi':
       '同时接收的文件数量需要在 0 到 32 之间（0 表示不限制）。',
-    'limit-settings.simultaneous-file-limit-saved':
-      '已保存同时接收的文件数量。',
+    'limit-settings.simultaneous-file-limit-saved': '已保存同时接收的文件数量。',
     'limit-settings.simultaneous-outgoing-file-limit': '同时发送的文件数量',
-    'limit-settings.simultaneous-outgoing-file-limit-description': '同一时间最多发送多少份文件副本；超过数量的任务会等待并发槽位释放。0 表示不限制。',
+    'limit-settings.simultaneous-outgoing-file-limit-description':
+      '同一时间最多发送多少份文件副本；超过数量的任务会等待并发槽位释放。0 表示不限制。',
     'limit-settings.simultaneous-outgoing-file-limit-error': '同时发送的文件数量需要在 0 到 32 之间。',
     'limit-settings.simultaneous-outgoing-file-limit-saved': '已保存同时发送的文件数量。',
     'limit-settings.save-outgoing-file-limit': '保存同时发送的文件数量',
@@ -913,8 +823,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'server-settings.hours': '{0} 小时',
     'server-settings.hours_one': '{0} 小时',
     'server-settings.hours_other': '{0} 小时',
-    'server-settings.lan-direct-connections-are-unaffected':
-      '，局域网直连不受影响。',
+    'server-settings.lan-direct-connections-are-unaffected': '，局域网直连不受影响。',
     'server-settings.leave': '退出',
     'server-settings.leave-server-device-network': '退出服务器设备网络',
     'server-settings.leave-server-device-network-2': '退出服务器设备网络？',
@@ -944,35 +853,28 @@ export const zhResources: Record<string, Record<string, string>> = {
     'server-settings.resume-auto-reconnect': '恢复自动重连',
     'server-settings.server-device-management': '服务器设备管理',
     'server-settings.server-remote-server-access': 'SERVER · 服务器远程接入',
-    'server-settings.server-server-device-management':
-      'SERVER · 服务器设备管理',
+    'server-settings.server-server-device-management': 'SERVER · 服务器设备管理',
     'server-settings.settings-server': 'SETTINGS · 服务器',
-    'server-settings.sync-is-paused-resume-sync-in-overview-first':
-      '同步已暂停。请先到“总览”恢复同步。',
-    'server-settings.sync-is-paused-resume-sync-in-overview-first-2':
-      '同步已暂停。请先在“总览”恢复同步。',
+    'server-settings.sync-is-paused-resume-sync-in-overview-first': '同步已暂停。请先到“总览”恢复同步。',
+    'server-settings.sync-is-paused-resume-sync-in-overview-first-2': '同步已暂停。请先在“总览”恢复同步。',
     'server-settings.the-pairing-code-has-expired-tap-generate-new-pairing-code':
       '配对码已失效。请点“重新生成配对码”。',
     'server-settings.the-pairing-code-is-kept-on-this-device-for-5-minutes-only-and-c':
       '配对码只在本机保留 5 分钟、只能使用一次，每台新设备都需要单独生成一个配对码。配对成功后，新设备会出现在已接入设备列表里，服务器恢复后会自动登记。',
     'server-settings.to': '至',
-    'server-settings.waiting-for-a-new-device-to-connect-with-a-pairing-code':
-      '等待新设备使用配对码连接…',
+    'server-settings.waiting-for-a-new-device-to-connect-with-a-pairing-code': '等待新设备使用配对码连接…',
     'settings-menu.checking': '检查中',
     'settings-menu.content-permissions': '内容与权限',
     'settings-menu.global-sending-types': '全局 · 发送 {0}/{1} 类',
     'settings-menu.manage-this-device-sync-content-permissions-and-runtime-preferen':
       '管理本机、同步、内容权限与运行偏好。',
-    'settings-menu.necto-mobile-tying-your-devices-together':
-      'Necto 手机版 · 把设备系成一个结。',
+    'settings-menu.necto-mobile-tying-your-devices-together': 'Necto 手机版 · 把设备系成一个结。',
     'settings-menu.other': '其他',
     'settings-menu.reading': '读取中',
-    'settings-menu.receive-files-at-once-auto-apply-for-min':
-      '同时接收 {0} 个文件 · 自动应用 {1} 分钟',
+    'settings-menu.receive-files-at-once-auto-apply-for-min': '同时接收 {0} 个文件 · 自动应用 {1} 分钟',
     'settings-menu.receiving-types': '· 接收 {0}/{1} 类',
     'settings-menu.settings-settings': 'SETTINGS · 设置',
-    'settings-menu.sync-toggle-lan-direct-connection-and-reconnect-catch-up':
-      '同步开关、局域网直连与重连补齐',
+    'settings-menu.sync-toggle-lan-direct-connection-and-reconnect-catch-up': '同步开关、局域网直连与重连补齐',
     'settings-menu.syncing': '同步中',
     'settings-menu.tap-a-category-to-view-or-change-settings-saved-changes-apply-im':
       '点按分类查看或修改设置；更改保存后会立即同步到本机。',
@@ -980,12 +882,10 @@ export const zhResources: Record<string, Record<string, string>> = {
     'settings-menu.this-device-connections': '本机与连接',
     'sync-settings.active-now': ' · 当前活动',
     'sync-settings.actual-listening-port-udp': '实际监听端口：UDP {0}。',
-    'sync-settings.after-reconnecting-missed-content-will-be-caught-up':
-      '重连后会补齐错过的内容。',
+    'sync-settings.after-reconnecting-missed-content-will-be-caught-up': '重连后会补齐错过的内容。',
     'sync-settings.after-reconnecting-queued-items-from-offline-periods-will-be-dec':
       '重连后将拒绝离线积压，发送端会显示已拒绝。',
-    'sync-settings.allow-lan-direct-connection-on-network':
-      '在网络 {0} 上允许局域网直连',
+    'sync-settings.allow-lan-direct-connection-on-network': '在网络 {0} 上允许局域网直连',
     'sync-settings.allowed-networks': '允许使用的网络',
     'sync-settings.applying': '正在应用…',
     'sync-settings.catch-up-on-missed-content': '补齐错过的内容',
@@ -1002,8 +902,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'sync-settings.no-address-yet': '尚无地址',
     'sync-settings.no-network-is-available-or-this-version-cant-read-the-network-li':
       '当前没有可用网络，或此版本不支持读取网络列表。',
-    'sync-settings.not-listening-on-a-lan-port-right-now':
-      '当前未监听局域网端口。',
+    'sync-settings.not-listening-on-a-lan-port-right-now': '当前未监听局域网端口。',
     'sync-settings.pause-duration': '暂停时长',
     'sync-settings.pause-for-1-hour': '1 小时',
     'sync-settings.pause-for-15-minutes': '15 分钟',
@@ -1015,8 +914,7 @@ export const zhResources: Record<string, Record<string, string>> = {
     'sync-settings.sync-resumes-automatically-at': '将在 {0} 自动恢复同步。',
     'sync-settings.saving': '正在保存…',
     'sync-settings.settings-sync-lan': 'SETTINGS · 同步与局域网',
-    'sync-settings.sync-is-paused-saved-history-remains-on-this-phone':
-      '同步已暂停。已保存的历史仍在手机里。',
+    'sync-settings.sync-is-paused-saved-history-remains-on-this-phone': '同步已暂停。已保存的历史仍在手机里。',
     'sync-settings.sync-resumed': '同步已恢复。',
     'sync-settings.sync-switch': '同步开关',
     'sync-settings.sync-this-device-sync': 'SYNC · 本机同步',
@@ -1035,8 +933,7 @@ export const zhResources: Record<string, Record<string, string>> = {
   services: {
     'runtime.auto-reconnect-pause-duration-must-be-between-1-minute-and-7-day':
       '暂停自动重连时长必须在 1 分钟到 7 天之间。',
-    'runtime.auto-reconnect-paused-lan-direct-connections-are-still-available':
-      '已暂停自动重连，局域网直连仍可使用。',
+    'runtime.auto-reconnect-paused-lan-direct-connections-are-still-available': '已暂停自动重连，局域网直连仍可使用。',
     'runtime.cannot-remove-this-device': '不能移除本机设备',
     'runtime.cant-connect-to-the-server-right-now-make-sure-the-server-is-on':
       '暂时无法连接服务器。请确认服务器已开机并正在运行 Necto 服务。Necto 会自动重试。',
@@ -1046,68 +943,44 @@ export const zhResources: Record<string, Record<string, string>> = {
       '无法回复此通知：原通知已消失，或不支持直接回复。',
     'runtime.clipboard-content-is-empty': '剪贴板内容为空。',
     'runtime.clipboard-is-empty': '剪贴板为空。',
-    'runtime.no-paired-device-can-receive-this-content-right-now':
-      '当前没有可接收这条内容的已配对设备。',
-    'runtime.only-a-local-clipboard-record-can-be-confirmed-sent':
-      '只能确认发送本机剪贴板历史中的记录。',
-    'runtime.only-a-record-created-on-this-device-can-be-confirmed-sent':
-      '只能确认发送本机创建的记录。',
-    'runtime.this-clipboard-record-cant-be-resent':
-      '这条记录无法重新发送。',
-    'runtime.this-clipboard-record-has-no-inline-content-to-send':
-      '这条记录没有可发送的内联内容。',
-    'runtime.this-clipboard-record-is-too-large-to-confirm-send-directly':
-      '这条记录超过 256 KiB，无法直接确认发送。',
+    'runtime.no-paired-device-can-receive-this-content-right-now': '当前没有可接收这条内容的已配对设备。',
+    'runtime.only-a-local-clipboard-record-can-be-confirmed-sent': '只能确认发送本机剪贴板历史中的记录。',
+    'runtime.only-a-record-created-on-this-device-can-be-confirmed-sent': '只能确认发送本机创建的记录。',
+    'runtime.this-clipboard-record-cant-be-resent': '这条记录无法重新发送。',
+    'runtime.this-clipboard-record-has-no-inline-content-to-send': '这条记录没有可发送的内联内容。',
+    'runtime.this-clipboard-record-is-too-large-to-confirm-send-directly': '这条记录超过 256 KiB，无法直接确认发送。',
     'runtime.connect-to-the-server-to-leave-the-server-device-network-check-y':
       '需要连接服务器才能退出服务器设备网络，请检查连接后重试。',
     'runtime.connect-to-the-server-to-remove-server-access-check-your-connect':
       '需要连接服务器才能移除服务器访问，请检查连接后重试。',
     'runtime.connecting': '正在连接…',
-    'runtime.pause-duration-must-be-between-1-minute-and-7-days':
-      '暂停时长必须在 1 分钟到 7 天之间。',
-    'runtime.retention-days-must-be-between-0-and-3650':
-      '保留天数需要在 0 到 3650 之间（0 表示不限制）。',
-    'runtime.retention-items-must-be-between-0-and-50000':
-      '条目上限需要在 0 到 50000 之间（0 表示不限制）。',
+    'runtime.pause-duration-must-be-between-1-minute-and-7-days': '暂停时长必须在 1 分钟到 7 天之间。',
+    'runtime.retention-days-must-be-between-0-and-3650': '保留天数需要在 0 到 3650 之间（0 表示不限制）。',
+    'runtime.retention-items-must-be-between-0-and-50000': '条目上限需要在 0 到 50000 之间（0 表示不限制）。',
     'runtime.the-device-name-cant-be-empty': '设备名称不能为空。',
-    'runtime.the-device-name-cant-contain-control-characters':
-      '设备名称不能包含控制字符。',
-    'runtime.the-device-name-cant-exceed-120-characters':
-      '设备名称不能超过 120 个字符。',
-    'runtime.could-not-accept-a-local-direct-connection-check-your-network-an':
-      '本地直连接入失败，请检查网络后重试。',
-    'runtime.couldnt-generate-the-native-share-file-descriptor':
-      '无法生成原生分享文件描述。',
+    'runtime.the-device-name-cant-contain-control-characters': '设备名称不能包含控制字符。',
+    'runtime.the-device-name-cant-exceed-120-characters': '设备名称不能超过 120 个字符。',
+    'runtime.could-not-accept-a-local-direct-connection-check-your-network-an': '本地直连接入失败，请检查网络后重试。',
+    'runtime.couldnt-generate-the-native-share-file-descriptor': '无法生成原生分享文件描述。',
     'runtime.couldnt-read-native-share-chunks': '无法读取原生分享分块。',
-    'runtime.couldnt-read-the-shared-file-completely-please-share-it-again':
-      '无法读取完整的分享文件，请重新分享。',
-    'runtime.couldnt-send-the-notification-reply-please-try-again-later':
-      '无法发送通知回复，请稍后重试。',
+    'runtime.couldnt-read-the-shared-file-completely-please-share-it-again': '无法读取完整的分享文件，请重新分享。',
+    'runtime.couldnt-send-the-notification-reply-please-try-again-later': '无法发送通知回复，请稍后重试。',
     'runtime.couldnt-set-up-lan-pairing-make-sure-this-device-has-finished-in':
       '无法建立局域网配对，请确认本机已完成初始化。',
     'runtime.couldnt-verify-the-servers-identity-make-sure-youre-connecting-t':
       '无法验证服务器身份。请确认连接的是已配对的服务器。',
     'runtime.couldnt-write-to-clipboard': '写入剪贴板失败。',
-    'runtime.couldnt-write-to-the-system-clipboard-please-try-again-later':
-      '写入系统剪贴板失败，请稍后重试。',
-    'runtime.deleted-on-this-device-but-other-devices-couldnt-be-notified':
-      '已在本机删除，但未能通知其他设备。',
-    'runtime.device-information-hasnt-finished-syncing-please-try-again-later':
-      '设备信息尚未同步完成，请稍后重试。',
-    'runtime.file-item-has-mismatched-content-id':
-      '文件 item 的 content_id 不一致。',
+    'runtime.couldnt-write-to-the-system-clipboard-please-try-again-later': '写入系统剪贴板失败，请稍后重试。',
+    'runtime.deleted-on-this-device-but-other-devices-couldnt-be-notified': '已在本机删除，但未能通知其他设备。',
+    'runtime.device-information-hasnt-finished-syncing-please-try-again-later': '设备信息尚未同步完成，请稍后重试。',
+    'runtime.file-item-has-mismatched-content-id': '文件 item 的 content_id 不一致。',
     'runtime.invalid-device-id': '无效的设备 ID',
     'runtime.invalid-server-address-format': '服务器地址格式不正确',
-    'runtime.lan-pairing-supports-at-most-two-devices':
-      '局域网配对最多只能有两台设备',
-    'runtime.local-direct-connection-error-try-again-later':
-      '本地直连出错，请稍后重试。',
-    'runtime.local-direct-listener-failed-check-your-network-and-try-again':
-      '本地直连监听失败，请检查网络后重试。',
-    'runtime.local-direct-session-failed-try-again-later':
-      '本地直连会话失败，请稍后重试。',
-    'runtime.local-network-discovery-failed-check-your-wi-fi-and-try-again':
-      '本地网络发现失败，请检查 Wi-Fi 后重试。',
+    'runtime.lan-pairing-supports-at-most-two-devices': '局域网配对最多只能有两台设备',
+    'runtime.local-direct-connection-error-try-again-later': '本地直连出错，请稍后重试。',
+    'runtime.local-direct-listener-failed-check-your-network-and-try-again': '本地直连监听失败，请检查网络后重试。',
+    'runtime.local-direct-session-failed-try-again-later': '本地直连会话失败，请稍后重试。',
+    'runtime.local-network-discovery-failed-check-your-wi-fi-and-try-again': '本地网络发现失败，请检查 Wi-Fi 后重试。',
     'runtime.necto-phone': 'Necto 手机',
     'runtime.no-devices-allow-receiving-files-allow-files-in-sync-permissions':
       '没有设备允许接收文件。请在同步权限中允许文件。',
@@ -1117,30 +990,22 @@ export const zhResources: Record<string, Record<string, string>> = {
       '没有已配对设备允许接收{0}。请在对方设备的“内容权限”中开启“接收{0}”。',
     'runtime.this-device-has-not-allowed-sending-this-content-type':
       '本机没有允许向已配对设备发送{0}。请在“设置 → 同步权限”或对应设备的“内容权限”中开启“发送{0}”。',
-    'runtime.no-local-direct-connection-address-is-configured-for-the-server':
-      '未配置服务器的本地直连地址。',
-    'runtime.no-usable-device-network-key-on-this-device-yet':
-      '本机还没有可用的设备网络密钥。',
+    'runtime.no-local-direct-connection-address-is-configured-for-the-server': '未配置服务器的本地直连地址。',
+    'runtime.no-usable-device-network-key-on-this-device-yet': '本机还没有可用的设备网络密钥。',
     'runtime.not-connected-to-a-server-and-no-paired-lan-devices-were-found':
       '未连接到服务器，也没有找到已配对的局域网设备',
     'runtime.not-connected-to-the-server-and-no-paired-lan-devices-were-found':
       '未连接到服务器，也没有找到已配对的局域网设备。请确认对方已配对并打开 Necto，并与手机连接同一个 Wi-Fi；可在“设备”页扫描局域网设备。',
     'runtime.not-paired': '未配对',
-    'runtime.notification-sync-failed-please-try-again-later':
-      '通知同步失败，请稍后重试。',
+    'runtime.notification-sync-failed-please-try-again-later': '通知同步失败，请稍后重试。',
     'runtime.offline': '已离线',
     'runtime.pair-first': '请先完成配对。',
-    'runtime.pair-first-or-wait-for-necto-to-finish-initializing':
-      '请先完成配对，或等待 Necto 完成初始化。',
-    'runtime.pair-first-then-generate-a-pairing-code':
-      '请先完成配对，再生成配对码。',
-    'runtime.pair-first-then-invite-a-new-device':
-      '请先完成配对，再邀请新设备。',
-    'runtime.pair-first-then-pause-auto-reconnect':
-      '请先完成配对，再暂停自动重连。',
+    'runtime.pair-first-or-wait-for-necto-to-finish-initializing': '请先完成配对，或等待 Necto 完成初始化。',
+    'runtime.pair-first-then-generate-a-pairing-code': '请先完成配对，再生成配对码。',
+    'runtime.pair-first-then-invite-a-new-device': '请先完成配对，再邀请新设备。',
+    'runtime.pair-first-then-pause-auto-reconnect': '请先完成配对，再暂停自动重连。',
     'runtime.paired-starting-sync': '配对成功。正在开始同步。',
-    'runtime.paired-the-lan-device-network-is-ready':
-      '配对成功。局域网设备网络已就绪。',
+    'runtime.paired-the-lan-device-network-is-ready': '配对成功。局域网设备网络已就绪。',
     'runtime.pin-saved-on-this-device-but-it-couldnt-be-synced-to-other-devic':
       '置顶已保存在本机，但未能同步到其他设备。',
     'runtime.server-connection-lost-necto-will-retry-automatically-saved-hist':
@@ -1148,14 +1013,12 @@ export const zhResources: Record<string, Record<string, string>> = {
     'runtime.share-cancelled': '已取消分享。',
     'runtime.file-sent-to-device': '已发送给 {0}。',
     'runtime.file-send-cancelled-for-device': '已取消向 {0} 的发送。',
-    'runtime.the-recipient-declined-the-file-from-device':
-      '对方已拒收该文件。',
+    'runtime.the-recipient-declined-the-file-from-device': '对方已拒收该文件。',
     'runtime.the-recipient-declined-the-file': '接收方已拒收该文件。',
     'runtime.the-recipient-cancelled-the-file': '接收方已取消该文件传输。',
     'runtime.file-declined': '已拒收该文件。',
     'runtime.the-sender-cancelled-the-file': '发送方已取消发送。',
-    'runtime.file-share-retry-limit-reached':
-      '已达到最大重试次数（{0} 次），文件发送失败。',
+    'runtime.file-share-retry-limit-reached': '已达到最大重试次数（{0} 次），文件发送失败。',
     'runtime.share-send-failed-try-again-later': '分享发送失败，请稍后重试。',
     'runtime.some-devices-are-temporarily-unreachable-the-file-is-kept-the-re':
       '部分设备暂时不可达，文件已保留；稍后会自动重试其余设备。',
@@ -1163,14 +1026,10 @@ export const zhResources: Record<string, Record<string, string>> = {
       '部分设备暂不可达，文件已保留；稍后会自动重试其余设备。',
     'runtime.some-devices-havent-received-the-file-copies-yet-try-again-later':
       '部分设备的文件副本暂未送达，稍后重试。',
-    'runtime.sync-is-paused-resume-sync-before-generating-a-pairing-code':
-      '同步已暂停，请恢复后再生成配对码。',
-    'runtime.sync-is-paused-resume-sync-before-inviting-a-new-device':
-      '同步已暂停，请恢复后再邀请新设备。',
-    'runtime.sync-is-paused-resume-sync-before-pairing':
-      '同步已暂停，请恢复后再配对。',
-    'runtime.sync-is-paused-resume-sync-before-sending':
-      '同步已暂停，请恢复后再发送。',
+    'runtime.sync-is-paused-resume-sync-before-generating-a-pairing-code': '同步已暂停，请恢复后再生成配对码。',
+    'runtime.sync-is-paused-resume-sync-before-inviting-a-new-device': '同步已暂停，请恢复后再邀请新设备。',
+    'runtime.sync-is-paused-resume-sync-before-pairing': '同步已暂停，请恢复后再配对。',
+    'runtime.sync-is-paused-resume-sync-before-sending': '同步已暂停，请恢复后再发送。',
     'runtime.tap-scan-in-the-top-right-corner-or-tap-a-nearby-device-to-start':
       '请在右上角点击“扫码”，或点击附近设备发起局域网配对。',
     'runtime.text-exceeds-256-kib-and-can-only-be-sent-as-a-file-but-no-sendi':
@@ -1179,79 +1038,59 @@ export const zhResources: Record<string, Record<string, string>> = {
       '该设备不允许接收文件；超长文本只能作为文件发送。',
     'runtime.that-device-cant-receive-this-content-type-or-sending-is-turned':
       '该设备不允许接收这类内容，或本机已在“同步权限”中关闭发送。',
-    'runtime.that-device-is-not-in-the-current-device-network':
-      '该设备不在当前设备网络中。',
-    'runtime.that-device-is-not-in-the-server-device-network':
-      '该设备不在服务器设备网络中。',
+    'runtime.that-device-is-not-in-the-current-device-network': '该设备不在当前设备网络中。',
+    'runtime.that-device-is-not-in-the-server-device-network': '该设备不在服务器设备网络中。',
     'runtime.that-device-isnt-connected-over-lan': '该设备不在局域网直连中。',
-    'runtime.the-device-was-not-found-on-the-local-network':
-      '本地网络中没有找到该设备。',
+    'runtime.the-device-was-not-found-on-the-local-network': '本地网络中没有找到该设备。',
     'runtime.the-new-device-declined-to-join-this-pairing-code-is-no-longer-v':
       '新设备拒绝加入，这个配对码已失效。请重新生成配对码。',
     'runtime.the-new-device-joined-and-is-now-paired-you-can-send-it-clipboar':
       '新设备已加入并完成配对，现在可以给它发送剪贴板和文件。',
-    'runtime.the-other-device-declined-the-pairing-request':
-      '对方拒绝了配对请求。',
-    'runtime.the-other-device-didnt-confirm-the-pairing-request-try-again-lat':
-      '对方没有确认配对请求，请稍后重试。',
-    'runtime.the-other-device-has-already-joined-the-device-network-no-need-t':
-      '对方已经加入设备网络，无需重复邀请。',
+    'runtime.the-other-device-declined-the-pairing-request': '对方拒绝了配对请求。',
+    'runtime.the-other-device-didnt-confirm-the-pairing-request-try-again-lat': '对方没有确认配对请求，请稍后重试。',
+    'runtime.the-other-device-has-already-joined-the-device-network-no-need-t': '对方已经加入设备网络，无需重复邀请。',
     'runtime.the-other-device-has-already-joined-the-device-network-no-need-t-2':
       '对方已经加入设备网络，无需重新配对。',
-    'runtime.the-other-device-has-removed-lan-pairing-with-this-device':
-      '对方已解除与本机的局域网配对。',
-    'runtime.the-pairing-code-returned-by-the-other-device-is-invalid':
-      '对方返回的配对码无效。',
-    'runtime.the-server-address-must-use-http-s-or-ws-s':
-      '服务器地址应使用 http(s) 或 ws(s)',
-    'runtime.the-file-is-too-large-for-the-receiving-device':
-      '文件太大，接收设备无法保存。',
-    'runtime.the-receiving-device-cant-receive-files':
-      '接收设备不支持接收文件。',
+    'runtime.the-other-device-has-removed-lan-pairing-with-this-device': '对方已解除与本机的局域网配对。',
+    'runtime.the-pairing-code-returned-by-the-other-device-is-invalid': '对方返回的配对码无效。',
+    'runtime.the-server-address-must-use-http-s-or-ws-s': '服务器地址应使用 http(s) 或 ws(s)',
+    'runtime.the-file-is-too-large-for-the-receiving-device': '文件太大，接收设备无法保存。',
+    'runtime.the-receiving-device-cant-receive-files': '接收设备不支持接收文件。',
     'runtime.the-receiving-device-didnt-accept-the-file':
       '接收设备没有接收这个文件。请检查对方的内容权限或文件大小限制。',
-    'runtime.the-receiving-device-doesnt-support-this-file':
-      '接收设备不支持这种文件。',
+    'runtime.the-receiving-device-doesnt-support-this-file': '接收设备不支持这种文件。',
     'runtime.the-server-is-offline-and-shared-content-cant-be-sent-over-lan-r':
       '服务器离线，且暂时无法通过局域网发送分享内容。请确认服务器在线，或其他已配对的 Necto 设备已打开并与手机连接到同一个 Wi-Fi。',
-    'runtime.the-shared-files-content-has-changed-share-it-again':
-      '分享的文件内容已变化，请重新分享。',
-    'runtime.theres-no-content-in-the-clipboard-to-send':
-      '剪贴板中没有可发送的内容。',
+    'runtime.the-shared-files-content-has-changed-share-it-again': '分享的文件内容已变化，请重新分享。',
+    'runtime.theres-no-content-in-the-clipboard-to-send': '剪贴板中没有可发送的内容。',
     'runtime.theres-no-text-to-copy': '没有可复制的文本。',
-    'runtime.this-device-doesnt-support-lan-pairing':
-      '当前设备不支持局域网配对。',
+    'runtime.this-device-doesnt-support-lan-pairing': '当前设备不支持局域网配对。',
     'runtime.this-device-doesnt-support-this-connection-method-update-necto':
       '当前设备不支持此连接方式，请更新 Necto。',
     'runtime.this-device-has-already-joined-a-server-device-network-leave-the':
       '这台设备已加入服务器设备网络；请先退出当前服务器设备网络，再加入其他设备网络。',
-    'runtime.this-device-hasnt-finished-initializing-please-try-again-later':
-      '设备尚未完成初始化，请稍后重试。',
+    'runtime.this-device-hasnt-finished-initializing-please-try-again-later': '设备尚未完成初始化，请稍后重试。',
     'runtime.this-lan-pairing-already-has-two-devices-scan-a-different-lan-de':
       '这个局域网配对已经有两台设备，请扫描另一台局域网设备。',
     'runtime.this-version-doesnt-support-formatted-clipboard-content-update-n':
       '当前版本不支持带格式的剪贴板内容，请更新 Necto。',
     'runtime.this-version-doesnt-support-native-share-encoding-update-necto':
       '当前版本不支持原生分享编码，请更新 Necto。',
-    'runtime.this-version-doesnt-support-showing-qr-codes-update-necto':
-      '当前版本不支持显示二维码，请更新 Necto。',
+    'runtime.this-version-doesnt-support-showing-qr-codes-update-necto': '当前版本不支持显示二维码，请更新 Necto。',
     'runtime.timed-out-connecting-to-the-other-device-make-sure-necto-is-open':
       '连接对方设备超时。请确认对方已打开 Necto，并与本机在同一个局域网。',
     'runtime.timed-out-connecting-to-the-server-make-sure-the-server-is-runni':
       '连接服务器超时。请确认服务器是否正常运行，并检查当前网络。Necto 会自动重试。',
-    'runtime.timed-out-waiting-for-the-other-device-to-confirm-the-pairing-re':
-      '等待对方确认配对请求超时。',
+    'runtime.timed-out-waiting-for-the-other-device-to-confirm-the-pairing-re': '等待对方确认配对请求超时。',
     'runtime.unknown-content-type': '未知的内容类别',
     'runtime.unpinning-was-saved-on-this-device-but-couldnt-be-synced-to-othe':
       '取消置顶已保存在本机，但未能同步到其他设备。',
-    'runtime.view-file-records-on-the-file-history-page':
-      '文件记录请在文件历史页查看。',
+    'runtime.view-file-records-on-the-file-history-page': '文件记录请在文件历史页查看。',
     'runtime.youre-not-connected-to-a-server-connect-first-to-generate-an-inv':
       '当前未连接服务器，连接后才能生成邀请配对码。',
     'runtime.youre-not-connected-to-a-server-to-pair-with-a-nearby-device-sca':
       '当前未连接服务器。要与附近设备配对，请扫描附近设备，或生成本机二维码让其他设备扫码。',
-    'runtime.youre-not-in-a-server-device-network-right-now':
-      '当前不在服务器设备网络中。',
+    'runtime.youre-not-in-a-server-device-network-right-now': '当前不在服务器设备网络中。',
   },
   'pages-tasks': {
     'index.eyebrow': 'TASKS · 任务管理',

@@ -1,20 +1,20 @@
 import React from 'react';
-import {StyleSheet, Text} from 'react-native';
-import ReactTestRenderer, {act} from 'react-test-renderer';
-import {DirectionTag, Tag} from '@/components';
-import {C} from '@/constants/theme';
+import { StyleSheet, Text } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { DirectionTag, Tag } from '@/components';
+import { C } from '@/constants/theme';
 
 function hostTag(renderer: ReactTestRenderer.ReactTestRenderer, testID: string) {
-  return renderer.root.findAll(
-    node => (node.type as unknown) === 'View' && node.props.testID === testID,
-  )[0];
+  return renderer.root.findAll((node) => (node.type as unknown) === 'View' && node.props.testID === testID)[0];
 }
 
 test('Tag uses one shared box and semantic colors', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <Tag tone="accent" testID="accent-tag">链接</Tag>,
+      <Tag tone="accent" testID="accent-tag">
+        链接
+      </Tag>,
     );
   });
   if (!renderer) throw new Error('renderer was not created');
@@ -27,9 +27,11 @@ test('Tag uses one shared box and semantic colors', async () => {
     backgroundColor: C.accentSoft,
     borderColor: C.accentSoft,
   });
-  expect(
-    StyleSheet.flatten(hostTag(renderer, 'accent-tag').findByType(Text).props.style),
-  ).toMatchObject({fontSize: 12, lineHeight: 18, color: C.accent});
+  expect(StyleSheet.flatten(hostTag(renderer, 'accent-tag').findByType(Text).props.style)).toMatchObject({
+    fontSize: 12,
+    lineHeight: 18,
+    color: C.accent,
+  });
 
   await act(async () => {
     renderer?.update(

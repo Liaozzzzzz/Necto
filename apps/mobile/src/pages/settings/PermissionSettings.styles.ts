@@ -1,8 +1,7 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  flex: {flex: 1, minWidth: 0},
+  flex: { flex: 1, minWidth: 0 },
   headRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -11,7 +10,7 @@ const styles = createThemedStyleSheet(() => ({
     borderBottomWidth: 1,
     borderBottomColor: C.divider,
   },
-  headLabel: {fontSize: 12, fontWeight: '700', color: C.muted},
+  headLabel: { fontSize: 12, fontWeight: '700', color: C.muted },
   headColumn: {
     width: 66,
     fontSize: 12,
@@ -27,8 +26,8 @@ const styles = createThemedStyleSheet(() => ({
     borderBottomWidth: 1,
     borderBottomColor: C.divider,
   },
-  categoryName: {fontSize: 12.5, fontWeight: '700', color: C.ink},
-  column: {width: 66, alignItems: 'stretch'},
+  categoryName: { fontSize: 12.5, fontWeight: '700', color: C.ink },
+  column: { width: 66, alignItems: 'stretch' },
 }));
 
 export default styles;

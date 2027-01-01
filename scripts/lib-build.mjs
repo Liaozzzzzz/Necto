@@ -11,14 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { IS_WIN, findAndroidSdk } from '../apps/mobile/scripts/build-quicbridge.mjs';
 
 export {
-	IS_WIN,
-	buildQuicBridge,
-	commandExists,
-	findAndroidSdk,
-	findNdk,
-	resolveCommand,
-	requireRun,
-	run,
+  IS_WIN,
+  buildQuicBridge,
+  commandExists,
+  findAndroidSdk,
+  findNdk,
+  resolveCommand,
+  requireRun,
+  run,
 } from '../apps/mobile/scripts/build-quicbridge.mjs';
 
 export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -97,7 +97,12 @@ export function prepareAndroidSdk(script = 'build') {
 
   const localProps = path.join(ANDROID_DIR, 'local.properties');
   const fromLocal = fs.existsSync(localProps)
-    ? fs.readFileSync(localProps, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('sdk.dir=')).at(-1)?.slice('sdk.dir='.length) ?? ''
+    ? (fs
+        .readFileSync(localProps, 'utf8')
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith('sdk.dir='))
+        .at(-1)
+        ?.slice('sdk.dir='.length) ?? '')
     : '';
   // local.properties may hold a raw Windows path (D:\Android\Sdk) or a
   // Java-properties escaped one (D\:\\Android\\Sdk); accept both when

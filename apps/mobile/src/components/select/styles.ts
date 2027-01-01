@@ -1,6 +1,6 @@
-import {controlHeight, radius, typeScale} from '@/constants/design';
-import {C, createThemedStyleSheet} from '@/constants/theme';
-import {focusRing} from '@/styles/effects';
+import { controlHeight, radius, typeScale } from '@/constants/design';
+import { C, createThemedStyleSheet } from '@/constants/theme';
+import { focusRing } from '@/styles/effects';
 
 const styles = createThemedStyleSheet(() => ({
   trigger: {
@@ -19,7 +19,7 @@ const styles = createThemedStyleSheet(() => ({
   triggerOpen: {
     ...focusRing(),
   },
-  disabled: {opacity: 0.45},
+  disabled: { opacity: 0.45 },
   value: {
     flex: 1,
     ...typeScale.label,
@@ -34,9 +34,9 @@ const styles = createThemedStyleSheet(() => ({
     borderRadius: 7,
     backgroundColor: C.paperQuiet,
   },
-  chevronBoxOpen: {backgroundColor: C.vermilionSoft},
-  chevronClosed: {transform: [{rotate: '90deg'}]},
-  chevronOpen: {transform: [{rotate: '-90deg'}]},
+  chevronBoxOpen: { backgroundColor: C.vermilionSoft },
+  chevronClosed: { transform: [{ rotate: '90deg' }] },
+  chevronOpen: { transform: [{ rotate: '-90deg' }] },
   overlay: {
     flex: 1,
     justifyContent: 'center',
@@ -51,7 +51,7 @@ const styles = createThemedStyleSheet(() => ({
     backgroundColor: C.card,
     padding: 14,
     shadowColor: C.shadow,
-    shadowOffset: {width: 0, height: 12},
+    shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,
     shadowRadius: 28,
     elevation: 16,
@@ -63,8 +63,8 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '700',
     color: C.muted,
   },
-  options: {flexGrow: 0},
-  optionsContent: {gap: 2},
+  options: { flexGrow: 0 },
+  optionsContent: { gap: 2 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -73,7 +73,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingHorizontal: 8,
     borderRadius: radius.lg,
   },
-  optionPressed: {backgroundColor: C.paperQuiet},
+  optionPressed: { backgroundColor: C.paperQuiet },
   radio: {
     width: 18,
     height: 18,
@@ -88,9 +88,9 @@ const styles = createThemedStyleSheet(() => ({
     borderColor: C.vermilion,
     backgroundColor: C.vermilion,
   },
-  optionBody: {flex: 1, minWidth: 0},
-  optionLabel: {fontSize: 12.5, fontWeight: '600', color: C.muted},
-  optionLabelSelected: {color: C.ink},
+  optionBody: { flex: 1, minWidth: 0 },
+  optionLabel: { fontSize: 12.5, fontWeight: '600', color: C.muted },
+  optionLabelSelected: { color: C.ink },
   optionHint: {
     marginTop: 2,
     fontSize: 12,

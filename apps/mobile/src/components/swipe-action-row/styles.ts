@@ -1,4 +1,4 @@
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 /** Width of one revealed action; each caller sizes its tray from this. */
 export const SWIPE_ACTION_WIDTH = 58;
@@ -24,8 +24,8 @@ const styles = createThemedStyleSheet(() => ({
     textAlign: 'center',
     includeFontPadding: false,
   },
-  disabled: {opacity: 0.45},
-  actionPressed: {opacity: 0.7},
+  disabled: { opacity: 0.45 },
+  actionPressed: { opacity: 0.7 },
 }));
 
 export default styles;

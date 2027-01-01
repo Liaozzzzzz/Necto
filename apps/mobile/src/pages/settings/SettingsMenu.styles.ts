@@ -1,8 +1,7 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  group: {marginBottom: 14},
+  group: { marginBottom: 14 },
   groupLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -19,6 +18,6 @@ const styles = createThemedStyleSheet(() => ({
     justifyContent: 'center',
     backgroundColor: C.paperQuiet,
   },
-  statusDot: {width: 5, height: 5, borderRadius: 3},
+  statusDot: { width: 5, height: 5, borderRadius: 3 },
 }));
 export default styles;

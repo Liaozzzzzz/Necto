@@ -1,21 +1,9 @@
-import React, {type ReactNode, useEffect, useRef, useState} from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import {C} from '@/constants/theme';
+import React, { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { C } from '@/constants/theme';
 import styles from './styles';
 
-export type ButtonColor =
-  | 'default'
-  | 'primary'
-  | 'success'
-  | 'warning'
-  | 'danger';
+export type ButtonColor = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 export type ButtonFill = 'solid' | 'outline' | 'none';
 export type ButtonSize = 'mini' | 'small' | 'middle' | 'large';
 export type ButtonShape = 'default' | 'rounded' | 'rectangular';
@@ -147,35 +135,27 @@ export function Button({
   const textColor = fill === 'solid' ? tone.solidText : tone.text;
   const surfaceColor =
     fill === 'solid'
-      ? {backgroundColor: tone.solidBackground, borderColor: tone.border}
+      ? { backgroundColor: tone.solidBackground, borderColor: tone.border }
       : fill === 'outline'
-      ? {
-          backgroundColor: 'transparent',
-          borderColor: color === 'default' ? C.lineStrong : tone.border,
-        }
-      : {backgroundColor: 'transparent', borderColor: 'transparent'};
+        ? {
+            backgroundColor: 'transparent',
+            borderColor: color === 'default' ? C.lineStrong : tone.border,
+          }
+        : { backgroundColor: 'transparent', borderColor: 'transparent' };
   const hoverColor =
     fill === 'solid'
       ? color === 'default'
-        ? {backgroundColor: tone.softBackground, borderColor: C.accent}
-        : {backgroundColor: tone.hoverSolid}
-      : {backgroundColor: tone.softBackground};
+        ? { backgroundColor: tone.softBackground, borderColor: C.accent }
+        : { backgroundColor: tone.hoverSolid }
+      : { backgroundColor: tone.softBackground };
   const labelNode = displayLabel ? (
-    <Text
-      style={[
-        styles.buttonText,
-        size !== 'middle' && styles[`buttonText_${size}`],
-        {color: textColor},
-      ]}>
+    <Text style={[styles.buttonText, size !== 'middle' && styles[`buttonText_${size}`], { color: textColor }]}>
       {displayLabel}
     </Text>
   ) : null;
-  const displayIcon = showLoading
-    ? loadingIcon ?? <ActivityIndicator size="small" color={textColor} />
-    : icon;
+  const displayIcon = showLoading ? (loadingIcon ?? <ActivityIndicator size="small" color={textColor} />) : icon;
   const hasIcon = displayIcon !== null && displayIcon !== undefined;
-  const accessibleName =
-    accessibilityLabel ?? (iconOnly ? label : displayLabel ?? label);
+  const accessibleName = accessibilityLabel ?? (iconOnly ? label : (displayLabel ?? label));
   const handlePress = () => {
     if (isDisabled) return;
     const now = Date.now();
@@ -198,12 +178,12 @@ export function Button({
       accessibilityLabel={accessibleName}
       accessibilityHint={accessibilityHint}
       hitSlop={iconOnly ? 10 : undefined}
-      accessibilityState={{disabled: isDisabled, busy: showLoading}}
+      accessibilityState={{ disabled: isDisabled, busy: showLoading }}
       disabled={isDisabled}
       onPress={handlePress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
-      style={({pressed}) => [
+      style={({ pressed }) => [
         styles.button,
         styles[`size_${size}`],
         shape !== 'default' && styles[`shape_${shape}`],
@@ -215,7 +195,8 @@ export function Button({
         isDisabled && styles.disabled,
         pressed && !isDisabled && styles.pressed,
         style,
-      ]}>
+      ]}
+    >
       {iconOnly ? (
         displayIcon
       ) : hasIcon ? (

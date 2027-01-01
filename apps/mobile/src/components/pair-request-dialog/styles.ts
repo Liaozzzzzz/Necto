@@ -1,5 +1,4 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
   deviceBox: {
@@ -26,7 +25,7 @@ const styles = createThemedStyleSheet(() => ({
     textAlign: 'center',
     fontFamily: 'monospace',
   },
-  action: {flex: 1},
+  action: { flex: 1 },
 }));
 
 export default styles;

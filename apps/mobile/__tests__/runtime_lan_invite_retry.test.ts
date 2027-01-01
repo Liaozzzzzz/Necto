@@ -8,9 +8,9 @@ import {
   type DeviceIdentity,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import {FakeQuicBridge} from '../../../packages/core-ts/test/fake_quic_bridge';
-import {toHex} from '@/services/serialization';
-import type {StoredBinding} from '@/services/serialization';
+import { FakeQuicBridge } from '../../../packages/core-ts/test/fake_quic_bridge';
+import { toHex } from '@/services/serialization';
+import type { StoredBinding } from '@/services/serialization';
 
 it('refreshes a stale LAN address before sending a pairing invitation', async () => {
   jest.resetModules();
@@ -19,9 +19,12 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
   const target = generateIdentity();
   const targetId = toHex(target.deviceId);
   const groupId = new Uint8Array(16).fill(0x37);
-  const keys = [{epoch: 1, key: new Uint8Array(32).fill(0x44)}];
+  const keys = [{ epoch: 1, key: new Uint8Array(32).fill(0x44) }];
   const discoverHubQuic = jest.fn(async () => ({
-    address: 'target.test:5555', host: 'target.test', port: 5555, deviceId: targetId,
+    address: 'target.test:5555',
+    host: 'target.test',
+    port: 5555,
+    deviceId: targetId,
   }));
   const native = {
     discoverHubQuic,
@@ -30,9 +33,11 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
     updateStatus: jest.fn(async () => undefined),
   };
   jest.doMock('@/services/native', () => ({
-    nectoNative: native, quicBridge: bridge, requireNectoNative: () => native,
+    nectoNative: native,
+    quicBridge: bridge,
+    requireNectoNative: () => native,
   }));
-  const {MobileRuntime} = require('@/services/runtime');
+  const { MobileRuntime } = require('@/services/runtime');
   const runtime = new MobileRuntime();
   const binding: StoredBinding = {
     url: 'ws://local-group.invalid:9/ws/v1',
@@ -41,13 +46,17 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
     groupId: encodeBase64(groupId),
   };
   const state: DeviceSessionState = {
-    nextSeq: 1, keys, seenMessageIds: [], seenEventIds: [], peers: [],
+    nextSeq: 1,
+    keys,
+    seenMessageIds: [],
+    seenEventIds: [],
+    peers: [],
   };
   const internal = runtime as unknown as {
     identity: DeviceIdentity;
     binding: StoredBinding;
     state: DeviceSessionState;
-    lanAddressCache: Map<string, {address: string; seenAt: number}>;
+    lanAddressCache: Map<string, { address: string; seenAt: number }>;
   };
   internal.identity = inviter;
   internal.binding = binding;
@@ -55,12 +64,17 @@ it('refreshes a stale LAN address before sending a pairing invitation', async ()
   // The device page still holds the address from an older scan. The target's
   // temporary unpaired listener has since moved to port 5555.
   internal.lanAddressCache.set(targetId, {
-    address: 'target.test:4444', seenAt: Date.now(),
+    address: 'target.test:4444',
+    seenAt: Date.now(),
   });
 
   const targetServer = await QuicServer.listen(bridge, 'target.test:5555', {
-    identity: target, capabilities: 0x1b, groupId: new Uint8Array(16), keyEpoch: 0,
-    allowPairing: true, peerLookup: () => undefined,
+    identity: target,
+    capabilities: 0x1b,
+    groupId: new Uint8Array(16),
+    keyEpoch: 0,
+    allowPairing: true,
+    peerLookup: () => undefined,
   });
   const acceptedPromise = targetServer.accept(1000);
   try {

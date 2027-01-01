@@ -1,17 +1,11 @@
-import {
-  forwardRef,
-  useRef,
-  type InputHTMLAttributes,
-  type ReactNode,
-} from "react";
-import { cn } from "@/lib/cn";
-import { Icon } from "@/components/icon";
+import { forwardRef, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import { cn } from '@/lib/cn';
+import { Icon } from '@/components/icon';
 
-export type InputSize = "sm" | "md" | "lg";
-export type InputStatus = "error" | "warning";
+export type InputSize = 'sm' | 'md' | 'lg';
+export type InputStatus = 'error' | 'warning';
 
-export interface InputProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "prefix"> {
+export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size' | 'prefix'> {
   size?: InputSize;
   status?: InputStatus;
   prefix?: ReactNode;
@@ -23,16 +17,14 @@ export interface InputProps
 }
 
 const HEIGHT: Record<InputSize, string> = {
-  sm: "h-8",
-  md: "h-9",
-  lg: "h-11",
+  sm: 'h-8',
+  md: 'h-9',
+  lg: 'h-11',
 };
 
 const STATUS: Record<InputStatus, string> = {
-  error:
-    "border-danger/50 focus-within:border-danger/70 focus-within:ring-danger/15",
-  warning:
-    "border-gold/45 focus-within:border-gold/70 focus-within:ring-gold/15",
+  error: 'border-danger/50 focus-within:border-danger/70 focus-within:ring-danger/15',
+  warning: 'border-gold/45 focus-within:border-gold/70 focus-within:ring-gold/15',
 };
 
 /**
@@ -42,13 +34,13 @@ const STATUS: Record<InputStatus, string> = {
  */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   {
-    size = "md",
+    size = 'md',
     status,
     prefix,
     suffix,
     allowClear = false,
     onClear,
-    clearLabel = "清除",
+    clearLabel = '清除',
     className,
     disabled,
     readOnly,
@@ -63,7 +55,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
   function assignRef(node: HTMLInputElement | null) {
     inputRef.current = node;
-    if (typeof ref === "function") ref(node);
+    if (typeof ref === 'function') ref(node);
     else if (ref) ref.current = node;
   }
 
@@ -73,8 +65,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     } else {
       const node = inputRef.current;
       if (!node) return;
-      node.value = "";
-      node.dispatchEvent(new Event("input", { bubbles: true }));
+      node.value = '';
+      node.dispatchEvent(new Event('input', { bubbles: true }));
     }
     inputRef.current?.focus();
   }
@@ -82,22 +74,20 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   return (
     <span
       className={cn(
-        "group/input flex w-full items-center gap-2 rounded-[14px] border border-line bg-paper-raised px-3 text-body text-ink transition-[border-color,box-shadow,background-color] duration-150 ease-out focus-within:border-vermilion/60 focus-within:ring-2 focus-within:ring-vermilion/12",
+        'group/input flex w-full items-center gap-2 rounded-[14px] border border-line bg-paper-raised px-3 text-body text-ink transition-[border-color,box-shadow,background-color] duration-150 ease-out focus-within:border-vermilion/60 focus-within:ring-2 focus-within:ring-vermilion/12',
         HEIGHT[size],
         status && STATUS[status],
-        disabled && "pointer-events-none opacity-50",
+        disabled && 'pointer-events-none opacity-50',
         className,
       )}
     >
-      {prefix ? (
-        <span className="pointer-events-none shrink-0 text-faint">{prefix}</span>
-      ) : null}
+      {prefix ? <span className="pointer-events-none shrink-0 text-faint">{prefix}</span> : null}
       <input
         ref={assignRef}
         value={value}
         disabled={disabled}
         readOnly={readOnly}
-        aria-invalid={status === "error" || undefined}
+        aria-invalid={status === 'error' || undefined}
         className="h-full min-w-0 flex-1 bg-transparent p-0 text-body text-ink outline-none placeholder:text-faint disabled:cursor-not-allowed"
         {...rest}
       />
@@ -114,9 +104,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           <Icon name="close" size={12} />
         </button>
       ) : null}
-      {suffix ? (
-        <span className="pointer-events-none shrink-0 text-faint">{suffix}</span>
-      ) : null}
+      {suffix ? <span className="pointer-events-none shrink-0 text-faint">{suffix}</span> : null}
     </span>
   );
 });

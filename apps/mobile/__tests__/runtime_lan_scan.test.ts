@@ -1,5 +1,5 @@
-import {generateIdentity} from '@necto/core-ts';
-import {toHex} from '@/services/serialization';
+import { generateIdentity } from '@necto/core-ts';
+import { toHex } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -9,8 +9,8 @@ jest.mock('@/services/native', () => ({
   quicBridge: null,
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const discover = nectoNative!.discoverLanDevices as jest.Mock;
 
@@ -20,11 +20,9 @@ beforeEach(() => {
 
 test('LAN scanning excludes self, invalid records and duplicate device IDs', async () => {
   const runtime = new MobileRuntime();
-  (
-    runtime as unknown as {settings: {lanNetworks: string[]}}
-  ).settings.lanNetworks = ['wlan0'];
+  (runtime as unknown as { settings: { lanNetworks: string[] } }).settings.lanNetworks = ['wlan0'];
   const identity = generateIdentity();
-  (runtime as unknown as {identity: typeof identity}).identity = identity;
+  (runtime as unknown as { identity: typeof identity }).identity = identity;
   const selfId = toHex(identity.deviceId);
   const firstId = 'b'.repeat(32);
   const secondId = 'a'.repeat(32);
@@ -105,7 +103,7 @@ test('concurrent LAN scans share one native browse and the same result', async (
   const runtime = new MobileRuntime();
   discover.mockClear();
   let resolveScan!: (value: Array<Record<string, unknown>>) => void;
-  const pending = new Promise<Array<Record<string, unknown>>>(resolve => {
+  const pending = new Promise<Array<Record<string, unknown>>>((resolve) => {
     resolveScan = resolve;
   });
   discover.mockReturnValueOnce(pending);

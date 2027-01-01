@@ -1,9 +1,8 @@
-
-import {C, createThemedStyleSheet} from '@/constants/theme';
+import { C, createThemedStyleSheet } from '@/constants/theme';
 
 const styles = createThemedStyleSheet(() => ({
-  badgeRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  pinnedBadge: {marginLeft: 'auto'},
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pinnedBadge: { marginLeft: 'auto' },
   sensitiveBox: {
     backgroundColor: C.dangerSoft,
     borderWidth: 1,
@@ -13,7 +12,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 9,
     marginTop: 12,
   },
-  sensitiveText: {fontSize: 12, lineHeight: 18, color: C.danger},
+  sensitiveText: { fontSize: 12, lineHeight: 18, color: C.danger },
   content: {
     fontSize: 15.5,
     lineHeight: 24,
@@ -51,7 +50,7 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '700',
     color: C.ink,
   },
-  fileBlock: {marginTop: 10},
+  fileBlock: { marginTop: 10 },
   fileName: {
     fontSize: 17,
     lineHeight: 24,
@@ -67,7 +66,7 @@ const styles = createThemedStyleSheet(() => ({
     paddingVertical: 10,
     marginTop: 10,
   },
-  pathLabel: {fontSize: 12, color: C.faint},
+  pathLabel: { fontSize: 12, color: C.faint },
   path: {
     fontFamily: 'monospace',
     fontSize: 12,
@@ -86,7 +85,7 @@ const styles = createThemedStyleSheet(() => ({
     alignItems: 'flex-start',
     gap: 3,
   },
-  metaLabel: {fontSize: 12, color: C.faint},
+  metaLabel: { fontSize: 12, color: C.faint },
   metaValue: {
     fontSize: 12.5,
     lineHeight: 18,
@@ -107,7 +106,7 @@ const styles = createThemedStyleSheet(() => ({
     fontWeight: '600',
     color: C.ink,
   },
-  deliveryResult: {flexShrink: 0, alignItems: 'flex-end'},
+  deliveryResult: { flexShrink: 0, alignItems: 'flex-end' },
   deliveryState: {
     fontSize: 12,
     lineHeight: 18,
@@ -230,8 +229,8 @@ const styles = createThemedStyleSheet(() => ({
     gap: 8,
     marginTop: 10,
   },
-  primaryAction: {flexDirection: 'row'},
-  secondaryActions: {flexDirection: 'row', gap: 10, marginTop: 8},
-  flexButton: {flex: 1},
+  primaryAction: { flexDirection: 'row' },
+  secondaryActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  flexButton: { flex: 1 },
 }));
 export default styles;

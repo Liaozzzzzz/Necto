@@ -103,14 +103,7 @@ export interface QueueRecipient {
 }
 
 export type QueueEventKind =
-  | "queued"
-  | "delivered"
-  | "acked"
-  | "accepted"
-  | "completed"
-  | "cancelled"
-  | "rejected"
-  | "expired";
+  'queued' | 'delivered' | 'acked' | 'accepted' | 'completed' | 'cancelled' | 'rejected' | 'expired';
 
 export interface QueueEvent {
   at_ms: number;

@@ -8,12 +8,7 @@ import {
   type DeviceSession,
   type DeviceSessionState,
 } from '@necto/core-ts';
-import {
-  fromHex,
-  toHex,
-  type HistoryEntry,
-  type StoredBinding,
-} from '@/services/serialization';
+import { fromHex, toHex, type HistoryEntry, type StoredBinding } from '@/services/serialization';
 
 jest.mock('@/services/native', () => ({
   nectoNative: {
@@ -24,11 +19,11 @@ jest.mock('@/services/native', () => ({
     deleteSharedFile: jest.fn(() => Promise.resolve()),
     requeuePendingShare: jest.fn(() => Promise.resolve()),
   },
-  quicBridge: {uploadPreparedFile: jest.fn()},
+  quicBridge: { uploadPreparedFile: jest.fn() },
 }));
 
-import {nectoNative} from '@/services/native';
-import {MobileRuntime} from '@/services/runtime';
+import { nectoNative } from '@/services/native';
+import { MobileRuntime } from '@/services/runtime';
 
 const native = nectoNative as unknown as {
   takePendingShare: jest.Mock;
@@ -56,7 +51,7 @@ function runtimeWithOfflinePeer(peer: DeviceIdentity): MobileRuntime {
   };
   internal.state = {
     nextSeq: 1,
-    keys: [{epoch: 1, key: new Uint8Array(32).fill(2)}],
+    keys: [{ epoch: 1, key: new Uint8Array(32).fill(2) }],
     seenMessageIds: [],
     seenEventIds: [],
     peers: [
@@ -82,13 +77,13 @@ beforeEach(() => {
   native.requeuePendingShare.mockResolvedValue(undefined);
   // This legacy mock starts without the optional chunk reader; individual
   // tests below opt into it when native prepared sending needs content_id.
-  (native as unknown as {readSharedFileChunk?: unknown}).readSharedFileChunk = undefined;
+  (native as unknown as { readSharedFileChunk?: unknown }).readSharedFileChunk = undefined;
 });
 
 test('offline share sends text and files through the LAN path', async () => {
   const runtime = runtimeWithOfflinePeer(generateIdentity());
   native.takePendingShare
-    .mockResolvedValueOnce({id: 'text-1', kind: 'text', text: 'hello', size: 5})
+    .mockResolvedValueOnce({ id: 'text-1', kind: 'text', text: 'hello', size: 5 })
     .mockResolvedValueOnce({
       id: 'file-1',
       kind: 'file',
@@ -101,15 +96,9 @@ test('offline share sends text and files through the LAN path', async () => {
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
   const sendText = jest.spyOn(runtime, 'sendText').mockResolvedValue('lan');
   const internal = runtime as unknown as {
-    sendFileToLANPeers(
-      data: Uint8Array,
-      name: string,
-      mime?: string,
-    ): Promise<'lan'>;
+    sendFileToLANPeers(data: Uint8Array, name: string, mime?: string): Promise<'lan'>;
   };
-  const sendFile = jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockResolvedValue('lan');
+  const sendFile = jest.spyOn(internal, 'sendFileToLANPeers').mockResolvedValue('lan');
 
   await runtime.drainPendingShares();
 
@@ -121,7 +110,8 @@ test('offline share sends text and files through the LAN path', async () => {
     expect.any(Function),
     expect.anything(),
     expect.objectContaining({
-      groupId: expect.any(Uint8Array), originId: expect.any(Uint8Array),
+      groupId: expect.any(Uint8Array),
+      originId: expect.any(Uint8Array),
       contentId: expect.any(Uint8Array),
     }),
   );
@@ -131,7 +121,7 @@ test('offline share sends text and files through the LAN path', async () => {
 
 test('an offline share is requeued instead of being lost when LAN is unavailable', async () => {
   const runtime = runtimeWithOfflinePeer(generateIdentity());
-  const item = {id: 'text-1', kind: 'text' as const, text: 'hello', size: 5};
+  const item = { id: 'text-1', kind: 'text' as const, text: 'hello', size: 5 };
   native.takePendingShare.mockResolvedValueOnce(item);
   jest.spyOn(runtime, 'sendText').mockRejectedValue(new Error('no LAN peer'));
 
@@ -154,22 +144,16 @@ test('a terminal LAN file rejection stops retrying and records peer rejection', 
     mime: 'video/mp4',
     size: bytes.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const internal = runtime as unknown as {sendFileToLANPeers: jest.Mock};
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(new Error('device: file offer was rejected: too large'));
+  const internal = runtime as unknown as { sendFileToLANPeers: jest.Mock };
+  jest.spyOn(internal, 'sendFileToLANPeers').mockRejectedValue(new Error('device: file offer was rejected: too large'));
 
   await runtime.drainPendingShares();
 
   expect(native.requeuePendingShare).not.toHaveBeenCalled();
   expect(native.deleteSharedFile).toHaveBeenCalledWith(item.id);
-  expect(runtime.getSnapshot().pairingOutcome?.message).toBe(
-    '文件太大，接收设备无法保存。',
-  );
+  expect(runtime.getSnapshot().pairingOutcome?.message).toBe('文件太大，接收设备无法保存。');
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'out',
@@ -196,14 +180,10 @@ test('a FileAccept rejection without "was" is terminal as well', async () => {
     mime: 'video/mp4',
     size: bytes.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const internal = runtime as unknown as {sendFileToLANPeers: jest.Mock};
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(new Error('device: file offer rejected: too large'));
+  const internal = runtime as unknown as { sendFileToLANPeers: jest.Mock };
+  jest.spyOn(internal, 'sendFileToLANPeers').mockRejectedValue(new Error('device: file offer rejected: too large'));
 
   await runtime.drainPendingShares();
 
@@ -231,16 +211,12 @@ test('a receiver manual decline is stored as its own terminal state', async () =
     mime: 'video/mp4',
     size: bytes.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
-  const internal = runtime as unknown as {sendFileToLANPeers: jest.Mock};
+  const internal = runtime as unknown as { sendFileToLANPeers: jest.Mock };
   jest
     .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(
-      new Error('device: file offer was rejected: recipient_declined'),
-    );
+    .mockRejectedValue(new Error('device: file offer was rejected: recipient_declined'));
 
   await runtime.drainPendingShares();
 
@@ -254,9 +230,7 @@ test('a receiver manual decline is stored as its own terminal state', async () =
       },
     },
   });
-  expect(runtime.getSnapshot().pairingOutcome?.message).toBe(
-    '接收方已拒收该文件。',
-  );
+  expect(runtime.getSnapshot().pairingOutcome?.message).toBe('接收方已拒收该文件。');
 });
 
 test('a structured receiver decline from desktop is terminal and shown as declined', async () => {
@@ -270,20 +244,16 @@ test('a structured receiver decline from desktop is terminal and shown as declin
     mime: 'video/mp4',
     size: bytes.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
   const internal = runtime as unknown as {
     sendFileToLANPeers: jest.Mock;
   };
-  const declineError = Object.assign(
-    new Error('device: file transfer cancelled (4)'),
-    {terminal: true, cancelReason: CancelReason.Rejected},
-  );
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(declineError);
+  const declineError = Object.assign(new Error('device: file transfer cancelled (4)'), {
+    terminal: true,
+    cancelReason: CancelReason.Rejected,
+  });
+  jest.spyOn(internal, 'sendFileToLANPeers').mockRejectedValue(declineError);
 
   await runtime.drainPendingShares();
 
@@ -298,9 +268,7 @@ test('a structured receiver decline from desktop is terminal and shown as declin
       },
     },
   });
-  expect(runtime.getSnapshot().pairingOutcome?.message).toBe(
-    '接收方已拒收该文件。',
-  );
+  expect(runtime.getSnapshot().pairingOutcome?.message).toBe('接收方已拒收该文件。');
 });
 
 test('a receiver cancellation stops retrying and marks the target cancelled', async () => {
@@ -314,20 +282,16 @@ test('a receiver cancellation stops retrying and marks the target cancelled', as
     mime: 'video/mp4',
     size: bytes.length,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   native.readSharedFile.mockResolvedValue(encodeBase64(bytes));
   const internal = runtime as unknown as {
     sendFileToLANPeers: jest.Mock;
   };
-  const cancelError = Object.assign(
-    new Error('device: file transfer cancelled (5)'),
-    {terminal: true, cancelReason: CancelReason.Cancelled},
-  );
-  jest
-    .spyOn(internal, 'sendFileToLANPeers')
-    .mockRejectedValue(cancelError);
+  const cancelError = Object.assign(new Error('device: file transfer cancelled (5)'), {
+    terminal: true,
+    cancelReason: CancelReason.Cancelled,
+  });
+  jest.spyOn(internal, 'sendFileToLANPeers').mockRejectedValue(cancelError);
 
   await runtime.drainPendingShares();
 
@@ -342,17 +306,14 @@ test('a receiver cancellation stops retrying and marks the target cancelled', as
       },
     },
   });
-  expect(runtime.getSnapshot().pairingOutcome?.message).toBe(
-    '接收方已取消该文件传输。',
-  );
+  expect(runtime.getSnapshot().pairingOutcome?.message).toBe('接收方已取消该文件传输。');
 });
 
 test('offline large files use the native prepared upload instead of sealing them in JS', async () => {
   const peer = generateIdentity();
   const runtime = runtimeWithOfflinePeer(peer);
-  native.readSharedFileChunk = jest.fn(
-    async (_id: string, _offset: number, length: number) =>
-      encodeBase64(new Uint8Array(length)),
+  native.readSharedFileChunk = jest.fn(async (_id: string, _offset: number, length: number) =>
+    encodeBase64(new Uint8Array(length)),
   );
   const item = {
     id: 'native-direct-file',
@@ -361,9 +322,7 @@ test('offline large files use the native prepared upload instead of sealing them
     mime: 'video/mp4',
     size: 5,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   const nativeAny = nectoNative as unknown as Record<string, unknown>;
   for (const method of [
     'prepareSharedFile',
@@ -375,27 +334,23 @@ test('offline large files use the native prepared upload instead of sealing them
     nativeAny[method] = jest.fn();
   }
   const internal = runtime as unknown as {
-    connectPeer(
-      deviceId: string,
-    ): Promise<{session: DeviceSession; origin: 'lan'}>;
+    connectPeer(deviceId: string): Promise<{ session: DeviceSession; origin: 'lan' }>;
     sendSharedFileNatively: jest.Mock;
   };
   internal.connectPeer = jest.fn(async () => ({
     session: {} as DeviceSession,
     origin: 'lan' as const,
   }));
-  const nativeSend = jest
-    .spyOn(internal, 'sendSharedFileNatively')
-    .mockResolvedValue({
-      msgId: new Uint8Array(16).fill(1),
-      transferId: new Uint8Array(16).fill(2),
-      name: item.name,
-      size: item.size,
-      chunkCount: 1,
-      manifestDigest: new Uint8Array(32),
-      blobId: new Uint8Array(32).fill(7),
-      epoch: 1,
-    });
+  const nativeSend = jest.spyOn(internal, 'sendSharedFileNatively').mockResolvedValue({
+    msgId: new Uint8Array(16).fill(1),
+    transferId: new Uint8Array(16).fill(2),
+    name: item.name,
+    size: item.size,
+    chunkCount: 1,
+    manifestDigest: new Uint8Array(32),
+    blobId: new Uint8Array(32).fill(7),
+    epoch: 1,
+  });
   try {
     await runtime.drainPendingShares();
   } finally {
@@ -433,9 +388,8 @@ test('offline large files use the native prepared upload instead of sealing them
 test('a retry does not upload again to a peer already marked delivered', async () => {
   const peer = generateIdentity();
   const runtime = runtimeWithOfflinePeer(peer);
-  native.readSharedFileChunk = jest.fn(
-    async (_id: string, _offset: number, length: number) =>
-      encodeBase64(new Uint8Array(length)),
+  native.readSharedFileChunk = jest.fn(async (_id: string, _offset: number, length: number) =>
+    encodeBase64(new Uint8Array(length)),
   );
   const item = {
     id: 'already-delivered-file',
@@ -450,23 +404,23 @@ test('a retry does not upload again to a peer already marked delivered', async (
     shareOrigins: Record<string, string>;
     sendFileToLANPeers: jest.Mock;
   };
-  internal.history = [{
-    id: originHex,
-    direction: 'out',
-    kind: 'file',
-    name: item.name,
-    size: item.size,
-    originId: originHex,
-    atMs: Date.now(),
-    deliveryState: 'delivered',
-    deliveryPeers: {
-      [toHex(peer.deviceId)]: {state: 'delivered'},
+  internal.history = [
+    {
+      id: originHex,
+      direction: 'out',
+      kind: 'file',
+      name: item.name,
+      size: item.size,
+      originId: originHex,
+      atMs: Date.now(),
+      deliveryState: 'delivered',
+      deliveryPeers: {
+        [toHex(peer.deviceId)]: { state: 'delivered' },
+      },
     },
-  }];
-  internal.shareOrigins = {[item.id]: originHex};
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  ];
+  internal.shareOrigins = { [item.id]: originHex };
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   const send = jest.spyOn(internal, 'sendFileToLANPeers');
 
   await runtime.drainPendingShares();
@@ -491,26 +445,37 @@ test('cancelFileTarget cancels one recipient in the durable target ledger', asyn
   const ledger = internal.transferLedger;
   const now = Date.now();
   await ledger.saveTransfer({
-    transferId, direction: 'out', state: 'active', name: 'cancel-target.mp4', size: 5,
-    offer: '', createdAtMs: now, updatedAtMs: now, bytesDone: 0, acceptedAtMs: 0,
+    transferId,
+    direction: 'out',
+    state: 'active',
+    name: 'cancel-target.mp4',
+    size: 5,
+    offer: '',
+    createdAtMs: now,
+    updatedAtMs: now,
+    bytesDone: 0,
+    acceptedAtMs: 0,
     groupId: encodeBase64(new Uint8Array(16).fill(1)),
     originDevice: encodeBase64(runtimeIdentity(runtime).deviceId),
     originId: encodeBase64(fromHex(originHex)),
   });
   await ledger.addTargets(transferId, [peerB64, encodeBase64(otherPeer.deviceId)], now);
   for (const target of await ledger.listTargets(transferId)) {
-    await ledger.setTargetRoute({...target, route: 'lan', routeEpoch: 1, nextTryMs: 0, updatedAtMs: now});
+    await ledger.setTargetRoute({ ...target, route: 'lan', routeEpoch: 1, nextTryMs: 0, updatedAtMs: now });
     await ledger.setTargetState(transferId, target.peerId, 'sending', '', now);
   }
   await internal.refreshFileTransfers();
 
   runtime.cancelFileTarget(originHex, peerId);
-  await waitFor(() => runtime.getSnapshot().fileTransfers?.[0]?.targets
-    .find(target => target.peerId === peerId)?.state === 'cancelled');
+  await waitFor(
+    () =>
+      runtime.getSnapshot().fileTransfers?.[0]?.targets.find((target) => target.peerId === peerId)?.state ===
+      'cancelled',
+  );
 
   const targets = runtime.getSnapshot().fileTransfers?.[0]?.targets ?? [];
-  expect(targets.find(target => target.peerId === peerId)?.state).toBe('cancelled');
-  expect(targets.find(target => target.peerId === toHex(otherPeer.deviceId))?.state).toBe('sending');
+  expect(targets.find((target) => target.peerId === peerId)?.state).toBe('cancelled');
+  expect(targets.find((target) => target.peerId === toHex(otherPeer.deviceId))?.state).toBe('sending');
   expect(runtime.getSnapshot().history).toHaveLength(1);
   expect(runtime.getSnapshot().history[0].deliveryPeers?.[peerId]).toMatchObject({
     state: 'cancelled',
@@ -528,11 +493,9 @@ test('offline file permission blocks are reported instead of claiming LAN is una
     mime: 'application/octet-stream',
     size: 3,
   };
-  native.takePendingShare
-    .mockResolvedValueOnce(item)
-    .mockResolvedValueOnce(null);
+  native.takePendingShare.mockResolvedValueOnce(item).mockResolvedValueOnce(null);
   const internal = runtime as unknown as {
-    settings: {syncPermissions: {sendMask: number; recvMask: number}};
+    settings: { syncPermissions: { sendMask: number; recvMask: number } };
   };
   internal.settings.syncPermissions = {
     sendMask: ContentMaskAll & ~(1 << ContentType.File),
@@ -543,9 +506,7 @@ test('offline file permission blocks are reported instead of claiming LAN is una
 
   expect(native.requeuePendingShare).not.toHaveBeenCalled();
   expect(native.readSharedFile).not.toHaveBeenCalled();
-  expect(runtime.getSnapshot().pairingOutcome?.message).toContain(
-    '本机没有允许向已配对设备发送文件',
-  );
+  expect(runtime.getSnapshot().pairingOutcome?.message).toContain('本机没有允许向已配对设备发送文件');
   expect(runtime.getSnapshot().history[0]).toMatchObject({
     direction: 'out',
     kind: 'file',
@@ -560,8 +521,6 @@ test('offline file permission blocks are reported instead of claiming LAN is una
   });
 });
 
-
-
 test('a declined incoming file is remembered by transfer, not by content', async () => {
   const runtime = runtimeWithOfflinePeer(generateIdentity());
   const transferId = 'a'.repeat(32);
@@ -573,7 +532,7 @@ test('a declined incoming file is remembered by transfer, not by content', async
       fileTransferDeclined(transferId: Uint8Array): boolean;
     };
   };
-  internal.session = {declineIncomingFile};
+  internal.session = { declineIncomingFile };
 
   await expect(runtime.declineIncomingTransfer(transferId)).resolves.toBe(true);
 
@@ -584,13 +543,13 @@ test('a declined incoming file is remembered by transfer, not by content', async
 });
 
 function runtimeIdentity(runtime: MobileRuntime): DeviceIdentity {
-  return (runtime as unknown as {identity: DeviceIdentity}).identity;
+  return (runtime as unknown as { identity: DeviceIdentity }).identity;
 }
 
 async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void> {
   const start = Date.now();
   while (!condition()) {
     if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for condition');
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
